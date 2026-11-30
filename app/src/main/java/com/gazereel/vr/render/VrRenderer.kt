@@ -25,13 +25,15 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
 /**
- * PRD 6.1：ExoPlayer → SurfaceTexture → GL_TEXTURE_EXTERNAL_OES → 投影几何 → 左右眼。
- * - 每眼用不同的 uEyeRegion 采样同一纹理，实现 Mono / SBS / TAB；
+ * PRD 6.1：ExoPlayer → SurfaceTexture → 外部纹理 →（[VideoFrame] 拷成普通 2D 纹理）→ 投影几何 → 左右眼。
+ * - 每眼用不同的 uEyeRegion 采样同一张 2D 纹理，实现 Mono / SBS / TAB；
  * - UI 作为独立 GL 层画在 2 米虚拟距离，世界锁定（model 固定，不跟随头部）；
  * - 亮度通过 uBrightness 只作用于视频层。
  * - alpha39 纯复刻：每眼 view / projection 全部来自官方 `LensDistortion`，两眼先渲进
  *   [DistortionComposer] 的全屏离屏纹理，再由 SDK 畸变网格合成到屏幕。
  *   **没有左右半屏直出分支，也没有开关。** 这是唯一渲染路径。
+ * - 2.3.0：视频着色器不再认识 `uSTMatrix` / `samplerExternalOES`。解码器缓冲的裁剪与行序
+ *   在 [VideoFrame.blit] 里一次折进画面坐标，几何 UV 逐位直用（见 [VideoFrame] 类注释的等价性证明）。
  */
 class VrRenderer(
     private val headset: VrHeadsetProvider,
@@ -62,6 +64,12 @@ class VrRenderer(
     private var videoProgram: GlProgram? = null
     private var uiProgram: GlProgram? = null
     private var videoTextureId = 0
+    /** 2.3.0：解码器外部纹理 → 普通 2D 帧纹理。视频着色器只认后者。 */
+    private val videoFrame = VideoFrame()
+    /** 片源像素尺寸，由 `PlayerController.onVideoSizeChanged` 传进来（GL 线程写读）。 */
+    private var videoWidth = 0
+    private var videoHeight = 0
+    private var loggedMissingSize = false
     private var uiTextureId = 0
     private var surfaceTexture: SurfaceTexture? = null
     private var videoSurface: Surface? = null
@@ -118,6 +126,9 @@ class VrRenderer(
             GLES20.glClearColor(0.031f, 0.067f, 0.118f, 1f)
 
             videoTextureId = GlUtils.createExternalTexture()
+            // 2.3.0：GL 上下文重建后旧 FBO / 帧纹理已随上下文失效，先忘掉 id 再按新尺寸重建。
+            videoFrame.forget()
+            if (videoWidth > 0 && videoHeight > 0) videoFrame.ensureSize(videoWidth, videoHeight)
             // 15:0x：纹理按 2 倍分辨率分配，与 VrUiLayer 的 TEX_SCALE 对齐。
             // 分配尺寸写死小一点的话，texSubImage2D 传更大的位图会直接失败（GL_INVALID_VALUE），
             // 表现是整块 UI 变成上一帧残留 —— 这条必须和位图尺寸一起改。
@@ -210,8 +221,9 @@ class VrRenderer(
             synchronized(frameLock) { frameAvailable = false }
             surfaceTexture?.updateTexImage()
             surfaceTexture?.getTransformMatrix(stMatrix)
-            // 真机排查用：ST 矩阵若不是单位矩阵，说明解码器把画面放进了更大的纹理缓冲，
-            // 那么「在哪一层切半幅」就会影响结果。只记一次。
+            // 真机排查用：ST 矩阵若不是单位矩阵，说明解码器把画面放进了更大的纹理缓冲。
+            // 2.3.0 起它只在 [VideoFrame.blit] 里用一次，记下来仍然有用：换片源时对方向不上，
+            // 这一行能直接看出是「缓冲带裁剪」还是「几何建错」。
             if (!loggedStMatrix) {
                 loggedStMatrix = true
                 RunLog.append(
@@ -221,6 +233,7 @@ class VrRenderer(
                         "平移=(${fmt(stMatrix[12])},${fmt(stMatrix[13])})"
                 )
             }
+            copyFrame()
         }
 
         // 18:2x：fov 与银幕宽度也参与几何重建。少了这两条，220/270 手选后
@@ -390,15 +403,16 @@ class VrRenderer(
                 scene.draw(mvp, screenLuma, settings.current.screenWidthPercent)
             }
 
-            videoGeometry?.let { geometry ->
+            // 2.3.0：只在帧纹理就绪时画视频。纹理没分配（尺寸未到 / 分配失败）时不画 ——
+            // 画了只会拿到一张空的采样结果，屏幕上是一片纯色，看起来像「渲染坏了」。
+            if (videoFrame.textureId != 0) videoGeometry?.let { geometry ->
                 drawGeometry(
                     program = videoProgram ?: return@let,
                     geometry = geometry,
                     samplerUnit = GLES20.GL_TEXTURE0,
-                    bindTexture = { GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, videoTextureId) },
+                    bindTexture = { GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, videoFrame.textureId) },
                     samplerName = "uVideo",
                     beforeDraw = { program ->
-                        GLES20.glUniformMatrix4fv(program.uniform("uSTMatrix"), 1, false, stMatrix, 0)
                         GLES20.glUniform4fv(
                             program.uniform("uEyeRegion"), 1,
                             state.format.eyeTextureRegion(eye).toFloatArray(), 0
@@ -453,6 +467,40 @@ class VrRenderer(
         // 两眼都画完了才合成；只画一只眼就合成会在另一侧读到旧像素。
         activeComposer.endFrame()
         GlUtils.checkError("onDrawFrame")
+    }
+
+    /**
+     * 2.3.0：新帧到达后把它从外部纹理拷进普通 2D 纹理。
+     *
+     * **尺寸来源**：`PlayerController.onVideoSizeChanged` → [setVideoSize]（经 `queueEvent` 落到 GL 线程）。
+     * 若那一枪没来（个别容器/硬解路径），先按 1920×1080 分配并把这件事记进日志 ——
+     * UV 是归一化的，尺寸估错只影响清晰度，不影响几何；但**必须留下证据**，
+     * 否则「画面有点糊」会被当成渲染问题查半天。
+     */
+    private fun copyFrame() {
+        var w = videoWidth
+        var h = videoHeight
+        if (w <= 0 || h <= 0) {
+            if (!loggedMissingSize) {
+                loggedMissingSize = true
+                RunLog.append("gl", "片源尺寸未回报，帧纹理暂按 1920×1080 分配")
+            }
+            w = 1920
+            h = 1080
+        }
+        if (videoFrame.ensureSize(w, h)) videoFrame.blit(videoTextureId, stMatrix)
+    }
+
+    /**
+     * 片源像素尺寸（**必须在 GL 线程调用**，VrActivity 用 `queueEvent` 投递）。
+     * 尺寸变化会触发帧纹理重分配；同一部片子重复回报相同值是一次整数比较，不做任何事。
+     */
+    fun setVideoSize(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        if (width == videoWidth && height == videoHeight) return
+        videoWidth = width
+        videoHeight = height
+        videoFrame.ensureSize(width, height)
     }
 
     /**
@@ -597,6 +645,12 @@ class VrRenderer(
             .onFailure {
                 RunLog.append("gl", "[SDK] GL 资源释放异常：${it.message}")
             }
+        // 2.3.0：帧纹理与 FBO 是自建 GL 资源，必须在这里显式删；忘掉尺寸，
+        // 让下一次上下文重建按片源重新分配。
+        runCatching { videoFrame.release() }
+        videoWidth = 0
+        videoHeight = 0
+        loggedMissingSize = false
         // 场景层的程序与顶点缓冲随 GL 上下文一起丢弃，重建时 ensureXxx 会重新生成。
         scene.release()
         composer = null

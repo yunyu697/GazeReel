@@ -47,6 +47,23 @@ class PlayerController(
     private val appContext = context.applicationContext
 
     /**
+     * 2.3.0：片源像素尺寸。渲染端要按它分配帧纹理（外部纹理 → 普通 2D 的那一次拷贝）。
+     *
+     * 尺寸回调发生在主线程，实现方必须自己投递到 GL 线程（VrActivity 用 `queueEvent`）。
+     * 只报一次就够：同一部片子换了分辨率很高的轨道才会再回调。
+     */
+    var onVideoSize: ((Int, Int) -> Unit)? = null
+
+    /**
+     * 最近一次回报的片源尺寸。**必须留着**：`onVideoSizeChanged` 一次播放只来一枪，
+     * 而渲染端可能在它之后才接上回调（GL 线程刚起来、Activity 才装配完），
+     * 丢掉这一枪就等于整部片子用 1080p 纹理放到底。
+     */
+    @Volatile
+    var lastVideoSize: Pair<Int, Int>? = null
+        private set
+
+    /**
      * 2.1.0：**记录设备最终挑了哪个解码器**。
      *
      * 4001 只说「解码器初始化失败」，但一台机器上同一个编码往往有好几个解码器
@@ -255,6 +272,12 @@ class PlayerController(
                     "尺寸 ${videoSize.width}x${videoSize.height} " +
                         "DAR ${videoSize.pixelWidthHeightRatio}"
                 )
+                // 2.3.0：帧纹理按真实尺寸分配。宽高任一为 0 时不要往下传 ——
+                // 那会让渲染端按 0 建纹理失败，比不报还糟。
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    lastVideoSize = videoSize.width to videoSize.height
+                    onVideoSize?.invoke(videoSize.width, videoSize.height)
+                }
             }
         })
         handler.post(ticker)

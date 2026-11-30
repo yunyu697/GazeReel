@@ -28,3 +28,7 @@ DcerpcHandle
 # 少一个，验收脚本就会「装得上、点不播」—— 而那时设备已经在纸盒里了。
 ClipRequest
 VerifyLaunchActivity
+
+# 视频链路换普通纹理（2.3.0-alpha1）：帧纹理类必须真的进包。
+# 少了它，视频着色器仍然能跑，只是拿不到 2D 纹理 —— 屏幕上是一片纯色，不会崩。
+VideoFrame

@@ -321,6 +321,15 @@ class VrActivity : AppCompatActivity() {
         glView = VrSurfaceView(this)
         // 必须 setRenderer 之后才能设 renderMode（GLSurfaceView 的 GLThread 此时才存在）。
         glView.bind(renderer)
+        // 2.3.0：帧纹理按片源像素尺寸分配，尺寸回调必须落到 GL 线程。
+        // 先补一次「已经报过的那一枪」—— onVideoSizeChanged 一次播放只来一次，
+        // 而它很可能发生在 bind 之前（setSurface 在 onGlReady 里，往往更晚，但不保证）。
+        player.onVideoSize = { w, h ->
+            runCatching { glView.queueEvent { renderer.setVideoSize(w, h) } }
+        }
+        player.lastVideoSize?.let { (w, h) ->
+            runCatching { glView.queueEvent { renderer.setVideoSize(w, h) } }
+        }
         // alpha35：屏幕空间中心线叠在 GL 之上。GL 画面先加、中心线后加，
         // 后者透明，两眼各画各的，中间这条竖线始终落在**物理屏幕**中线上。
         val root = FrameLayout(this)

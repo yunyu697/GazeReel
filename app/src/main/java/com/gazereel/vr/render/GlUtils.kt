@@ -6,7 +6,7 @@ import android.opengl.GLES20
 import android.opengl.GLUtils
 import android.util.Log
 
-/** GLSL ES 3.0 着色器。视频帧通过 samplerExternalOES 直接采样，无 CPU 拷贝。 */
+/** GLSL ES 3.0 着色器。视频帧经 [VideoFrame] 拷成普通 2D 纹理后采样，采样器一律 `sampler2D`。 */
 object Shaders {
     // `#version 300 es` 必须是着色器源码的**第一行**：Kotlin 三引号会在开头留下一个
     // 换行和缩进，严格一点的 GLES 驱动（模拟器 ANGLE/SwiftShader、部分 Adreno）
@@ -17,16 +17,14 @@ object Shaders {
         in vec4 aPosition;
         in vec2 aTexCoord;
         uniform mat4 uMvp;
-        uniform mat4 uSTMatrix;
         uniform vec4 uEyeRegion;
         uniform float uContentZoom;
         out vec2 vUv;
         void main() {
             gl_Position = uMvp * aPosition;
-            // V2.7.9：每眼半幅必须在「视频画面坐标系」里切，再交给 ST 矩阵映射到纹理缓冲。
-            // 旧实现是先过 uSTMatrix 再切半幅——uSTMatrix 一旦不是单位矩阵
-            //（解码器把画面放进更大的纹理缓冲、或做了缩放），切出来的就不是半幅，
-            // 整幅画面会被铺满视野，正中看到的正好是左右两幅的接缝。
+            // 2.3.0：这里**不再有 uSTMatrix**。视频帧已经在上游被 [VideoFrame] 拷成普通纹理，
+            // 且写进去的朝向就是画面坐标（v=0 底边）。几何 UV 因此可以逐位直接用：
+            // 少一次矩阵就少一处「方向到底谁说了算」，真机上「上下反」正是这样来的。
             // 18:2x：内容远近感。围绕每半幅中心缩放采样范围（数字变焦）：
             // >1 拉近（少看一点、变大），<1 推远（多看一点、变小）。
             // 必须在 uEyeRegion 之前做，否则 SBS 会按整幅中心缩放、左右眼串幅。
@@ -36,19 +34,16 @@ object Shaders {
                 (aTexCoord - vec2(0.5)) / uContentZoom + vec2(0.5),
                 vec2(0.0), vec2(1.0)
             );
-            vec2 uv = vec2(zoomed.x * uEyeRegion.x + uEyeRegion.z,
-                           zoomed.y * uEyeRegion.y + uEyeRegion.w);
-            vUv = (uSTMatrix * vec4(uv, 0.0, 1.0)).xy;
+            vUv = vec2(zoomed.x * uEyeRegion.x + uEyeRegion.z,
+                       zoomed.y * uEyeRegion.y + uEyeRegion.w);
         }
     """.trimIndent()
 
     val VIDEO_FRAGMENT = """
         #version 300 es
-        #extension GL_OES_EGL_image_external : require
         precision mediump float;
         in vec2 vUv;
-        uniform samplerExternalOES uVideo;
-        uniform vec4 uEyeRegion;
+        uniform sampler2D uVideo;
         // PRD FR-12：戴镜状态下调节画面亮度，只作用于视频层，UI 文字保持原对比度。
         uniform float uBrightness;
         out vec4 fragColor;
@@ -61,18 +56,51 @@ object Shaders {
     """.trimIndent()
 
     /**
-     * 同一个视频片元着色器，只换 external 扩展的声明写法。
+     * 2.3.0：外部纹理 → 普通 2D 纹理的拷贝通道（[VideoFrame] 用）。
+     *
+     * 全工程只剩这一处出现 `uSTMatrix` 与 `samplerExternalOES`。作用是把解码器缓冲的
+     * 「裁剪 + 行序」一次性折进画面坐标，之后谁都不再关心 ST 矩阵。
+     * 顶点就是裁剪空间的整屏四边形，`aTexCoord` 的 v=0 落在画面底边。
+     */
+    val BLIT_VERTEX = """
+        #version 300 es
+        in vec4 aPosition;
+        in vec2 aTexCoord;
+        out vec2 vUv;
+        void main() {
+            gl_Position = aPosition;
+            vUv = aTexCoord;
+        }
+    """.trimIndent()
+
+    val BLIT_FRAGMENT = """
+        #version 300 es
+        #extension GL_OES_EGL_image_external : require
+        precision mediump float;
+        in vec2 vUv;
+        uniform samplerExternalOES uExternal;
+        uniform mat4 uSTMatrix;
+        out vec4 fragColor;
+        void main() {
+            // 唯一一次 ST 变换：把画面坐标映射到解码器缓冲坐标。
+            vec2 st = (uSTMatrix * vec4(vUv, 0.0, 1.0)).xy;
+            fragColor = texture(uExternal, st);
+        }
+    """.trimIndent()
+
+    /**
+     * 同一个拷贝片元着色器，只换 external 扩展的声明写法。
      *
      * GLSL ES 3.00 规范要求 `GL_OES_EGL_image_external_essl3`，但不少驱动也接受
      * 2.0 时代的 `GL_OES_EGL_image_external`；反过来也有只认前者的机型。
      * 两种都准备着，编译失败就换下一种——比让用户看到一页错误好。
      */
-    val VIDEO_FRAGMENT_VARIANTS: List<String> = listOf(
-        VIDEO_FRAGMENT.replace(
+    val BLIT_FRAGMENT_VARIANTS: List<String> = listOf(
+        BLIT_FRAGMENT.replace(
             "#extension GL_OES_EGL_image_external : require",
             "#extension GL_OES_EGL_image_external_essl3 : require"
         ),
-        VIDEO_FRAGMENT
+        BLIT_FRAGMENT
     )
 
     val UI_VERTEX = """
@@ -276,17 +304,20 @@ class GlProgram(vertexSource: String, fragmentSource: String) {
     fun uniform(name: String): Int = GLES20.glGetUniformLocation(id, name)
 
     companion object {
-        /** 视频程序：片元着色器按扩展名写法逐个试，第一个能编译链接的就用它。 */
-        fun video(): GlProgram {
+        /** 视频程序：2.3.0 起是纯 `sampler2D`，没有扩展变体，编译不过就是真错。 */
+        fun video(): GlProgram = GlProgram(Shaders.VIDEO_VERTEX, Shaders.VIDEO_FRAGMENT)
+
+        /** 拷贝程序：片元着色器按扩展名写法逐个试，第一个能编译链接的就用它。 */
+        fun blit(): GlProgram {
             var last: Throwable? = null
-            for (fragment in Shaders.VIDEO_FRAGMENT_VARIANTS) {
+            for (fragment in Shaders.BLIT_FRAGMENT_VARIANTS) {
                 try {
-                    return GlProgram(Shaders.VIDEO_VERTEX, fragment)
+                    return GlProgram(Shaders.BLIT_VERTEX, fragment)
                 } catch (t: Throwable) {
                     last = t
                 }
             }
-            throw last ?: IllegalStateException("视频着色器编译失败")
+            throw last ?: IllegalStateException("拷贝着色器编译失败")
         }
     }
 }
