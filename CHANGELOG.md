@@ -49,6 +49,26 @@ device owner，Android 必定弹一次确认框，还要先给「安装未知应
 另外 `release` 变体还没配 `signingConfig`，现在发的都是 debug 包：**换签名那天老用户只能
 卸载重装**（片源配置、观看断点全丢），正式发版前要先把 alpha keystore 升格为 release key。
 
+### alpha2 — 2026-12-01
+
+**安装包改放公共「下载」目录：装上之后还能自己再装一次**
+
+alpha1 把包下到 `cacheDir/update`，逻辑对，但**人找不到它**——Android 11 起连
+`Android/data` 都进不去。系统既然不许静默安装，那「自己去下载里点一下」就必须真的能点。
+
+- `update/UpdateStore.kt`：校验通过后再往公共 `Download/GazeReel/` 放一份。
+  29+ 走 `MediaStore.Downloads` + `IS_PENDING` 占位（写到一半被杀不会留半个包）；
+  26–28 走老 File API，配 `WRITE_EXTERNAL_STORAGE`（`maxSdkVersion=28`，只问一次，
+  拒了也不挡安装）。
+- 装的时候仍用 cache 那份：`getPackageArchiveInfo` 只吃真实路径，`content://` 打不开，
+  三核校验绕不过去。公共那份是给人的副本，不是给系统的输入。
+- 清旧包只删本目录里 `gazereel-` 前缀的文件；用户在别处放的同名文件一概不碰。
+- 同一版本已经下好，再点这一行不再重下一次 16 MB——用户最常按的其实是系统确认框上的
+  「取消」。
+- 公共目录写不进去不是错误：包仍在 cache，安装照走，细节行照实说存到了哪里。
+- 断言 102 → **117**（新增 15 条钉住上面这些：MediaStore 分支、`IS_PENDING`、
+  子目录、MIME、权限只到 28、失败不抛、只清自己的包、复用已下载）。
+
 ---
 
 ## 2.3.0 · 视频链路只剩普通纹理（进行中）

@@ -56,6 +56,8 @@ import com.gazereel.vr.update.UpdateClient
 import com.gazereel.vr.update.UpdateInstaller
 import com.gazereel.vr.update.UpdateManifest
 import com.gazereel.vr.update.UpdateSource
+import com.gazereel.vr.update.UpdateStore
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -84,6 +86,9 @@ class SetupActivity : AppCompatActivity() {
 
         /** 2.4.0：从「已更新」通知进来时带这个标记，只用来在日志里对一次账。 */
         const val EXTRA_UPDATED = "just_updated"
+
+        /** 2.4.0-alpha2：26–28 上把安装包放进公共「下载」目录用的存储权限。 */
+        private const val REQUEST_LEGACY_STORAGE = 61
     }
 
     private enum class Status { IDLE, BUSY, OK, ERR }
@@ -109,6 +114,15 @@ class SetupActivity : AppCompatActivity() {
     private var updateChipText = ""
     private var updatePercent = -1
     private var updateJob: Job? = null
+
+    /**
+     * 2.4.0-alpha2：已经下好、还没装成的那个包。
+     *
+     * 用户在系统确认框上点了取消之后，再点这一行不该从零再下 16 MB。
+     * 只认版本名对得上的那份；换版本自然会被新下载覆盖。
+     */
+    private var pendingApk: File? = null
+    private var pendingPlaced: UpdateStore.Placed? = null
 
     /** 当前片库列表的镜像，用来判断「手机里的视频」是不是已经加过。 */
     private var currentSources: List<SourceEntity> = emptyList()
@@ -402,6 +416,10 @@ class SetupActivity : AppCompatActivity() {
      *
      * 顺序不能反：先要「安装未知应用」的授权，没有它后面的每一步都是白做——
      * 系统会在 commit 那一步静默拒绝，用户只看到「点了没反应」。
+     *
+     * 26–28 上还要一次存储权限，否则包只能落在 cache 里，公共「下载」目录看不见。
+     * 这一步是**非阻断**的：不给也能装（只是没有手动安装的副本），所以先要一次，
+     * 用户拒了就直接往下走，不拿它卡流程。
      */
     private fun beginUpdate(manifest: UpdateManifest) {
         if (!canRequestPackageInstalls()) {
@@ -415,6 +433,16 @@ class SetupActivity : AppCompatActivity() {
             return
         }
 
+        // 已经下过同一个版本：直接进安装，不再重下一次 16 MB（用户常在确认框上点取消）。
+        val cached = pendingApk?.takeIf { it.isFile && it.name.contains(manifest.versionName) }
+        if (cached != null) {
+            RunLog.append("update", "复用已下载的 ${cached.name}")
+            lifecycleScope.launch { installApk(manifest, cached) }
+            return
+        }
+
+        askLegacyStorage()
+
         val client = UpdateClient(this)
         updatePercent = -1
         setUpdate(
@@ -422,7 +450,7 @@ class SetupActivity : AppCompatActivity() {
             getString(R.string.setup_update_detail_downloading, "0%", megabytes(manifest.sizeBytes))
         )
         updateJob = lifecycleScope.launch {
-            val apk = try {
+            val downloaded = try {
                 withContext(Dispatchers.IO) {
                     client.download(manifest) { done, total -> publishProgress(manifest, done, total) }
                 }
@@ -434,19 +462,58 @@ class SetupActivity : AppCompatActivity() {
                 return@launch
             }
 
-            setUpdate(UpdateState.INSTALLING, getString(R.string.setup_update_detail_installing))
-            val rejected = withContext(Dispatchers.IO) { UpdateInstaller.verify(this@SetupActivity, apk, manifest) }
-            if (rejected != null) {
-                refuse(manifest, rejected)
-                return@launch
+            pendingApk = downloaded.apk
+            pendingPlaced = downloaded.placed
+            if (!downloaded.placed.ok) {
+                RunLog.append("update", "公共目录未写入 · ${downloaded.placed.note.orEmpty()}")
             }
-            val session = try {
-                withContext(Dispatchers.IO) { UpdateInstaller.install(this@SetupActivity, apk) }
-            } catch (refusal: Refusal) {
-                refuse(manifest, refusal.reason)
-                return@launch
+            installApk(manifest, downloaded.apk, downloaded.placed)
+        }
+    }
+
+    /** 对包（三核）→ 建会话 → 提交。缓存副本负责「验」，公共副本只是给人的。 */
+    private suspend fun installApk(
+        manifest: UpdateManifest,
+        apk: File,
+        placed: UpdateStore.Placed? = pendingPlaced
+    ) {
+        val saved = placed?.path
+        setUpdate(
+            UpdateState.INSTALLING,
+            if (saved != null) {
+                getString(R.string.setup_update_detail_installing_saved, saved)
+            } else {
+                getString(R.string.setup_update_detail_installing)
             }
-            RunLog.append("update", "已提交安装 ${manifest.versionName} · session=$session")
+        )
+        val rejected = withContext(Dispatchers.IO) { UpdateInstaller.verify(this@SetupActivity, apk, manifest) }
+        if (rejected != null) {
+            refuse(manifest, rejected)
+            return
+        }
+        val session = try {
+            withContext(Dispatchers.IO) { UpdateInstaller.install(this@SetupActivity, apk) }
+        } catch (refusal: Refusal) {
+            refuse(manifest, refusal.reason)
+            return
+        }
+        RunLog.append("update", "已提交安装 ${manifest.versionName} · session=$session")
+    }
+
+    /**
+     * 26–28 的公共目录写入要 `WRITE_EXTERNAL_STORAGE`。29+ 不需要，直接放过。
+     * 只问一次、拒了就不再纠缠：这条权限只影响「下载」里那份副本，不影响安装。
+     */
+    private fun askLegacyStorage() {
+        if (!UpdateStore.needsLegacyPermission()) return
+        val granted = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.WRITE_EXTERNAL_STORAGE
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) return
+        runCatching {
+            ActivityCompat.requestPermissions(
+                this, arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), REQUEST_LEGACY_STORAGE
+            )
         }
     }
 

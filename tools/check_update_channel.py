@@ -27,6 +27,7 @@ FILES = {
     "gate": SRC / "update/UpdateGate.kt",
     "manifest": SRC / "update/UpdateManifest.kt",
     "client": SRC / "update/UpdateClient.kt",
+    "store": SRC / "update/UpdateStore.kt",
     "source": SRC / "update/UpdateSource.kt",
     "installer": SRC / "update/UpdateInstaller.kt",
     "status": SRC / "update/UpdateStatusReceiver.kt",
@@ -128,8 +129,44 @@ ck("改名失败时回退到复制（Windows 上 rename 会因占用失败）",
    "part.copyTo(target, overwrite = true)" in client)
 ck("下载完调用同一张规则表复核", "UpdateGate.keepDownloaded(" in client)
 ck("校验不过删掉 .part", "part.delete()" in client)
-ck("只保留一份包（换版本先清目录）",
+ck("cache 只保留一份包（换版本先清目录）",
    "dir.listFiles()?.forEach" in client and "stale.delete()" in client)
+
+# ── 三·补：公共「下载」目录（2.4.0-alpha2）──────────────────────────────
+# 这一段的理由是「能手动装」：包躺在 /sdcard/Download 看不见，等于没给。
+# 但同时它必须**不是**安装的前提——公共目录写不进去，安装仍要能走完。
+store = live(txt["store"])
+setup_src = live(txt["setup"])
+ck("公共目录写放 29+ 走 MediaStore.Downloads（分区存储不许直接写 /sdcard）",
+   "MediaStore.Downloads.EXTERNAL_CONTENT_URI" in store and
+   "Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q" in store)
+ck("29+ 先 IS_PENDING=1 占位，写完置 0（中途被杀不留半个包）",
+   "MediaStore.MediaColumns.IS_PENDING, 1" in store and
+   "MediaStore.MediaColumns.IS_PENDING, 0" in store)
+ck("落在「下载/GazeReel」子目录，不散在下载根上",
+   'Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER' in store and 'FOLDER = "GazeReel"' in store)
+ck("APK 的 MIME 写对（文件管理器才当成可安装包）",
+   '"application/vnd.android.package-archive"' in store)
+ck("26–28 保留老 File API 分支（那时没有 MediaStore.Downloads 集合）",
+   "placeLegacy(" in store and "getExternalStoragePublicDirectory" in store)
+ck("26–28 也走 .part 再改名", 'target.name + ".part"' in store)
+ck("公共目录写失败只留原因码，不抛异常（安装不能被它挡）",
+   "NOTE_PUBLIC_STORE" in store and "throw Refusal" not in store)
+ck("清旧包只删 gazereel- 前缀（不碰用户自己的文件）",
+   'startsWith(PREFIX)' in store and 'name != target.name' in store and
+   "$PREFIX%" in store)
+ck("29+ 清旧包限定在本子目录", "MediaStore.MediaColumns.RELATIVE_PATH}=?" in store)
+ck("Manifest 声明 WRITE_EXTERNAL_STORAGE 且只到 28",
+   re.search(r'WRITE_EXTERNAL_STORAGE"\s+android:maxSdkVersion="28"', ANDROID_MANIFEST) is not None)
+ck("29+ 不需要该权限时不申请（needsLegacyPermission）",
+   "needsLegacyPermission()" in store and "Build.VERSION.SDK_INT < Build.VERSION_CODES.Q" in store)
+ck("下载后把公共副本交给界面（Downloaded.placed）",
+   "UpdateStore.place(app, target, manifest.versionName)" in client and "data class Downloaded" in client)
+ck("安装仍用 cache 那份 File（getPackageArchiveInfo 打不开 content://）",
+   "pendingApk" in setup_src and "UpdateInstaller.verify(this@SetupActivity, apk, manifest)" in setup_src)
+ck("已下好同一版本就不再重下（用户常在确认框上取消）",
+   'it.name.contains(manifest.versionName)' in setup_src)
+ck("界面照实显示公共目录路径", "setup_update_detail_installing_saved" in STRINGS)
 
 # ── 四、安装：会话、签名、系统确认 ───────────────────────────────────────
 ck("装前核对包内版本号", "facts.versionCode != manifest.versionCode" in installer)

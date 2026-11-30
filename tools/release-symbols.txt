@@ -41,3 +41,7 @@ UpdateClient
 UpdateInstaller
 UpdateRestartReceiver
 
+
+# 2.4.0-alpha2：公共「下载」目录。少了它不会崩，只是「手动安装」这条路悄悄没了，
+# 而这条路恰恰是系统拦住静默安装之后用户唯一能自己走的一条。
+UpdateStore

@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 本地 / OTG 片源 -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- 2.4.0-alpha2：26–28 把安装包放进公共「下载」目录要这条；29+ 走 MediaStore，不需要。 -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <!-- 2.4.0：应用内更新。没有这一条，PackageInstaller 会在提交那一步直接拒绝，
          而且不会有任何可见提示——用户只会看到「点了没反应」。 -->

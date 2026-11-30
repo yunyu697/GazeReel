@@ -96,13 +96,18 @@ class UpdateClient(context: Context) {
     }
 
     /**
-     * 下载到 cache，边下边算摘要，下完立刻用同一张规则表核一遍。
+     * 下载到 cache，边下边算摘要，下完立刻用同一张规则表核一遍；
+     * 核过之后再往公共「下载」目录放一份（`UpdateStore`），失败不影响安装。
      *
-     * 只保留一份：换版本时先删旧的。cache 不是归档处，留一堆历史包只会让
-     * “这次下的到底是哪个”变难查。先写 `.part` 再改名，中途断网不会留下
-     * 一个名字看着像成品、其实是半个文件的包。
+     * 为什么 cache 这份还要留：装之前要三核（包内版本号 / 版本名 / 签名），
+     * 而这三核都要一个**能按路径打开的 File**，`content://` 交给
+     * `getPackageArchiveInfo` 打不开（API 35 也没这条重载）。
+     * 公共目录那份是给人手动装的副本，cache 这份是给系统验的底稿。
+     *
+     * 先写 `.part` 再改名，中途断网不会留下一个名字看着像成品、其实是半个文件的包。
+     * 换版本时先删旧包：cache 不是归档处，留一堆历史包只会让「这次下的到底是哪个」变难查。
      */
-    fun download(manifest: UpdateManifest, onProgress: (done: Long, total: Long) -> Unit): File {
+    fun download(manifest: UpdateManifest, onProgress: (done: Long, total: Long) -> Unit): Downloaded {
         val dir = File(app.cacheDir, "update").apply { mkdirs() }
         val target = File(dir, "gazereel-${manifest.versionName}.apk")
         dir.listFiles()?.forEach { stale -> if (stale.name != target.name) stale.delete() }
@@ -148,6 +153,17 @@ class UpdateClient(context: Context) {
             part.delete()
         }
         RunLog.append(app, "update", "下载完成 ${manifest.versionName} · ${written}B · sha=${sha256.take(12)}…")
-        return target
+        // 公共目录这一份是给人手动安装/拷走用的，写不进去只记一笔，不挡安装。
+        val placed = UpdateStore.place(app, target, manifest.versionName)
+        if (!placed.ok) {
+            RunLog.append(app, "update", "公共目录未写入 · ${placed.note.orEmpty()}（cache 副本仍在）")
+        }
+        return Downloaded(target, placed)
     }
 }
+
+/**
+ * 一次下载的两个落点：`apk` 给系统验（三核 + 安装会话），
+ * `placed` 是公共「下载」目录里那份给人手动安装的副本。
+ */
+data class Downloaded(val apk: File, val placed: UpdateStore.Placed)
