@@ -15,6 +15,9 @@
     <!-- 本地 / OTG 片源 -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <!-- 2.4.0：应用内更新。没有这一条，PackageInstaller 会在提交那一步直接拒绝，
+         而且不会有任何可见提示——用户只会看到「点了没反应」。 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- 头追与手势依赖陀螺仪；没有陀螺仪的设备无法保证凝视通道精度 -->
     <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="true" />
@@ -78,6 +81,22 @@
             android:name=".player.PlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <!-- 2.4.0：安装结果回调。必须在 Manifest 里声明：
+             提交安装后本进程随时被杀，动态注册的接收器会跟着没，回调就永远收不到。 -->
+        <receiver
+            android:name=".update.UpdateStatusReceiver"
+            android:exported="false" />
+
+        <!-- 2.4.0：升级完成信号。MY_PACKAGE_REPLACED 只发到新装上的那个包，
+             拿它当「已经换成新版」的锚点，比猜进程有没有被重启可靠。 -->
+        <receiver
+            android:name=".update.UpdateRestartReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

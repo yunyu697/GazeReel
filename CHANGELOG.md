@@ -9,6 +9,48 @@
 
 ---
 
+## 2.4.0 · 应用内更新通道（进行中）
+
+> 主题：让 GazeReel 自己把新版本装到自己身上——**检查 / 下载 / 安装 / 重启**，四段与 Portio 同一套口令。
+> 不引第三方更新库、不引 `DownloadManager`：OkHttp + `PackageInstaller` + 两个 Manifest 接收器，
+> 每一步都能说清楚失败在哪一段。
+
+### alpha1 — 2026-12-01
+
+**补上一整段不存在的东西：此前只有「手动传包 + 覆盖安装」**
+
+- `update/UpdateGate.kt`：纯规则表（不碰网络、不碰 Android）。**通道 → 最低系统 → 降级 → 同版 → 放行**，顺序固定；
+  只比 `versionCode` 不比 `versionName`（字符串比较会把 `2.10.0` 判成小于 `2.9.0`）。
+  下载后再核 `sizeBytes` 与 `sha256`——只核版本号挡不住截断包。
+- `update/UpdateManifest.kt`：清单严格解析。七个字段全必填，缺一个整份作废
+  （`sizeBytes` 给个默认 0，后面每步"校验"都拿 0 去比，看起来全绿）。
+  包地址必须与清单**同源**；允许 http（局域网 NAS 场景），不允许跨 host。
+- `update/UpdateClient.kt`：带 `If-None-Match` 的检查（304 即最新，不传正文）；
+  下载写 `.part`、边下边算摘要、声明长度不符提前拒（网盘的登录页是 200 的 HTML）、
+  校验不过删文件、cache 里只留一份。
+- `update/UpdateInstaller.kt`：装前三核 —— 包内 `versionCode`、`versionName`、
+  **签名集合与已安装包一致**；再走 `PackageInstaller` 全量会话。
+  签名不对时系统只会回一句「应用未安装」，在这里先拦，日志能看出是哪一条。
+- `update/UpdateStatusReceiver.kt` / `update/UpdateRestartReceiver.kt`：
+  都声明在 Manifest 里（提交安装后进程随时被杀，动态注册收不到回调）；
+  `STATUS_PENDING_USER_ACTION` 原样拉起系统确认页，用户取消不报成故障；
+  升级完成以 `MY_PACKAGE_REPLACED` 为锚点，发一张点开就回来的通知。
+- 设置页底部一行「更新」：点一下走完检查 → 下载（5% 一档刷新）→ 交给系统安装，长按改更新源。
+  **VR 里不放入口**——戴着头显点不了系统授权弹窗。
+- `tools/make_update_manifest.py`：从 APK 现场算 `sha256` / `sizeBytes` / 版本号生成清单；
+  `release.sh` 新增第 6 步，自动产出 `output/manifest.json`。
+- `tools/check_update_channel.py` **102 条**：规则表顺序、同源解析、`.part` 落盘、签名核对、
+  系统回调分支、两套布局、无旁路开关，另加 13 条夹具跑同一张表
+  （含「版本名更大但 versionCode 更低仍算降级」）与真实包回环。
+
+**做不到的部分，说清楚**（是系统边界，不是实现缺失）：不能静默安装——没有系统签名或
+device owner，Android 必定弹一次确认框，还要先给「安装未知应用」授权；不能保证装完自动
+回到应用——后台启动界面受限，所以「重启」落地成 `MY_PACKAGE_REPLACED` + 通知。
+另外 `release` 变体还没配 `signingConfig`，现在发的都是 debug 包：**换签名那天老用户只能
+卸载重装**（片源配置、观看断点全丢），正式发版前要先把 alpha keystore 升格为 release key。
+
+---
+
 ## 2.3.0 · 视频链路只剩普通纹理（进行中）
 
 > 主题：把「解码器缓冲 → 画面」的方向约定收成**一处**。外部纹理与 `uSTMatrix` 退出视频着色器，

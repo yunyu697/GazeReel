@@ -32,3 +32,12 @@ VerifyLaunchActivity
 # 视频链路换普通纹理（2.3.0-alpha1）：帧纹理类必须真的进包。
 # 少了它，视频着色器仍然能跑，只是拿不到 2D 纹理 —— 屏幕上是一片纯色，不会崩。
 VideoFrame
+
+# 更新通道（2.4.0-alpha1）：四个类分别对应检查 / 下载 / 安装 / 重启。
+# 这一组比别处更要命：漏掉任何一个，编译和断言全绿，
+# 但用户点「检查更新」时要么没反应、要么装完再也不回来 —— 那已经是别人的手机上了。
+UpdateGate
+UpdateClient
+UpdateInstaller
+UpdateRestartReceiver
+

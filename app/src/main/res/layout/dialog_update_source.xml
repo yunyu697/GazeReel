@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  2.4.0：更新源地址。和「添加片库」同一个模式：一层对话框、一个输入、两个动作。
+  不做自动探测——更新源是用户自己放在 NAS 上的一个静态文件，
+  猜它的地址比让用户贴一次 URL 更容易出错。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp"
+    android:background="@color/setup_card">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/setup_update_source_title"
+        android:textSize="18sp"
+        android:textStyle="bold"
+        android:textColor="@color/setup_text" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/setup_update_source_lead"
+        android:textSize="12sp"
+        android:lineSpacingExtra="2dp"
+        android:textColor="@color/setup_muted" />
+
+    <EditText
+        android:id="@+id/updateSourceInput"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="14dp"
+        android:background="@drawable/bg_setup_box"
+        android:hint="@string/setup_update_source_hint"
+        android:inputType="textUri"
+        android:maxLines="1"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:singleLine="true"
+        android:textColor="@color/setup_text"
+        android:textColorHint="@color/setup_muted"
+        android:textSize="13sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/updateSourceClear"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:minWidth="72dp"
+            android:gravity="center"
+            android:text="@string/setup_update_source_clear"
+            android:textSize="13sp"
+            android:textColor="@color/setup_muted"
+            android:clickable="true"
+            android:focusable="true" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/updateSourceSave"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:minWidth="112dp"
+            android:text="@string/setup_update_source_save"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:textColor="@color/setup_deep"
+            app:cornerRadius="12dp"
+            app:backgroundTint="@color/setup_cyan" />
+    </LinearLayout>
+</LinearLayout>

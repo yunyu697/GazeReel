@@ -160,4 +160,41 @@
     <string name="edit_source_local_note">本机视频来自系统媒体库，没有目录和账号要改。</string>
     <string name="edit_source_browse_note">换文件夹不用重新添加；账号密码留空表示保持原样。</string>
     <string name="edit_source_ready">已选「%1$s」· 点保存生效</string>
+
+    <!--
+      2.4.0：应用内更新通道。四段与 Portio 一致：检查 / 下载 / 安装 / 重启。
+      文案只说「现在能做什么」，不解释机制——机制在 update/ 包里，
+      用户不需要知道 PackageInstaller 是什么，只需要知道现在该点哪。
+    -->
+    <string name="setup_update_title">更新</string>
+    <string name="setup_update_chip_idle">检查</string>
+    <string name="setup_update_chip_checking">检查中</string>
+    <string name="setup_update_chip_available">下载</string>
+    <string name="setup_update_chip_downloading">下载中</string>
+    <string name="setup_update_chip_installing">安装</string>
+    <string name="setup_update_chip_latest">最新</string>
+    <string name="setup_update_chip_error">失败</string>
+    <string name="setup_update_detail_idle">当前 %1$s · 点这里检查，长按改更新源</string>
+    <string name="setup_update_detail_no_source">还没设置更新源 · 点这里填地址</string>
+    <string name="setup_update_detail_checking">正在读更新源…</string>
+    <string name="setup_update_detail_available">可更新到 %1$s（%2$s）· 点这里下载</string>
+    <string name="setup_update_detail_downloading">下载中 %1$s / %2$s</string>
+    <string name="setup_update_detail_installing">校验通过，正在交给系统安装</string>
+    <string name="setup_update_detail_latest">已是最新 · 上次检查 %1$s</string>
+    <string name="setup_update_detail_error">%1$s · 点这里重试</string>
+    <string name="setup_update_detail_updated">已更新到 %1$s · 点这里再查一次</string>
+    <string name="setup_update_source_title">更新源</string>
+    <string name="setup_update_source_lead">填 manifest.json 的地址。放在 NAS 上就行，不用公网；清单里的包必须与它同一个地址。</string>
+    <string name="setup_update_source_hint">http://192.168.1.2:8080/GazeReel/manifest.json</string>
+    <string name="setup_update_source_save">保存</string>
+    <string name="setup_update_source_clear">清空</string>
+    <string name="setup_update_bad_source">地址要以 http:// 或 https:// 开头</string>
+    <string name="setup_update_need_permission">系统还没允许 GazeReel 安装应用，请在「安装未知应用」里打开</string>
+    <string name="update_channel_name">应用更新</string>
+    <string name="update_done_title">GazeReel 已更新</string>
+    <string name="update_done_text">点这里重新打开</string>
+    <string name="update_done_text_version">已换成 %1$s · 点这里重新打开</string>
+    <string name="update_abort_title">没有安装</string>
+    <string name="update_abort_text">你在系统弹窗里取消了安装，版本没变。</string>
+    <string name="update_fail_title">安装失败</string>
 </resources>

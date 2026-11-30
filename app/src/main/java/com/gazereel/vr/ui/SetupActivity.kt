@@ -45,12 +45,24 @@ import com.gazereel.vr.databinding.DialogAddSourceBinding
 import com.gazereel.vr.databinding.DialogEditSourceBinding
 import com.gazereel.vr.databinding.DialogFolderBinding
 import com.gazereel.vr.databinding.DialogSettingsBinding
+import com.gazereel.vr.databinding.DialogUpdateSourceBinding
 import com.gazereel.vr.databinding.ItemFolderBinding
 import com.gazereel.vr.databinding.ItemSourceBinding
 import com.gazereel.vr.input.SettingsRepository
+import com.gazereel.vr.update.CheckOutcome
+import com.gazereel.vr.update.Refusal
+import com.gazereel.vr.update.Reasons
+import com.gazereel.vr.update.UpdateClient
+import com.gazereel.vr.update.UpdateInstaller
+import com.gazereel.vr.update.UpdateManifest
+import com.gazereel.vr.update.UpdateSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -69,9 +81,18 @@ class SetupActivity : AppCompatActivity() {
     companion object {
         /** 通知权限只主动问一次，拒绝后不再每次冷启动都弹。 */
         private const val KEY_NOTIF_ASKED = "notif_permission_asked"
+
+        /** 2.4.0：从「已更新」通知进来时带这个标记，只用来在日志里对一次账。 */
+        const val EXTRA_UPDATED = "just_updated"
     }
 
     private enum class Status { IDLE, BUSY, OK, ERR }
+
+    /**
+     * 2.4.0：更新条的状态机。一行控件走完四段，不在中途换按钮——
+     * 用户不需要理解「先点到检查、再点到下载、再点到安装」，只需要点同一个地方。
+     */
+    private enum class UpdateState { IDLE, CHECKING, AVAILABLE, DOWNLOADING, INSTALLING, LATEST, ERROR }
 
     private lateinit var binding: ActivitySetupBinding
     private val pool = SmbSessionPool()
@@ -79,6 +100,15 @@ class SetupActivity : AppCompatActivity() {
     private lateinit var indexer: MediaIndexer
     private lateinit var browser: FolderBrowser
     private lateinit var database: AppDatabase
+
+    /** 2.4.0：更新通道。 */
+    private lateinit var updateSource: UpdateSource
+    private var updateState = UpdateState.IDLE
+    private var offeredUpdate: UpdateManifest? = null
+    private var updateDetailText = ""
+    private var updateChipText = ""
+    private var updatePercent = -1
+    private var updateJob: Job? = null
 
     /** 当前片库列表的镜像，用来判断「手机里的视频」是不是已经加过。 */
     private var currentSources: List<SourceEntity> = emptyList()
@@ -141,6 +171,8 @@ class SetupActivity : AppCompatActivity() {
         credentials = CredentialStore(this)
         indexer = MediaIndexer(this, database, pool, credentials)
         browser = FolderBrowser(indexer, pool)
+        // 2.4.0：必须在 bindViews 之前——那里面会按它渲染一次更新条。
+        updateSource = UpdateSource(this)
 
         bindViews()
 
@@ -166,6 +198,24 @@ class SetupActivity : AppCompatActivity() {
         // V2.46 / P0：Android 13+ 的通知权限必须在戴镜前问完。
         // 原来放在 VrActivity.boot()，那时手机已在纸盒里、屏幕是沉浸全屏。
         requestNotificationPermissionIfNeeded()
+        // 2.4.0：更新条默认只报当前版本，不主动联网。
+        // 配置页每打开一次就发一个请求，既费电，也让「点一下才检查」这个承诺不成立。
+        if (intent?.getBooleanExtra(EXTRA_UPDATED, false) == true) {
+            RunLog.append("update", "从「已更新」通知进入 v${currentVersion()}")
+            setUpdate(UpdateState.IDLE, getString(R.string.setup_update_detail_updated, currentVersion()))
+        } else {
+            setUpdate(UpdateState.IDLE, idleUpdateDetail())
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // singleTop + CLEAR_TOP 时不会重建 Activity，这里补一次渲染，
+        // 否则从通知点回来看到的还是「可更新到 x」——那个 x 已经装上了。
+        if (intent.getBooleanExtra(EXTRA_UPDATED, false)) {
+            offeredUpdate = null
+            setUpdate(UpdateState.IDLE, getString(R.string.setup_update_detail_updated, currentVersion()))
+        }
     }
 
     override fun onResume() {
@@ -280,6 +330,246 @@ class SetupActivity : AppCompatActivity() {
         // V2.34 / B13 补齐：戴镜前的设置。瞳距是戴镜前就该定好的参数，
         // V2.45 起入口挪到顶栏 48dp 图标，不再藏在底部主按钮下面。
         binding.settingsEntry.setOnClickListener { showSettings() }
+        // 2.4.0：更新条。整行只做一件事：检查 → 下载 → 安装，一路点同一个地方。
+        // 长按改更新源：地址是外部事实，改它属于维护动作，不该占一个常驻按钮。
+        binding.updateRow.setOnClickListener { onUpdateTap() }
+        binding.updateRow.setOnLongClickListener {
+            promptUpdateSource()
+            true
+        }
+        // 横屏换了一整套 view，这一行也必须立刻按当前状态重画。
+        renderUpdate()
+    }
+
+    // ------------------------------------------------------------ 更新通道（2.4.0）
+
+    /**
+     * 一行走完四段。没配地址时先要地址，别让用户点了半天以为坏了。
+     */
+    private fun onUpdateTap() {
+        if (updateSource.manifestUrl.isEmpty()) {
+            promptUpdateSource()
+            return
+        }
+        when (updateState) {
+            UpdateState.CHECKING, UpdateState.DOWNLOADING, UpdateState.INSTALLING -> Unit
+            UpdateState.AVAILABLE -> offeredUpdate?.let { beginUpdate(it) } ?: checkUpdate()
+            else -> checkUpdate()
+        }
+    }
+
+    private fun checkUpdate() {
+        val client = UpdateClient(this)
+        setUpdate(UpdateState.CHECKING, getString(R.string.setup_update_detail_checking))
+        updateJob = lifecycleScope.launch {
+            val outcome = withContext(Dispatchers.IO) { client.check() }
+            when (outcome) {
+                is CheckOutcome.Available -> {
+                    offeredUpdate = outcome.manifest
+                    RunLog.append("update", "发现新版 ${outcome.manifest.versionName} · ${outcome.manifest.sizeBytes}B")
+                    setUpdate(
+                        UpdateState.AVAILABLE,
+                        getString(
+                            R.string.setup_update_detail_available,
+                            outcome.manifest.versionName,
+                            megabytes(outcome.manifest.sizeBytes)
+                        )
+                    )
+                }
+
+                is CheckOutcome.UpToDate -> {
+                    offeredUpdate = null
+                    setUpdate(
+                        UpdateState.LATEST,
+                        getString(R.string.setup_update_detail_latest, clockLabel(updateSource.lastCheckedAt))
+                    )
+                }
+
+                is CheckOutcome.Failed -> {
+                    offeredUpdate = null
+                    RunLog.append("update", "检查失败 ${outcome.reason} · ${outcome.detail}")
+                    setUpdate(
+                        UpdateState.ERROR,
+                        getString(R.string.setup_update_detail_error, reasonText(outcome.reason))
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * 下载 → 对包 → 交系统安装器。
+     *
+     * 顺序不能反：先要「安装未知应用」的授权，没有它后面的每一步都是白做——
+     * 系统会在 commit 那一步静默拒绝，用户只看到「点了没反应」。
+     */
+    private fun beginUpdate(manifest: UpdateManifest) {
+        if (!canRequestPackageInstalls()) {
+            RunLog.append("update", "缺「安装未知应用」授权，先送系统设置")
+            setUpdate(UpdateState.ERROR, getString(R.string.setup_update_need_permission))
+            runCatching {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                )
+            }
+            return
+        }
+
+        val client = UpdateClient(this)
+        updatePercent = -1
+        setUpdate(
+            UpdateState.DOWNLOADING,
+            getString(R.string.setup_update_detail_downloading, "0%", megabytes(manifest.sizeBytes))
+        )
+        updateJob = lifecycleScope.launch {
+            val apk = try {
+                withContext(Dispatchers.IO) {
+                    client.download(manifest) { done, total -> publishProgress(manifest, done, total) }
+                }
+            } catch (refusal: Refusal) {
+                refuse(manifest, refusal.reason)
+                return@launch
+            } catch (error: Exception) {
+                refuse(manifest, Reasons.NETWORK)
+                return@launch
+            }
+
+            setUpdate(UpdateState.INSTALLING, getString(R.string.setup_update_detail_installing))
+            val rejected = withContext(Dispatchers.IO) { UpdateInstaller.verify(this@SetupActivity, apk, manifest) }
+            if (rejected != null) {
+                refuse(manifest, rejected)
+                return@launch
+            }
+            val session = try {
+                withContext(Dispatchers.IO) { UpdateInstaller.install(this@SetupActivity, apk) }
+            } catch (refusal: Refusal) {
+                refuse(manifest, refusal.reason)
+                return@launch
+            }
+            RunLog.append("update", "已提交安装 ${manifest.versionName} · session=$session")
+        }
+    }
+
+    private fun publishProgress(manifest: UpdateManifest, done: Long, total: Long) {
+        val percent = if (total > 0) ((done * 100) / total).toInt().coerceIn(0, 100) else -1
+        // 5% 一档就够：每 64KB 刷一次文本，界面会被刷到发烫且看不出区别。
+        if (updatePercent >= 0 && percent >= 0 && percent / 5 == updatePercent / 5) return
+        updatePercent = percent
+        runOnUiThread {
+            if (updateState != UpdateState.DOWNLOADING) return@runOnUiThread
+            setUpdate(
+                UpdateState.DOWNLOADING,
+                getString(
+                    R.string.setup_update_detail_downloading,
+                    if (percent >= 0) "$percent%" else "…",
+                    megabytes(manifest.sizeBytes)
+                )
+            )
+        }
+    }
+
+    private fun refuse(manifest: UpdateManifest, reason: String) {
+        RunLog.append("update", "${manifest.versionName} 未安装 · $reason")
+        setUpdate(UpdateState.ERROR, getString(R.string.setup_update_detail_error, reasonText(reason)))
+    }
+
+    private fun setUpdate(state: UpdateState, detail: String, chip: String? = null) {
+        updateState = state
+        updateDetailText = detail
+        updateChipText = chip ?: when (state) {
+            UpdateState.IDLE -> getString(R.string.setup_update_chip_idle)
+            UpdateState.CHECKING -> getString(R.string.setup_update_chip_checking)
+            UpdateState.AVAILABLE -> getString(R.string.setup_update_chip_available)
+            UpdateState.DOWNLOADING -> getString(R.string.setup_update_chip_downloading)
+            UpdateState.INSTALLING -> getString(R.string.setup_update_chip_installing)
+            UpdateState.LATEST -> getString(R.string.setup_update_chip_latest)
+            UpdateState.ERROR -> getString(R.string.setup_update_chip_error)
+        }
+        renderUpdate()
+    }
+
+    private fun renderUpdate() {
+        binding.updateDetail.text = updateDetailText
+        binding.updateChip.text = updateChipText
+        // 失败用告警色，其余靠明度分层——一屏只有一处强调色，这个原则在全页面都成立。
+        val color = if (updateState == UpdateState.ERROR) statusColor(Status.ERR) else getColor(R.color.setup_muted)
+        binding.updateChip.setTextColor(color)
+        binding.updateChip.background?.mutate()?.setTint(color)
+    }
+
+    private fun idleUpdateDetail(): String =
+        if (updateSource.manifestUrl.isEmpty()) {
+            getString(R.string.setup_update_detail_no_source)
+        } else {
+            getString(R.string.setup_update_detail_idle, currentVersion())
+        }
+
+    private fun promptUpdateSource() {
+        val form = DialogUpdateSourceBinding.inflate(layoutInflater)
+        val dialog = darkDialog(form.root)
+        form.updateSourceInput.setText(updateSource.manifestUrl)
+        form.updateSourceInput.setSelection(form.updateSourceInput.text.length)
+
+        form.updateSourceClear.setOnClickListener {
+            updateSource.manifestUrl = ""
+            offeredUpdate = null
+            updatePercent = -1
+            setUpdate(UpdateState.IDLE, idleUpdateDetail())
+            dialog.dismiss()
+        }
+
+        form.updateSourceSave.setOnClickListener {
+            val text = form.updateSourceInput.text.toString().trim()
+            val schemeOk = text.isEmpty() || text.startsWith("http://") || text.startsWith("https://")
+            if (!schemeOk) {
+                form.updateSourceInput.error = getString(R.string.setup_update_bad_source)
+                return@setOnClickListener
+            }
+            updateSource.manifestUrl = text
+            offeredUpdate = null
+            updatePercent = -1
+            dialog.dismiss()
+            if (text.isEmpty()) {
+                setUpdate(UpdateState.IDLE, idleUpdateDetail())
+            } else {
+                RunLog.append("update", "更新源 → $text")
+                checkUpdate()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun currentVersion(): String = runCatching {
+        packageManager.getPackageInfo(packageName, 0).versionName
+    }.getOrNull().orEmpty().ifEmpty { "?" }
+
+    private fun canRequestPackageInstalls(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
+
+    private fun megabytes(bytes: Long): String =
+        String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+
+    private fun clockLabel(at: Long): String =
+        if (at <= 0L) "尚未检查" else SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(at))
+
+    /** 原因码翻成人话。码本身进日志，界面只说「为什么装不了」。 */
+    private fun reasonText(reason: String): String = when (reason) {
+        Reasons.NO_SOURCE -> "还没设置更新源"
+        Reasons.HTTP_STATUS -> "更新源返回了错误"
+        Reasons.NETWORK -> "连不上更新源"
+        Reasons.BAD_JSON -> "清单格式不对"
+        Reasons.BAD_URL -> "清单里的下载地址不对"
+        Reasons.BAD_SHA256 -> "清单里的摘要不合法"
+        Reasons.CHANNEL -> "这是另一个通道的版本"
+        Reasons.MIN_SDK -> "这个版本要求更高的 Android"
+        Reasons.DOWNGRADE -> "远端版本比本机旧"
+        Reasons.SIZE -> "包大小对不上"
+        Reasons.SHA256 -> "包内容校验失败"
+        Reasons.SIGNER -> "签名与当前安装不一致，覆盖不了"
+        Reasons.ARCHIVE_VERSION -> "包里的版本号与清单不一致"
+        Reasons.ARCHIVE_UNREADABLE -> "读不出这个包的版本信息"
+        Reasons.INSTALL -> "系统安装器没接住这个包"
+        else -> reason
     }
 
     /**

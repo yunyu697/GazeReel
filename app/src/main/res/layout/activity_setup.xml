@@ -379,6 +379,71 @@
                 android:clickable="true"
                 android:focusable="true" />
 
+            <!-- 2.4.0：更新通道。整行只做一件事——检查 / 下载 / 安装是一条线，
+                 不在中途换按钮；长按改更新源（地址是外部事实，改它属于维护）。
+                 放在内容末尾：它是维护动作，不该抢首屏两个大卡的位置。 -->
+            <LinearLayout
+                android:id="@+id/updateRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:minHeight="60dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:background="@drawable/bg_setup_strip"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackground">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:src="@drawable/ic_setup_update"
+                    android:contentDescription="@string/setup_update_title" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="12dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/setup_update_title"
+                        android:textSize="13sp"
+                        android:textColor="@color/setup_text" />
+
+                    <TextView
+                        android:id="@+id/updateDetail"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:maxLines="2"
+                        android:ellipsize="end"
+                        android:textSize="11sp"
+                        android:textColor="@color/setup_muted" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/updateChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/bg_setup_chip"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="2dp"
+                    android:textSize="11sp"
+                    android:textColor="@color/setup_muted" />
+            </LinearLayout>
+
         </LinearLayout>
     </ScrollView>
 

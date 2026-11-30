@@ -184,7 +184,22 @@ while IFS= read -r s; do
 done <<< "$SYMBOLS"
 [ "$missing" = "0" ] || die "包内缺少预期符号（$COUNT 项已核），产物可疑"
 
-# ── 6. 打 tag（仅 --commit）──────────────────────────────────────────────
+# ── 6. 更新清单（2.4.0）──────────────────────────────────────────────────
+say "生成更新清单"
+# 清单必须从包本身算出来：sha256 / sizeBytes 手抄一次就会错一次，
+# 而错了的后果是**所有客户端都装不上**。客户端还要求清单与包同源，
+# 所以 url 只写文件名 —— 清单和包放在同一个目录（NAS / 静态服务器）即可。
+if python tools/make_update_manifest.py "$DEST" \
+        --notes "GazeReel $VERSION" \
+        --out "../output/manifest.json" > /tmp/release-manifest.log 2>&1; then
+    printf '  %-24s OK\n' "manifest.json"
+else
+    printf '  %-24s FAIL\n' "manifest.json"
+    cat /tmp/release-manifest.log
+    die "生成更新清单失败：客户端拿不到可用的清单"
+fi
+
+# ── 7. 打 tag（仅 --commit）──────────────────────────────────────────────
 if [ "$COMMIT" = "1" ]; then
     say "打 tag"
     # 版本号在步骤 1 就已经提交了（为了中断可续）。这里的 add/commit 是兜底：
