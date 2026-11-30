@@ -14,7 +14,8 @@
 
 **alpha，功能未完工，交互随时会改。** 正式完工之前只出 alpha。
 
-进度、待裁决与已作废前提看 [`STATE.md`](STATE.md)——那是唯一的推进依据（约 60 行）。
+进度、待裁决与已作废前提看 [`.workbuddy/memory/GAZEREEL.md`](../.workbuddy/memory/GAZEREEL.md)——那是唯一的推进依据（单一真相文件）。
+管理视角的里程碑、风险与真机验收清单在 [`PROJECT_PLAN.md`](PROJECT_PLAN.md) 与 [`VERIFY-2.2.0.md`](VERIFY-2.2.0.md)。
 历史裁决与逐版变更记录在 `archive/CHECKLIST-V1-alpha34.md`，只作回溯，不要整份读。
 设计推导在 `UI_VISUAL_DESIGN.html`，实施附录在 `UI_DESIGN_SPEC.html`。
 
