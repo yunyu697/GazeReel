@@ -43,6 +43,9 @@ class UpdateStatusReceiver : BroadcastReceiver() {
 
             PackageInstaller.STATUS_SUCCESS -> {
                 RunLog.append(context, "update", "安装成功 session=$session")
+                // 装成了：待安装记录与那条常驻通知到此为止。
+                UpdateSource(context).clearPending()
+                UpdateNotify.cancelPending(context)
                 UpdateNotify.show(
                     context,
                     context.getString(R.string.update_done_title),
@@ -55,6 +58,7 @@ class UpdateStatusReceiver : BroadcastReceiver() {
                 // 用户点「取消」也走这条路径，不能报成故障。
                 val aborted = status == PackageInstaller.STATUS_FAILURE_ABORTED
                 RunLog.append(context, "update", "安装未完成 status=$status session=$session · $message")
+                val saved = UpdateSource(context).pending
                 UpdateNotify.show(
                     context,
                     context.getString(
@@ -62,6 +66,11 @@ class UpdateStatusReceiver : BroadcastReceiver() {
                     ),
                     if (aborted) context.getString(R.string.update_abort_text) else message.ifEmpty { "status=$status" }
                 )
+                // 2.4.0-alpha3：没装成不等于没事了。包还在盘上，把「待安装」那条通知重新挂出来，
+                // 否则用户手上只剩一张一闪而过的提示，包就再也找不回来了。
+                if (saved != null) {
+                    UpdateNotify.showPending(context, saved.versionName, saved.display)
+                }
             }
         }
     }

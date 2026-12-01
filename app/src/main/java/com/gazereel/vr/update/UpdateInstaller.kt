@@ -57,12 +57,21 @@ object UpdateInstaller {
      * 签名这一条最容易踩：清单指向一个用别的 key 签的包，下载、校验、点击全都顺利，
      * 最后系统冷冷回一句「应用未安装」。在这里先拦，日志里能看出是签名对不上。
      */
-    fun verify(context: Context, apk: File, manifest: UpdateManifest): String? {
+    fun verify(context: Context, apk: File, manifest: UpdateManifest): String? =
+        verify(context, apk, manifest.versionCode, manifest.versionName)
+
+    /**
+     * 2.4.0-alpha3：只拿「该装的版本」来核，不再依赖一份拿在手上的清单。
+     *
+     * 因为「待安装」这个状态要活过进程重启：那时清单早就没了，prefs 里只剩
+     * 版本名与 versionCode，而这两条正是三道核对里唯一依赖清单的部分。
+     */
+    fun verify(context: Context, apk: File, versionCode: Long, versionName: String): String? {
         val facts = archiveFacts(context, apk) ?: return Reasons.ARCHIVE_UNREADABLE
         // 清单与包必须是同一个版本。清单写 2.4.0、包里是 2.3.0 的话，
         // 装完下次检查还会看到同一个“新版本”，变成永远升不完的循环。
-        if (facts.versionCode != manifest.versionCode) return Reasons.ARCHIVE_VERSION
-        if (facts.versionName != manifest.versionName) return Reasons.ARCHIVE_VERSION
+        if (facts.versionCode != versionCode) return Reasons.ARCHIVE_VERSION
+        if (facts.versionName != versionName) return Reasons.ARCHIVE_VERSION
 
         val installed = installedSigners(context)
         if (installed.isEmpty() || facts.signers.isEmpty()) return Reasons.SIGNER

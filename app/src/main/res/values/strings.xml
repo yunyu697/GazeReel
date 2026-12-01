@@ -181,6 +181,11 @@
     <string name="setup_update_detail_downloading">下载中 %1$s / %2$s</string>
     <string name="setup_update_detail_installing">校验通过，正在交给系统安装</string>
     <string name="setup_update_detail_installing_saved">正在交给系统安装 · 安装包已存到 %1$s，可随时手动装</string>
+    <string name="setup_update_detail_ready">已下载 %1$s（%2$s）· 点这里安装</string>
+    <string name="setup_update_chip_ready">待安装</string>
+    <string name="update_pending_title">GazeReel 有更新待安装</string>
+    <string name="update_pending_text">已下载 %1$s，点这里安装</string>
+    <string name="update_pending_text_saved">已下载 %1$s，点这里安装 · 安装包在 %2$s</string>
     <string name="setup_update_detail_latest">已是最新 · 上次检查 %1$s</string>
     <string name="setup_update_detail_error">%1$s · 点这里重试</string>
     <string name="setup_update_detail_updated">已更新到 %1$s · 点这里再查一次</string>

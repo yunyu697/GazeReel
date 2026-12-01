@@ -108,7 +108,9 @@ class UpdateClient(context: Context) {
      * 换版本时先删旧包：cache 不是归档处，留一堆历史包只会让「这次下的到底是哪个」变难查。
      */
     fun download(manifest: UpdateManifest, onProgress: (done: Long, total: Long) -> Unit): Downloaded {
-        val dir = File(app.cacheDir, "update").apply { mkdirs() }
+        // filesDir 而不是 cacheDir：cacheDir 系统随时可以清（清完「待安装」就指向空文件），
+        // 而这个包在装上之前是**用户的待办**，不是缓存。
+        val dir = File(app.filesDir, "update").apply { mkdirs() }
         val target = File(dir, "gazereel-${manifest.versionName}.apk")
         dir.listFiles()?.forEach { stale -> if (stale.name != target.name) stale.delete() }
         val part = File(dir, target.name + ".part")

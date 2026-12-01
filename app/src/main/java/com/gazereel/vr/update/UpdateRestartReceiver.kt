@@ -25,6 +25,11 @@ class UpdateRestartReceiver : BroadcastReceiver() {
         }.getOrNull().orEmpty()
         RunLog.append(context, "update", "已被替换为 v${version.ifEmpty { "?" }}")
 
+        // 2.4.0-alpha3：新版已经装上了，待安装记录与那条常驻通知必须一起销账，
+        // 否则用户会看到「已更新」和「待安装」两条通知互相打脸。
+        UpdateSource(context).clearPending()
+        UpdateNotify.cancelPending(context)
+
         UpdateNotify.show(
             context,
             context.getString(R.string.update_done_title),

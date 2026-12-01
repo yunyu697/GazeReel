@@ -18,6 +18,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.gazereel.vr.R
@@ -55,6 +56,7 @@ import com.gazereel.vr.update.Reasons
 import com.gazereel.vr.update.UpdateClient
 import com.gazereel.vr.update.UpdateInstaller
 import com.gazereel.vr.update.UpdateManifest
+import com.gazereel.vr.update.UpdateNotify
 import com.gazereel.vr.update.UpdateSource
 import com.gazereel.vr.update.UpdateStore
 import java.io.File
@@ -89,6 +91,9 @@ class SetupActivity : AppCompatActivity() {
 
         /** 2.4.0-alpha2：26–28 上把安装包放进公共「下载」目录用的存储权限。 */
         private const val REQUEST_LEGACY_STORAGE = 61
+
+        /** 2.4.0-alpha3：从「待安装」通知进来时带这个标记，落地即重新提交安装。 */
+        const val EXTRA_INSTALL_NOW = "install_now"
     }
 
     private enum class Status { IDLE, BUSY, OK, ERR }
@@ -97,7 +102,7 @@ class SetupActivity : AppCompatActivity() {
      * 2.4.0：更新条的状态机。一行控件走完四段，不在中途换按钮——
      * 用户不需要理解「先点到检查、再点到下载、再点到安装」，只需要点同一个地方。
      */
-    private enum class UpdateState { IDLE, CHECKING, AVAILABLE, DOWNLOADING, INSTALLING, LATEST, ERROR }
+    private enum class UpdateState { IDLE, CHECKING, AVAILABLE, DOWNLOADING, READY, INSTALLING, LATEST, ERROR }
 
     private lateinit var binding: ActivitySetupBinding
     private val pool = SmbSessionPool()
@@ -116,13 +121,10 @@ class SetupActivity : AppCompatActivity() {
     private var updateJob: Job? = null
 
     /**
-     * 2.4.0-alpha2：已经下好、还没装成的那个包。
-     *
-     * 用户在系统确认框上点了取消之后，再点这一行不该从零再下 16 MB。
-     * 只认版本名对得上的那份；换版本自然会被新下载覆盖。
+     * 2.4.0-alpha3：待安装的那份包。**真相在 prefs 里**（见 `restorePending`），
+     * 这个字段只是把刚读到的那份攥在手上，免得每次点击都去读一次磁盘。
      */
-    private var pendingApk: File? = null
-    private var pendingPlaced: UpdateStore.Placed? = null
+    private var pending: UpdateSource.Pending? = null
 
     /** 当前片库列表的镜像，用来判断「手机里的视频」是不是已经加过。 */
     private var currentSources: List<SourceEntity> = emptyList()
@@ -220,6 +222,12 @@ class SetupActivity : AppCompatActivity() {
         } else {
             setUpdate(UpdateState.IDLE, idleUpdateDetail())
         }
+        // 2.4.0-alpha3：把「已经下好、还没装成」的包摆回界面。
+        // 这一步必须无条件跑：进程被杀、手机重启、用户点过取消，都靠它把入口找回来。
+        restorePending()
+        if (intent?.getBooleanExtra(EXTRA_INSTALL_NOW, false) == true) {
+            pending?.let { lifecycleScope.launch { installApk(it) } }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -229,6 +237,9 @@ class SetupActivity : AppCompatActivity() {
         if (intent.getBooleanExtra(EXTRA_UPDATED, false)) {
             offeredUpdate = null
             setUpdate(UpdateState.IDLE, getString(R.string.setup_update_detail_updated, currentVersion()))
+        }
+        if (intent.getBooleanExtra(EXTRA_INSTALL_NOW, false)) {
+            pending?.let { lifecycleScope.launch { installApk(it) } }
         }
     }
 
@@ -240,6 +251,7 @@ class SetupActivity : AppCompatActivity() {
             permissionDenied = false
             addLocalVideos()
         }
+        if (::updateSource.isInitialized) restorePending()
         renderSources(currentSources)
     }
 
@@ -367,6 +379,8 @@ class SetupActivity : AppCompatActivity() {
         }
         when (updateState) {
             UpdateState.CHECKING, UpdateState.DOWNLOADING, UpdateState.INSTALLING -> Unit
+            // 2.4.0-alpha3：已下好就只差装。不再检查、不再下载，直接把那个包再交一次系统安装。
+            UpdateState.READY -> pending?.let { lifecycleScope.launch { installApk(it) } } ?: checkUpdate()
             UpdateState.AVAILABLE -> offeredUpdate?.let { beginUpdate(it) } ?: checkUpdate()
             else -> checkUpdate()
         }
@@ -381,14 +395,30 @@ class SetupActivity : AppCompatActivity() {
                 is CheckOutcome.Available -> {
                     offeredUpdate = outcome.manifest
                     RunLog.append("update", "发现新版 ${outcome.manifest.versionName} · ${outcome.manifest.sizeBytes}B")
-                    setUpdate(
-                        UpdateState.AVAILABLE,
-                        getString(
-                            R.string.setup_update_detail_available,
-                            outcome.manifest.versionName,
-                            megabytes(outcome.manifest.sizeBytes)
+                    // 这个版本已经在盘上了（上次装到一半、或点了取消）：直接报「待安装」，
+                    // 不要再让用户以为要重新下一次。
+                    val saved = pending?.takeIf {
+                        it.versionCode == outcome.manifest.versionCode && File(it.file).isFile
+                    }
+                    if (saved != null) {
+                        setUpdate(
+                            UpdateState.READY,
+                            getString(
+                                R.string.setup_update_detail_ready,
+                                saved.versionName,
+                                megabytes(File(saved.file).length())
+                            )
                         )
-                    )
+                    } else {
+                        setUpdate(
+                            UpdateState.AVAILABLE,
+                            getString(
+                                R.string.setup_update_detail_available,
+                                outcome.manifest.versionName,
+                                megabytes(outcome.manifest.sizeBytes)
+                            )
+                        )
+                    }
                 }
 
                 is CheckOutcome.UpToDate -> {
@@ -417,7 +447,7 @@ class SetupActivity : AppCompatActivity() {
      * 顺序不能反：先要「安装未知应用」的授权，没有它后面的每一步都是白做——
      * 系统会在 commit 那一步静默拒绝，用户只看到「点了没反应」。
      *
-     * 26–28 上还要一次存储权限，否则包只能落在 cache 里，公共「下载」目录看不见。
+     * 26–28 上还要一次存储权限，否则包只能落在应用私有目录里，公共「下载」目录看不见。
      * 这一步是**非阻断**的：不给也能装（只是没有手动安装的副本），所以先要一次，
      * 用户拒了就直接往下走，不拿它卡流程。
      */
@@ -434,10 +464,10 @@ class SetupActivity : AppCompatActivity() {
         }
 
         // 已经下过同一个版本：直接进安装，不再重下一次 16 MB（用户常在确认框上点取消）。
-        val cached = pendingApk?.takeIf { it.isFile && it.name.contains(manifest.versionName) }
-        if (cached != null) {
-            RunLog.append("update", "复用已下载的 ${cached.name}")
-            lifecycleScope.launch { installApk(manifest, cached) }
+        val saved = pending?.takeIf { it.versionCode == manifest.versionCode && File(it.file).isFile }
+        if (saved != null) {
+            RunLog.append("update", "复用已下载的 ${File(saved.file).name}")
+            lifecycleScope.launch { installApk(saved) }
             return
         }
 
@@ -455,50 +485,124 @@ class SetupActivity : AppCompatActivity() {
                     client.download(manifest) { done, total -> publishProgress(manifest, done, total) }
                 }
             } catch (refusal: Refusal) {
-                refuse(manifest, refusal.reason)
+                refuse(manifest.versionName, refusal.reason)
                 return@launch
             } catch (error: Exception) {
-                refuse(manifest, Reasons.NETWORK)
+                refuse(manifest.versionName, Reasons.NETWORK)
                 return@launch
             }
 
-            pendingApk = downloaded.apk
-            pendingPlaced = downloaded.placed
             if (!downloaded.placed.ok) {
                 RunLog.append("update", "公共目录未写入 · ${downloaded.placed.note.orEmpty()}")
             }
-            installApk(manifest, downloaded.apk, downloaded.placed)
+            // 先落盘、再落记录、再发通知：任何一步之后进程被杀，「待安装」都还在。
+            val record = UpdateSource.Pending(
+                versionName = manifest.versionName,
+                versionCode = manifest.versionCode,
+                file = downloaded.apk.absolutePath,
+                sha256 = manifest.sha256,
+                uri = downloaded.placed.uri?.toString(),
+                display = downloaded.placed.path
+            )
+            updateSource.pending = record
+            pending = record
+            setUpdate(
+                UpdateState.READY,
+                getString(
+                    R.string.setup_update_detail_ready,
+                    record.versionName,
+                    megabytes(downloaded.apk.length())
+                )
+            )
+            UpdateNotify.showPending(this@SetupActivity, record.versionName, record.display)
+            installApk(record)
         }
     }
 
-    /** 对包（三核）→ 建会话 → 提交。缓存副本负责「验」，公共副本只是给人的。 */
-    private suspend fun installApk(
-        manifest: UpdateManifest,
-        apk: File,
-        placed: UpdateStore.Placed? = pendingPlaced
-    ) {
-        val saved = placed?.path
+    /**
+     * 对包（三核）→ 建会话 → 提交。
+     *
+     * 参数是一个**持久化记录**而不是内存里的对象：用户点取消、切走、进程被杀之后，
+     * 再点这一行走的也是同一条路，验的还是同一份磁盘文件。
+     */
+    private suspend fun installApk(record: UpdateSource.Pending) {
+        val apk = File(record.file)
+        if (!apk.isFile) {
+            RunLog.append("update", "待安装的包不在了 · ${record.file}")
+            updateSource.clearPending()
+            pending = null
+            UpdateNotify.cancelPending(this@SetupActivity)
+            setUpdate(UpdateState.IDLE, idleUpdateDetail())
+            return
+        }
         setUpdate(
             UpdateState.INSTALLING,
-            if (saved != null) {
-                getString(R.string.setup_update_detail_installing_saved, saved)
+            if (record.display != null) {
+                getString(R.string.setup_update_detail_installing_saved, record.display)
             } else {
                 getString(R.string.setup_update_detail_installing)
             }
         )
-        val rejected = withContext(Dispatchers.IO) { UpdateInstaller.verify(this@SetupActivity, apk, manifest) }
+        val rejected = withContext(Dispatchers.IO) {
+            UpdateInstaller.verify(this@SetupActivity, apk, record.versionCode, record.versionName)
+        }
         if (rejected != null) {
-            refuse(manifest, rejected)
+            refuse(record.versionName, rejected)
             return
         }
         val session = try {
             withContext(Dispatchers.IO) { UpdateInstaller.install(this@SetupActivity, apk) }
         } catch (refusal: Refusal) {
-            refuse(manifest, refusal.reason)
+            refuse(record.versionName, refusal.reason)
             return
         }
-        RunLog.append("update", "已提交安装 ${manifest.versionName} · session=$session")
+        RunLog.append("update", "已提交安装 ${record.versionName} · session=$session")
     }
+
+    /**
+     * 2.4.0-alpha3：把「已经下好、还没装成」的包摆回界面。
+     *
+     * 这一步要处理三种「入口丢了」的情况，全部靠磁盘上的记录和包里的事实判断，
+     * 不依赖内存里残留了什么：
+     * 1) 进程被杀 / 手机重启 → 记录还在，文件还在 → 恢复成待安装；
+     * 2) 用户装了（或从别处装了）→ 当前 versionCode 已 ≥ 记录 → 记录作废、通知撤掉；
+     * 3) 文件被清理 → 记录作废，回到「点一下检查」，不装作有包可装。
+     */
+    private fun restorePending() {
+        // 正在检查或下载时不要进来插一脚：那两段有自己的进度文案，
+        // 被一条「待安装」覆盖掉会让人以为下载中断了。
+        if (updateState == UpdateState.CHECKING || updateState == UpdateState.DOWNLOADING) return
+        val saved = updateSource.pending
+        if (saved == null) {
+            pending = null
+            if (updateState == UpdateState.INSTALLING) setUpdate(UpdateState.IDLE, idleUpdateDetail())
+            return
+        }
+        val file = File(saved.file)
+        if (!file.isFile || installedVersionCode() >= saved.versionCode) {
+            updateSource.clearPending()
+            UpdateNotify.cancelPending(this)
+            pending = null
+            if (updateState == UpdateState.INSTALLING || updateState == UpdateState.READY) {
+                setUpdate(UpdateState.IDLE, idleUpdateDetail())
+            }
+            return
+        }
+        pending = saved
+        if (updateState != UpdateState.INSTALLING) {
+            offeredUpdate = null
+            setUpdate(
+                UpdateState.READY,
+                getString(R.string.setup_update_detail_ready, saved.versionName, megabytes(file.length()))
+            )
+        }
+        // 通知也补一次：它可能被系统清过（通知记录不属于「重要数据」）。
+        UpdateNotify.showPending(this, saved.versionName, saved.display)
+    }
+
+    private fun installedVersionCode(): Long = runCatching {
+        PackageInfoCompat.getLongVersionCode(packageManager.getPackageInfo(packageName, 0))
+    }.getOrDefault(0L)
 
     /**
      * 26–28 的公共目录写入要 `WRITE_EXTERNAL_STORAGE`。29+ 不需要，直接放过。
@@ -535,8 +639,8 @@ class SetupActivity : AppCompatActivity() {
         }
     }
 
-    private fun refuse(manifest: UpdateManifest, reason: String) {
-        RunLog.append("update", "${manifest.versionName} 未安装 · $reason")
+    private fun refuse(versionName: String, reason: String) {
+        RunLog.append("update", "$versionName 未安装 · $reason")
         setUpdate(UpdateState.ERROR, getString(R.string.setup_update_detail_error, reasonText(reason)))
     }
 
@@ -547,6 +651,7 @@ class SetupActivity : AppCompatActivity() {
             UpdateState.IDLE -> getString(R.string.setup_update_chip_idle)
             UpdateState.CHECKING -> getString(R.string.setup_update_chip_checking)
             UpdateState.AVAILABLE -> getString(R.string.setup_update_chip_available)
+            UpdateState.READY -> getString(R.string.setup_update_chip_ready)
             UpdateState.DOWNLOADING -> getString(R.string.setup_update_chip_downloading)
             UpdateState.INSTALLING -> getString(R.string.setup_update_chip_installing)
             UpdateState.LATEST -> getString(R.string.setup_update_chip_latest)

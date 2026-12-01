@@ -162,15 +162,57 @@ ck("29+ 不需要该权限时不申请（needsLegacyPermission）",
    "needsLegacyPermission()" in store and "Build.VERSION.SDK_INT < Build.VERSION_CODES.Q" in store)
 ck("下载后把公共副本交给界面（Downloaded.placed）",
    "UpdateStore.place(app, target, manifest.versionName)" in client and "data class Downloaded" in client)
-ck("安装仍用 cache 那份 File（getPackageArchiveInfo 打不开 content://）",
-   "pendingApk" in setup_src and "UpdateInstaller.verify(this@SetupActivity, apk, manifest)" in setup_src)
+ck("安装用盘上那份 File（getPackageArchiveInfo 打不开 content://）",
+   "UpdateInstaller.verify(this@SetupActivity, apk, record.versionCode, record.versionName)" in setup_src)
 ck("已下好同一版本就不再重下（用户常在确认框上取消）",
-   'it.name.contains(manifest.versionName)' in setup_src)
+   "it.versionCode == manifest.versionCode && File(it.file).isFile" in setup_src)
 ck("界面照实显示公共目录路径", "setup_update_detail_installing_saved" in STRINGS)
 
+# ── 三·补二：待安装不能丢（2.4.0-alpha3）─────────────────────────────────
+# 这一组钉的是「只弹一次」那个坑：用户点取消、切走、进程被杀、手机重启之后，
+# 入口必须还在，而且不能再下一次 16 MB。
+setup3 = live(txt["setup"])
+notify = live(txt["notify"])
+status3 = live(txt["status"])
+restart3 = live(txt["restart"])
+source3 = live(txt["source"])
+ck("状态机有 READY（下好没装成是独立状态，不是 INSTALLING）",
+   "READY" in setup3 and "UpdateState.READY ->" in setup3)
+ck("点 READY 会重新提交安装，而不是重新下载",
+   "UpdateState.READY -> pending?.let" in setup3 and "installApk(it)" in setup3)
+ck("待安装记录带 versionCode（进程重启后没有清单可依）",
+   "val versionCode: Long" in source3 and "pending_version_code" in source3)
+ck("待安装记录落 prefs（不是只放内存）",
+   "KEY_PENDING_VERSION" in source3 and "KEY_PENDING_FILE" in source3 and
+   "updateSource.pending = record" in setup3)
+ck("冷启动恢复待安装（被杀 / 重启都能找回来）",
+   setup3.count("restorePending()") >= 2 and "updateSource.pending" in setup3)
+ck("已装上（versionCode ≥ 记录）就作废记录并撤通知",
+   "installedVersionCode() >= saved.versionCode" in setup3 and
+   "updateSource.clearPending()" in setup3 and "UpdateNotify.cancelPending" in setup3)
+ck("文件被清掉也作废（不装作有包可装）",
+   "!file.isFile" in setup3 and "待安装的包不在了" in setup3)
+ck("下载目录用 filesDir（cacheDir 会被系统清掉）",
+   'File(app.filesDir, "update")' in client and 'cacheDir' not in client)
+ck("待安装通知常驻（划不掉，只有装成才撤）",
+   "setOngoing(true)" in notify and "cancelPending" in notify)
+ck("取消 / 失败后重新挂出待安装通知",
+   "STATUS_FAILURE_ABORTED" in status3 and "UpdateNotify.showPending" in status3)
+ck("装成功后清记录 + 撤通知",
+   status3.find("STATUS_SUCCESS") < status3.find("clearPending") < status3.find("cancelPending"))
+ck("MY_PACKAGE_REPLACED 也销账（不留两条互相打脸的通知）",
+   "clearPending()" in restart3 and "cancelPending" in restart3)
+ck("点待安装通知带回 EXTRA_INSTALL_NOW 并立即重提交",
+   "EXTRA_INSTALL_NOW" in notify and "EXTRA_INSTALL_NOW" in setup3 and
+   "getBooleanExtra(EXTRA_INSTALL_NOW, false)" in setup3)
+ck("待安装文案齐全（READY / 常驻通知）",
+   all(f'name="{n}"' in STRINGS for n in (
+       "setup_update_detail_ready", "setup_update_chip_ready",
+       "update_pending_title", "update_pending_text")))
+
 # ── 四、安装：会话、签名、系统确认 ───────────────────────────────────────
-ck("装前核对包内版本号", "facts.versionCode != manifest.versionCode" in installer)
-ck("装前核对包内版本名", "facts.versionName != manifest.versionName" in installer)
+ck("装前核对包内版本号", "facts.versionCode != versionCode" in installer)
+ck("装前核对包内版本名", "facts.versionName != versionName" in installer)
 ck("装前核对签名集合", "installed.toSet() != facts.signers.toSet()" in installer)
 ck("签名取 apkContentsSigners（不用轮换历史，避免旧证书误判）",
    "apkContentsSigners" in installer and "signingCertificateHistory" not in installer)
