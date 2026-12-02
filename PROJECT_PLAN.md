@@ -12,15 +12,15 @@
 |---|---|---|
 | 版本 | `2.5.0-alpha1` / `versionCode 205000001` | `version.properties` + `aapt2 dump badging` |
 | 代码规模 | 84 个 Kotlin 文件 / 21,846 行（alpha1–3 加应用内更新通道：`update/` 10 个类 —— Gate / Manifest / Source / Client / Store / Installer / Notify / StatusReceiver / RestartReceiver / Hashes） | `find app/src/main/java -name *.kt` + `wc -l` |
-| 自动化断言 | **867 条**记名断言（160 格式与视图 + 68 识别器 + 87 姿态 + 15 SMB 枚举 + 29 发版脚本 + 64 测试片源 + 26 验收入口 + 45 验收脚本 + 43 帧纹理 + **131 更新通道**），失败 0；另 9 支领域校验脚本（结构/播放/唤醒带/IPD/影院几何/着色器/缓冲解码/库支持/界面栅格/解码诊断）不逐条计数 | 三支自检 + 17 支 `check_*.py` |
+| 自动化断言 | **868 条**记名断言（160 格式与视图 + 68 识别器 + 87 姿态 + 15 SMB 枚举 + 29 发版脚本 + 64 测试片源 + 26 验收入口 + 45 验收脚本 + 43 帧纹理 + **131 更新通道**），失败 0；另 9 支领域校验脚本（结构/播放/唤醒带/IPD/影院几何/着色器/缓冲解码/库支持/界面栅格/解码诊断）不逐条计数 | 三支自检 + 17 支 `check_*.py` |
 | 校验脚本 | 18 个 Python 断言脚本 + 6 个 shell 驱动 + 10 个版面预览生成器 | `ls tools/` |
-| 产物 | `../output/GazeReel-2.5.0-alpha1.apk`，16,619,559 B；sha256 `f0135fedb6ee957b744db92025b31d65c4049dcf16e3552147c6d328f694f363`；同目录 `manifest.json`（291 B，由 `release.sh` 第 6 步从包本身算 `sha256` / 字节数）；手机上安装包落在公共 `Download/GazeReel/`，应用私有副本在 `filesDir/update`（待安装状态据此恢复） | `ls -l ../output/` + `sha256sum` 回核 |
+| 产物 | `../output/GazeReel-2.5.0-alpha1.apk`，16,835,100 B；sha256 `face6017531b926a260390b7b35e4415ef6abe578f81b8cab8aaee1a9c297ce7`；同目录 `manifest.json`（291 B，由 `release.sh` 第 6 步从包本身算 `sha256` / 字节数）；手机上安装包落在公共 `Download/GazeReel/`，应用私有副本在 `filesDir/update`（待安装状态据此恢复） | `ls -l ../output/` + `sha256sum` 回核 |
 | 配置管理 | ✅ 已归档，每 alpha 一 tag：`v2.2.0-alpha4/5/6/7/8/9/11`（alpha10 被一次重试消耗，无产物无 tag）、`v2.2.1-alpha1/2`、`v2.3.0-alpha1`、`v2.4.0-alpha1/2/3`、`v2.5.0-alpha1`，工作树 0 项 | `git status` / `git tag` |
 | 提交纪律 | 仓库既有 **40 个 tag**（`v1.0.0-alpha1`…`v1.1.0-alpha33`，缺 alpha19——那次改动从未落提交），**2.0.0 起中断**，本次恢复 | `git tag -l` |
 | 真机验证 | **0 / 9 项**（见 §6 验收清单）；V9 的轴口径在 alpha6 上已实测正确，68° 手感待复验；片源已自产（`docs/TESTCLIPS.md`）、逐项起播与取证已脚本化（`tools/verify_device.sh`），**现在缺的只有设备**——插上就能一条命令跑完。更新通道另需「两台设备或两个版本」才验得动：首次安装授权、签名三核、待安装恢复（杀进程 / 重启）、常驻通知、`MY_PACKAGE_REPLACED` | 暂无真机条件 |
 | 文档 | README 255 行、UI_GRID 121 行、CHANGELOG 452 行（2.5.0 主题/手势/双端设置 + 2.4.0 三段：alpha1 通道 / alpha2 公共目录 / alpha3 待安装持久化）、`docs/TESTCLIPS.md`、`VERIFY-2.2.0.md`；STATE.md / MEMORY.md / COLLAB.md 为指路存根，真相文件是 `GAZEREEL.md` | `wc -l` |
 
-**读法**：断言密度很高（867 条 / 21.8k 行 ≈ 每 25 行一条），说明「数学正确性」这一层管得住；但真机验证仍是空的。**质量不是均匀的，管理动作要补的是低的那两块。**更新通道三连改又暴露第三条：**系统边界写进文档才算交付完成**——「不能静默安装」「后台不能保证拉起」若只留在脑子里，下一轮就会被当成 bug 反复重做；alpha1 把包下到 cache 是「逻辑对、人够不着」，alpha3 才把「装不上没有第二次机会」补成状态机。
+**读法**：断言密度很高（868 条 / 21.8k 行 ≈ 每 25 行一条），说明「数学正确性」这一层管得住；但真机验证仍是空的。**质量不是均匀的，管理动作要补的是低的那两块。**更新通道三连改又暴露第三条：**系统边界写进文档才算交付完成**——「不能静默安装」「后台不能保证拉起」若只留在脑子里，下一轮就会被当成 bug 反复重做；alpha1 把包下到 cache 是「逻辑对、人够不着」，alpha3 才把「装不上没有第二次机会」补成状态机。
 
 ---
 
