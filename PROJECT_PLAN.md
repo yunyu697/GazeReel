@@ -14,7 +14,7 @@
 | 代码规模 | 84 个 Kotlin 文件 / 21,846 行（alpha1–3 加应用内更新通道：`update/` 10 个类 —— Gate / Manifest / Source / Client / Store / Installer / Notify / StatusReceiver / RestartReceiver / Hashes） | `find app/src/main/java -name *.kt` + `wc -l` |
 | 自动化断言 | **868 条**记名断言（160 格式与视图 + 68 识别器 + 87 姿态 + 15 SMB 枚举 + 29 发版脚本 + 64 测试片源 + 26 验收入口 + 45 验收脚本 + 43 帧纹理 + **131 更新通道**），失败 0；另 9 支领域校验脚本（结构/播放/唤醒带/IPD/影院几何/着色器/缓冲解码/库支持/界面栅格/解码诊断）不逐条计数 | 三支自检 + 17 支 `check_*.py` |
 | 校验脚本 | 18 个 Python 断言脚本 + 6 个 shell 驱动 + 10 个版面预览生成器 | `ls tools/` |
-| 产物 | `../output/GazeReel-2.5.0-alpha1.apk`，16,835,100 B；sha256 `face6017531b926a260390b7b35e4415ef6abe578f81b8cab8aaee1a9c297ce7`；同目录 `manifest.json`（291 B，由 `release.sh` 第 6 步从包本身算 `sha256` / 字节数）；手机上安装包落在公共 `Download/GazeReel/`，应用私有副本在 `filesDir/update`（待安装状态据此恢复） | `ls -l ../output/` + `sha256sum` 回核 |
+| 产物 | `../output/GazeReel-2.5.0-alpha1.apk`，18,145,067 B；sha256 `a8458187f4a0dca051f75de3b2dbf0d7b7e7361165c7b412d7ddc536a67f972a`；同目录 `manifest.json`（291 B，由 `release.sh` 第 6 步从包本身算 `sha256` / 字节数）；手机上安装包落在公共 `Download/GazeReel/`，应用私有副本在 `filesDir/update`（待安装状态据此恢复）。tag `v2.5.0-alpha1` 指向 `cbae6dd`（含主题选中态与开关上色修正），旧 tag 已删 | `ls -l ../output/` + `sha256sum` 回核 |
 | 配置管理 | ✅ 已归档，每 alpha 一 tag：`v2.2.0-alpha4/5/6/7/8/9/11`（alpha10 被一次重试消耗，无产物无 tag）、`v2.2.1-alpha1/2`、`v2.3.0-alpha1`、`v2.4.0-alpha1/2/3`、`v2.5.0-alpha1`，工作树 0 项 | `git status` / `git tag` |
 | 提交纪律 | 仓库既有 **40 个 tag**（`v1.0.0-alpha1`…`v1.1.0-alpha33`，缺 alpha19——那次改动从未落提交），**2.0.0 起中断**，本次恢复 | `git tag -l` |
 | 真机验证 | **0 / 9 项**（见 §6 验收清单）；V9 的轴口径在 alpha6 上已实测正确，68° 手感待复验；片源已自产（`docs/TESTCLIPS.md`）、逐项起播与取证已脚本化（`tools/verify_device.sh`），**现在缺的只有设备**——插上就能一条命令跑完。更新通道另需「两台设备或两个版本」才验得动：首次安装授权、签名三核、待安装恢复（杀进程 / 重启）、常驻通知、`MY_PACKAGE_REPLACED` | 暂无真机条件 |

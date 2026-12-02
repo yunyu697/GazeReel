@@ -161,6 +161,30 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 unzip -o -q "$DEST" 'classes*.dex' -d "$TMP" || die "解不开 dex"
 
+# 增量打包会在 zip 里留下空洞：改过大小或删过资源的条目，旧数据位置的字节不会回收，
+# 包体凭空涨一两 MB，内容却一模一样（实测 16.6 MB 的包涨到 18.1 MB，clean 重建即恢复）。
+# 这里按物理顺序查条目之间的空洞，超过 64 KB 就判失败，提示 clean 重出。
+if ! python - "$DEST" <<'PY'
+import sys, zipfile
+path = sys.argv[1]
+z = zipfile.ZipFile(path)
+infos = sorted(z.infolist(), key=lambda i: i.header_offset)
+prev_end, worst, worst_name = 0, 0, ""
+for i in infos:
+    gap = i.header_offset - prev_end
+    if gap > worst:
+        worst, worst_name = gap, i.filename
+    prev_end = i.header_offset + 30 + len(i.filename.encode()) + len(i.extra) + i.compress_size
+if worst > 65536:
+    print(f"  zip 内有 {worst} B 空洞（{worst_name} 之前），多半是增量打包没回收旧字节")
+    print("  处置：./gradlew :app:clean :app:assembleDebug 后重跑 tools/release.sh --no-bump --commit")
+    sys.exit(1)
+print(f"  {'zip 空洞':<22} OK（最大 {worst} B）")
+PY
+then
+    die "包体有增量打包残留，别发这个包"
+fi
+
 # 符号清单在 tools/release-symbols.txt，不写死在这里：
 # 加一条主链路只改那个文件，脚本不用跟着改；清单为空也判失败，防止「核对形同虚设」。
 SYMBOLS_FILE="tools/release-symbols.txt"
