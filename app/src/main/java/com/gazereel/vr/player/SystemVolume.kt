@@ -1,7 +1,11 @@
 package com.gazereel.vr.player
 
 import android.content.Context
+import android.database.ContentObserver
 import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import kotlin.math.roundToInt
 
 /**
@@ -37,4 +41,37 @@ class SystemVolume(context: Context) {
         val index = (percent.coerceIn(0, 100) / 100f * max).roundToInt().coerceIn(0, max)
         runCatching { manager.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0) }
     }
+
+    /**
+     * 2.5.0-alpha2：**系统侧的变化也要推到 UI**。
+     *
+     * 用户要求的「与系统音量同步」是双向的：侧键 / 耳机线控 / 别的 App 改了音量，
+     * VR 里的档位必须跟着变，否则又回到「显示 4/5、系统是 33%」那种双真相。
+     * 监听 `Settings.System.CONTENT_URI`（系统音量就是写在这个 provider 里的），
+     * 用主线程 Handler 回调，调用方直接改 UI 状态即可。
+     *
+     * 不在这里去重：音量的合法值很少，调用方按「档号没变就返回」过滤更省。
+     */
+    fun observe(context: Context, onChange: () -> Unit) {
+        val app = context.applicationContext
+        val resolver = app.contentResolver
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) = onChange()
+        }
+        runCatching {
+            resolver.registerContentObserver(
+                Settings.System.CONTENT_URI, true, observer
+            )
+        }
+        this.observer = observer
+    }
+
+    /** 退出 VR 时注销，避免 Activity 结束后还被回调。 */
+    fun stopObserving(context: Context) {
+        val observer = this.observer ?: return
+        runCatching { context.applicationContext.contentResolver.unregisterContentObserver(observer) }
+        this.observer = null
+    }
+
+    private var observer: ContentObserver? = null
 }

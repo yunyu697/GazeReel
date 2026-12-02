@@ -3,7 +3,7 @@ package com.gazereel.vr.render
 import android.graphics.RectF
 
 /**
- * UI 规范 v1 的**布局令牌**。19:0x 立，见 `UI_GRID.md`。
+ * UI 规范 v1 的**布局令牌**。19:0x 立，见 `UI_GRID.md`。v2 增补**视带**令牌（见下）。
  *
  * 为什么要有这一层：在它之前，每个浮层各自写死自己的面板与格子坐标 ——
  * 格式页 824×466、设置页 724×488、换片库 984×484，卡片 336 / 190 / 684 三种，
@@ -70,6 +70,25 @@ object UiGrid {
     const val BUTTON_B = BUTTON_Y + H_ROW           // 490
     /** 最后一行卡片的下沿上限（再往下就压按钮了）。 */
     const val BODY_BOTTOM_MAX = 425f
+
+    // ── 视带（v2，见 `UI_GRID.md` 章节十一）──────────────────────────
+    /**
+     * 画布 → 仰角。面板 2.4×1.2m、`uiScale = 115%` 时 1024×512 对应 69°×34.5°，
+     * 所以 1px ≈ 0.0674°、80px ≈ 5.4°。v2 之后「这条该放多低」不再靠估：
+     * 连续调节条只准落在带 2，靠的就是这两个常数。
+     */
+    fun degOf(y: Float): Float = 17.25f - y * 34.5f / CANVAS_H
+
+    /** 带 2 上沿 = −6.00°：视线中心 ±6° 的下界，调节条从这里起。 */
+    const val BAND2_TOP = 345f
+    /** 带 3 上沿 = −11.99°：页脚按钮行，只放「退出本层」。与 [BUTTON_Y] 同值。 */
+    const val BAND3_TOP = 434f
+
+    /** 调节条轨道高与命中高。命中 30px ≈ 2.0°，低于它凝视压不准。 */
+    const val SLIDER_H = 8f
+    const val SLIDER_HIT_H = 30f
+    /** 条上下各留的死区：这一段里不许有别的命中盒。 */
+    const val SLIDER_DEAD = 12f
 
     // ── 常用矩形 ────────────────────────────────────────────────────
     fun panel(): RectF = RectF(PANEL_L, PANEL_T, PANEL_R, PANEL_B)

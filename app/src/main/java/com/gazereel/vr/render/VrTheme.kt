@@ -31,14 +31,57 @@ object VrTheme {
     val Track = 0xFF555555.toInt()
 
     // ── 强调 ────────────────────────────────────────────────────────
-    /** 唯一强调色。出现 23 次。 */
-    val Accent = 0xFFFFD570.toInt()
+    /**
+     * 唯一强调色。出现 23 次。
+     *
+     * 2.5.0-alpha2：不再是常量 —— 手机端三套主题的强调色由 [applyFor] 写进来。
+     * 面板 / 卡片 / 文字仍是哑光中性面（见上），**只有强调色跟着主题走**；
+     * 这是 v2 规范第十八节定的边界：VR 里换主题只换「一支笔」的颜色。
+     */
+    var Accent = 0xFFFFD570.toInt()
+        private set
     /** 进度条填充，比强调色略深一档。 */
-    val AccentFill = 0xFFFFC96B.toInt()
+    var AccentFill = 0xFFFFC96B.toInt()
+        private set
     /** 压在琥珀底上的字。 */
-    val OnAccent = 0xFF333333.toInt()
+    var OnAccent = 0xFF333333.toInt()
+        private set
     /** 缓冲段：同色 39% 不透明。凝影之前完全没有这个信息。 */
-    val AccentCache = 0x63FFC96B
+    var AccentCache = 0x63FFC96B
+        private set
+
+    /**
+     * 2.5.0-alpha2：把手机端主题的强调色搬进 VR。
+     *
+     * 色值取自 `res/values/themes.xml` 的 `gr_accent`（青 #67E8F9 / 琥珀 #FFD570 /
+     * 靛蓝 #8FA8FF），不是从截图上吸的 —— 三套主题的正文/次要/强调对比度都已实测
+     * （17.01/7.15/12.74、16.90/7.99/13.48、17.19/7.77/8.30），都在 AA 之上。
+     *
+     * 只改强调色与「压在强调色上的字」，面板与文字令牌不动。
+     */
+    fun applyFor(themeId: String) {
+        when (themeId) {
+            "cyan" -> {
+                Accent = 0xFF67E8F9.toInt()
+                AccentFill = 0xFF5FD8E8.toInt()
+                // 青比琥珀亮，压在上面的字要用近黑，否则白字对比度只有 1.6:1。
+                OnAccent = 0xFF10222A.toInt()
+                AccentCache = 0x6367E8F9
+            }
+            "indigo" -> {
+                Accent = 0xFF8FA8FF.toInt()
+                AccentFill = 0xFF839BF0.toInt()
+                OnAccent = 0xFF141824.toInt()
+                AccentCache = 0x638FA8FF
+            }
+            else -> {
+                Accent = 0xFFFFD570.toInt()
+                AccentFill = 0xFFFFC96B.toInt()
+                OnAccent = 0xFF333333.toInt()
+                AccentCache = 0x63FFC96B
+            }
+        }
+    }
 
     // ── 文字 ────────────────────────────────────────────────────────
     val Ink = 0xFFFFFFFF.toInt()

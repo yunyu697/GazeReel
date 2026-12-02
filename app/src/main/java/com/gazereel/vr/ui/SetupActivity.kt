@@ -1751,10 +1751,10 @@ class SetupActivity : AppCompatActivity() {
             { v -> repo.update { it.copy(nodConfirmFormat = v) } }, "手势 · 点头确认格式")
 
         // ── V2.5 播放与显示：与 VR 内设置同一份存储 ──────────────────
-        // 亮度三档、音量五档；显示的是档位而不是原始数值，和 VR 内一致。
+        // 2.5.0-alpha2：亮度十档、音量十档（音量档位即系统刻度）。与 VR 内同一套换算。
         var brightIdx = VrSettings.brightnessStep(repo.current.brightness)
         fun renderBrightness() {
-            view.brightnessValue.text = VrSettings.BRIGHTNESS_LABELS[brightIdx]
+            view.brightnessValue.text = VrSettings.brightnessLabel(brightIdx)
             view.brightnessMinus.isEnabled = brightIdx > 0
             view.brightnessPlus.isEnabled = brightIdx < VrSettings.BRIGHTNESS_STEPS.lastIndex
         }
@@ -1764,7 +1764,7 @@ class SetupActivity : AppCompatActivity() {
             if (next != brightIdx) {
                 brightIdx = next
                 repo.update { it.copy(brightness = VrSettings.BRIGHTNESS_STEPS[next]) }
-                RunLog.append("ui", "亮度 → ${VrSettings.BRIGHTNESS_LABELS[next]}")
+                RunLog.append("ui", "亮度 → ${VrSettings.brightnessLabel(next)}")
             }
             renderBrightness()
         }

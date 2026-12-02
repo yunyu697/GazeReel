@@ -336,7 +336,11 @@ class VrUiLayer(
     private data class UiTargets(
         val list: List<GazeTarget>,
         val seekLeft: Float,
-        val seekRight: Float
+        val seekRight: Float,
+        /** 2.5.0-alpha2：调节条（音量 / 亮度）本帧的轨道范围与键名。 */
+        val adjLeft: Float = 0f,
+        val adjRight: Float = 0f,
+        val adjKey: String = ""
     )
 
     @Volatile
@@ -345,6 +349,9 @@ class VrUiLayer(
     /** 本帧正在绘制的轨道范围；只在 GL 线程用，随 [snapshot] 一次性发布。 */
     private var pendingSeekLeft = 0f
     private var pendingSeekRight = 0f
+    private var pendingAdjLeft = 0f
+    private var pendingAdjRight = 0f
+    private var pendingAdjKey = ""
 
     /** 本帧的真实凝视落点；drawPlayer() 用它画「将跳到这里」的轨道标记。 */
     private var gazeCursor: PointF? = null
@@ -382,6 +389,15 @@ class VrUiLayer(
      * 和「跳到的位置」是同一个数。凝视通道与触发键通道都必须走这里。
      */
     fun resolveAction(action: VrAction, rotation: FloatArray, state: VrUiState): VrAction {
+        if (action === VrAction.AdjustAt) {
+            // 2.5.0-alpha2：调节条上的「凝视落档」。与进度条同一套契约——
+            // 看到的准星 x 就是落档位置，不是「切成 N 段、每段取段心」。
+            val snap = snapshot
+            if (snap.adjKey.isEmpty() || snap.adjRight <= snap.adjLeft) return VrAction.SetAdjust("", 0f)
+            val x = gazePoint(rotation, state).x
+            val f = ((x - snap.adjLeft) / (snap.adjRight - snap.adjLeft)).coerceIn(0f, 1f)
+            return VrAction.SetAdjust(snap.adjKey, f)
+        }
         if (action !== VrAction.SeekAt) return action
         // 一次拿到同一帧的轨道范围；不能用两个独立字段，见 UiTargets 的注释。
         val snap = snapshot
@@ -456,6 +472,11 @@ class VrUiLayer(
     /** V2.43：当前凝视目标，供片库的「悬停放大」用（只影响绘制，不改命中区）。 */
     private var activeGazeTargetId: String? = null
 
+    /** 2.5.0-alpha2：本帧的状态快照，只给字幕样式这类「只拿到文本」的绘制用。 */
+    private var currentState: VrUiState? = null
+
+    private fun state(): VrUiState = currentState ?: VrUiState()
+
     fun render(
         state: VrUiState,
         gazeTargetId: String?,
@@ -469,9 +490,15 @@ class VrUiLayer(
         canvas.scale(TEX_SCALE.toFloat(), TEX_SCALE.toFloat())
         targets.clear()
         activeGazeTargetId = gazeTargetId
+        // 2.5.0-alpha2：字幕样式要在 `drawSubtitle` 里读当前设置，而那里只拿到一行文本，
+        // 所以每帧把状态挂一下（录制在渲染循环内，跨帧不保留别的语义）。
+        currentState = state
         // alpha35：轨道每帧重算；控制台收起时归零，避免拿上一帧的旧轨道换算。
         pendingSeekLeft = 0f
         pendingSeekRight = 0f
+        pendingAdjLeft = 0f
+        pendingAdjRight = 0f
+        pendingAdjKey = ""
         gazeCursor = cursor
 
         // V2.19c：姿态确认卡出现时，**只画这一张卡**。
@@ -512,6 +539,9 @@ class VrUiLayer(
             when (state.overlay) {
                 VrOverlay.FORMAT -> drawFormat(state)
                 VrOverlay.SETTINGS -> drawSettings(state)
+                // 2.5.0-alpha2：字幕两条路各一层。轨道层从控制台进，样式层从设置进。
+                VrOverlay.SUBTITLE_TRACK -> drawSubtitleTracks(state)
+                VrOverlay.SUBTITLE_STYLE -> drawSubtitleStyle(state)
                 VrOverlay.NONE -> when (state.screen) {
                     // V2.18：柜子层盖在片库上，不另开一个 screen——它只换「看哪个片源」，
                     // 其余状态（翻页、断点、播放器）都不用重建。
@@ -528,7 +558,10 @@ class VrUiLayer(
         drawMessage(state)
 
         // 目标与轨道范围一次发布：输入层不会读到「新目标 + 旧轨道」的半帧状态。
-        snapshot = UiTargets(targets.toList(), pendingSeekLeft, pendingSeekRight)
+        snapshot = UiTargets(
+            targets.toList(), pendingSeekLeft, pendingSeekRight,
+            pendingAdjLeft, pendingAdjRight, pendingAdjKey
+        )
 
         // V2.14：光标跟着视线走，不再钉在画布正中。
         // 原来画在 (W/2, H/2)，而控制台的平面在 −13°，准星与真实视线差着十几度，
@@ -791,11 +824,40 @@ class VrUiLayer(
         stroke.strokeWidth = 2.5f
         canvas.drawRoundRect(card, 22f, 22f, stroke)
 
-        label(feedback.label, card.left + 26f, 374f, VrTheme.TITLE, C_TEXT)
-        label(feedback.detail, card.right - 26f, 374f, VrTheme.HERO, C_ACCENT, Paint.Align.RIGHT)
-
         // 连续轨道：`fraction` 是唯一的长度依据，0 → 没有填充。
         val track = RectF(card.left + 26f, 382f, card.right - 26f, 408f)
+
+        // 2.5.0-alpha2：条上直接改档。
+        //
+        // 用户的原话是「可以凝视音量条直接改，而且显示凝视位置的相应档位」，
+        // 所以条本身是一个目标（不是只有 ± 两个按钮），落档按准星 x 连续换算。
+        // 档位预览必须**看着条**才出现：平时数字位显示当前值，准星压上来就换成
+        // 「预 7 / 10」，并在准星下方画一条竖线，让「松眼会落到哪」一眼可见。
+        // 台阶数由 `feedback.steps` 决定：瞳距是连续值（steps == 0），不注册目标。
+        val stepValues = when (feedback.key) {
+            "volume" -> VrSettings.VOLUME_STEPS
+            "brightness" -> VrSettings.BRIGHTNESS_STEPS
+            else -> null
+        }
+        val previewLevel = if (stepValues != null && activeGazeTargetId == "adjTrack") {
+            gazeCursor?.x?.let { x ->
+                val f = ((x - track.left) / track.width()).coerceIn(0f, 1f)
+                VrSettings.stepOf(stepValues, Math.round(f * 100f))
+            }
+        } else {
+            null
+        }
+
+        label(feedback.label, card.left + 26f, 374f, VrTheme.TITLE, C_TEXT)
+        label(
+            when {
+                previewLevel == null -> feedback.detail
+                feedback.key == "volume" -> "预 ${VrSettings.levelLabel(previewLevel)}"
+                else -> "预 ${VrSettings.brightnessLabel(previewLevel)}"
+            },
+            card.right - 26f, 374f, VrTheme.HERO, C_ACCENT, Paint.Align.RIGHT
+        )
+
         fill.color = C_BORDER
         canvas.drawRoundRect(track, 12f, 12f, fill)
         val filled = (track.width() * feedback.fraction.coerceIn(0f, 1f))
@@ -820,6 +882,26 @@ class VrUiLayer(
             canvas.drawCircle(
                 track.left + filled.coerceIn(0f, track.width()), track.centerY(), 9f, fill
             )
+        } else if (stepValues != null) {
+            // 台阶型：整条一个目标，动作 AdjustAt；具体档位在确认那一刻由
+            // resolveAction() 按真实凝视 x 换算（与填充条同一条映射）。
+            // 命中区上下各收 12px 死区之外的 32：条本身 26 高，压准不难，
+            // 但要让「凝视时预览」比手指点更稳，命中区比条厚一圈。
+            pendingAdjLeft = track.left
+            pendingAdjRight = track.right
+            pendingAdjKey = feedback.key
+            targets += GazeTarget(
+                "adjTrack",
+                "凝视这一档落档",
+                RectF(track.left, 372f, track.right, 418f),
+                VrAction.AdjustAt
+            )
+            if (previewLevel != null) {
+                val x = track.left + track.width() * stepValues[previewLevel] / 100f
+                stroke.color = C_TEXT
+                stroke.strokeWidth = 2.5f
+                canvas.drawLine(x, 368f, x, 422f, stroke)
+            }
         }
         // 不画「段条小点」：离屏对照图里它与提示挤成一行，静音时四个全灭还像坏了；
         // 连续轨道 + 刻度已经把「真实值」和「只有这几档」都说清楚了。
@@ -1807,13 +1889,22 @@ class VrUiLayer(
         transportButton("next", "下一部", 776f, ty, Glyph.NEXT, VrAction.Next)
 
         // 工具行：图标 21px + 标签 18px 竖排，命中区 90×62（6.1°×4.2°）。
-        // 与运输行同一组 x，两行上下对齐：错开排列在预览里看着像「两行宽度不一样」，
-        // 戴镜后没有参照更难判断，整齐比多留 10px 间距值钱。
-        toolButton("tLib", "片库", 248f, Glyph.GRID, VrAction.Back)
-        toolButton("tFwd", "正前方", 380f, Glyph.CLOCK, VrAction.AlignForward)
-        toolButton("tFmt", "格式", 512f, Glyph.FRAME, VrAction.OpenFormat)
-        toolButton("tSet", "设置", 644f, Glyph.SLIDERS, VrAction.OpenSettings)
-        toolButton("tExit", "退出", 776f, Glyph.POWER, VrAction.Exit)
+        //
+        // 2.5.0-alpha2（控制台 B 版）：5 键 → **6 键**，按操作频次排：
+        // 音量 / 亮度 / 字幕轨 / 格式 / 设置 / 退出。
+        //
+        // 拿掉的「片库」「正前方」没有丢功能，它们本来就有**不瞄准**的入口：
+        // 长按触发键 = 回片库（TriggerDispatcher LONG_PRESS → Back），
+        // 双击触发键 = 重定正前方（doubleClickAction → RecenterNow）。
+        // 凝视按钮反而更差：为了点它，头必然转到下方，被记下的方向就偏了。
+        // 这条写在板顶状态行里，免得用户以为功能被删了。
+        val toolCenters = floatArrayOf(176f, 310.4f, 444.8f, 579.2f, 713.6f, 848f)
+        toolButton("tVol", "音量", toolCenters[0], Glyph.SPEAKER, VrAction.Adjust("volume", 1))
+        toolButton("tBri", "亮度", toolCenters[1], Glyph.SUN, VrAction.Adjust("brightness", 1))
+        toolButton("tSub", "字幕轨", toolCenters[2], Glyph.CC, VrAction.OpenSubtitleTracks)
+        toolButton("tFmt", "格式", toolCenters[3], Glyph.FRAME, VrAction.OpenFormat)
+        toolButton("tSet", "设置", toolCenters[4], Glyph.SLIDERS, VrAction.OpenSettings)
+        toolButton("tExit", "退出", toolCenters[5], Glyph.POWER, VrAction.Exit)
     }
 
     /** 运输键：只有图标，命中区 80×80px（5.4°×5.4° @ 2.4m 面板）。 */
@@ -1855,21 +1946,110 @@ class VrUiLayer(
     /** 字幕画在控制台上方，不与 300px 起的面板重叠；半透明底保证亮画面下可读。 */
     private fun drawSubtitle(value: String) {
         val lines = value.split('\n').take(2)
-        // 15:0x：26px → 30px（约 2.0°）。字幕是「看片时必须读」的字，
-        // 和正文同一档大小在暗场景里根本追不上。
-        small.textSize = 30f
+        // 2.5.0-alpha2：字号 / 颜色 / 底衬 / 位置四档全部走设置里的「字幕样式」。
+        // 基准 30px 是 15:0x 定的（26px 在暗场景里追不上），三档倍率作用在它上面。
+        val base = 30f * VrSettings.SUBTITLE_SIZE_SCALES[
+            state().settings.subtitleSizeIndex.coerceIn(0, VrSettings.SUBTITLE_SIZE_SCALES.lastIndex)
+        ]
+        small.textSize = base
         val widest = lines.maxOf { small.measureText(it) } + 60f
-        val top = 186f
-        val bottom = top + 22f + lines.size * 38f
-        fill.color = 0xDD0A0A0C.toInt()
-        canvas.drawRoundRect(
-            RectF(W / 2f - widest / 2f, top, W / 2f + widest / 2f, bottom), 12f, 12f, fill
-        )
-        text.textSize = 30f
-        text.color = C_TEXT
-        lines.forEachIndexed { i, line ->
-            canvas.drawText(line, W / 2f, top + 38f + i * 38f, text)
+        val top = VrSettings.SUBTITLE_POS_TOPS[
+            state().settings.subtitlePosIndex.coerceIn(0, VrSettings.SUBTITLE_POS_TOPS.lastIndex)
+        ]
+        val lineH = base * 1.27f
+        val bottom = top + base * 0.72f + lines.size * lineH
+        val alpha = VrSettings.SUBTITLE_BG_ALPHAS[
+            state().settings.subtitleBgIndex.coerceIn(0, VrSettings.SUBTITLE_BG_ALPHAS.lastIndex)
+        ]
+        if (alpha > 0) {
+            fill.color = (alpha shl 24) or 0x0A0A0C
+            canvas.drawRoundRect(
+                RectF(W / 2f - widest / 2f, top, W / 2f + widest / 2f, bottom), 12f, 12f, fill
+            )
         }
+        text.textSize = base
+        text.color = VrSettings.SUBTITLE_COLORS[
+            state().settings.subtitleColorIndex.coerceIn(0, VrSettings.SUBTITLE_COLORS.lastIndex)
+        ]
+        lines.forEachIndexed { i, line ->
+            canvas.drawText(line, W / 2f, top + base * 0.72f + i * lineH, text)
+        }
+        small.textSize = VrTheme.BODY
+        text.textSize = VrTheme.ITEM
+        text.color = C_TEXT
+    }
+
+    /**
+     * 2.5.0-alpha2：控制台「字幕轨」——选哪一条。
+     *
+     * 只列**真实存在**的项：自动 / 关，加上这一部片子真的探到的外挂轨
+     * （`state.subtitleTracks`，由 coordinator 打开本页时探测）。没有的轨不画，
+     * 不放假选项——按下去什么都不会发生，比没有更糟。
+     */
+    private fun drawSubtitleTracks(state: VrUiState) {
+        panel(UiGrid.panel())
+        heading("字幕轨", UiGrid.TITLE_Y)
+        label("这一部看哪条字幕", UiGrid.CONTENT_R, UiGrid.TITLE_Y, VrTheme.META, C_DIM, Paint.Align.RIGHT)
+
+        val current = state.settings.subtitleTrack
+        val options = buildList {
+            add(VrSettings.SUBTITLE_TRACK_AUTO to "自动（同名 srt / vtt）")
+            add(VrSettings.SUBTITLE_TRACK_OFF to "关")
+            for (ext in state.subtitleTracks) {
+                add(ext to "外挂 ${ext.uppercase()}")
+            }
+        }
+        // 一行一个，占 4 栏：命中高 56（3.8°），一行就压得准；超过 5 项时只放下面的 5 项。
+        val rows = options.take(5)
+        rows.forEachIndexed { i, (key, name) ->
+            val r = UiGrid.cell(0, 4, UiGrid.BODY_TOP + i * (UiGrid.H_ROW + UiGrid.ROW_GAP), UiGrid.H_ROW)
+            button(
+                "subTrack$key", name, r, VrAction.SetSubtitleTrack(key),
+                highlighted = key == current
+            )
+        }
+        if (rows.size < options.size) {
+            centerText("还有 ${options.size - rows.size} 条没排下：轨道太多请先整理片源目录", 400f, VrTheme.TINY)
+        }
+        centerText("「关」等于这一部不看字幕；样式在设置 → 字幕样式里改", 418f, VrTheme.TINY)
+
+        button("subTrackBack", "关闭", UiGrid.centered(2, UiGrid.BUTTON_Y, UiGrid.H_ROW), VrAction.CloseOverlay)
+    }
+
+    /**
+     * 2.5.0-alpha2：设置「字幕样式」——长什么样。
+     *
+     * 四组选项各占一行、四个等宽按钮（4×184 + 3×16 = 784），点一下就落档；
+     * 选中项高亮。改动即时写进 settings，下层字幕下一帧就变。
+     */
+    private fun drawSubtitleStyle(state: VrUiState) {
+        panel(UiGrid.panel())
+        heading("字幕样式", UiGrid.TITLE_Y)
+        label("改完立刻生效 · 只管外观", UiGrid.CONTENT_R, UiGrid.TITLE_Y, VrTheme.META, C_DIM, Paint.Align.RIGHT)
+
+        val s = state.settings
+        data class Group(val title: String, val labels: Array<String>, val index: Int, val key: String)
+
+        val groups = listOf(
+            Group("字号", VrSettings.SUBTITLE_SIZE_LABELS, s.subtitleSizeIndex, "subSize"),
+            Group("颜色", VrSettings.SUBTITLE_COLOR_LABELS, s.subtitleColorIndex, "subColor"),
+            Group("底衬", VrSettings.SUBTITLE_BG_LABELS, s.subtitleBgIndex, "subBg"),
+            Group("位置", VrSettings.SUBTITLE_POS_LABELS, s.subtitlePosIndex, "subPos")
+        )
+        groups.forEachIndexed { gi, g ->
+            val top = 92f + gi * 68f
+            label(g.title, UiGrid.CONTENT_L, top + 34f, VrTheme.META, C_DIM)
+            val cells = UiGrid.row(1, 4, top, UiGrid.H_ROW, g.labels.size, 1)
+            g.labels.forEachIndexed { i, name ->
+                button("${g.key}$i", name, cells[i], VrAction.Adjust(g.key, i - g.index),
+                    highlighted = i == g.index)
+            }
+        }
+        centerText(
+            "当前：${VrSettings.subtitleStyleLabel(s)} · 位置 ${VrSettings.SUBTITLE_POS_LABELS[s.subtitlePosIndex]}",
+            372f, VrTheme.TINY
+        )
+        button("subStyleBack", "关闭", UiGrid.centered(2, UiGrid.BUTTON_Y, UiGrid.H_ROW), VrAction.CloseOverlay)
     }
 
     // ── 格式确认（V2.5：六项三列两行，2D 世界锁定银幕正式可选） ──────────
@@ -1960,7 +2140,16 @@ class VrUiLayer(
                     VrAction.ToggleOption("nodConfirmFormat")),
                 UiGrid.cell(2, 2, 186f, UiGrid.H_ROW)
             )
-            centerText("三个手势各自独立；全关只停手势，凝视与按键不受影响", 320f, VrTheme.META, C_MUTED)
+            // 2.5.0-alpha2：主题进 VR。原来这里只有手机端三键，戴镜后想换得摘手机出来；
+            // 现在 VR 里也能切，强调色立刻跟着变，面板与文字不动。
+            settingCard(
+                "setTheme",
+                CardSpec("主题", com.gazereel.vr.ui.ThemeStore.labelOf(state.themeId), null,
+                    VrAction.CycleTheme),
+                UiGrid.cell(0, 2, 247f, UiGrid.H_ROW)
+            )
+            centerText("三个手势各自独立；全关只停手势，凝视与按键不受影响", 316f, VrTheme.META, C_MUTED)
+            centerText("强调色跟着主题走；面板、卡片与文字保持哑光中性面", 342f, VrTheme.TINY)
             centerText("界面大小 / 步长 / 倒计时与手机端设置是同一份值，改哪边都生效", 346f, VrTheme.TINY)
 
             val f = UiGrid.footer(2, 2)
@@ -2053,24 +2242,32 @@ class VrUiLayer(
         }
 
         val s = state.settings
-        val volumeLevel = VrSettings.volumeStep(s.volume)
-        val brightnessLevel = VrSettings.brightnessStep(s.brightness)
 
+        // 2.5.0-alpha2：按操作频率重排，并砍掉三件重复/不该在这的：
+        //
+        // 1. **音量 / 亮度**整行删除。控制台的「音量 / 亮度」键才是唯一入口
+        //    （音量与系统刻度绝对同步，两边各留一套只会再次分叉）；
+        // 2. **重定正前方**删除。凝视这个按钮时头必然低下去了，被记下的方向就偏了；
+        //    现在只剩两条不瞄准的路：长按触发键 = 回片库、双击 = 重定，控制台顶行也写着；
+        // 3. **字幕**总开关改成「字幕样式」。开/关归控制台的「字幕轨」（选轨那份里有「关」），
+        //    设置这里只管长什么样 —— 两条路各管一件事，不重复。
+        //
+        // 8 格 = 2 列 × 4 行（每格 2 栏 384×56），末行下沿 303，按钮行仍在 434。
         val cards = listOf(
-            CardSpec("亮度", VrSettings.BRIGHTNESS_LABELS[brightnessLevel], null, VrAction.Adjust("brightness", 1)),
-            CardSpec("音量", "${volumeLevel + 1} / ${VrSettings.VOLUME_STEPS.size}", null, VrAction.Adjust("volume", 1)),
-            CardSpec("重定正前方", "看哪儿定哪儿", null, VrAction.AlignForward),
+            CardSpec(
+                "字幕样式", VrSettings.subtitleStyleLabel(s), null, VrAction.OpenSubtitleStyle
+            ),
             CardSpec("锁定视角", null, s.lockView, VrAction.ToggleOption("lockView")),
             CardSpec("自动连播", null, s.autoNext, VrAction.ToggleOption("autoNext")),
             CardSpec("自动淡出", null, s.autoFade, VrAction.ToggleOption("autoFade")),
-            CardSpec("字幕", null, s.subtitlesEnabled, VrAction.ToggleOption("subtitles")),
             CardSpec("虚拟光标", null, s.cursorEnabled, VrAction.ToggleOption("cursor")),
             CardSpec("唤出热区", null, s.wakeZoneEnabled, VrAction.ToggleOption("wakeZone")),
             CardSpec("瞳距 IPD", VrSettings.ipdLabel(s.ipdHalfMm), null, VrAction.Adjust("ipd", 1)),
             CardSpec("凝视时长", "${s.gazeDurationMs} ms", null, VrAction.Adjust("gaze", 1))
         )
-        // 19:0x：11 格 = 6 行 × 2 列，每格 2 栏（384×56），行距 5；
-        // 末行下沿 425，按钮行 434 —— 与格式页、柜子页同一套节奏。
+        // 2.5.0-alpha2：8 格 = 4 行 × 2 列，每格 2 栏（384×56），行距 5；
+        // 末行下沿 303（原来 11 格要 6 行到 425）。空出来的 345–434 正好是带 2，
+        // 目前没有连续条要放，留着给以后（比如进度预览条），不塞临时按钮。
         cards.forEachIndexed { i, card ->
             settingCard(
                 "set$i", card,
@@ -2085,7 +2282,7 @@ class VrUiLayer(
         // V2.5：四个等宽按钮正好铺满 784（4×184 + 3×16），
         // 比「返回 + 一个两栏长条 + 两个窄条」更好扫读。
         val f = UiGrid.footer(1, 1, 1, 1)
-        button("setBack", "返回", f[0], VrAction.CloseOverlay)
+        button("setBack", "关闭", f[0], VrAction.CloseOverlay)
         button("ipdTune", "瞳距边调", f[1], VrAction.StartIpdTuning, highlighted = true)
         button("setViewEnter", "画面 →", f[2], VrAction.SettingsPage(1))
         button("setUiEnter", "手势 →", f[3], VrAction.SettingsPage(2))
@@ -2532,7 +2729,9 @@ class VrUiLayer(
         GRID, CLOCK, CC, FRAME, PLAY, PAUSE, PREV, NEXT,
         // alpha43：REW30/FWD30 的 3/4 圈弧线箭头在 26px 下箭头尖端与弧末端
         // 对不齐，真机上看起来就是「图标错位」。换成严格对称的双三角。
-        SEEK_BACK, SEEK_FORWARD, MORE, SLIDERS
+        SEEK_BACK, SEEK_FORWARD, MORE, SLIDERS,
+        // 2.5.0-alpha2：控制台 6 键里的音量 / 亮度。
+        SPEAKER, SUN
     }
 
     private fun iconButton(
@@ -2696,6 +2895,32 @@ class VrUiLayer(
             }
             Glyph.MORE -> {
                 for (i in -1..1) canvas.drawCircle(ux(i * 0.5f), cy, 0.13f * s, fill)
+            }
+            // 2.5.0-alpha2：控制台 6 键需要「音量 / 亮度」两个新图标。
+            // 喇叭用「箱体 + 两道声波」，太阳用「圆 + 8 条短射线」——
+            // 与齿轮的区别在射线不相连、且中心是实心圆，22px 下不会糊在一起。
+            Glyph.SPEAKER -> {
+                shape(-0.85f, -0.28f, -0.45f, -0.28f, -0.1f, -0.72f, -0.1f, 0.72f, -0.45f, 0.28f, -0.85f, 0.28f)
+                stroke.strokeWidth = lw * 0.9f
+                canvas.drawArc(
+                    RectF(ux(-0.16f), uy(-0.5f), ux(0.62f), uy(0.5f)), -52f, 104f, false, stroke
+                )
+                canvas.drawArc(
+                    RectF(ux(-0.16f), uy(-0.86f), ux(0.98f), uy(0.86f)), -46f, 92f, false, stroke
+                )
+                stroke.strokeWidth = lw
+            }
+            Glyph.SUN -> {
+                canvas.drawCircle(cx, cy, 0.34f * s, fill)
+                stroke.strokeWidth = lw * 0.9f
+                for (i in 0 until 8) {
+                    val a = i * PI / 4.0
+                    canvas.drawLine(
+                        ux((cos(a) * 0.58).toFloat()), uy((sin(a) * 0.58).toFloat()),
+                        ux((cos(a) * 0.92).toFloat()), uy((sin(a) * 0.92).toFloat()), stroke
+                    )
+                }
+                stroke.strokeWidth = lw
             }
         }
         stroke.strokeCap = Paint.Cap.BUTT

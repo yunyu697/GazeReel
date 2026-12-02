@@ -282,7 +282,8 @@ class VrActivity : AppCompatActivity() {
             systemVolume = SystemVolume(this),
             prober = prober,
             onExit = { finish() },
-            onRecenter = { gaze.reset() }
+            onRecenter = { gaze.reset() },
+            context = this
         )
 
         stage("inputs")

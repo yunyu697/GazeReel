@@ -44,6 +44,19 @@ sealed class VrAction {
         override val isPlaybackRelated = true
     }
     data class Adjust(val key: String, val delta: Int) : VrAction()
+
+    /**
+     * 2.5.0-alpha2：调节条按**真实凝视点**落档（音量 / 亮度）。
+     *
+     * 和 [SeekAt] 同一个道理：注册目标时还不知道准星会落在条的哪一段，
+     * 这里只放一个占位动作，由 `VrUiLayer.resolveAction()` 在确认那一刻
+     * 用准星 x 换算成 [SetAdjust]。
+     */
+    object AdjustAt : VrAction()
+
+    /** 绝对落档：fraction 是本帧轨道位置（0..1），换算成档位由协调器负责。 */
+    data class SetAdjust(val key: String, val fraction: Float) : VrAction()
+
     /** 18:2x：设置浮层两页切换（第 2 页放银幕宽度 / 内容缩放）。 */
     data class SettingsPage(val page: Int) : VrAction()
 
@@ -186,6 +199,24 @@ sealed class VrAction {
     object OpenSettings : VrAction()
     object CloseOverlay : VrAction()
     object ShowConsole : VrAction()
+
+    /**
+     * 2.5.0-alpha2：字幕拆成两条路，各开各的浮层。
+     *
+     * - [OpenSubtitleTracks]：控制台「字幕轨」→ 选哪一条（自动 / 外挂 srt / 外挂 vtt / 关）；
+     * - [OpenSubtitleStyle]：设置「字幕样式」→ 长什么样（字号 / 颜色 / 底衬 / 位置）。
+     *
+     * 两个入口不重复同一件事：控制台不出现样式项，设置不出现选轨项。
+     */
+    object OpenSubtitleTracks : VrAction()
+    object OpenSubtitleStyle : VrAction()
+    data class SetSubtitleTrack(val track: String) : VrAction()
+
+    /**
+     * 2.5.0-alpha2：主题进 VR。控制台 / 设置里循环切三套手机主题，
+     * VR 侧只换强调色，面板与卡片仍是哑光中性面。
+     */
+    object CycleTheme : VrAction()
 
     /**
      * V2.9：把凝视「上膛」。

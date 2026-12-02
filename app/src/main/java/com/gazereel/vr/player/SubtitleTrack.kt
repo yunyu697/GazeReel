@@ -137,6 +137,29 @@ class SubtitleRepository(private val sourceFactory: RandomAccessSourceFactory) {
         return emptyList()
     }
 
+    /**
+     * 2.5.0-alpha2：这一部**真的存在**哪些外挂轨。
+     *
+     * 控制台的「字幕轨」浮层用它决定列哪几项 —— 片子旁边没有 .srt 就不该画
+     * 「外挂 SRT」，按下去什么都不发生的选项比没有更糟。
+     * 只做存在性判断（解析一次拿到非空 cues 即算存在），不返回内容。
+     */
+    fun probe(ref: MediaRef): List<String> =
+        listOf("srt", "vtt").filter { ext ->
+            runCatching { readCues(sidecar(ref, ext)) }.getOrDefault(emptyList()).isNotEmpty()
+        }
+
+    /**
+     * 按选定的轨加载。[track] 传 `srt` / `vtt` 时**只读那一种**（用户明确选过），
+     * 传其它值（`auto`）时退回「srt 优先、其次 vtt」的默认顺序。
+     */
+    fun load(ref: MediaRef, track: String): List<SubtitleCue> =
+        if (track == "srt" || track == "vtt") {
+            runCatching { readCues(sidecar(ref, track)) }.getOrDefault(emptyList())
+        } else {
+            load(ref)
+        }
+
     private fun readCues(ref: MediaRef): List<SubtitleCue> {
         val source = sourceFactory.create(ref)
         try {

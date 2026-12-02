@@ -5,7 +5,7 @@
 Python 只复刻「哪一页有几格、每格占几栏」这层结构。改了 Kotlin 常量而忘了改脚本，
 断言会先失败，而不是画出一张「看起来对」的图。
 
-覆盖：格式页（12 格 4×3）、设置第 1 页（11 格 2×6）、设置第 2 页
+覆盖：格式页（12 格 4×3）、设置第 1 页（8 格 2×4）、设置第 2 页
 （4 参数 + 画幅开关 + 恢复默认 + 4 预设）、换片库（6 柜 2×3）、
 播放页拒绝卡（19:2x 未缝合双鱼眼）。输出 `output/design/ui-pages.png`。
 
@@ -82,8 +82,8 @@ def main():
     formats = ["360° · Mono", "360° · SBS", "180° · SBS", "180° · TAB",
                "220° · Mono", "220° · SBS", "270° · Mono", "270° · SBS",
                "2D · Mono", "2D · SBS", "鱼眼 · Mono", "鱼眼 · SBS"]
-    settings1 = ["亮度", "音量", "重定正前方", "锁定视角", "自动连播", "自动淡出",
-                 "字幕", "虚拟光标", "唤出热区", "瞳距 IPD", "凝视时长"]
+    settings1 = ["字幕样式", "锁定视角", "自动连播", "自动淡出",
+                 "虚拟光标", "唤出热区", "瞳距 IPD", "凝视时长"]
     settings2 = ["银幕宽度 · 2D", "画面缩放 · 球面", "鱼眼张角", "鱼眼画面圆",
                  "鱼眼全画幅", "恢复 200° · 圆形"]
     presets = ["180 通用", "190 RF", "200 MKX", "220 VRCA"]
@@ -94,8 +94,8 @@ def main():
     cards = [cell(i % 4, 1, 120 + (i // 4) * (fmt_h + gap), fmt_h) for i in range(12)]
     pages.append(("格式 · 12 格 4×3（含鱼眼 Mono/SBS）", cards, formats, footer([2])))
 
-    cards = [cell((i % 2) * 2, 2, body_top + (i // 2) * (row_h + gap), row_h) for i in range(11)]
-    pages.append(("设置 · 第 1 页（11 格 2×6）", cards, settings1, footer([1, 2, 1])))
+    cards = [cell((i % 2) * 2, 2, body_top + (i // 2) * (row_h + gap), row_h) for i in range(8)]
+    pages.append(("设置 · 第 1 页（8 格 2×4）", cards, settings1, footer([1, 1, 1, 1])))
 
     # 19:2x：第 2 页多了一行「画幅形态 + 恢复默认」，预设整体下移到 247。
     cards = [cell(0, 2, body_top, row_h), cell(2, 2, body_top, row_h),

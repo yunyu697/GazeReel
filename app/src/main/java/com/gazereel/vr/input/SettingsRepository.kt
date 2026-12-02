@@ -54,7 +54,20 @@ class SettingsRepository(context: Context) {
         fisheyeCirclePercent = prefs.getInt("fisheye_circle_percent", VrSettings.FISHEYE_CIRCLE_DEFAULT)
             .takeIf { it in VrSettings.FISHEYE_CIRCLE_STEPS } ?: VrSettings.FISHEYE_CIRCLE_DEFAULT,
         // 19:2x：全画幅鱼眼开关。旧安装没有这一项，默认关（圆形/贴边，与 alpha3 行为一致）。
-        fisheyeFullFrame = prefs.getBoolean("fisheye_full_frame", false)
+        fisheyeFullFrame = prefs.getBoolean("fisheye_full_frame", false),
+        // 2.5.0-alpha2：字幕拆轨/样式。轨只认 auto|off|srt|vtt，读到别的值落回 auto；
+        // 样式三项按档号存，越界（写坏过 / 以后加档删档）一律夹回合法范围。
+        subtitleTrack = prefs.getString("subtitle_track", VrSettings.SUBTITLE_TRACK_AUTO)
+            .takeIf { it == VrSettings.SUBTITLE_TRACK_AUTO || it in VrSettings.SUBTITLE_TRACKS }
+            ?: VrSettings.SUBTITLE_TRACK_AUTO,
+        subtitleSizeIndex = prefs.getInt("subtitle_size", 1)
+            .coerceIn(0, VrSettings.SUBTITLE_SIZE_LABELS.lastIndex),
+        subtitleColorIndex = prefs.getInt("subtitle_color", 0)
+            .coerceIn(0, VrSettings.SUBTITLE_COLOR_LABELS.lastIndex),
+        subtitleBgIndex = prefs.getInt("subtitle_bg", 1)
+            .coerceIn(0, VrSettings.SUBTITLE_BG_LABELS.lastIndex),
+        subtitlePosIndex = prefs.getInt("subtitle_pos", 0)
+            .coerceIn(0, VrSettings.SUBTITLE_POS_LABELS.lastIndex)
     )
 
     /** 旧版总闸；只用于升级时的三开关继承值。 */
@@ -99,6 +112,11 @@ class SettingsRepository(context: Context) {
             .putInt("fisheye_fov_deg", next.fisheyeFovDeg)
             .putInt("fisheye_circle_percent", next.fisheyeCirclePercent)
             .putBoolean("fisheye_full_frame", next.fisheyeFullFrame)
+            .putString("subtitle_track", next.subtitleTrack)
+            .putInt("subtitle_size", next.subtitleSizeIndex)
+            .putInt("subtitle_color", next.subtitleColorIndex)
+            .putInt("subtitle_bg", next.subtitleBgIndex)
+            .putInt("subtitle_pos", next.subtitlePosIndex)
             .apply()
         return next
     }

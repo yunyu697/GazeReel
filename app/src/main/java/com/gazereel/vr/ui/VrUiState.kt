@@ -12,7 +12,20 @@ import kotlin.math.roundToInt
 /** PRD 4.5：主状态为片库 / 播放，格式确认与设置为覆盖浮层。 */
 enum class VrScreen { LIBRARY, PLAYER }
 
-enum class VrOverlay { NONE, FORMAT, SETTINGS }
+enum class VrOverlay {
+    NONE,
+    FORMAT,
+    SETTINGS,
+
+    /** 2.5.0-alpha2：控制台「字幕轨」——选哪一条。 */
+    SUBTITLE_TRACK,
+
+    /** 2.5.0-alpha2：设置「字幕样式」——长什么样。 */
+    SUBTITLE_STYLE;
+
+    /** 是不是「字幕」这一层（两页共用一套返回语义，退出后回到原来的界面）。 */
+    val isSubtitle: Boolean get() = this == SUBTITLE_TRACK || this == SUBTITLE_STYLE
+}
 
 /** 戴镜状态下可改的全部参数（PRD 4.4 设置浮层 / FR-12）。 */
 data class VrSettings(
@@ -129,24 +142,71 @@ data class VrSettings(
      * 大多数消费级鱼眼（VR180 相机、MKX / VRCA 的圆图）属于前者；
      * 单反/微单上装鱼眼镜头、机内裁成 16:9 或 3:2 的片子属于后者。
      */
-    val fisheyeFullFrame: Boolean = false
+    val fisheyeFullFrame: Boolean = false,
+
+    /**
+     * 2.5.0-alpha2：字幕拆成「轨」与「样式」两条路。
+     *
+     * 控制台的「字幕轨」选**哪一条**（自动 / 外挂 srt / 外挂 vtt / 关）；
+     * 设置里的「字幕样式」管**长什么样**。两处不重复同一个开关。
+     * `AUTO` = 沿用 PRD 的顺序（同名 .srt 优先，其次 .vtt）。
+     */
+    val subtitleTrack: String = SUBTITLE_TRACK_AUTO,
+    /** 字号三档（小 / 中 / 大），存档号而不是倍率，改算法时旧值仍有效。 */
+    val subtitleSizeIndex: Int = 1,
+    /** 颜色三档（白 / 暖白 / 黄）。 */
+    val subtitleColorIndex: Int = 0,
+    /** 底衬三档（无 / 半透 / 实底）。 */
+    val subtitleBgIndex: Int = 1,
+    /** 位置三档（下 1/4 / 下 1/8 / 居中）。 */
+    val subtitlePosIndex: Int = 0
 ) {
     /** 米制毫米，供渲染层每帧读取；不另存，避免两套数值打架。 */
     val ipdMm: Float get() = ipdHalfMm / 2f
 
     companion object {
         /**
-         * V2.11：音量 5 档、亮度 3 档。
+         * V2.11 立档位制，2.5.0-alpha2 改 10 档并与系统刻度对齐。
          *
-         * 设计第 392 行：「音量交给手机实体侧键，一次一档、零瞄准；亮度手动只有三档大胶囊。
-         * 任何档位变化在视野中央浮出大字与 5 段条，1.2 秒淡出。不做凝视滑杆、不做要反复瞄准的 ± 按钮。」
+         * 旧版 5 档存的是 0/25/50/75/100，跟系统音量（15 刻度）对不上：
+         * 界面显示「4 / 5」，系统里其实是 5/15 ≈ 33%，两个真相源。
+         * 现在**档位即系统刻度**：档 4 = 44% ≈ 系统 7/15，`setStreamVolume` 写的是同一份值。
          *
-         * 存的是 0–100 的百分比，但**只允许落在档位上**——连续值意味着用户要按十几次才到头，
-         * 而那正是设计说的「把连续、高频、要求精度的动作交给了脖子」。
+         * 百分比取整到整数档（11 / 22 / 33 …），不是 10 的倍数 —— 10 等分 100 会出现
+         * 90 / 100 末尾两档只差 10%，而开头 0→11 又跨得太大，改成等分后每档都是 1/9。
          */
-        val VOLUME_STEPS = intArrayOf(0, 25, 50, 75, 100)
-        val BRIGHTNESS_STEPS = intArrayOf(35, 70, 100)
-        val BRIGHTNESS_LABELS = arrayOf("暗", "标准", "亮")
+        val VOLUME_STEPS = intArrayOf(0, 11, 22, 33, 44, 56, 67, 78, 89, 100)
+
+        /**
+         * 2.5.0-alpha2：亮度 3 档（暗/标准/亮）→ 10 档 10%…100%。
+         *
+         * 亮度不是系统亮度，只压视频层的 `uBrightness`（见 `VrRenderer`），
+         * 所以不存在「退出后手机变暗」的问题；10 档是为了和音量同一套手感，
+         * 也为了在暗片 / 亮片之间能细调。
+         */
+        val BRIGHTNESS_STEPS = intArrayOf(10, 20, 30, 40, 50, 60, 70, 80, 90, 100)
+
+        /** 系统音乐流的刻度上限（`AudioManager` 的 max 一般就是 15）。 */
+        const val SYSTEM_VOLUME_MAX = 15
+
+        /**
+         * 系统刻度 → 档号（四舍五入）。系统值变了（侧键 / 耳机 / 别的 App）要能落到档上。
+         * 返回 0..[VOLUME_STEPS].lastIndex。
+         */
+        fun levelOfSystemVolume(level: Int, max: Int = SYSTEM_VOLUME_MAX): Int {
+            if (max <= 0) return VOLUME_STEPS.lastIndex
+            val ratio = level.toFloat() / max
+            return (ratio * VOLUME_STEPS.lastIndex).roundToInt()
+                .coerceIn(0, VOLUME_STEPS.lastIndex)
+        }
+
+        /** 档号 → 系统刻度。写回系统时用它，保证「档 9 = 满格」。 */
+        fun systemVolumeOfLevel(level: Int, max: Int = SYSTEM_VOLUME_MAX): Int =
+            (level.toFloat() / VOLUME_STEPS.lastIndex * max).roundToInt()
+                .coerceIn(0, max)
+
+        /** 「6 / 10」这种**档位**文案；不再显示百分比，避免与系统刻度打架。 */
+        fun levelLabel(level: Int): String = "${level + 1} / ${VOLUME_STEPS.size}"
 
         // B13：50.0–75.0mm，覆盖成人与儿童纸盒的常见范围。
         const val IPD_MIN_HALF = 100
@@ -221,6 +281,47 @@ data class VrSettings(
 
         fun volumeStep(volume: Int): Int = stepOf(VOLUME_STEPS, volume)
         fun brightnessStep(brightness: Int): Int = stepOf(BRIGHTNESS_STEPS, brightness)
+
+        /** 亮度档文案：直接写百分比，3 档那套「暗/标准/亮」在 10 档里已经说不清。 */
+        fun brightnessLabel(level: Int): String = "${BRIGHTNESS_STEPS[level]}%"
+
+        // ── 2.5.0-alpha2：字幕轨 / 字幕样式 ────────────────────────────
+        const val SUBTITLE_TRACK_AUTO = "auto"
+        const val SUBTITLE_TRACK_OFF = "off"
+        /** 可选的轨 ext；与 `SubtitleRepository` 的嗅探顺序一致。 */
+        val SUBTITLE_TRACKS = listOf("srt", "vtt")
+
+        val SUBTITLE_SIZE_LABELS = arrayOf("小", "中", "大")
+        /** 相对 30px 基准的倍率。小档 0.85 是为了长句两行也放得下。 */
+        val SUBTITLE_SIZE_SCALES = floatArrayOf(0.85f, 1f, 1.2f)
+
+        val SUBTITLE_COLOR_LABELS = arrayOf("白", "暖白", "黄")
+        val SUBTITLE_COLORS = intArrayOf(
+            0xFFFFFFFF.toInt(),
+            0xFFF3E9D2.toInt(),
+            0xFFFFD570.toInt()
+        )
+
+        val SUBTITLE_BG_LABELS = arrayOf("无", "半透", "实底")
+        /** 底衬 alpha：无 = 0（不画底），半透 / 实底见下。 */
+        val SUBTITLE_BG_ALPHAS = intArrayOf(0, 0x99, 0xF0)
+
+        val SUBTITLE_POS_LABELS = arrayOf("下 1/4", "下 1/8", "居中")
+        /** 字幕块上沿（画布 y）。三档都落在带 2/3 附近，不压视线中心。 */
+        val SUBTITLE_POS_TOPS = floatArrayOf(186f, 258f, 300f)
+
+        fun subtitleTrackLabel(track: String): String = when (track) {
+            SUBTITLE_TRACK_OFF -> "关"
+            "srt" -> "外挂 SRT"
+            "vtt" -> "外挂 VTT"
+            else -> "自动"
+        }
+
+        /** 设置页那张卡上常显当前组合，如「中 · 白 · 半透」。 */
+        fun subtitleStyleLabel(s: VrSettings): String =
+            "${SUBTITLE_SIZE_LABELS[s.subtitleSizeIndex]} · " +
+                "${SUBTITLE_COLOR_LABELS[s.subtitleColorIndex]} · " +
+                SUBTITLE_BG_LABELS[s.subtitleBgIndex]
 
         fun ipdHalfOf(mm: Float): Int =
             (mm * 2f).roundToInt().coerceIn(IPD_MIN_HALF, IPD_MAX_HALF)
@@ -297,6 +398,14 @@ data class AlignCountdown(
 data class VrUiState(
     val screen: VrScreen = VrScreen.LIBRARY,
     val overlay: VrOverlay = VrOverlay.NONE,
+
+    /**
+     * 2.5.0-alpha2：当前生效的主题 id（与手机端 `ThemeStore` 同一份）。
+     *
+     * 只为了让设置页那张「主题」卡显示名字（「放映琥珀」）；真正换色在
+     * `VrTheme.applyFor()`，这里不参与绘制。
+     */
+    val themeId: String = "amber",
     /** 18:2x：设置浮层页码。第 1 页 11 格排满，两项新参数放第 2 页，不压字号。 */
     val settingsPage: Int = 0,
     val items: List<MediaItemEntity> = emptyList(),
@@ -386,6 +495,14 @@ data class VrUiState(
     val progress: Map<String, PlayProgressEntity> = emptyMap(),
     /** 当前片源的同名字幕，GL 线程按 positionMs 取当前行。 */
     val subtitles: List<SubtitleCue> = emptyList(),
+
+    /**
+     * 2.5.0-alpha2：这一部真实探到的外挂字幕轨（"srt" / "vtt"）。
+     *
+     * 只在打开「字幕轨」浮层时探测一次，用来**决定列出哪些选项** ——
+     * 片子旁边没有 .srt，就不该出现「外挂 SRT」这一行让人按下去没反应。
+     */
+    val subtitleTracks: List<String> = emptyList(),
     val message: String? = null,
     /** V2.4：0 表示常驻；否则为提示自动淡出的时刻（SystemClock.elapsedRealtime）。 */
     val messageUntilMs: Long = 0L,

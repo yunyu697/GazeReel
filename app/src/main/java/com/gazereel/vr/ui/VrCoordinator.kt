@@ -17,6 +17,7 @@ import com.gazereel.vr.data.db.PlayProgressEntity
 import com.gazereel.vr.data.db.SourceEntity
 import com.gazereel.vr.data.parseUnc
 import com.gazereel.vr.input.SettingsRepository
+import com.gazereel.vr.render.VrTheme
 import com.gazereel.vr.player.DecoderCaps
 import com.gazereel.vr.player.PlaybackState
 import com.gazereel.vr.player.PlayerController
@@ -47,7 +48,12 @@ class VrCoordinator(
     private val prober: FormatProber? = null,
     private val onExit: () -> Unit,
     /** V2.4：重定正前方后由 VrActivity 清掉凝视 / 手势窗口，避免首帧误触发。 */
-    private val onRecenter: () -> Unit = {}
+    private val onRecenter: () -> Unit = {},
+    /**
+     * 2.5.0-alpha2：只为注册「系统音量变化」监听。为 null 时不监听（单测 / 预览构造）。
+     * 用 Application context 注册，不会持有 Activity。
+     */
+    private val context: android.content.Context? = null
 ) {
     @Volatile
     var uiState: VrUiState = VrUiState()
@@ -58,7 +64,65 @@ class VrCoordinator(
         // 就进 state。原来这里一直是 VrSettings() 的构造默认值，只有 VR 内主动 toggle
         // 过一次才会 copy(settings = next) 同步 —— 于是戴镜前设好的值在 state 里读不到
         // （连设置页显示的瞳距都是假的 62.0mm）。新增两项设置同样依赖这条同步。
-        uiState = VrUiState(settings = settings.current)
+        uiState = VrUiState(settings = settings.current, themeId = themeIdNow())
+        // 2.5.0-alpha2：手机端主题的强调色必须在第一帧之前就生效，
+        // 否则进 VR 会先闪一帧琥珀再变。
+        VrTheme.applyFor(themeIdNow())
+        // 2.5.0-alpha2：系统侧音量变了要推回 UI（双向同步的另一半）。
+        context?.let { systemVolume.observe(it) { onSystemVolumeChanged() } }
+    }
+
+    /** 当前主题 id；没有 context（单测 / 预览）时按琥珀算。 */
+    private fun themeIdNow(): String = context?.let { ThemeStore.of(it) } ?: ThemeStore.AMBER
+
+    /** 退出 VR 时注销系统音量监听。 */
+    fun release() {
+        context?.let { systemVolume.stopObserving(it) }
+    }
+
+    /**
+     * 2.5.0-alpha2：控制台「字幕轨」选中一条。
+     *
+     * 三件事一起做：写设置（下次打开还是这条）→ 按这条重新加载 cues →
+     * 关掉字幕总开关当且仅当选了「关」。**只管内容**，样式不在这里碰。
+     */
+    private fun selectSubtitleTrack(track: String) {
+        val enabled = track != VrSettings.SUBTITLE_TRACK_OFF
+        uiState = uiState.copy(
+            settings = settings.update { it.copy(subtitleTrack = track, subtitlesEnabled = enabled) }
+        )
+        RunLog.append(
+            "ui", "字幕轨 → ${VrSettings.subtitleTrackLabel(track)}" +
+                if (enabled) "" else "（这一部不看字幕）"
+        )
+        val ref = currentRef ?: return
+        if (!enabled) {
+            uiState = uiState.copy(subtitles = emptyList())
+            return
+        }
+        scope.launch {
+            val cues = withContext(Dispatchers.IO) {
+                runCatching { subtitles.load(ref, track) }.getOrDefault(emptyList())
+            }
+            uiState = uiState.copy(subtitles = cues)
+            RunLog.append("ui", "字幕轨 · 载入 ${cues.size} 条")
+        }
+    }
+
+    /**
+     * 2.5.0-alpha2：主题进 VR —— 在 VR 里也能换，不用摘手机。
+     *
+     * 顺序与手机端三键一致（品牌青 → 放映琥珀 → 靛蓝），写回 `ThemeStore`，
+     * 同时换 `VrTheme` 的强调色；面板与文字不动（v2 第十八节）。
+     */
+    private fun cycleTheme() {
+        val ctx = context ?: return
+        val current = ThemeStore.of(ctx)
+        val next = ThemeStore.ids[(ThemeStore.ids.indexOf(current) + 1) % ThemeStore.ids.size]
+        ThemeStore.set(ctx, next)
+        VrTheme.applyFor(next)
+        uiState = uiState.copy(themeId = next)
+        RunLog.append("ui", "主题 → ${ThemeStore.labelOf(next)}")
     }
 
     private companion object {
@@ -381,9 +445,28 @@ class VrCoordinator(
     private fun syncVolumeFromSystem(): Int {
         val actual = systemVolume.percent()
         if (actual < 0) return settings.current.volume
-        val next = settings.update { it.copy(volume = actual) }
+        // 2.5.0-alpha2：存的是**档位值**而不是原始百分比。10 档要对齐系统 15 刻度，
+        // 原样存 47 这种值，界面按最近档显示、播放器按 47 生效，又会出现两套数。
+        val snapped = VrSettings.VOLUME_STEPS[VrSettings.stepOf(VrSettings.VOLUME_STEPS, actual)]
+        if (snapped == settings.current.volume) return actual
+        val next = settings.update { it.copy(volume = snapped) }
         uiState = uiState.copy(settings = next)
         return actual
+    }
+
+    /**
+     * 2.5.0-alpha2：系统侧改了音量（侧键 / 耳机线控 / 别的 App）→ 刷新档位显示。
+     *
+     * 不重绘整块界面，只把 `settings.volume` 换成最近档；档号没变就直接返回，
+     * 免得系统音量条的每一次拖动都写一遍 prefs。
+     */
+    private fun onSystemVolumeChanged() {
+        val actual = systemVolume.percent()
+        if (actual < 0) return
+        val level = VrSettings.stepOf(VrSettings.VOLUME_STEPS, actual)
+        val snapped = VrSettings.VOLUME_STEPS[level]
+        if (snapped == settings.current.volume) return
+        uiState = uiState.copy(settings = settings.update { it.copy(volume = snapped) })
     }
 
     /**
@@ -615,8 +698,26 @@ class VrCoordinator(
                 overlay = VrOverlay.SETTINGS, settingsPage = 0
             )
             VrAction.CloseOverlay -> uiState = uiState.copy(
-                overlay = VrOverlay.NONE, settingsPage = 0
+                // 2.5.0-alpha2：字幕样式是从设置里进的，关掉要**回到设置**而不是整层退出，
+                // 否则用户改完颜色就被踢回播放页，还得再点一次设置。
+                overlay = if (uiState.overlay == VrOverlay.SUBTITLE_STYLE) {
+                    VrOverlay.SETTINGS
+                } else {
+                    VrOverlay.NONE
+                },
+                settingsPage = 0
             )
+            // 2.5.0-alpha2：字幕两条路。轨道层从控制台进、离场回播放页；
+            // 样式层从设置进、离场回设置（见上一条 CloseOverlay）。
+            VrAction.OpenSubtitleTracks -> uiState = uiState.copy(
+                overlay = VrOverlay.SUBTITLE_TRACK,
+                consoleVisible = true
+            )
+            VrAction.OpenSubtitleStyle -> uiState = uiState.copy(
+                overlay = VrOverlay.SUBTITLE_STYLE, settingsPage = 0
+            )
+            is VrAction.SetSubtitleTrack -> selectSubtitleTrack(action.track)
+            VrAction.CycleTheme -> cycleTheme()
             VrAction.Back -> back()
             VrAction.Exit -> {
                 // V2.46 / P0：退出前落盘断点。原来只有 back() 的 PLAYER→LIBRARY
@@ -656,6 +757,13 @@ class VrCoordinator(
             }
             VrAction.LockView -> toggleViewLock()
             is VrAction.Adjust -> adjust(action.key, action.delta)
+            // 2.5.0-alpha2：条上凝视落档（绝对位置）。也和 SeekAt 一样，
+            // 未经 resolve 就到这里说明输入通道漏接线，宁可不动。
+            is VrAction.SetAdjust -> setAdjustGaze(action.key, action.fraction)
+            // 2.5.0-alpha2：AdjustAt 同样只该在 resolve 之后变成 SetAdjust。
+            VrAction.AdjustAt -> RunLog.append(
+                "ui", "AdjustAt 未经 resolve 到达 coordinator，本次落档已忽略"
+            )
             is VrAction.SettingsPage -> uiState = uiState.copy(settingsPage = action.page)
             is VrAction.ApplyFisheye -> {
                 // 预设只改张角与画面圆，不动当前片子的格式 —— 是否鱼眼由格式决定，
@@ -857,11 +965,16 @@ class VrCoordinator(
             player.open(item, ref, resume)
         }
         // 字幕走独立低优先级任务：同名字幕不存在时的网络超时不能拖慢起播。
+        // 2.5.0-alpha2：按**当前选定的轨**加载（用户可能在控制台里选过 srt/vtt），
+        // 并顺手探测这一部真实有哪些轨，供「字幕轨」浮层列项。
         scope.launch {
-            val cues = withContext(Dispatchers.IO) {
-                runCatching { subtitles.load(ref) }.getOrDefault(emptyList())
+            val track = settings.current.subtitleTrack
+            val found = withContext(Dispatchers.IO) {
+                val tracks = runCatching { subtitles.probe(ref) }.getOrDefault(emptyList())
+                val cues = runCatching { subtitles.load(ref, track) }.getOrDefault(emptyList())
+                tracks to cues
             }
-            uiState = uiState.copy(subtitles = cues)
+            uiState = uiState.copy(subtitles = found.second, subtitleTracks = found.first)
         }
     }
 
@@ -1035,6 +1148,64 @@ class VrCoordinator(
     }
 
     /**
+     * 2.5.0-alpha2：音量落**绝对档位**的唯一出口。
+     *
+     * ± 按钮走 [adjust]「+1 / −1」，条上凝视走 [setAdjustGaze]，两条路最后都到这里。
+     * 拆出来是因为用户在真机上要的是「凝视条直接改」——如果两套各写一遍，
+     * 一边写系统音量、一边只写本地设置，就又会变成双真相。
+     */
+    private fun setVolumeLevel(level: Int) {
+        val steps = VrSettings.VOLUME_STEPS
+        val lv = level.coerceIn(0, steps.lastIndex)
+        systemVolume.setPercent(steps[lv])
+        val next = settings.update { it.copy(volume = steps[lv]) }
+        showAdjust(
+            next = next,
+            key = "volume",
+            label = "音量",
+            detail = if (steps[lv] == 0) "静音" else VrSettings.levelLabel(lv),
+            // 10 档 → 9 段刻度；静音时轨道不填充。
+            steps = steps.size - 1,
+            fraction = steps[lv] / 100f,
+            hint = "音量键 ± · 凝视条直接落档 · 准星停在条上不会消失"
+        )
+    }
+
+    /** 亮度同理：只写本 App 窗口亮度，不碰系统亮度。 */
+    private fun setBrightnessLevel(level: Int) {
+        val steps = VrSettings.BRIGHTNESS_STEPS
+        val lv = level.coerceIn(0, steps.lastIndex)
+        val next = settings.update { it.copy(brightness = steps[lv]) }
+        showAdjust(
+            next = next,
+            key = "brightness",
+            label = "亮度",
+            detail = VrSettings.brightnessLabel(lv),
+            steps = steps.size - 1,
+            fraction = steps[lv] / 100f,
+            hint = "凝视条直接落档 · 准星停在条上不会消失"
+        )
+    }
+
+    /**
+     * 2.5.0-alpha2：条上凝视落档（绝对值）。
+     *
+     * `fraction` 是本帧准星在轨道上的位置，实现在渲染侧按同一条映射画填充，
+     * 所以「看到填充到哪」和「落到哪一档」永远是同一个数。百分比 → 最近档：
+     * 音量按 0/11/22…/100 吸档，亮度按 10…100 吸档。
+     */
+    private fun setAdjustGaze(key: String, fraction: Float) {
+        if (key.isEmpty()) return
+        val percent = Math.round(fraction.coerceIn(0f, 1f) * 100f)
+        when (key) {
+            "volume" -> setVolumeLevel(VrSettings.stepOf(VrSettings.VOLUME_STEPS, percent))
+            "brightness" -> setBrightnessLevel(VrSettings.stepOf(VrSettings.BRIGHTNESS_STEPS, percent))
+            else -> return
+        }
+        keepConsoleAlive()
+    }
+
+    /**
      * V2.11 建立、V2.33 / B14 重做：档位制调节 + **可操作的、交互感知的**调节条。
      *
      * 真机两条反馈都在这一层被推翻：
@@ -1055,39 +1226,14 @@ class VrCoordinator(
         when (key) {
             "volume" -> {
                 val steps = VrSettings.VOLUME_STEPS
-                // 以系统音量当前值为基准，而不是以 app 里存的值为基准——
-                // 用户可能在戴镜前用侧键调过，那份存储早就不是真的了。
+                // 2.5.0-alpha2：**绝对同步**。档位就是系统刻度，不是「相对当前值 ±1」：
+                // 每次都以系统实时值为基准换档，所以戴镜前用侧键调过、或别的 App 改过，
+                // 都不会出现「显示 4/5、系统其实是 33%」的双真相。
                 val live = systemVolume.percent().takeIf { it >= 0 } ?: settings.current.volume
-                val level = (VrSettings.volumeStep(live) + delta)
-                    .coerceIn(0, steps.lastIndex)
-                systemVolume.setPercent(steps[level])
-                val next = settings.update { it.copy(volume = steps[level]) }
-                showAdjust(
-                    next = next,
-                    key = "volume",
-                    label = "音量",
-                    detail = if (steps[level] == 0) "静音" else "${level + 1} / ${steps.size}",
-                    // 5 档去掉「静音」正好 4 段，3 条刻度落在 25 / 50 / 75。
-                    steps = steps.size - 1,
-                    fraction = steps[level] / 100f,
-                    hint = "音量键 ± · 或凝视下方按钮 · 准星停在条上不会消失"
-                )
+                setVolumeLevel(VrSettings.stepOf(steps, live) + delta)
             }
             "brightness" -> {
-                val steps = VrSettings.BRIGHTNESS_STEPS
-                val level = (VrSettings.brightnessStep(settings.current.brightness) + delta)
-                    .coerceIn(0, steps.lastIndex)
-                val next = settings.update { it.copy(brightness = steps[level]) }
-                showAdjust(
-                    next = next,
-                    key = "brightness",
-                    label = "亮度",
-                    detail = VrSettings.BRIGHTNESS_LABELS[level],
-                    // 35 / 70 / 100 不是均分，画均分刻度等于说谎，所以不画。
-                    steps = 0,
-                    fraction = steps[level] / 100f,
-                    hint = "凝视下方按钮 · 准星停在条上不会消失"
-                )
+                setBrightnessLevel(VrSettings.brightnessStep(settings.current.brightness) + delta)
             }
             "ipd" -> {
                 val coarse = uiState.feedback?.takeIf { it.key == "ipd" }?.coarse ?: true
@@ -1126,6 +1272,30 @@ class VrCoordinator(
                     it.copy(gazeDurationMs = (it.gazeDurationMs + delta * 200L).coerceIn(600L, 2_400L))
                 }
                 uiState = uiState.copy(settings = next)
+            }
+            // 2.5.0-alpha2：字幕样式四项。按钮传的是「目标档 − 当前档」，
+            // 所以要按**目标值**落档而不是 ±1：一眼从「小」跳到「大」也只点一下。
+            "subSize", "subColor", "subBg", "subPos" -> {
+                val cur = settings.current
+                val next = when (key) {
+                    "subSize" -> cur.copy(
+                        subtitleSizeIndex = (cur.subtitleSizeIndex + delta)
+                            .coerceIn(0, VrSettings.SUBTITLE_SIZE_LABELS.lastIndex)
+                    )
+                    "subColor" -> cur.copy(
+                        subtitleColorIndex = (cur.subtitleColorIndex + delta)
+                            .coerceIn(0, VrSettings.SUBTITLE_COLOR_LABELS.lastIndex)
+                    )
+                    "subBg" -> cur.copy(
+                        subtitleBgIndex = (cur.subtitleBgIndex + delta)
+                            .coerceIn(0, VrSettings.SUBTITLE_BG_LABELS.lastIndex)
+                    )
+                    else -> cur.copy(
+                        subtitlePosIndex = (cur.subtitlePosIndex + delta)
+                            .coerceIn(0, VrSettings.SUBTITLE_POS_LABELS.lastIndex)
+                    )
+                }
+                uiState = uiState.copy(settings = settings.update { next })
             }
             // 18:2x：两个新档位。循环而不是钳位 —— 到头按不动会让人以为按钮坏了。
             // 不弹 showAdjust 浮层：设置页本身就显示当前值，浮层会盖住列表。
