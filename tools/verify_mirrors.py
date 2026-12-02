@@ -6,15 +6,20 @@
 "文件不存在"的 HTML）。只看状态码会全绿，客户端装的时候才炸。
 所以这里对每个地址完整 GET 一遍，拿 sha256 与 sizeBytes 跟清单比。
 
+为什么不叫 check_*.py：
+`release.sh` 会把所有 `tools/check_*.py` 当成离线断言在**构建之前**跑一遍，
+而这个脚本必然要求「包已经上传到 GitHub」。名字混在一起，每次发版都会在
+「上一版镜像」上翻车——挡住的是出包，核的却是旧东西。它是发布后的独立一步。
+
 判据：
 - 权威地址（github releases）必须通过，否则整次发布算失败；
 - 至少 MIN_MIRRORS 个镜像通过，否则「多镜像」只是纸面上的；
 - 任何一个地址返回的字节数/摘要不一致，都记为失败（不区分“它只是慢”）。
 
-用法：
-    python tools/check_mirrors.py                      # 用 output/manifest.json + 同名 apk
-    python tools/check_mirrors.py --tag v2.5.0-alpha3
-    python tools/check_mirrors.py --timeout 40 --min-mirrors 2
+用法（发布之后）：
+    python tools/verify_mirrors.py                 # 用 output/manifest.json + 同名 apk
+    python tools/verify_mirrors.py --tag v2.5.0-alpha3
+    python tools/verify_mirrors.py --timeout 40 --min-mirrors 2
 """
 
 import argparse
@@ -80,7 +85,13 @@ def main():
     canonical_apk = f"https://github.com/{REPO}/releases/download/{tag}/{asset}"
 
     manifest_urls = [canonical_manifest] + [p + canonical_manifest for p in MIRROR_PREFIXES]
-    apk_urls = [canonical_apk] + [u for u in manifest.get("mirrors", []) if u not in (canonical_apk,)]
+    # 包体镜像：清单里写了就用清单的，没写（或只写了子集）就按前缀补全。
+    # 「清单里没写」本身就是缺陷，但那是 check_update_channel.py 管的事；
+    # 这里要回答的是「这几个地址现在能不能真的下到正确的字节」。
+    apk_urls = [canonical_apk] + [p + canonical_apk for p in MIRROR_PREFIXES]
+    for extra in manifest.get("mirrors", []):
+        if extra not in apk_urls:
+            apk_urls.append(extra)
 
     rows = []
     failures = 0
@@ -114,7 +125,7 @@ def main():
             print(f"        └ {detail}")
 
     failures = sum(1 for ok, *_ in rows if not ok)
-    canonical_ok = all(ok for ok, kind, url, *_ in rows if "github.com/" in url and "ghfast" not in url and "gh-proxy" not in url)
+    canonical_ok = all(ok for ok, kind, url, *_ in rows if url.startswith("https://github.com/"))
 
     print()
     if not canonical_ok:

@@ -102,8 +102,9 @@
   `If-None-Match` 只发给权威地址：镜像回的 ETag 跟原站不是一回事。
 - 下载按「主地址 → 镜像」逐个试，每个源各自从头算摘要；全部失败才报错，原因码取最后一次。
 - `tools/make_update_manifest.py` 加 `--repo` / `--tag` 自动生成镜像地址；新增
-  `tools/check_mirrors.py`：对每个地址**完整下载**并比 sha256/sizeBytes，不看状态码
-  （镜像最常见的坏法是 200 的错误页）。
+  `tools/verify_mirrors.py`：对每个地址**完整下载**并比 sha256/sizeBytes，不看状态码
+  （镜像最常见的坏法是 200 的错误页）。不叫 `check_*.py` 是因为发版脚本会在构建前跑一遍
+  所有 `check_*`，而它必然要求包已上传，混在一起每次都会在上一版镜像上翻车。
 - 分发侧第一次真正立案：仓库此前从未 push 过、0 个 release；本轮 push 到
   `yunyu697/GazeReel` 并把 apk + manifest 挂上 GitHub Releases。
 
