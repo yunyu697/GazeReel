@@ -195,6 +195,7 @@
     <string name="setup_update_chip_latest">最新</string>
     <string name="setup_update_chip_error">失败</string>
     <string name="setup_update_detail_idle">当前 %1$s · 点这里检查，长按改更新源</string>
+    <string name="setup_update_detail_custom_source">当前 %1$s · 正用自定义源 · 长按可改回内置源</string>
     <string name="setup_update_detail_no_source">还没设置更新源 · 点这里填地址</string>
     <string name="setup_update_detail_checking">正在读更新源…</string>
     <string name="setup_update_detail_available">可更新到 %1$s（%2$s）· 点这里下载</string>
@@ -210,10 +211,10 @@
     <string name="setup_update_detail_error">%1$s · 点这里重试</string>
     <string name="setup_update_detail_updated">已更新到 %1$s · 点这里再查一次</string>
     <string name="setup_update_source_title">更新源</string>
-    <string name="setup_update_source_lead">填 manifest.json 的地址。放在 NAS 上就行，不用公网；清单里的包必须与它同一个地址。</string>
+    <string name="setup_update_source_lead">默认走内置源（GitHub Releases 加镜像），不用填。只有要临时指到自己的 NAS 或内测地址时才填这里，填了就不再走内置源。</string>
     <string name="setup_update_source_hint">http://192.168.1.2:8080/GazeReel/manifest.json</string>
     <string name="setup_update_source_save">保存</string>
-    <string name="setup_update_source_clear">清空</string>
+    <string name="setup_update_source_clear">恢复内置源</string>
     <string name="setup_update_bad_source">地址要以 http:// 或 https:// 开头</string>
     <string name="setup_update_need_permission">系统还没允许 GazeReel 安装应用，请在「安装未知应用」里打开</string>
     <string name="update_channel_name">应用更新</string>

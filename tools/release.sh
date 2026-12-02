@@ -29,6 +29,11 @@ done
 say() { printf '\n[release] %s\n' "$*"; }
 die() { printf '\n[release] 失败：%s\n' "$*" >&2; exit 1; }
 
+# 分发仓库：清单里的镜像地址由它推出（见 make_update_manifest.py --repo）。
+# 与 update/UpdateSource.kt 的 DEFAULT_MANIFEST_URL 必须是同一个仓库——
+# 两边写不一样，客户端会拿着 A 仓库的清单去 B 仓库找包，报 404 而没人知道为什么。
+RELEASE_REPO="yunyu697/GazeReel"
+
 # ── 0. 前置检查：工作树必须干净，否则版本号与代码对不上 ──────────────────
 say "检查工作树"
 DIRTY=$(git status --porcelain | wc -l | tr -d ' ')
@@ -208,13 +213,16 @@ while IFS= read -r s; do
 done <<< "$SYMBOLS"
 [ "$missing" = "0" ] || die "包内缺少预期符号（$COUNT 项已核），产物可疑"
 
-# ── 6. 更新清单（2.4.0）──────────────────────────────────────────────────
+# ── 6. 更新清单（2.4.0 / 2.5.0 加镜像）──────────────────────────────────
 say "生成更新清单"
 # 清单必须从包本身算出来：sha256 / sizeBytes 手抄一次就会错一次，
 # 而错了的后果是**所有客户端都装不上**。客户端还要求清单与包同源，
 # 所以 url 只写文件名 —— 清单和包放在同一个目录（NAS / 静态服务器）即可。
+# 2.5.0：再给一份 mirrors，按 tag 自动拼前缀代理地址。
+# 镜像地址不在这里探测——网络不通不该挡住出包，核验是发完之后的一步。
 if python tools/make_update_manifest.py "$DEST" \
         --notes "GazeReel $VERSION" \
+        --repo "$RELEASE_REPO" --tag "v$VERSION" \
         --out "../output/manifest.json" > /tmp/release-manifest.log 2>&1; then
     printf '  %-24s OK\n' "manifest.json"
 else

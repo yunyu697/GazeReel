@@ -63,6 +63,53 @@
   `colorControlActivated` / `colorControlNormal` / `colorSwitchThumbNormal`，
   新增 `@color/switch_off`。三套主题各自成立，不用改布局。
 
+### alpha2 — 2026-12-02
+
+**戴镜后那一层：控制台 6 键、设置 8 卡、凝视调节条可落档**
+
+- 音量改为与系统音量同步（`player/SystemVolume.kt` 监听 `STREAM_MUSIC`），10 档；
+  亮度 10 档（10%–100%）。`±` 键与凝视落档共用 `setVolumeLevel` / `setBrightnessLevel`
+  两个出口，避免两处各写一遍百分比换算。
+- 凝视调节条：整条轨道注册为一个 `adjustTrack` 命中区，`VrAction.AdjustAt` 带准星 x 进
+  `resolveAction`，换算成 `SetAdjust(key, fraction)`；`VrCoordinator.setAdjustGaze()` 吸到最近档。
+  准星压条时数字切「预 7 / 10」并画落点竖线；瞳距这类连续值不注册目标。
+- 眼镜内控制台改为 6 键（音量 / 亮度 / 字幕轨 / 格式 / 设置 / 退出），面板里不放调节条；
+  调节条在按音量或亮度键时浮出，位置下移到视带 2，不进视线正前方。
+- 设置页 8 卡 2×4：删掉音量 / 亮度（与控制台重复）、删掉「重定正前方」（属控制台动作）。
+- 字幕拆分：控制台选字幕**轨**，设置调字幕**样式**，两处不再做同一件事。
+
+**断言**：`check_ui_grid.py` 增拦裸 `RectF` 与阶梯外字号；`check_format_and_view.py` 160 项；
+`preview_ui_pages.py` 由 11 格改 8 格 2×4，页脚四等宽。
+
+### alpha3 — 2026-12-03
+
+**更新通道补上「源从哪来」：内置默认源 + 多镜像回退**
+
+> 事故：点「更新」先弹一个输入框要地址。这不是实现跑偏，是规范漏了「源从哪来」这一节——
+> `UpdateSource.manifestUrl` 默认空串，空就弹框问用户。等于把分发的成本转嫁给用户。
+
+- `update/UpdateSource.kt`：新增 `UpdateSources.DEFAULT_MANIFEST_URL`，指向
+  `releases/latest/download/manifest.json`。用 latest 指针而不是版本号：版本号会变，链接不能变。
+- 空源不再等于「没配置」：`overrideUrl.ifEmpty { DEFAULT_MANIFEST_URL }`，
+  空 = 用内置源。手填降级成长按里的高级逃生口（临时指 NAS 或内测地址）。
+- `onUpdateTap()` 删掉「空源就弹框」那一段；界面详情区分「内置源」与「正用自定义源」。
+- 镜像：`UpdateSources.candidates()` 对 github 系地址按前缀拼出 `ghfast.top` / `gh-proxy.com`，
+  顺序按 2026-12-03 国内实测延迟排（直连 2.4s / ghfast 1.9s / gh-proxy 1.3s；
+  `ghproxy.net` 15s、`gh.llkk.cc` 超时，均不用）。清单地址与包地址共用同一组前缀。
+- 清单新增可选 `mirrors`：只收 https、host 走 `MIRROR_HOSTS` 白名单、必须与主地址同一个文件名；
+  **有一条非法就整份作废**，不做跳条宽容解析。主地址仍守「与清单同源」。
+- 多源取「versionCode 最大的那份清单」，不是「第一个响应的」——镜像会慢半拍。
+  `If-None-Match` 只发给权威地址：镜像回的 ETag 跟原站不是一回事。
+- 下载按「主地址 → 镜像」逐个试，每个源各自从头算摘要；全部失败才报错，原因码取最后一次。
+- `tools/make_update_manifest.py` 加 `--repo` / `--tag` 自动生成镜像地址；新增
+  `tools/check_mirrors.py`：对每个地址**完整下载**并比 sha256/sizeBytes，不看状态码
+  （镜像最常见的坏法是 200 的错误页）。
+- 分发侧第一次真正立案：仓库此前从未 push 过、0 个 release；本轮 push 到
+  `yunyu697/GazeReel` 并把 apk + manifest 挂上 GitHub Releases。
+
+**断言**：`check_update_channel.py` 131 → 150 条，新增内置源、前缀拼接、清单取最大、
+下载回退、镜像白名单与文件名一致、生成器与客户端前缀一致等 19 条。
+
 ---
 
 ## 2.4.0 · 应用内更新通道（进行中）

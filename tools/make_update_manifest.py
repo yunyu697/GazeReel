@@ -14,6 +14,10 @@
 
 清单里的 `url` 写**相对文件名**：清单与包放在同一个目录，客户端按清单地址解析。
 绝对地址也支持，但必须与清单同源（update/UpdateManifest.kt 里那条规定）。
+
+2.5.0 起清单多一个可选字段 `mirrors`：同一个包在别的主机上的绝对地址。
+给 `--repo` 与 `--tag` 就自动按前缀代理生成，不用手抄——
+手抄一次的后果是「某个镜像永远 404，而客户端每次都要白等一次超时」。
 """
 
 import argparse
@@ -27,6 +31,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 GRADLE = ROOT / "app/build.gradle.kts"
+
+# 与 update/UpdateSource.kt 的 MIRROR_PREFIXES 保持一致，顺序按 2026-12-03 实测延迟排。
+MIRROR_PREFIXES = (
+    "https://ghfast.top/",
+    "https://gh-proxy.com/",
+)
 
 
 def find_aapt2():
@@ -87,7 +97,7 @@ def channel_of(version_name: str) -> str:
     return "release"
 
 
-def build_manifest(apk: Path, notes: str = "", url: str | None = None):
+def build_manifest(apk: Path, notes: str = "", url: str | None = None, mirrors: list[str] | None = None):
     """把一个 APK 变成清单 dict。所有数值都现场算，没有任何默认值兜底。"""
     if not apk.is_file():
         raise SystemExit(f"没有这个包：{apk}")
@@ -96,7 +106,7 @@ def build_manifest(apk: Path, notes: str = "", url: str | None = None):
     with apk.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
-    return {
+    manifest = {
         "channel": channel_of(version_name),
         "versionCode": version_code,
         "versionName": version_name,
@@ -106,6 +116,21 @@ def build_manifest(apk: Path, notes: str = "", url: str | None = None):
         "minSdk": read_min_sdk(),
         "notes": notes.strip(),
     }
+    # 空表就不写这个键：客户端把「没有 mirrors」与「mirrors 为空」当同一件事，
+    # 但清单里少一个键更好读，也少一条「这个字段到底是不是必填」的疑问。
+    if mirrors:
+        manifest["mirrors"] = mirrors
+    return manifest
+
+
+def github_mirrors(repo: str, tag: str, asset: str) -> list[str]:
+    """按前缀代理规则生成镜像地址。
+
+    只收 https 的主机：客户端的 MIRROR_HOSTS 白名单卡在这里，
+    写错一个 host 会让**整份清单作废**（严格解析），所以宁可少列不可列错。
+    """
+    canonical = f"https://github.com/{repo}/releases/download/{tag}/{asset}"
+    return [prefix + canonical for prefix in MIRROR_PREFIXES]
 
 
 def main():
@@ -113,17 +138,30 @@ def main():
     parser.add_argument("apk", help="APK 路径")
     parser.add_argument("--notes", default="", help="更新说明，一行")
     parser.add_argument("--url", default=None, help="包地址；默认用 APK 文件名（相对清单）")
+    parser.add_argument("--repo", default=None, help="owner/name，给了就按发布地址自动生成镜像")
+    parser.add_argument("--tag", default=None, help="release tag，如 v2.5.0-alpha3；与 --repo 同用")
+    parser.add_argument("--mirror", action="append", default=None, help="额外镜像（绝对 https 地址），可重复")
     parser.add_argument("--out", default=None, help="输出路径；默认与 APK 同目录的 manifest.json")
     args = parser.parse_args()
 
     apk = Path(args.apk).resolve()
-    manifest = build_manifest(apk, args.notes, args.url)
+    mirrors: list[str] = []
+    if args.repo and args.tag:
+        mirrors += github_mirrors(args.repo, args.tag, apk.name)
+    elif args.repo or args.tag:
+        raise SystemExit("--repo 与 --tag 必须同时给：只有一半拼不出发布地址")
+    if args.mirror:
+        mirrors += [m.strip() for m in args.mirror if m.strip()]
+
+    manifest = build_manifest(apk, args.notes, args.url, mirrors)
     out = Path(args.out).resolve() if args.out else apk.parent / "manifest.json"
     out.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     print(f"清单  {out}")
     for key in ("channel", "versionName", "versionCode", "sizeBytes", "sha256", "url", "minSdk"):
         print(f"  {key:<12} {manifest[key]}")
+    for mirror in manifest.get("mirrors", []):
+        print(f"  {'mirror':<12} {mirror}")
 
 
 if __name__ == "__main__":

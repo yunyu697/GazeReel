@@ -51,47 +51,74 @@ class UpdateClient(context: Context) {
     }
 
     /**
-     * 拉一次清单。带 `If-None-Match`：没更新时服务端回 304，一个字节正文都不传。
+     * 拉清单，**多源**：权威地址加若干镜像，每个源各拿一份，取 versionCode 最大的那份。
      *
-     * 注意 304 的语义是“清单没变”，所以它只能推出“和上次同样的结论”。
-     * 上次如果就没有更新，这次当然也没有——这正是 [CheckOutcome.UpToDate]。
-     * 但如果用户换了更新源，`UpdateSource` 已经把 ETag 清了，不会踩这个坑。
+     * 为什么不是「第一个成功的就用」：镜像可能比权威慢半拍（缓存、CDN 回源滞后），
+     * 先响应的那份不一定是新的。多花一次请求，换「不会因为镜像没同步而漏更新」。
+     *
+     * 带 `If-None-Match`：没更新时服务端回 304，一个字节正文都不传。
+     * 这个头**只发给权威地址**——镜像是转发层，它回的 ETag 跟原站不是一回事，
+     * 套在一起用会得到一个自信但错误的「已是最新」。
      */
     fun check(): CheckOutcome {
-        val url = source.manifestUrl
-        if (url.isEmpty()) return CheckOutcome.Failed(Reasons.NO_SOURCE, "未设置更新源")
+        val urls = UpdateSources.candidates(source.manifestUrl)
+        if (urls.isEmpty()) return CheckOutcome.Failed(Reasons.NO_SOURCE, "未设置更新源")
 
-        val request = Request.Builder().url(url).get().apply {
-            source.etag.takeIf { it.isNotEmpty() }?.let { header("If-None-Match", it) }
-        }.build()
+        var best: UpdateManifest? = null
+        var fresh = false
+        var lastReason = Reasons.NETWORK
+        var lastDetail = "所有更新源都没连上"
 
-        return try {
-            http.newCall(request).execute().use { response ->
-                if (response.code == 304) return CheckOutcome.UpToDate
-                if (!response.isSuccessful) {
-                    return CheckOutcome.Failed(Reasons.HTTP_STATUS, "HTTP ${response.code}")
+        for ((index, url) in urls.withIndex()) {
+            val request = Request.Builder().url(url).get().apply {
+                if (index == 0) {
+                    source.etag.takeIf { it.isNotEmpty() }?.let { header("If-None-Match", it) }
                 }
-                val body = response.body?.string().orEmpty()
-                val manifest = try {
-                    UpdateManifest.parse(body, url)
-                } catch (refusal: Refusal) {
-                    RunLog.append(app, "update", "清单被拒 · ${refusal.reason} · ${body.length}B")
-                    return CheckOutcome.Failed(refusal.reason, "清单不合规（${refusal.reason}）")
-                }
-                response.header("ETag").orEmpty().takeIf { it.isNotEmpty() }?.let { source.etag = it }
-                source.lastCheckedAt = System.currentTimeMillis()
+            }.build()
 
-                when (val verdict = UpdateGate.offer(local(), manifest)) {
-                    is UpdateGate.Verdict.UpToDate -> CheckOutcome.UpToDate
-                    is UpdateGate.Verdict.Offer -> CheckOutcome.Available(verdict.manifest)
-                    is UpdateGate.Verdict.Refused -> {
-                        RunLog.append(app, "update", "拒绝 ${manifest.versionName} · ${verdict.reason}")
-                        CheckOutcome.Failed(verdict.reason, "${manifest.versionName} 被拒（${verdict.reason}）")
+            try {
+                http.newCall(request).execute().use { response ->
+                    if (response.code == 304 && index == 0) {
+                        fresh = true
+                        return@use
                     }
+                    if (!response.isSuccessful) {
+                        lastReason = Reasons.HTTP_STATUS
+                        lastDetail = "HTTP ${response.code} · ${UpdateSources.hostOf(url)}"
+                        return@use
+                    }
+                    val body = response.body?.string().orEmpty()
+                    val manifest = try {
+                        UpdateManifest.parse(body, url)
+                    } catch (refusal: Refusal) {
+                        RunLog.append(app, "update", "清单被拒 · ${refusal.reason} · ${body.length}B · ${UpdateSources.hostOf(url)}")
+                        lastReason = refusal.reason
+                        lastDetail = "清单不合规（${refusal.reason}）"
+                        return@use
+                    }
+                    if (index == 0) {
+                        response.header("ETag").orEmpty().takeIf { it.isNotEmpty() }?.let { source.etag = it }
+                    }
+                    source.lastCheckedAt = System.currentTimeMillis()
+                    if (best == null || manifest.versionCode > best.versionCode) best = manifest
                 }
+            } catch (io: IOException) {
+                lastReason = Reasons.NETWORK
+                lastDetail = io.message ?: io.javaClass.simpleName
             }
-        } catch (io: IOException) {
-            CheckOutcome.Failed(Reasons.NETWORK, io.message ?: io.javaClass.simpleName)
+            if (fresh) break
+        }
+
+        if (fresh) return CheckOutcome.UpToDate
+        val manifest = best ?: return CheckOutcome.Failed(lastReason, lastDetail)
+
+        return when (val verdict = UpdateGate.offer(local(), manifest)) {
+            is UpdateGate.Verdict.UpToDate -> CheckOutcome.UpToDate
+            is UpdateGate.Verdict.Offer -> CheckOutcome.Available(verdict.manifest)
+            is UpdateGate.Verdict.Refused -> {
+                RunLog.append(app, "update", "拒绝 ${manifest.versionName} · ${verdict.reason}")
+                CheckOutcome.Failed(verdict.reason, "${manifest.versionName} 被拒（${verdict.reason}）")
+            }
         }
     }
 
@@ -116,39 +143,70 @@ class UpdateClient(context: Context) {
         val part = File(dir, target.name + ".part")
         part.delete()
 
-        val digest = MessageDigest.getInstance("SHA-256")
         var written = 0L
+        var sha256 = ""
+        var accepted = false
+        var lastError: Refusal? = null
 
-        http.newCall(Request.Builder().url(manifest.url).get().build()).execute().use { response ->
-            if (!response.isSuccessful) throw Refusal(Reasons.HTTP_STATUS)
-            val body = response.body ?: throw Refusal(Reasons.HTTP_STATUS)
-            val declared = body.contentLength()
-            // 长度对不上就别下完：网盘的登录页、403 页面都是 200 的 HTML，
-            // 下完再比 sha256 也来得及，但白等一次比早退一分钟更烦。
-            if (declared > 0 && declared != manifest.sizeBytes) throw Refusal(Reasons.SIZE)
-            val total = if (declared > 0) declared else manifest.sizeBytes
-            body.byteStream().use { input ->
-                part.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        if (read == 0) continue
-                        output.write(buffer, 0, read)
-                        digest.update(buffer, 0, read)
-                        written += read
-                        onProgress(written, total)
+        // 2.5.0：主地址加镜像，逐个试。任何一个成功且核过摘要就停——
+        // 失败的那个不记仇，下次检查还是从主地址开始（镜像挂是临时的）。
+        for (url in manifest.apkUrls) {
+            part.delete()
+            val digest = MessageDigest.getInstance("SHA-256")
+            var count = 0L
+            try {
+                http.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
+                    if (!response.isSuccessful) throw Refusal(Reasons.HTTP_STATUS)
+                    val body = response.body ?: throw Refusal(Reasons.HTTP_STATUS)
+                    val declared = body.contentLength()
+                    // 长度对不上就别下完：网盘的登录页、403 页面都是 200 的 HTML，
+                    // 下完再比 sha256 也来得及，但白等一次比早退一分钟更烦。
+                    if (declared > 0 && declared != manifest.sizeBytes) throw Refusal(Reasons.SIZE)
+                    val total = if (declared > 0) declared else manifest.sizeBytes
+                    body.byteStream().use { input ->
+                        part.outputStream().use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                if (read == 0) continue
+                                output.write(buffer, 0, read)
+                                digest.update(buffer, 0, read)
+                                count += read
+                                onProgress(count, total)
+                            }
+                        }
                     }
                 }
+
+                val actual = digest.digest().toHex()
+                val refused = UpdateGate.keepDownloaded(manifest, count, actual)
+                if (refused != null) throw Refusal(refused)
+                written = count
+                sha256 = actual
+                lastError = null
+                accepted = true
+            } catch (refusal: Refusal) {
+                lastError = refusal
+                RunLog.append(
+                    app, "update",
+                    "下载源失败 · ${refusal.reason} · ${UpdateSources.hostOf(url)}"
+                )
+            } catch (io: IOException) {
+                lastError = Refusal(Reasons.NETWORK)
+                RunLog.append(
+                    app, "update",
+                    "下载源失败 · ${Reasons.NETWORK} · ${UpdateSources.hostOf(url)}"
+                )
             }
+            if (accepted) break
         }
 
-        val sha256 = digest.digest().toHex()
-        val refused = UpdateGate.keepDownloaded(manifest, written, sha256)
-        if (refused != null) {
+        if (!accepted) {
             part.delete()
-            RunLog.append(app, "update", "下载被拒 · $refused · ${written}B · sha=${sha256.take(12)}…")
-            throw Refusal(refused)
+            val reason = lastError ?: Refusal(Reasons.NETWORK)
+            RunLog.append(app, "update", "下载被拒 · ${reason.reason} · 全部 ${manifest.apkUrls.size} 个地址失败")
+            throw reason
         }
         if (!part.renameTo(target)) {
             part.copyTo(target, overwrite = true)

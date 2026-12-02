@@ -110,7 +110,7 @@ ck("sha256 必须是 64 位十六进制", '{64}' in manifest_src and "SHA256_HEX
 ck("通道白名单只认 alpha/beta/release",
    'setOf("alpha", "beta", "release")' in manifest_src)
 ck("minSdk 出范围视为写错（不拿去比较）", "minSdk < 1L || minSdk > 35L" in manifest_src)
-ck("包地址必须与清单同源（host 与 port 都比）",
+ck("主包地址必须与清单同源（镜像是唯一的例外，另走白名单）",
    "resolved.host != base.host || resolved.port != base.port" in manifest_src)
 ck("允许 http（局域网 NAS 场景），但不是「随便什么 scheme」",
    '"http"' in manifest_src and '"https"' in manifest_src and "scheme != \"http\"" in manifest_src)
@@ -259,9 +259,61 @@ ck("版本号从 PackageManager 取，不硬编码",
 ck("VR 里没有更新入口（戴着头显点不了系统弹窗）",
    "Update" not in live(txt["vr"]))
 
-ck("更新文案齐全（16 条）",
-   len(re.findall(r'name="(setup_update_|update_)', STRINGS)) >= 16,
+ck("更新文案齐全（17 条）",
+   len(re.findall(r'name="(setup_update_|update_)', STRINGS)) >= 17,
    str(len(re.findall(r'name="(setup_update_|update_)', STRINGS))))
+
+# ── 五·补二：内置默认源与多镜像（2.5.0）──────────────────────────────────
+# 这一组钉的是「点更新却让你填地址」那个产品事故：
+# 默认源必须内置，镜像必须能被逐个回退，且**任何一条镜像都不能把包指向别处**。
+ck("内置默认源存在且指向 latest 指针（版本号会变，链接不能变）",
+   "DEFAULT_MANIFEST_URL" in source3 and
+   "releases/latest/download/manifest.json" in source3)
+ck("默认源必须是 https",
+   re.search(r'DEFAULT_MANIFEST_URL\s*=\s*\n?\s*"https://', source3) is not None)
+ck("空源等于「用内置源」，不再等于「没配置」",
+   "overrideUrl.ifEmpty { UpdateSources.DEFAULT_MANIFEST_URL }" in source3)
+ck("点更新不再弹输入框",
+   re.search(r"private fun onUpdateTap\(\)\s*\{[^}]*promptUpdateSource", setup3) is None)
+ck("长按仍能改源（高级逃生口保留）",
+   "setOnLongClickListener" in setup3 and "promptUpdateSource()" in setup3)
+ck("镜像靠前缀拼接，不维护一份完整地址表",
+   "MIRROR_PREFIXES" in source3 and "prefix + trimmed" in source3)
+ck("镜像只对 github 系地址加前缀（NAS 地址不会被套一层代理）",
+   "MIRRORABLE_HOSTS" in source3 and "objects.githubusercontent.com" in source3)
+ck("清单地址与包地址共用同一组镜像前缀",
+   "UpdateSources.candidates(source.manifestUrl)" in client and
+   "manifest.apkUrls" in client)
+ck("多源取 versionCode 最大的清单（镜像慢半拍也不漏更新）",
+   "manifest.versionCode > best.versionCode" in client)
+ck("304 只认权威地址（镜像回的 ETag 不足为凭）",
+   client.find("if (index == 0)") < client.find("If-None-Match") and
+   "response.code == 304 && index == 0" in client)
+ck("下载按「主地址 → 镜像」顺序回退",
+   "for (url in manifest.apkUrls)" in client and "if (accepted) break" in client)
+ck("回退时每个源各自从头算摘要（不接上一份的尾巴）",
+   client.find("for (url in manifest.apkUrls)") <
+   client.find('MessageDigest.getInstance("SHA-256")'))
+ck("全部地址都失败才报错（有成功就继续装）",
+   "全部 ${manifest.apkUrls.size} 个地址失败" in client)
+ck("镜像必须 https",
+   'if (uri.scheme?.lowercase() != "https")' in manifest_src)
+ck("镜像 host 走白名单（可被改的中间人不能把包指向自己）",
+   "MIRROR_HOSTS" in manifest_src and
+   "uri.host.lowercase() !in MIRROR_HOSTS" in manifest_src)
+ck("镜像必须与主地址同一个文件名",
+   "substringAfterLast('/') != wantedName" in manifest_src)
+ck("mirrors 有一条非法就整份作废（不做跳条宽容解析）",
+   "parseMirrors" in manifest_src and
+   manifest_src.count("throw Refusal(Reasons.BAD_URL)") >= 6)
+
+manifest_tool = (TOOLS / "make_update_manifest.py").read_text(encoding="utf-8")
+ck("清单生成器自动生成镜像地址（不手抄）",
+   "MIRROR_PREFIXES" in manifest_tool and
+   "releases/download/{tag}/{asset}" in manifest_tool)
+ck("生成器与客户端用同一组前缀",
+   all(prefix in manifest_tool and prefix in source3
+       for prefix in ("https://ghfast.top/", "https://gh-proxy.com/")))
 
 # 不存在「绕过开关」：这类开关一定会被某次调试留下并带进正式版。
 update_sources = "\n".join(live(txt[k]) for k in ("gate", "manifest", "client", "installer", "setup"))

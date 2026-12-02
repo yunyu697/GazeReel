@@ -374,13 +374,14 @@ class SetupActivity : AppCompatActivity() {
     // ------------------------------------------------------------ 更新通道（2.4.0）
 
     /**
-     * 一行走完四段。没配地址时先要地址，别让用户点了半天以为坏了。
+     * 一行走完四段。更新源内置，点一下就查，不再先弹输入框问地址。
+     *
+     * 2.5.0：以前这里的第一句是「源是空的就弹框要地址」。
+     * 那是把分发这件事的成本转嫁给用户——点「更新」还被要求填一个 URL，
+     * 等于告诉用户「这功能没配好」。现在空只意味着「用内置源」，
+     * 手填降级成长按里的高级项。
      */
     private fun onUpdateTap() {
-        if (updateSource.manifestUrl.isEmpty()) {
-            promptUpdateSource()
-            return
-        }
         when (updateState) {
             UpdateState.CHECKING, UpdateState.DOWNLOADING, UpdateState.INSTALLING -> Unit
             // 2.4.0-alpha3：已下好就只差装。不再检查、不再下载，直接把那个包再交一次系统安装。
@@ -674,16 +675,18 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun idleUpdateDetail(): String =
-        if (updateSource.manifestUrl.isEmpty()) {
-            getString(R.string.setup_update_detail_no_source)
-        } else {
+        if (updateSource.usingDefault) {
             getString(R.string.setup_update_detail_idle, currentVersion())
+        } else {
+            getString(R.string.setup_update_detail_custom_source, currentVersion())
         }
 
     private fun promptUpdateSource() {
         val form = DialogUpdateSourceBinding.inflate(layoutInflater)
         val dialog = darkDialog(form.root)
-        form.updateSourceInput.setText(updateSource.manifestUrl)
+        // 输入框里放的是「手填的覆盖地址」，不是生效地址：
+        // 生效地址默认是内置源，把它填进来会让人以为要自己维护这一串。
+        form.updateSourceInput.setText(updateSource.overrideUrl)
         form.updateSourceInput.setSelection(form.updateSourceInput.text.length)
 
         form.updateSourceClear.setOnClickListener {
