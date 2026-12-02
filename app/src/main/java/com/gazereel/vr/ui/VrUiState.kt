@@ -19,7 +19,20 @@ data class VrSettings(
     val gazeDurationMs: Long = 1_200L,
     val autoNext: Boolean = true,
     val autoFade: Boolean = true,
-    val gesturesEnabled: Boolean = true,
+    /**
+     * V2.5：手势拆成三个独立开关，不再是一个总闸。
+     *
+     * 原来只有 `gestures` 一个布尔值，结果是想关「片库里随便扭头就翻页」的人
+     * 连「点头暂停」一起失去；反过来想留点头的人只能忍着误翻页。
+     * 三个动作在真机上误触率完全不同，必须能分开关。
+     *
+     * - [shakePage]：片库里摇头 ≥15° = 下一页（播放页本来就不响应）
+     * - [nodPlay]：播放页点头 ≥16° = 播放 / 暂停
+     * - [nodConfirmFormat]：格式浮层里点头 = 采用建议格式
+     */
+    val shakePage: Boolean = true,
+    val nodPlay: Boolean = true,
+    val nodConfirmFormat: Boolean = true,
     val brightness: Int = 70,
     val volume: Int = 75,
     /**

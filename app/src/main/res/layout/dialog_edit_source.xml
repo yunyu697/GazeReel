@@ -16,7 +16,7 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:padding="20dp"
-        android:background="@color/setup_card">
+        android:background="?attr/gr_card">
 
         <TextView
             android:layout_width="wrap_content"
@@ -24,7 +24,7 @@
             android:text="@string/edit_source_title"
             android:textSize="18sp"
             android:textStyle="bold"
-            android:textColor="@color/setup_text" />
+            android:textColor="?attr/gr_text" />
 
         <TextView
             android:id="@+id/editAddress"
@@ -34,7 +34,7 @@
             android:textSize="11sp"
             android:maxLines="2"
             android:ellipsize="middle"
-            android:textColor="@color/setup_muted" />
+            android:textColor="?attr/gr_muted" />
 
         <EditText
             android:id="@+id/editName"
@@ -46,8 +46,8 @@
             android:paddingEnd="12dp"
             android:hint="@string/edit_source_name"
             android:textSize="14sp"
-            android:textColor="@color/setup_text"
-            android:textColorHint="@color/setup_muted"
+            android:textColor="?attr/gr_text"
+            android:textColorHint="?attr/gr_muted"
             android:inputType="text"
             android:singleLine="true"
             android:importantForAutofill="no" />
@@ -59,7 +59,7 @@
             android:layout_marginTop="14dp"
             android:text="@string/setup_account_label"
             android:textSize="12sp"
-            android:textColor="@color/setup_muted" />
+            android:textColor="?attr/gr_muted" />
 
         <EditText
             android:id="@+id/editUser"
@@ -71,8 +71,8 @@
             android:paddingEnd="12dp"
             android:hint="@string/edit_source_user"
             android:textSize="14sp"
-            android:textColor="@color/setup_text"
-            android:textColorHint="@color/setup_muted"
+            android:textColor="?attr/gr_text"
+            android:textColorHint="?attr/gr_muted"
             android:inputType="text"
             android:singleLine="true"
             android:importantForAutofill="no" />
@@ -87,8 +87,8 @@
             android:paddingEnd="12dp"
             android:hint="@string/edit_source_pass"
             android:textSize="14sp"
-            android:textColor="@color/setup_text"
-            android:textColorHint="@color/setup_muted"
+            android:textColor="?attr/gr_text"
+            android:textColorHint="?attr/gr_muted"
             android:inputType="textPassword"
             android:singleLine="true"
             android:importantForAutofill="no" />
@@ -101,9 +101,9 @@
             android:layout_marginTop="12dp"
             android:text="@string/edit_source_browse"
             android:textSize="13sp"
-            android:textColor="@color/setup_cyan"
+            android:textColor="?attr/gr_accent"
             app:cornerRadius="12dp"
-            app:strokeColor="@color/setup_border"
+            app:strokeColor="?attr/gr_border"
             app:strokeWidth="1dp" />
 
         <com.google.android.material.button.MaterialButton
@@ -114,9 +114,9 @@
             android:layout_marginTop="8dp"
             android:text="@string/edit_source_rescan"
             android:textSize="13sp"
-            android:textColor="@color/setup_text"
+            android:textColor="?attr/gr_text"
             app:cornerRadius="12dp"
-            app:strokeColor="@color/setup_border"
+            app:strokeColor="?attr/gr_border"
             app:strokeWidth="1dp" />
 
         <CheckBox
@@ -125,10 +125,10 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:minHeight="44dp"
-            android:buttonTint="@color/setup_cyan"
+            android:buttonTint="?attr/gr_accent"
             android:text="@string/setup_no_subfolders"
             android:textSize="13sp"
-            android:textColor="@color/setup_text" />
+            android:textColor="?attr/gr_text" />
 
         <TextView
             android:id="@+id/editNote"
@@ -137,7 +137,7 @@
             android:layout_marginTop="10dp"
             android:textSize="11sp"
             android:lineSpacingExtra="2dp"
-            android:textColor="@color/setup_muted" />
+            android:textColor="?attr/gr_muted" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -153,9 +153,9 @@
                 android:layout_weight="1"
                 android:text="@string/folder_cancel"
                 android:textSize="13sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="12dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
@@ -167,9 +167,9 @@
                 android:text="@string/dialog_save"
                 android:textSize="13sp"
                 android:textStyle="bold"
-                android:textColor="@color/setup_deep"
+                android:textColor="?attr/gr_deep"
                 app:cornerRadius="12dp"
-                app:backgroundTint="@color/setup_cyan" />
+                app:backgroundTint="?attr/gr_accent" />
         </LinearLayout>
 
     </LinearLayout>

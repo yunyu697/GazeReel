@@ -61,7 +61,10 @@ class GestureRecognizer(
     }
 
     fun update(now: Long = SystemClock.elapsedRealtime()) {
-        if (!settings.current.gesturesEnabled) return
+        // V2.5：三个动作各自开关。全关时整段不跑，连角度窗口都不维护，
+        // 免得打开开关的瞬间把关闭期间累积的转头幅度算成一次手势。
+        val s = settings.current
+        if (!s.shakePage && !s.nodPlay && !s.nodConfirmFormat) return
         // V2.38：重定「正前方」倒计时期间，用户就是在有意地上下左右转头。
         // 那正是「点头」和「摇头」的定义——此时判定手势一定是误伤（会顺手把片子
         // 暂停、或在片库里翻页）。所以整段跳过，并把角度窗口作废：
@@ -127,9 +130,20 @@ class GestureRecognizer(
     }
 
     private fun emitNod(state: VrUiState) {
+        val s = settings.current
+        // V2.5：格式页的点头是「采用建议」，与播放页的「播放 / 暂停」是两个开关。
+        // 在格式页点名要的是确认，不是播放控制；关掉确认就整段不响应。
         val action = if (state.overlay == VrOverlay.FORMAT) {
+            if (!s.nodConfirmFormat) {
+                RunLog.append("ui", "点头（格式确认已关）")
+                return
+            }
             VrAction.SetFormat(state.suggestedFormat)
         } else {
+            if (!s.nodPlay) {
+                RunLog.append("ui", "点头（播放控制已关）")
+                return
+            }
             VrAction.TogglePlay
         }
         RunLog.append("ui", "点头 → ${action.javaClass.simpleName}")
@@ -137,6 +151,10 @@ class GestureRecognizer(
     }
 
     private fun emitShake(state: VrUiState, currentYaw: Float) {
+        if (!settings.current.shakePage) {
+            RunLog.append("ui", "摇头（翻页已关）")
+            return
+        }
         // V2.7.8：播放中不再响应摇头。
         //
         // 看 180 / 360 内容时，左右转头就是最主要的操作，700ms 内 15° 的往返是常态。

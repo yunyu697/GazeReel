@@ -46,7 +46,7 @@
                 android:textStyle="bold"
                 android:maxLines="1"
                 android:ellipsize="middle"
-                android:textColor="@color/setup_text" />
+                android:textColor="?attr/gr_text" />
 
             <TextView
                 android:id="@+id/sourceSubtitle"
@@ -56,7 +56,7 @@
                 android:textSize="12sp"
                 android:maxLines="1"
                 android:ellipsize="end"
-                android:textColor="@color/setup_muted" />
+                android:textColor="?attr/gr_muted" />
 
             <TextView
                 android:id="@+id/sourceAddress"
@@ -67,7 +67,7 @@
                 android:maxLines="1"
                 android:ellipsize="middle"
                 android:visibility="gone"
-                android:textColor="@color/setup_muted" />
+                android:textColor="?attr/gr_muted" />
         </LinearLayout>
 
         <TextView
@@ -77,7 +77,7 @@
             android:layout_marginStart="8dp"
             android:background="@drawable/bg_setup_chip_solid"
             android:textSize="11sp"
-            android:textColor="@color/setup_cyan" />
+            android:textColor="?attr/gr_accent" />
 
         <ImageButton
             android:id="@+id/sourceMore"
@@ -107,7 +107,7 @@
             android:foreground="?attr/selectableItemBackground"
             android:text="@string/source_action_rescan"
             android:textSize="13sp"
-            android:textColor="@color/setup_text" />
+            android:textColor="?attr/gr_text" />
 
         <TextView
             android:id="@+id/sourceAddFolder"
@@ -120,7 +120,7 @@
             android:foreground="?attr/selectableItemBackground"
             android:text="@string/source_action_folder"
             android:textSize="13sp"
-            android:textColor="@color/setup_cyan" />
+            android:textColor="?attr/gr_accent" />
 
         <TextView
             android:id="@+id/sourceHide"
@@ -133,7 +133,7 @@
             android:foreground="?attr/selectableItemBackground"
             android:text="@string/setup_hide"
             android:textSize="13sp"
-            android:textColor="@color/setup_text" />
+            android:textColor="?attr/gr_text" />
     </LinearLayout>
 
 </LinearLayout>

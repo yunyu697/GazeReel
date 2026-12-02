@@ -1909,11 +1909,65 @@ class VrUiLayer(
         panel(UiGrid.panel())
         // 19:0x 规范：浮层标题居中、基线 50；右上说明右对齐到内容右缘 904。
         // 旧版标题左缘 178、说明右缘 846，两处都不在栅格上，换个浮层又变成别的数。
-        heading(if (state.settingsPage == 0) "设置" else "画面调节", UiGrid.TITLE_Y)
+        heading(
+            when (state.settingsPage) {
+                1 -> "画面调节"
+                2 -> "界面与手势"
+                else -> "设置"
+            },
+            UiGrid.TITLE_Y
+        )
         label(
             "凝视一格即可调整", UiGrid.CONTENT_R, UiGrid.TITLE_Y,
             VrTheme.META, C_DIM, Paint.Align.RIGHT
         )
+
+        if (state.settingsPage == 2) {
+            // V2.5：第 3 页。手势拆成三个独立开关，另把手机端早就有的
+            // 界面大小 / 步长 / 重定倒计时搬进来 —— 两端写同一份存储，都能改。
+            val s = state.settings
+            settingCard(
+                "setUi0",
+                CardSpec("界面大小", VrSettings.uiScaleLabel(s.uiScalePercent), null,
+                    VrAction.Adjust("uiScale", 1)),
+                UiGrid.cell(0, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
+            )
+            settingCard(
+                "setUi1",
+                CardSpec("快退/快进步长", VrSettings.seekStepLabel(s.seekStepSeconds), null,
+                    VrAction.Adjust("seekStep", 1)),
+                UiGrid.cell(2, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
+            )
+            settingCard(
+                "setUi2",
+                CardSpec("重定倒计时", "${VrSettings.alignSeconds(s.alignCountdownMs)} 秒", null,
+                    VrAction.Adjust("alignCount", 1)),
+                UiGrid.cell(0, 2, 125f, UiGrid.H_ROW)
+            )
+            settingCard(
+                "setG0",
+                CardSpec("摇头翻页", null, s.shakePage, VrAction.ToggleOption("shakePage")),
+                UiGrid.cell(2, 2, 125f, UiGrid.H_ROW)
+            )
+            settingCard(
+                "setG1",
+                CardSpec("点头播放 / 暂停", null, s.nodPlay, VrAction.ToggleOption("nodPlay")),
+                UiGrid.cell(0, 2, 186f, UiGrid.H_ROW)
+            )
+            settingCard(
+                "setG2",
+                CardSpec("点头确认建议格式", null, s.nodConfirmFormat,
+                    VrAction.ToggleOption("nodConfirmFormat")),
+                UiGrid.cell(2, 2, 186f, UiGrid.H_ROW)
+            )
+            centerText("三个手势各自独立；全关只停手势，凝视与按键不受影响", 320f, VrTheme.META, C_MUTED)
+            centerText("界面大小 / 步长 / 倒计时与手机端设置是同一份值，改哪边都生效", 346f, VrTheme.TINY)
+
+            val f = UiGrid.footer(2, 2)
+            button("setUiBack", "← 返回设置", f[0], VrAction.SettingsPage(0))
+            button("setUiDone", "完成", f[1], VrAction.CloseOverlay)
+            return
+        }
 
         if (state.settingsPage == 1) {
             // 19:0x：按栅格重排。四项参数两列两行（各 2 栏），下面是四支鱼眼预设（各 1 栏）。
@@ -2028,10 +2082,13 @@ class VrUiLayer(
             )
         }
 
-        val f = UiGrid.footer(1, 2, 1)
+        // V2.5：四个等宽按钮正好铺满 784（4×184 + 3×16），
+        // 比「返回 + 一个两栏长条 + 两个窄条」更好扫读。
+        val f = UiGrid.footer(1, 1, 1, 1)
         button("setBack", "返回", f[0], VrAction.CloseOverlay)
-        button("ipdTune", "瞳距 · 边看边调", f[1], VrAction.StartIpdTuning, highlighted = true)
-        button("setViewEnter", "画面调节 →", f[2], VrAction.SettingsPage(1))
+        button("ipdTune", "瞳距边调", f[1], VrAction.StartIpdTuning, highlighted = true)
+        button("setViewEnter", "画面 →", f[2], VrAction.SettingsPage(1))
+        button("setUiEnter", "手势 →", f[3], VrAction.SettingsPage(2))
     }
 
     private data class CardSpec(

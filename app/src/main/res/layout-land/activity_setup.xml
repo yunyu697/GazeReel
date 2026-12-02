@@ -13,7 +13,7 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:fitsSystemWindows="true"
-    android:background="@color/setup_bg"
+    android:background="?attr/gr_bg"
     android:paddingStart="20dp"
     android:paddingEnd="20dp"
     android:paddingTop="8dp"
@@ -39,7 +39,7 @@
             android:textSize="15sp"
             android:textStyle="bold"
             android:letterSpacing="0.04"
-            android:textColor="@color/setup_text" />
+            android:textColor="?attr/gr_text" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -47,7 +47,7 @@
             android:layout_marginStart="8dp"
             android:text="@string/setup_brand_cn"
             android:textSize="12sp"
-            android:textColor="@color/setup_muted" />
+            android:textColor="?attr/gr_muted" />
 
         <View
             android:layout_width="0dp"
@@ -83,15 +83,15 @@
             android:text="@string/setup_enter"
             android:textSize="14sp"
             android:textStyle="bold"
-            android:textColor="@color/setup_deep"
-            app:backgroundTint="@color/setup_cyan"
+            android:textColor="?attr/gr_deep"
+            app:backgroundTint="?attr/gr_accent"
             app:cornerRadius="12dp" />
     </LinearLayout>
 
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="@color/setup_divider" />
+        android:background="?attr/gr_divider" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -120,7 +120,7 @@
                     android:text="@string/setup_big"
                     android:textSize="21sp"
                     android:textStyle="bold"
-                    android:textColor="@color/setup_text" />
+                    android:textColor="?attr/gr_text" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -128,7 +128,7 @@
                     android:layout_marginTop="3dp"
                     android:text="@string/setup_sub"
                     android:textSize="11sp"
-                    android:textColor="@color/setup_muted" />
+                    android:textColor="?attr/gr_muted" />
 
                 <LinearLayout
                     android:id="@+id/localCard"
@@ -170,7 +170,7 @@
                             android:text="@string/setup_local_title"
                             android:textSize="15sp"
                             android:textStyle="bold"
-                            android:textColor="@color/setup_text" />
+                            android:textColor="?attr/gr_text" />
 
                         <TextView
                             android:layout_width="match_parent"
@@ -180,7 +180,7 @@
                             android:textSize="11sp"
                             android:maxLines="1"
                             android:ellipsize="end"
-                            android:textColor="@color/setup_muted" />
+                            android:textColor="?attr/gr_muted" />
                     </LinearLayout>
 
                     <TextView
@@ -191,7 +191,7 @@
                         android:background="@drawable/bg_setup_chip_solid"
                         android:text="@string/setup_local_chip"
                         android:textSize="11sp"
-                        android:textColor="@color/setup_cyan" />
+                        android:textColor="?attr/gr_accent" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -234,7 +234,7 @@
                             android:text="@string/setup_lan_title"
                             android:textSize="15sp"
                             android:textStyle="bold"
-                            android:textColor="@color/setup_text" />
+                            android:textColor="?attr/gr_text" />
 
                         <TextView
                             android:layout_width="match_parent"
@@ -244,7 +244,7 @@
                             android:textSize="11sp"
                             android:maxLines="1"
                             android:ellipsize="end"
-                            android:textColor="@color/setup_muted" />
+                            android:textColor="?attr/gr_muted" />
                     </LinearLayout>
 
                     <TextView
@@ -255,7 +255,7 @@
                         android:background="@drawable/bg_setup_chip_solid"
                         android:text="@string/setup_lan_chip"
                         android:textSize="11sp"
-                        android:textColor="@color/setup_cyan" />
+                        android:textColor="?attr/gr_accent" />
                 </LinearLayout>
 
                 <TextView
@@ -266,7 +266,7 @@
                     android:gravity="center_vertical"
                     android:text="@string/setup_manual_toggle"
                     android:textSize="12sp"
-                    android:textColor="@color/setup_muted"
+                    android:textColor="?attr/gr_muted"
                     android:clickable="true"
                     android:focusable="true" />
 
@@ -306,7 +306,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/setup_update_title"
                             android:textSize="13sp"
-                            android:textColor="@color/setup_text" />
+                            android:textColor="?attr/gr_text" />
 
                         <TextView
                             android:id="@+id/updateDetail"
@@ -316,7 +316,7 @@
                             android:maxLines="2"
                             android:ellipsize="end"
                             android:textSize="11sp"
-                            android:textColor="@color/setup_muted" />
+                            android:textColor="?attr/gr_muted" />
                     </LinearLayout>
 
                     <TextView
@@ -330,7 +330,7 @@
                         android:paddingTop="2dp"
                         android:paddingBottom="2dp"
                         android:textSize="11sp"
-                        android:textColor="@color/setup_muted" />
+                        android:textColor="?attr/gr_muted" />
                 </LinearLayout>
 
             </LinearLayout>
@@ -341,7 +341,7 @@
             android:layout_height="match_parent"
             android:layout_marginStart="16dp"
             android:layout_marginEnd="16dp"
-            android:background="@color/setup_divider" />
+            android:background="?attr/gr_divider" />
 
         <!-- 右栏：已经有什么 -->
         <ScrollView
@@ -374,7 +374,7 @@
                             android:text="@string/setup_sources_ready"
                             android:textSize="16sp"
                             android:textStyle="bold"
-                            android:textColor="@color/setup_text" />
+                            android:textColor="?attr/gr_text" />
 
                         <TextView
                             android:id="@+id/sourceCount"
@@ -382,7 +382,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:textSize="11sp"
-                            android:textColor="@color/setup_muted" />
+                            android:textColor="?attr/gr_muted" />
                     </LinearLayout>
 
                     <TextView
@@ -396,7 +396,7 @@
                         android:text="@string/setup_add_source"
                         android:textSize="13sp"
                         android:textStyle="bold"
-                        android:textColor="@color/setup_cyan"
+                        android:textColor="?attr/gr_accent"
                         android:clickable="true"
                         android:focusable="true" />
                 </LinearLayout>
@@ -440,7 +440,7 @@
             android:ellipsize="end"
             android:textSize="13sp"
             android:textStyle="bold"
-            android:textColor="@color/setup_text" />
+            android:textColor="?attr/gr_text" />
 
         <TextView
             android:id="@+id/statusDetail"
@@ -451,7 +451,7 @@
             android:maxLines="1"
             android:ellipsize="end"
             android:textSize="11sp"
-            android:textColor="@color/setup_muted" />
+            android:textColor="?attr/gr_muted" />
 
         <TextView
             android:id="@+id/statusChip"
@@ -464,7 +464,7 @@
             android:paddingTop="2dp"
             android:paddingBottom="2dp"
             android:textSize="11sp"
-            android:textColor="@color/setup_muted" />
+            android:textColor="?attr/gr_muted" />
     </LinearLayout>
 
 </LinearLayout>

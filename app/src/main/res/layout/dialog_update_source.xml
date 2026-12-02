@@ -10,7 +10,7 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:padding="20dp"
-    android:background="@color/setup_card">
+    android:background="?attr/gr_card">
 
     <TextView
         android:layout_width="wrap_content"
@@ -18,7 +18,7 @@
         android:text="@string/setup_update_source_title"
         android:textSize="18sp"
         android:textStyle="bold"
-        android:textColor="@color/setup_text" />
+        android:textColor="?attr/gr_text" />
 
     <TextView
         android:layout_width="match_parent"
@@ -27,7 +27,7 @@
         android:text="@string/setup_update_source_lead"
         android:textSize="12sp"
         android:lineSpacingExtra="2dp"
-        android:textColor="@color/setup_muted" />
+        android:textColor="?attr/gr_muted" />
 
     <EditText
         android:id="@+id/updateSourceInput"
@@ -41,8 +41,8 @@
         android:paddingStart="12dp"
         android:paddingEnd="12dp"
         android:singleLine="true"
-        android:textColor="@color/setup_text"
-        android:textColorHint="@color/setup_muted"
+        android:textColor="?attr/gr_text"
+        android:textColorHint="?attr/gr_muted"
         android:textSize="13sp" />
 
     <LinearLayout
@@ -60,7 +60,7 @@
             android:gravity="center"
             android:text="@string/setup_update_source_clear"
             android:textSize="13sp"
-            android:textColor="@color/setup_muted"
+            android:textColor="?attr/gr_muted"
             android:clickable="true"
             android:focusable="true" />
 
@@ -77,8 +77,8 @@
             android:text="@string/setup_update_source_save"
             android:textSize="14sp"
             android:textStyle="bold"
-            android:textColor="@color/setup_deep"
+            android:textColor="?attr/gr_deep"
             app:cornerRadius="12dp"
-            app:backgroundTint="@color/setup_cyan" />
+            app:backgroundTint="?attr/gr_accent" />
     </LinearLayout>
 </LinearLayout>

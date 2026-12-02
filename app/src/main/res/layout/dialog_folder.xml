@@ -7,7 +7,7 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:padding="20dp"
-    android:background="@color/setup_card">
+    android:background="?attr/gr_card">
 
     <TextView
         android:layout_width="wrap_content"
@@ -15,7 +15,7 @@
         android:text="@string/folder_title"
         android:textSize="18sp"
         android:textStyle="bold"
-        android:textColor="@color/setup_text" />
+        android:textColor="?attr/gr_text" />
 
     <TextView
         android:id="@+id/folderCrumb"
@@ -25,7 +25,7 @@
         android:textSize="11sp"
         android:maxLines="2"
         android:ellipsize="middle"
-        android:textColor="@color/setup_muted" />
+        android:textColor="?attr/gr_muted" />
 
     <TextView
         android:id="@+id/folderNote"
@@ -34,7 +34,7 @@
         android:layout_marginTop="10dp"
         android:textSize="12sp"
         android:lineSpacingExtra="2dp"
-        android:textColor="@color/setup_muted" />
+        android:textColor="?attr/gr_muted" />
 
     <TextView
         android:id="@+id/folderUp"
@@ -47,7 +47,7 @@
         android:foreground="?attr/selectableItemBackground"
         android:text="@string/folder_up"
         android:textSize="13sp"
-        android:textColor="@color/setup_cyan" />
+        android:textColor="?attr/gr_accent" />
 
     <ScrollView
         android:layout_width="match_parent"
@@ -76,9 +76,9 @@
             android:layout_weight="1"
             android:text="@string/folder_cancel"
             android:textSize="13sp"
-            android:textColor="@color/setup_text"
+            android:textColor="?attr/gr_text"
             app:cornerRadius="12dp"
-            app:strokeColor="@color/setup_border"
+            app:strokeColor="?attr/gr_border"
             app:strokeWidth="1dp" />
 
         <com.google.android.material.button.MaterialButton
@@ -90,9 +90,9 @@
             android:text="@string/folder_choose"
             android:textSize="13sp"
             android:textStyle="bold"
-            android:textColor="@color/setup_deep"
+            android:textColor="?attr/gr_deep"
             app:cornerRadius="12dp"
-            app:backgroundTint="@color/setup_cyan" />
+            app:backgroundTint="?attr/gr_accent" />
     </LinearLayout>
 
 </LinearLayout>

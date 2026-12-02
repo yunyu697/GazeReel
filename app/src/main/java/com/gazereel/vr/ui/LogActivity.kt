@@ -28,11 +28,13 @@ class LogActivity : AppCompatActivity() {
     private lateinit var body: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // V2.5：日志页也跟着主题走，否则从琥珀主题点进日志会突然变青。
+        ThemeStore.apply(this)
         super.onCreate(savedInstanceState)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(getColor(R.color.setup_bg))
+            setBackgroundColor(grColor(R.attr.gr_bg))
             fitsSystemWindows = true
         }
 
@@ -47,7 +49,7 @@ class LogActivity : AppCompatActivity() {
                 text = getString(R.string.log_title)
                 textSize = 17f
                 setTypeface(typeface, Typeface.BOLD)
-                setTextColor(getColor(R.color.setup_text))
+                setTextColor(grColor(R.attr.gr_text))
             },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         )
@@ -66,14 +68,14 @@ class LogActivity : AppCompatActivity() {
                 text = getString(R.string.log_hint)
                 textSize = 11f
                 setPadding(dp(20), 0, dp(20), dp(10))
-                setTextColor(getColor(R.color.setup_muted))
+                setTextColor(grColor(R.attr.gr_muted))
             }
         )
 
         body = TextView(this).apply {
             textSize = 11f
             typeface = Typeface.MONOSPACE
-            setTextColor(getColor(R.color.setup_text))
+            setTextColor(grColor(R.attr.gr_text))
             setTextIsSelectable(true)
             setPadding(dp(20), dp(4), dp(20), dp(40))
             setLineSpacing(0f, 1.15f)
@@ -147,7 +149,7 @@ class LogActivity : AppCompatActivity() {
         TextView(this).apply {
             text = getString(labelRes)
             textSize = 13f
-            setTextColor(getColor(R.color.setup_cyan))
+            setTextColor(grColor(R.attr.gr_accent))
             setPadding(dp(14), dp(8), dp(14), dp(8))
             isClickable = true
             isFocusable = true

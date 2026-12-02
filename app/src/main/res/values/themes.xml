@@ -1,24 +1,91 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- V2.4 方向 A：戴镜前也是「熄灯后的放映室」，与 VR 内不换风格 -->
+    <!--
+      V2.5「主题」：戴镜前的手机端有青 / 琥珀 / 靛蓝三套主题，
+      只换颜色令牌，不改组件结构、尺寸与文案。
+
+      - 品牌青：默认。来自 stereo-cyan-dark 品牌图标，冷青蓝。
+      - 放映琥珀：#FFD570 与戴镜后的 VR 面板同温，从手机切到 VR 不跳色。
+      - 靛蓝：冷蓝紫（#8FA8FF），给不想用青也不想要暖色的用户。
+
+      新增颜色只能加进 attrs.xml 的 gr_* 令牌，并在三套主题里都给值；
+      布局里禁止再直接引用旧的 setup_ 前缀颜色（tools/check_theme.py 会扫）。
+    -->
     <style name="Theme.GazeReel" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="gr_bg">#FF0B1422</item>
+        <item name="gr_card">#FF122036</item>
+        <item name="gr_field">#FF0E1A2B</item>
+        <item name="gr_deep">#FF0B1422</item>
+        <item name="gr_text">#FFF2F6FB</item>
+        <item name="gr_muted">#FF8FA3BC</item>
+        <item name="gr_border">#FF22344D</item>
+        <item name="gr_accent">#FF67E8F9</item>
+        <item name="gr_surface">#FF16283F</item>
+        <item name="gr_icon_tile">#FF16334A</item>
+        <item name="gr_icon_edge">#FF2B5C72</item>
+        <item name="gr_chip_fill">#FF16384A</item>
+        <item name="gr_chip_edge">#FF2E6B7E</item>
+        <item name="gr_divider">#FF1D2C42</item>
+
         <item name="colorPrimary">@color/brand_cyan</item>
-        <item name="colorPrimaryDark">@color/setup_bg</item>
+        <item name="colorPrimaryDark">?attr/gr_bg</item>
         <item name="colorAccent">@color/brand_cyan</item>
-        <item name="android:colorBackground">@color/setup_bg</item>
-        <item name="android:textColorPrimary">@color/setup_text</item>
-        <item name="android:textColorHint">@color/setup_muted</item>
+        <item name="android:colorBackground">?attr/gr_bg</item>
+        <item name="android:textColorPrimary">?attr/gr_text</item>
+        <item name="android:textColorHint">?attr/gr_muted</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:statusBarColor">@color/setup_bg</item>
+        <item name="android:statusBarColor">?attr/gr_bg</item>
     </style>
 
-    <!-- V2.6：选文件夹 / 编辑 / 删除确认对话框沿用放映室深色，别突然弹出一块白 -->
+    <!-- 琥珀：与 VR 内 #FFD570 同温。底/卡仍是暗场，避免亮底刺眼。 -->
+    <style name="Theme.GazeReel.Amber" parent="Theme.GazeReel">
+        <item name="gr_bg">#FF121110</item>
+        <item name="gr_card">#FF1D1B18</item>
+        <item name="gr_field">#FF151310</item>
+        <item name="gr_deep">#FF121110</item>
+        <item name="gr_text">#FFF7F2E8</item>
+        <item name="gr_muted">#FFB5A791</item>
+        <item name="gr_border">#FF3A332A</item>
+        <item name="gr_accent">#FFFFD570</item>
+        <item name="gr_surface">#FF26221C</item>
+        <item name="gr_icon_tile">#FF30281F</item>
+        <item name="gr_icon_edge">#FF6E5836</item>
+        <item name="gr_chip_fill">#FF30281F</item>
+        <item name="gr_chip_edge">#FF6E5836</item>
+        <item name="gr_divider">#FF2B2520</item>
+
+        <item name="colorPrimary">@color/theme_amber_accent</item>
+        <item name="colorAccent">@color/theme_amber_accent</item>
+    </style>
+
+    <!-- 靛蓝：冷蓝紫。紫只作可选的一支，不做默认（见配色约束）。 -->
+    <style name="Theme.GazeReel.Indigo" parent="Theme.GazeReel">
+        <item name="gr_bg">#FF0C1020</item>
+        <item name="gr_card">#FF141A30</item>
+        <item name="gr_field">#FF101528</item>
+        <item name="gr_deep">#FF0C1020</item>
+        <item name="gr_text">#FFF0F4FF</item>
+        <item name="gr_muted">#FF97A6CB</item>
+        <item name="gr_border">#FF28324F</item>
+        <item name="gr_accent">#FF8FA8FF</item>
+        <item name="gr_surface">#FF18203A</item>
+        <item name="gr_icon_tile">#FF1E2A4C</item>
+        <item name="gr_icon_edge">#FF40598C</item>
+        <item name="gr_chip_fill">#FF1E2A4C</item>
+        <item name="gr_chip_edge">#FF40598C</item>
+        <item name="gr_divider">#FF1F2842</item>
+
+        <item name="colorPrimary">@color/theme_indigo_accent</item>
+        <item name="colorAccent">@color/theme_indigo_accent</item>
+    </style>
+
+    <!-- V2.6：选文件夹 / 编辑 / 删除确认对话框沿用当前主题，别突然弹出一块白 -->
     <style name="SetupDialog" parent="Theme.MaterialComponents.Dialog.Alert">
-        <item name="android:windowBackground">@color/setup_card</item>
-        <item name="android:textColorPrimary">@color/setup_text</item>
-        <item name="android:textColorSecondary">@color/setup_muted</item>
-        <item name="colorAccent">@color/setup_cyan</item>
-        <item name="android:colorBackground">@color/setup_card</item>
+        <item name="android:windowBackground">?attr/gr_card</item>
+        <item name="android:textColorPrimary">?attr/gr_text</item>
+        <item name="android:textColorSecondary">?attr/gr_muted</item>
+        <item name="colorAccent">?attr/gr_accent</item>
+        <item name="android:colorBackground">?attr/gr_card</item>
     </style>
 
     <!-- 戴镜后：全屏、无状态栏干扰、暗色底，避免暗场强光刺激（PRD 4.6） -->

@@ -9,6 +9,7 @@
 - 包名 `com.gazereel.vr`，Android 8.0+（minSdk 26）
 - 片源：本地 / SMB2-3 / WebDAV / HTTP / DLNA
 - 播放器：Media3 ExoPlayer + 自绘球面 / 半全景 / 2D 银幕网格
+- 界面：手机端三套主题（品牌青 / 放映琥珀 / 靛蓝，只换色令牌）；手势三个独立开关（摇头翻页 / 点头播放 / 点头确认格式）
 
 ## 当前状态
 

@@ -20,6 +20,9 @@
     <color name="setup_chip_fill">#FF16384A</color>
     <color name="setup_chip_edge">#FF2E6B7E</color>
     <color name="setup_divider">#FF1D2C42</color>
+    <!-- V2.5 主题：主题色要作为 colorPrimary / colorAccent 的颜色资源，单独列出。 -->
+    <color name="theme_amber_accent">#FFFFD570</color>
+    <color name="theme_indigo_accent">#FF8FA8FF</color>
     <!-- GazeReel / 凝影：电光青蓝，取自 stereo-cyan-dark 品牌图标 -->
     <color name="brand">#FF2563EB</color>
     <color name="brand_dark">#FF1D4ED8</color>

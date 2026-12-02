@@ -17,7 +17,7 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:padding="20dp"
-        android:background="@color/setup_card">
+        android:background="?attr/gr_card">
 
         <TextView
             android:layout_width="wrap_content"
@@ -25,7 +25,7 @@
             android:text="@string/settings_title"
             android:textSize="18sp"
             android:textStyle="bold"
-            android:textColor="@color/setup_text" />
+            android:textColor="?attr/gr_text" />
 
         <TextView
             android:layout_width="match_parent"
@@ -33,7 +33,87 @@
             android:layout_marginTop="4dp"
             android:text="@string/settings_lead"
             android:textSize="12sp"
-            android:textColor="@color/setup_muted" />
+            android:textColor="?attr/gr_muted" />
+
+        <!-- 外观 · 主题（V2.5）：三套主题只换颜色令牌，不改结构 -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="@string/settings_theme_title"
+            android:textSize="12sp"
+            android:textColor="?attr/gr_muted" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/themeCyan"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:minWidth="0dp"
+                android:insetLeft="0dp"
+                android:insetRight="0dp"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:text="@string/settings_theme_cyan"
+                android:textSize="12sp"
+                android:textColor="?attr/gr_text"
+                app:cornerRadius="10dp"
+                app:strokeColor="?attr/gr_border"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/themeAmber"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:minWidth="0dp"
+                android:insetLeft="0dp"
+                android:insetRight="0dp"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:text="@string/settings_theme_amber"
+                android:textSize="12sp"
+                android:textColor="?attr/gr_text"
+                app:cornerRadius="10dp"
+                app:strokeColor="?attr/gr_border"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/themeIndigo"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:minWidth="0dp"
+                android:insetLeft="0dp"
+                android:insetRight="0dp"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:text="@string/settings_theme_indigo"
+                android:textSize="12sp"
+                android:textColor="?attr/gr_text"
+                app:cornerRadius="10dp"
+                app:strokeColor="?attr/gr_border"
+                app:strokeWidth="1dp" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/settings_theme_note"
+            android:textSize="11sp"
+            android:textColor="?attr/gr_muted" />
 
         <!-- 瞳距 -->
         <LinearLayout
@@ -50,7 +130,7 @@
                 android:text="@string/settings_ipd"
                 android:textSize="14sp"
                 android:textStyle="bold"
-                android:textColor="@color/setup_text" />
+                android:textColor="?attr/gr_text" />
 
             <TextView
                 android:id="@+id/ipdValue"
@@ -60,7 +140,7 @@
                 android:gravity="end"
                 android:textSize="16sp"
                 android:textStyle="bold"
-                android:textColor="@color/setup_cyan"
+                android:textColor="?attr/gr_accent"
                 tools:text="62.0 mm" />
         </LinearLayout>
 
@@ -85,7 +165,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/settings_ipd_min"
                 android:textSize="11sp"
-                android:textColor="@color/setup_muted" />
+                android:textColor="?attr/gr_muted" />
 
             <View
                 android:layout_width="0dp"
@@ -97,7 +177,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/settings_ipd_max"
                 android:textSize="11sp"
-                android:textColor="@color/setup_muted" />
+                android:textColor="?attr/gr_muted" />
         </LinearLayout>
 
         <LinearLayout
@@ -114,9 +194,9 @@
                 android:layout_weight="1"
                 android:text="@string/settings_ipd_minus"
                 android:textSize="13sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="12dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
@@ -128,9 +208,9 @@
                 android:layout_marginStart="8dp"
                 android:text="@string/settings_ipd_plus"
                 android:textSize="13sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="12dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
 
@@ -141,7 +221,7 @@
             android:gravity="center"
             android:text="@string/settings_ipd_reset"
             android:textSize="12sp"
-            android:textColor="@color/setup_cyan"
+            android:textColor="?attr/gr_accent"
             android:clickable="true"
             android:focusable="true" />
 
@@ -150,13 +230,13 @@
             android:layout_height="wrap_content"
             android:text="@string/settings_ipd_note"
             android:textSize="11sp"
-            android:textColor="@color/setup_muted" />
+            android:textColor="?attr/gr_muted" />
 
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
             android:layout_marginTop="18dp"
-            android:background="@color/setup_divider" />
+            android:background="?attr/gr_divider" />
 
         <!-- 19:0x：画面与鱼眼。这四项以前只有 VR 内设置浮层能改，戴镜前想预设
              必须戴上头再摸进去；现在手机端也能定，且写入的是同一份 SettingsRepository。 -->
@@ -167,7 +247,7 @@
             android:text="@string/settings_view_title"
             android:textSize="14sp"
             android:textStyle="bold"
-            android:textColor="@color/setup_text" />
+            android:textColor="?attr/gr_text" />
 
         <!-- 19:0x：2D 银幕宽度 -->
         <LinearLayout
@@ -183,7 +263,7 @@
                 android:layout_weight="1"
                 android:text="@string/settings_screen_width"
                 android:textSize="13sp"
-                android:textColor="@color/setup_text" />
+                android:textColor="?attr/gr_text" />
 
             <TextView
                 android:id="@+id/screenWidthValue"
@@ -194,7 +274,7 @@
                 android:paddingEnd="8dp"
                 android:textSize="15sp"
                 android:textStyle="bold"
-                android:textColor="@color/setup_cyan"
+                android:textColor="?attr/gr_accent"
                 tools:text="100%" />
 
             <com.google.android.material.button.MaterialButton
@@ -208,9 +288,9 @@
                 android:padding="0dp"
                 android:text="@string/settings_step_minus"
                 android:textSize="16sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="10dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
@@ -225,9 +305,9 @@
                 android:padding="0dp"
                 android:text="@string/settings_step_plus"
                 android:textSize="16sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="10dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
 
@@ -245,7 +325,7 @@
                 android:layout_weight="1"
                 android:text="@string/settings_content_scale"
                 android:textSize="13sp"
-                android:textColor="@color/setup_text" />
+                android:textColor="?attr/gr_text" />
 
             <TextView
                 android:id="@+id/contentScaleValue"
@@ -256,7 +336,7 @@
                 android:paddingEnd="8dp"
                 android:textSize="15sp"
                 android:textStyle="bold"
-                android:textColor="@color/setup_cyan"
+                android:textColor="?attr/gr_accent"
                 tools:text="100%" />
 
             <com.google.android.material.button.MaterialButton
@@ -270,9 +350,9 @@
                 android:padding="0dp"
                 android:text="@string/settings_step_minus"
                 android:textSize="16sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="10dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
@@ -287,9 +367,9 @@
                 android:padding="0dp"
                 android:text="@string/settings_step_plus"
                 android:textSize="16sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="10dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
 
@@ -307,7 +387,7 @@
                 android:layout_weight="1"
                 android:text="@string/settings_fish_fov"
                 android:textSize="13sp"
-                android:textColor="@color/setup_text" />
+                android:textColor="?attr/gr_text" />
 
             <TextView
                 android:id="@+id/fishFovValue"
@@ -318,7 +398,7 @@
                 android:paddingEnd="8dp"
                 android:textSize="15sp"
                 android:textStyle="bold"
-                android:textColor="@color/setup_cyan"
+                android:textColor="?attr/gr_accent"
                 tools:text="100%" />
 
             <com.google.android.material.button.MaterialButton
@@ -332,9 +412,9 @@
                 android:padding="0dp"
                 android:text="@string/settings_step_minus"
                 android:textSize="16sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="10dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
@@ -349,9 +429,9 @@
                 android:padding="0dp"
                 android:text="@string/settings_step_plus"
                 android:textSize="16sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="10dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
 
@@ -369,7 +449,7 @@
                 android:layout_weight="1"
                 android:text="@string/settings_fish_circle"
                 android:textSize="13sp"
-                android:textColor="@color/setup_text" />
+                android:textColor="?attr/gr_text" />
 
             <TextView
                 android:id="@+id/fishCircleValue"
@@ -380,7 +460,7 @@
                 android:paddingEnd="8dp"
                 android:textSize="15sp"
                 android:textStyle="bold"
-                android:textColor="@color/setup_cyan"
+                android:textColor="?attr/gr_accent"
                 tools:text="100%" />
 
             <com.google.android.material.button.MaterialButton
@@ -394,9 +474,9 @@
                 android:padding="0dp"
                 android:text="@string/settings_step_minus"
                 android:textSize="16sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="10dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
@@ -411,9 +491,9 @@
                 android:padding="0dp"
                 android:text="@string/settings_step_plus"
                 android:textSize="16sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="10dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
 
@@ -433,7 +513,7 @@
                 android:layout_weight="1.2"
                 android:text="@string/settings_fish_frame"
                 android:textSize="13sp"
-                android:textColor="@color/setup_text" />
+                android:textColor="?attr/gr_text" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/fishFrameCircle"
@@ -448,9 +528,9 @@
                 android:paddingEnd="2dp"
                 android:text="@string/settings_fish_frame_circle"
                 android:textSize="11sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="10dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
@@ -467,9 +547,9 @@
                 android:paddingEnd="2dp"
                 android:text="@string/settings_fish_frame_full"
                 android:textSize="11sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="10dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
 
@@ -479,7 +559,7 @@
             android:layout_marginTop="4dp"
             android:text="@string/settings_fish_frame_note"
             android:textSize="11sp"
-            android:textColor="@color/setup_muted" />
+            android:textColor="?attr/gr_muted" />
 
         <TextView
             android:layout_width="match_parent"
@@ -487,7 +567,7 @@
             android:layout_marginTop="10dp"
             android:text="@string/settings_fish_preset_title"
             android:textSize="12sp"
-            android:textColor="@color/setup_muted" />
+            android:textColor="?attr/gr_muted" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -507,9 +587,9 @@
                 android:paddingStart="2dp"
                 android:paddingEnd="2dp"
                 android:textSize="11sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="10dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp"
                 tools:text="180 通用" />
 
@@ -526,9 +606,9 @@
                 android:paddingStart="2dp"
                 android:paddingEnd="2dp"
                 android:textSize="11sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="10dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp"
                 tools:text="190 RF" />
 
@@ -545,9 +625,9 @@
                 android:paddingStart="2dp"
                 android:paddingEnd="2dp"
                 android:textSize="11sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="10dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp"
                 tools:text="200 MKX" />
 
@@ -564,9 +644,9 @@
                 android:paddingStart="2dp"
                 android:paddingEnd="2dp"
                 android:textSize="11sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="10dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp"
                 tools:text="220 VRCA" />
         </LinearLayout>
@@ -578,13 +658,13 @@
             android:text="@string/settings_view_note"
             android:textSize="11sp"
             android:lineSpacingExtra="2dp"
-            android:textColor="@color/setup_muted" />
+            android:textColor="?attr/gr_muted" />
 
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
             android:layout_marginTop="18dp"
-            android:background="@color/setup_divider" />
+            android:background="?attr/gr_divider" />
 
         <!-- 重定「正前方」倒计时 -->
         <LinearLayout
@@ -601,7 +681,7 @@
                 android:text="@string/settings_align_title"
                 android:textSize="14sp"
                 android:textStyle="bold"
-                android:textColor="@color/setup_text" />
+                android:textColor="?attr/gr_text" />
 
             <TextView
                 android:id="@+id/alignValue"
@@ -611,7 +691,7 @@
                 android:gravity="end"
                 android:textSize="16sp"
                 android:textStyle="bold"
-                android:textColor="@color/setup_cyan"
+                android:textColor="?attr/gr_accent"
                 tools:text="10 秒" />
         </LinearLayout>
 
@@ -629,9 +709,9 @@
                 android:layout_weight="1"
                 android:text="@string/settings_align_minus"
                 android:textSize="13sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="12dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
@@ -643,9 +723,9 @@
                 android:layout_marginStart="8dp"
                 android:text="@string/settings_align_plus"
                 android:textSize="13sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="12dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
 
@@ -656,13 +736,13 @@
             android:text="@string/settings_align_note"
             android:textSize="11sp"
             android:lineSpacingExtra="2dp"
-            android:textColor="@color/setup_muted" />
+            android:textColor="?attr/gr_muted" />
 
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
             android:layout_marginTop="18dp"
-            android:background="@color/setup_divider" />
+            android:background="?attr/gr_divider" />
 
         <!-- alpha43：界面大小（UI 整体缩放） -->
         <LinearLayout
@@ -679,7 +759,7 @@
                 android:text="@string/settings_ui_scale_title"
                 android:textSize="14sp"
                 android:textStyle="bold"
-                android:textColor="@color/setup_text" />
+                android:textColor="?attr/gr_text" />
 
             <TextView
                 android:id="@+id/uiScaleValue"
@@ -689,7 +769,7 @@
                 android:gravity="end"
                 android:textSize="16sp"
                 android:textStyle="bold"
-                android:textColor="@color/setup_cyan"
+                android:textColor="?attr/gr_accent"
                 tools:text="115%" />
         </LinearLayout>
 
@@ -707,9 +787,9 @@
                 android:layout_weight="1"
                 android:text="@string/settings_ui_scale_minus"
                 android:textSize="13sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="12dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
@@ -721,9 +801,9 @@
                 android:layout_marginStart="8dp"
                 android:text="@string/settings_ui_scale_plus"
                 android:textSize="13sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="12dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
 
@@ -734,13 +814,13 @@
             android:text="@string/settings_ui_scale_note"
             android:textSize="11sp"
             android:lineSpacingExtra="2dp"
-            android:textColor="@color/setup_muted" />
+            android:textColor="?attr/gr_muted" />
 
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
             android:layout_marginTop="18dp"
-            android:background="@color/setup_divider" />
+            android:background="?attr/gr_divider" />
 
         <!-- alpha43：前进 / 后退步长 -->
         <LinearLayout
@@ -757,7 +837,7 @@
                 android:text="@string/settings_seek_step_title"
                 android:textSize="14sp"
                 android:textStyle="bold"
-                android:textColor="@color/setup_text" />
+                android:textColor="?attr/gr_text" />
 
             <TextView
                 android:id="@+id/seekStepValue"
@@ -767,7 +847,7 @@
                 android:gravity="end"
                 android:textSize="16sp"
                 android:textStyle="bold"
-                android:textColor="@color/setup_cyan"
+                android:textColor="?attr/gr_accent"
                 tools:text="60 秒" />
         </LinearLayout>
 
@@ -785,9 +865,9 @@
                 android:layout_weight="1"
                 android:text="@string/settings_seek_step_minus"
                 android:textSize="13sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="12dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
@@ -799,9 +879,9 @@
                 android:layout_marginStart="8dp"
                 android:text="@string/settings_seek_step_plus"
                 android:textSize="13sp"
-                android:textColor="@color/setup_text"
+                android:textColor="?attr/gr_text"
                 app:cornerRadius="12dp"
-                app:strokeColor="@color/setup_border"
+                app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
 
@@ -812,9 +892,279 @@
             android:text="@string/settings_seek_step_note"
             android:textSize="11sp"
             android:lineSpacingExtra="2dp"
-            android:textColor="@color/setup_muted" />
+            android:textColor="?attr/gr_muted" />
 
 
+
+        <!-- V2.5 手势：三个动作各自独立，不做「一开全开、一关全关」 -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="18dp"
+            android:background="?attr/gr_divider" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="@string/settings_gesture_title"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:textColor="?attr/gr_text" />
+
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/gestureShake"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="6dp"
+            android:text="@string/settings_gesture_shake"
+            android:textSize="13sp"
+            android:textColor="?attr/gr_text" />
+
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/gestureNod"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:text="@string/settings_gesture_nod"
+            android:textSize="13sp"
+            android:textColor="?attr/gr_text" />
+
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/gestureConfirm"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:text="@string/settings_gesture_confirm"
+            android:textSize="13sp"
+            android:textColor="?attr/gr_text" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/settings_gesture_note"
+            android:textSize="11sp"
+            android:lineSpacingExtra="2dp"
+            android:textColor="?attr/gr_muted" />
+
+        <!-- V2.5 播放与显示：原本只有 VR 内能改，手机端补一份，同一份存储 -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="18dp"
+            android:background="?attr/gr_divider" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="@string/settings_play_title"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:textColor="?attr/gr_text" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/settings_brightness"
+                android:textSize="13sp"
+                android:textColor="?attr/gr_text" />
+
+            <TextView
+                android:id="@+id/brightnessValue"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="56dp"
+                android:gravity="end"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="?attr/gr_accent"
+                tools:text="标准" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/brightnessMinus"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:text="@string/settings_step_minus"
+                android:textSize="13sp"
+                android:textColor="?attr/gr_text"
+                app:cornerRadius="10dp"
+                app:strokeColor="?attr/gr_border"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/brightnessPlus"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:text="@string/settings_step_plus"
+                android:textSize="13sp"
+                android:textColor="?attr/gr_text"
+                app:cornerRadius="10dp"
+                app:strokeColor="?attr/gr_border"
+                app:strokeWidth="1dp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/settings_volume"
+                android:textSize="13sp"
+                android:textColor="?attr/gr_text" />
+
+            <TextView
+                android:id="@+id/volumeValue"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="56dp"
+                android:gravity="end"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="?attr/gr_accent"
+                tools:text="4 / 5" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/volumeMinus"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:text="@string/settings_step_minus"
+                android:textSize="13sp"
+                android:textColor="?attr/gr_text"
+                app:cornerRadius="10dp"
+                app:strokeColor="?attr/gr_border"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/volumePlus"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:text="@string/settings_step_plus"
+                android:textSize="13sp"
+                android:textColor="?attr/gr_text"
+                app:cornerRadius="10dp"
+                app:strokeColor="?attr/gr_border"
+                app:strokeWidth="1dp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/playSubtitles"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:text="@string/settings_subtitles"
+                android:textSize="13sp"
+                android:textColor="?attr/gr_text" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/playAutoNext"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:text="@string/settings_autonext"
+                android:textSize="13sp"
+                android:textColor="?attr/gr_text" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/playAutoFade"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:text="@string/settings_autofade"
+                android:textSize="13sp"
+                android:textColor="?attr/gr_text" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/playCursor"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:text="@string/settings_cursor"
+                android:textSize="13sp"
+                android:textColor="?attr/gr_text" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/playWakeZone"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:text="@string/settings_wakezone"
+                android:textSize="13sp"
+                android:textColor="?attr/gr_text" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/playLockView"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:text="@string/settings_lockview"
+                android:textSize="13sp"
+                android:textColor="?attr/gr_text" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/settings_play_note"
+            android:textSize="11sp"
+            android:lineSpacingExtra="2dp"
+            android:textColor="?attr/gr_muted" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/settingsDone"
@@ -824,9 +1174,9 @@
             android:text="@string/settings_done"
             android:textSize="14sp"
             android:textStyle="bold"
-            android:textColor="@color/setup_deep"
+            android:textColor="?attr/gr_deep"
             app:cornerRadius="12dp"
-            app:backgroundTint="@color/setup_cyan" />
+            app:backgroundTint="?attr/gr_accent" />
 
     </LinearLayout>
 </ScrollView>

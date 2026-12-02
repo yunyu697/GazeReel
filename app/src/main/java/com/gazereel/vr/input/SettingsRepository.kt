@@ -15,7 +15,11 @@ class SettingsRepository(context: Context) {
         gazeDurationMs = prefs.getLong("gaze_ms", 1_200L),
         autoNext = prefs.getBoolean("auto_next", true),
         autoFade = prefs.getBoolean("auto_fade", true),
-        gesturesEnabled = prefs.getBoolean("gestures", true),
+        // V2.5：旧版只有 `gestures` 一个总闸。升级时三个新开关都继承它的值，
+        // 关过手势的人不会被升级后突然打开；之后各存各的。
+        shakePage = prefs.getBoolean("gesture_shake_page", legacyGestures()),
+        nodPlay = prefs.getBoolean("gesture_nod_play", legacyGestures()),
+        nodConfirmFormat = prefs.getBoolean("gesture_nod_confirm", legacyGestures()),
         brightness = prefs.getInt("brightness", 70),
         // V2.11：默认值落在档位上（音量 5 档里 75 是第 4 档，亮度 70 是「标准」）。
         // 存一个不在档位上的值，界面显示档位、播放器用另一个值，两边对不上。
@@ -53,6 +57,9 @@ class SettingsRepository(context: Context) {
         fisheyeFullFrame = prefs.getBoolean("fisheye_full_frame", false)
     )
 
+    /** 旧版总闸；只用于升级时的三开关继承值。 */
+    private fun legacyGestures(): Boolean = prefs.getBoolean("gestures", true)
+
     private fun legacyIpdHalf(): Int {
         if (!prefs.contains("ipd_mm")) return VrSettings.IPD_DEFAULT_HALF
         val oldMm = prefs.getInt("ipd_mm", 62)
@@ -66,7 +73,11 @@ class SettingsRepository(context: Context) {
             .putLong("gaze_ms", next.gazeDurationMs)
             .putBoolean("auto_next", next.autoNext)
             .putBoolean("auto_fade", next.autoFade)
-            .putBoolean("gestures", next.gesturesEnabled)
+            .putBoolean("gesture_shake_page", next.shakePage)
+            .putBoolean("gesture_nod_play", next.nodPlay)
+            .putBoolean("gesture_nod_confirm", next.nodConfirmFormat)
+            // 迁移完成即删除旧总闸：留着会被以后「读不到新值就回落」的代码误读。
+            .remove("gestures")
             .putInt("brightness", next.brightness)
             .putInt("volume", next.volume)
             .putInt("ipd_half_mm", next.ipdHalfMm)

@@ -609,8 +609,14 @@ class VrCoordinator(
             is VrAction.SeekBy -> player.seekBy(action.seconds)
             is VrAction.SetFormat -> applyFormat(action.format)
             VrAction.OpenFormat -> uiState = uiState.copy(overlay = VrOverlay.FORMAT)
-            VrAction.OpenSettings -> uiState = uiState.copy(overlay = VrOverlay.SETTINGS)
-            VrAction.CloseOverlay -> uiState = uiState.copy(overlay = VrOverlay.NONE)
+            // V2.5：设置现在有三页。打开/关闭都归零，否则在第 3 页点「完成」后
+            // 下次打开还停在第 3 页，像卡住了。
+            VrAction.OpenSettings -> uiState = uiState.copy(
+                overlay = VrOverlay.SETTINGS, settingsPage = 0
+            )
+            VrAction.CloseOverlay -> uiState = uiState.copy(
+                overlay = VrOverlay.NONE, settingsPage = 0
+            )
             VrAction.Back -> back()
             VrAction.Exit -> {
                 // V2.46 / P0：退出前落盘断点。原来只有 back() 的 PLAYER→LIBRARY
@@ -1164,6 +1170,32 @@ class VrCoordinator(
                         if (wasFull) " · 已退出全画幅" else ""
                 )
             }
+            // V2.5：这三项原来只有手机端能改。既然两端写同一份存储，
+            // 戴镜后也应该能改，否则「改一下步长」得摘头回手机。
+            "uiScale" -> {
+                val steps = VrSettings.UI_SCALE_STEPS
+                val idx = VrSettings.stepOf(steps, settings.current.uiScalePercent)
+                val value = steps[(idx + delta + steps.size) % steps.size]
+                uiState = uiState.copy(settings = settings.update { it.copy(uiScalePercent = value) })
+                RunLog.append("ui", "界面大小 → ${VrSettings.uiScaleLabel(value)}")
+            }
+            "seekStep" -> {
+                val steps = VrSettings.SEEK_STEP_CHOICES
+                val idx = VrSettings.stepOf(steps, settings.current.seekStepSeconds)
+                val value = steps[(idx + delta + steps.size) % steps.size]
+                uiState = uiState.copy(settings = settings.update { it.copy(seekStepSeconds = value) })
+                RunLog.append("ui", "快退/快进步长 → ${VrSettings.seekStepLabel(value)}")
+            }
+            "alignCount" -> {
+                val next = settings.update {
+                    it.copy(
+                        alignCountdownMs = (it.alignCountdownMs + delta * VrSettings.ALIGN_STEP_MS)
+                            .coerceIn(VrSettings.ALIGN_MIN_MS, VrSettings.ALIGN_MAX_MS)
+                    )
+                }
+                uiState = uiState.copy(settings = next)
+                RunLog.append("pose", "重定倒计时 → ${VrSettings.alignSeconds(next.alignCountdownMs)} 秒")
+            }
         }
     }
 
@@ -1290,6 +1322,10 @@ class VrCoordinator(
                 "wakeZone" -> current.copy(wakeZoneEnabled = !current.wakeZoneEnabled)
                 // 19:2x：全画幅是模式开关（换一只网格），不是叠加在画面圆上的旋钮。
                 "fisheyeFullFrame" -> current.copy(fisheyeFullFrame = !current.fisheyeFullFrame)
+                // V2.5：三个手势动作分别开关，不再共用一个总闸。
+                "shakePage" -> current.copy(shakePage = !current.shakePage)
+                "nodPlay" -> current.copy(nodPlay = !current.nodPlay)
+                "nodConfirmFormat" -> current.copy(nodConfirmFormat = !current.nodConfirmFormat)
                 else -> current
             }
         }

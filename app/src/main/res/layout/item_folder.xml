@@ -20,7 +20,7 @@
         android:textSize="14sp"
         android:maxLines="1"
         android:ellipsize="end"
-        android:textColor="@color/setup_text" />
+        android:textColor="?attr/gr_text" />
 
     <TextView
         android:id="@+id/folderDetail"
@@ -28,6 +28,6 @@
         android:layout_height="wrap_content"
         android:layout_marginStart="10dp"
         android:textSize="11sp"
-        android:textColor="@color/setup_muted" />
+        android:textColor="?attr/gr_muted" />
 
 </LinearLayout>

@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.switchmaterial.SwitchMaterial
 import com.gazereel.vr.R
 import com.gazereel.vr.core.FisheyePreset
 import com.gazereel.vr.core.SourceType
@@ -180,6 +181,8 @@ class SetupActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // V2.5：主题必须在 inflate 之前套上；换主题走 recreate()，整页重画。
+        ThemeStore.apply(this)
         super.onCreate(savedInstanceState)
         binding = ActivitySetupBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -664,7 +667,7 @@ class SetupActivity : AppCompatActivity() {
         binding.updateDetail.text = updateDetailText
         binding.updateChip.text = updateChipText
         // 失败用告警色，其余靠明度分层——一屏只有一处强调色，这个原则在全页面都成立。
-        val color = if (updateState == UpdateState.ERROR) statusColor(Status.ERR) else getColor(R.color.setup_muted)
+        val color = if (updateState == UpdateState.ERROR) statusColor(Status.ERR) else grColor(R.attr.gr_muted)
         binding.updateChip.setTextColor(color)
         binding.updateChip.background?.mutate()?.setTint(color)
     }
@@ -1199,14 +1202,13 @@ class SetupActivity : AppCompatActivity() {
         form.addressHelp.text = SourceAddress.help(type)
     }
 
-    private fun statusColor(status: Status): Int = getColor(
-        when (status) {
-            Status.IDLE -> R.color.setup_muted
-            Status.BUSY -> R.color.setup_busy
-            Status.OK -> R.color.setup_cyan
-            Status.ERR -> R.color.setup_err
-        }
-    )
+    // V2.5：空闲/就绪跟随主题，扫描中（琥珀）与错误（红）是状态语义，跨主题固定。
+    private fun statusColor(status: Status): Int = when (status) {
+        Status.IDLE -> grColor(R.attr.gr_muted)
+        Status.BUSY -> getColor(R.color.setup_busy)
+        Status.OK -> grColor(R.attr.gr_accent)
+        Status.ERR -> getColor(R.color.setup_err)
+    }
 
     /**
      * 四态共用同一块区域：颜色、圆点、chip 一起变，位置永远不动。
@@ -1674,13 +1676,120 @@ class SetupActivity : AppCompatActivity() {
         }
         renderFrame()
 
+        // ── V2.5 主题：三选一，只换颜色 ──────────────────────────────
+        // 切换后直接 recreate()：这套主题靠 attr 在 inflate 时解析，
+        // 不重建的话当前页还留着旧颜色，只有新打开的对话框才是新主题。
+        val themeButtons = listOf(
+            view.themeCyan to ThemeStore.CYAN,
+            view.themeAmber to ThemeStore.AMBER,
+            view.themeIndigo to ThemeStore.INDIGO
+        )
+        fun renderTheme() {
+            val current = ThemeStore.of(this)
+            themeButtons.forEach { (button, id) ->
+                val active = id == current
+                button.isSelected = active
+                button.alpha = if (active) 1f else 0.72f
+            }
+        }
+        themeButtons.forEach { (button, id) ->
+            button.setOnClickListener {
+                if (ThemeStore.of(this) == id) return@setOnClickListener
+                ThemeStore.set(this, id)
+                RunLog.append("ui", "主题 → ${ThemeStore.labelOf(id)}")
+                dialog.dismiss()
+                recreate()
+            }
+        }
+        renderTheme()
+
+        // ── V2.5 手势：三个独立开关，不做总闸 ────────────────────────
+        fun bindSwitch(
+            sw: SwitchMaterial,
+            read: () -> Boolean,
+            write: (Boolean) -> Unit,
+            label: String
+        ) {
+            sw.isChecked = read()
+            sw.setOnCheckedChangeListener { _, checked ->
+                if (read() == checked) return@setOnCheckedChangeListener
+                write(checked)
+                RunLog.append("ui", "$label → ${if (checked) "开" else "关"}")
+            }
+        }
+        bindSwitch(view.gestureShake, { repo.current.shakePage },
+            { v -> repo.update { it.copy(shakePage = v) } }, "手势 · 摇头翻页")
+        bindSwitch(view.gestureNod, { repo.current.nodPlay },
+            { v -> repo.update { it.copy(nodPlay = v) } }, "手势 · 点头播放/暂停")
+        bindSwitch(view.gestureConfirm, { repo.current.nodConfirmFormat },
+            { v -> repo.update { it.copy(nodConfirmFormat = v) } }, "手势 · 点头确认格式")
+
+        // ── V2.5 播放与显示：与 VR 内设置同一份存储 ──────────────────
+        // 亮度三档、音量五档；显示的是档位而不是原始数值，和 VR 内一致。
+        var brightIdx = VrSettings.brightnessStep(repo.current.brightness)
+        fun renderBrightness() {
+            view.brightnessValue.text = VrSettings.BRIGHTNESS_LABELS[brightIdx]
+            view.brightnessMinus.isEnabled = brightIdx > 0
+            view.brightnessPlus.isEnabled = brightIdx < VrSettings.BRIGHTNESS_STEPS.lastIndex
+        }
+        fun shiftBrightness(delta: Int) {
+            val next = (brightIdx + delta)
+                .coerceIn(0, VrSettings.BRIGHTNESS_STEPS.lastIndex)
+            if (next != brightIdx) {
+                brightIdx = next
+                repo.update { it.copy(brightness = VrSettings.BRIGHTNESS_STEPS[next]) }
+                RunLog.append("ui", "亮度 → ${VrSettings.BRIGHTNESS_LABELS[next]}")
+            }
+            renderBrightness()
+        }
+        view.brightnessMinus.setOnClickListener { shiftBrightness(-1) }
+        view.brightnessPlus.setOnClickListener { shiftBrightness(1) }
+        renderBrightness()
+
+        var volumeIdx = VrSettings.volumeStep(repo.current.volume)
+        fun renderVolume() {
+            view.volumeValue.text = "${volumeIdx + 1} / ${VrSettings.VOLUME_STEPS.size}"
+            view.volumeMinus.isEnabled = volumeIdx > 0
+            view.volumePlus.isEnabled = volumeIdx < VrSettings.VOLUME_STEPS.lastIndex
+        }
+        fun shiftVolume(delta: Int) {
+            val next = (volumeIdx + delta)
+                .coerceIn(0, VrSettings.VOLUME_STEPS.lastIndex)
+            if (next != volumeIdx) {
+                volumeIdx = next
+                val value = VrSettings.VOLUME_STEPS[next]
+                repo.update { it.copy(volume = value) }
+                // 手机端不直接改系统音量（会与侧键抢），只写 app 里的档位；
+                // 进 VR 后第一次调音量会以系统当前值为基准重新对齐。
+                RunLog.append("ui", "音量档位 → ${next + 1} / ${VrSettings.VOLUME_STEPS.size}")
+            }
+            renderVolume()
+        }
+        view.volumeMinus.setOnClickListener { shiftVolume(-1) }
+        view.volumePlus.setOnClickListener { shiftVolume(1) }
+        renderVolume()
+
+        bindSwitch(view.playSubtitles, { repo.current.subtitlesEnabled },
+            { v -> repo.update { it.copy(subtitlesEnabled = v) } }, "字幕")
+        bindSwitch(view.playAutoNext, { repo.current.autoNext },
+            { v -> repo.update { it.copy(autoNext = v) } }, "自动连播")
+        bindSwitch(view.playAutoFade, { repo.current.autoFade },
+            { v -> repo.update { it.copy(autoFade = v) } }, "自动淡出")
+        bindSwitch(view.playCursor, { repo.current.cursorEnabled },
+            { v -> repo.update { it.copy(cursorEnabled = v) } }, "虚拟光标")
+        bindSwitch(view.playWakeZone, { repo.current.wakeZoneEnabled },
+            { v -> repo.update { it.copy(wakeZoneEnabled = v) } }, "唤出热区")
+        // 锁定视角在手机端只落盘：进 VR 时 VrActivity 会按它初始化。
+        bindSwitch(view.playLockView, { repo.current.lockView },
+            { v -> repo.update { it.copy(lockView = v) } }, "锁定视角")
+
         render()
         dialog.show()
     }
 
     private fun darkDialog(view: View): AlertDialog {
         val dialog = AlertDialog.Builder(this, R.style.SetupDialog).setView(view).create()
-        dialog.window?.setBackgroundDrawable(ColorDrawable(getColor(R.color.setup_card)))
+        dialog.window?.setBackgroundDrawable(ColorDrawable(grColor(R.attr.gr_card)))
         // V2.45：默认对话框很窄，表单里的两个输入框会被挤成两截。
         // show 之后统一给到屏宽的 92%，横屏也留边，不会被拉伸成一条。
         dialog.setOnShowListener {
@@ -2027,18 +2136,18 @@ class SetupActivity : AppCompatActivity() {
             row.sourceTitle.text = "还没有片库"
             row.sourceSubtitle.text = "点上面任意一个入口就行，不用填东西"
             row.sourceChip.text = "空"
-            row.sourceChip.setTextColor(getColor(R.color.setup_muted))
+            row.sourceChip.setTextColor(grColor(R.attr.gr_muted))
             row.sourceMore.visibility = View.GONE
             row.sourceRescan.visibility = View.GONE
             row.sourceAddFolder.visibility = View.GONE
             row.sourceHide.visibility = View.GONE
-            tintRow(row, getColor(R.color.setup_muted))
+            tintRow(row, grColor(R.attr.gr_muted))
             binding.sourceList.addView(row.root)
             return
         }
 
-        val cyan = getColor(R.color.setup_cyan)
-        val muted = getColor(R.color.setup_muted)
+        val cyan = grColor(R.attr.gr_accent)
+        val muted = grColor(R.attr.gr_muted)
         sources.forEach { source ->
             val row = ItemSourceBinding.inflate(layoutInflater, binding.sourceList, false)
             val count = mediaCounts[source.id] ?: 0
@@ -2058,7 +2167,7 @@ class SetupActivity : AppCompatActivity() {
                 if (source.enabled) R.string.setup_hide else R.string.setup_show
             )
             row.sourceHide.setTextColor(
-                getColor(if (source.enabled) R.color.setup_text else R.color.setup_cyan)
+                if (source.enabled) grColor(R.attr.gr_text) else grColor(R.attr.gr_accent)
             )
             if (!source.enabled) {
                 // 隐藏的片库压暗一点，但仍然留在列表里，随时能点回来。

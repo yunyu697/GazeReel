@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      V2.5 主题：把戴镜前这套深色配色抽成语义令牌。
+      以前 189 处布局/图形直接写死 setup_ 前缀的颜色，换主题只能全局改色值；
+      现在每个语义色一个 attr，主题只负责给 attr 赋值，布局不再认识具体色号。
+      令牌只描述「是什么」（底、卡、文字、强调），不描述「哪个主题」。
+    -->
+    <attr name="gr_bg" format="color" />
+    <attr name="gr_card" format="color" />
+    <attr name="gr_field" format="color" />
+    <attr name="gr_deep" format="color" />
+    <attr name="gr_text" format="color" />
+    <attr name="gr_muted" format="color" />
+    <attr name="gr_border" format="color" />
+    <attr name="gr_accent" format="color" />
+    <attr name="gr_surface" format="color" />
+    <attr name="gr_icon_tile" format="color" />
+    <attr name="gr_icon_edge" format="color" />
+    <attr name="gr_chip_fill" format="color" />
+    <attr name="gr_chip_edge" format="color" />
+    <attr name="gr_divider" format="color" />
+</resources>
