@@ -89,7 +89,11 @@ class UpdateClient(context: Context) {
                     }
                     val body = response.body?.string().orEmpty()
                     val manifest = try {
-                        UpdateManifest.parse(body, url)
+                        // 按**权威地址**解析，不按「这次是谁给我的」。
+                        // 清单从镜像拿到时，相对包名若按镜像 base 解析，
+                        // 会拼出 ghfast.top/GazeReel-x.apk 这种不存在的地址——
+                        // 每次下载都得先白撞一次 404 才回退。
+                        UpdateManifest.parse(body, source.manifestUrl)
                     } catch (refusal: Refusal) {
                         RunLog.append(app, "update", "清单被拒 · ${refusal.reason} · ${body.length}B · ${UpdateSources.hostOf(url)}")
                         lastReason = refusal.reason

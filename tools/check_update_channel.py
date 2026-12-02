@@ -291,6 +291,8 @@ ck("304 只认权威地址（镜像回的 ETag 不足为凭）",
    "response.code == 304 && index == 0" in client)
 ck("下载按「主地址 → 镜像」顺序回退",
    "for (url in manifest.apkUrls)" in client and "if (accepted) break" in client)
+ck("清单按权威地址解析（镜像拿到的清单不能按镜像 base 拼包地址）",
+   "UpdateManifest.parse(body, source.manifestUrl)" in client)
 ck("回退时每个源各自从头算摘要（不接上一份的尾巴）",
    client.find("for (url in manifest.apkUrls)") <
    client.find('MessageDigest.getInstance("SHA-256")'))
