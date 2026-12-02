@@ -914,6 +914,7 @@
 
         <com.google.android.material.switchmaterial.SwitchMaterial
             android:id="@+id/gestureShake"
+            app:useMaterialThemeColors="true"
             android:layout_width="match_parent"
             android:layout_height="44dp"
             android:layout_marginTop="6dp"
@@ -923,6 +924,7 @@
 
         <com.google.android.material.switchmaterial.SwitchMaterial
             android:id="@+id/gestureNod"
+            app:useMaterialThemeColors="true"
             android:layout_width="match_parent"
             android:layout_height="44dp"
             android:text="@string/settings_gesture_nod"
@@ -931,6 +933,7 @@
 
         <com.google.android.material.switchmaterial.SwitchMaterial
             android:id="@+id/gestureConfirm"
+            app:useMaterialThemeColors="true"
             android:layout_width="match_parent"
             android:layout_height="44dp"
             android:text="@string/settings_gesture_confirm"
@@ -1084,29 +1087,64 @@
                 app:strokeWidth="1dp" />
         </LinearLayout>
 
-        <LinearLayout
+                <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:orientation="horizontal">
 
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/playSubtitles"
+            <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="40dp"
                 android:layout_weight="1"
-                android:text="@string/settings_subtitles"
-                android:textSize="13sp"
-                android:textColor="?attr/gr_text" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/playAutoNext"
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/settings_subtitles"
+                    android:textSize="13sp"
+                    android:textColor="?attr/gr_text" />
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/playSubtitles"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    app:useMaterialThemeColors="true" />
+            </LinearLayout>
+            <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="40dp"
                 android:layout_weight="1"
-                android:text="@string/settings_autonext"
-                android:textSize="13sp"
-                android:textColor="?attr/gr_text" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:layout_marginStart="12dp"
+>
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/settings_autonext"
+                    android:textSize="13sp"
+                    android:textColor="?attr/gr_text" />
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/playAutoNext"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    app:useMaterialThemeColors="true" />
+            </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
@@ -1114,23 +1152,58 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal">
 
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/playAutoFade"
+            <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="40dp"
                 android:layout_weight="1"
-                android:text="@string/settings_autofade"
-                android:textSize="13sp"
-                android:textColor="?attr/gr_text" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/playCursor"
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/settings_autofade"
+                    android:textSize="13sp"
+                    android:textColor="?attr/gr_text" />
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/playAutoFade"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    app:useMaterialThemeColors="true" />
+            </LinearLayout>
+            <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="40dp"
                 android:layout_weight="1"
-                android:text="@string/settings_cursor"
-                android:textSize="13sp"
-                android:textColor="?attr/gr_text" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:layout_marginStart="12dp"
+>
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/settings_cursor"
+                    android:textSize="13sp"
+                    android:textColor="?attr/gr_text" />
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/playCursor"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    app:useMaterialThemeColors="true" />
+            </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
@@ -1138,26 +1211,61 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal">
 
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/playWakeZone"
+            <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="40dp"
                 android:layout_weight="1"
-                android:text="@string/settings_wakezone"
-                android:textSize="13sp"
-                android:textColor="?attr/gr_text" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/playLockView"
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/settings_wakezone"
+                    android:textSize="13sp"
+                    android:textColor="?attr/gr_text" />
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/playWakeZone"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    app:useMaterialThemeColors="true" />
+            </LinearLayout>
+            <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="40dp"
                 android:layout_weight="1"
-                android:text="@string/settings_lockview"
-                android:textSize="13sp"
-                android:textColor="?attr/gr_text" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:layout_marginStart="12dp"
+>
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/settings_lockview"
+                    android:textSize="13sp"
+                    android:textColor="?attr/gr_text" />
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/playLockView"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    app:useMaterialThemeColors="true" />
+            </LinearLayout>
         </LinearLayout>
 
-        <TextView
+                <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"

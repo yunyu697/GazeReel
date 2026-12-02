@@ -30,6 +30,11 @@
         <item name="colorPrimary">@color/brand_cyan</item>
         <item name="colorPrimaryDark">?attr/gr_bg</item>
         <item name="colorAccent">@color/brand_cyan</item>
+        <!-- 开关/复选：M2 组件读 colorControlActivated，不读 colorAccent，不设就是默认蓝紫 -->
+        <item name="colorSecondary">@color/brand_cyan</item>
+        <item name="colorControlActivated">@color/brand_cyan</item>
+        <item name="colorControlNormal">@color/switch_off</item>
+        <item name="colorSwitchThumbNormal">@color/switch_off</item>
         <item name="android:colorBackground">?attr/gr_bg</item>
         <item name="android:textColorPrimary">?attr/gr_text</item>
         <item name="android:textColorHint">?attr/gr_muted</item>
@@ -56,6 +61,8 @@
 
         <item name="colorPrimary">@color/theme_amber_accent</item>
         <item name="colorAccent">@color/theme_amber_accent</item>
+        <item name="colorSecondary">@color/theme_amber_accent</item>
+        <item name="colorControlActivated">@color/theme_amber_accent</item>
     </style>
 
     <!-- 靛蓝：冷蓝紫。紫只作可选的一支，不做默认（见配色约束）。 -->
@@ -77,6 +84,8 @@
 
         <item name="colorPrimary">@color/theme_indigo_accent</item>
         <item name="colorAccent">@color/theme_indigo_accent</item>
+        <item name="colorSecondary">@color/theme_indigo_accent</item>
+        <item name="colorControlActivated">@color/theme_indigo_accent</item>
     </style>
 
     <!-- V2.6：选文件夹 / 编辑 / 删除确认对话框沿用当前主题，别突然弹出一块白 -->

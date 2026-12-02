@@ -3,6 +3,7 @@ package com.gazereel.vr.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
@@ -1686,10 +1687,19 @@ class SetupActivity : AppCompatActivity() {
         )
         fun renderTheme() {
             val current = ThemeStore.of(this)
+            // 只靠透明度区分不够：三个按钮并排时 0.72 与 1.0 差不出「选了哪个」。
+            // 选中项用强调色描边 + 强调色文字，未选中用普通边框与正文色。
+            val accent = grColor(R.attr.gr_accent)
+            val border = grColor(R.attr.gr_border)
+            val textColor = grColor(R.attr.gr_text)
+            val density = resources.displayMetrics.density
             themeButtons.forEach { (button, id) ->
                 val active = id == current
                 button.isSelected = active
-                button.alpha = if (active) 1f else 0.72f
+                button.alpha = 1f
+                button.strokeWidth = ((if (active) 2 else 1) * density).toInt()
+                button.strokeColor = ColorStateList.valueOf(if (active) accent else border)
+                button.setTextColor(if (active) accent else textColor)
             }
         }
         themeButtons.forEach { (button, id) ->
@@ -1704,12 +1714,28 @@ class SetupActivity : AppCompatActivity() {
         renderTheme()
 
         // ── V2.5 手势：三个独立开关，不做总闸 ────────────────────────
+        // M2 开关默认只吃 colorControlActivated 的半透明轨道，暗底上像「灰药丸 + 一点圆」，
+        // 开没开分不清。显式上色：开 = 强调色轨道 + 深色滑块，关 = 边框色轨道 + 次要文字色滑块。
+        fun tintSwitch(sw: SwitchMaterial) {
+            val on = intArrayOf(android.R.attr.state_checked)
+            val off = intArrayOf()
+            sw.trackTintList = ColorStateList(
+                arrayOf(on, off),
+                intArrayOf(grColor(R.attr.gr_accent), grColor(R.attr.gr_border))
+            )
+            sw.thumbTintList = ColorStateList(
+                arrayOf(on, off),
+                intArrayOf(grColor(R.attr.gr_text), grColor(R.attr.gr_muted))
+            )
+        }
+
         fun bindSwitch(
             sw: SwitchMaterial,
             read: () -> Boolean,
             write: (Boolean) -> Unit,
             label: String
         ) {
+            tintSwitch(sw)
             sw.isChecked = read()
             sw.setOnCheckedChangeListener { _, checked ->
                 if (read() == checked) return@setOnCheckedChangeListener
