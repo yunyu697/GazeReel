@@ -145,12 +145,21 @@ class LogActivity : AppCompatActivity() {
         android.widget.Toast.makeText(this, R.string.log_copied, android.widget.Toast.LENGTH_SHORT).show()
     }
 
+    /**
+     * 2026-12-03 / F4：顶栏这四个动作原来只有 35dp 高（复制/清空/返回 53×35、
+     * 界面快照 79×35），低于 48dp 的可点下限，戴完纸盒回来手抖就点不中。
+     * 现在统一 48×48：左右 padding 收到 10dp（文字宽度不变多少），
+     * 上下不再靠 padding 撑，改用 minHeight + 居中。
+     */
     private fun action(labelRes: Int, onClick: () -> Unit): TextView =
         TextView(this).apply {
             text = getString(labelRes)
             textSize = 13f
             setTextColor(grColor(R.attr.gr_accent))
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setPadding(dp(10), 0, dp(10), 0)
+            gravity = Gravity.CENTER
+            minWidth = dp(48)
+            minHeight = dp(48)
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }

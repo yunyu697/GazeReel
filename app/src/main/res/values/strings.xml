@@ -112,7 +112,7 @@
     <string name="settings_cursor">虚拟光标</string>
     <string name="settings_wakezone">唤出热区</string>
     <string name="settings_lockview">锁定视角</string>
-    <string name="settings_play_note">与 VR 内设置写同一份存储，两端改都立即生效。</string>
+    <string name="settings_play_note">字幕与显示开关和 VR 内设置共用一份存储；亮度、音量在这一页调，进 VR 后按这里的值走。</string>
     <string name="settings_ipd">瞳距</string>
     <string name="settings_ipd_min">50.0</string>
     <string name="settings_ipd_max">75.0</string>
@@ -158,6 +158,8 @@
       原来那些两段式说明不是信息，是阅读负担；要解释的收进对话框、按需才出现。
     -->
     <string name="setup_sub">先加一个片库，再放进纸盒</string>
+    <string name="setup_sub_ready">片库已就绪，放进纸盒就能看</string>
+    <string name="setup_sub_empty_lib">片库是空的，点「重扫」或换个文件夹</string>
     <string name="setup_local_short">读系统视频库，点一下就收进来</string>
     <string name="setup_lan_short">自动找 NAS 和电脑上的共享</string>
     <string name="setup_add_source_title">添加片库</string>

@@ -96,6 +96,18 @@ class SetupActivity : AppCompatActivity() {
 
         /** 2.4.0-alpha3：从「待安装」通知进来时带这个标记，落地即重新提交安装。 */
         const val EXTRA_INSTALL_NOW = "install_now"
+
+        /**
+         * 2026-12-03：换主题必须 `recreate()`（颜色靠 attr 在 inflate 时解析），
+         * 但 recreate 会连设置页一起关掉，界面上写着「切换后这一页会立即重绘」，
+         * 用户看到的却是整页消失。这个标记让 Activity 重建后把设置页原样开回来，
+         * 于是「重绘」是真的：页面闪一下，还在原地，颜色已新。
+         *
+         * 用进程内的静态字段而不是 savedInstanceState：recreate() 不传 bundle，
+         * 而这里只需要活过这一次重建，进程被杀就不该再弹设置页。
+         */
+        @Volatile
+        private var reopenSettingsAfterRecreate = false
     }
 
     private enum class Status { IDLE, BUSY, OK, ERR }
@@ -232,6 +244,13 @@ class SetupActivity : AppCompatActivity() {
         if (intent?.getBooleanExtra(EXTRA_INSTALL_NOW, false) == true) {
             pending?.let { lifecycleScope.launch { installApk(it) } }
         }
+        // 2026-12-03：刚因为换主题重建过，把设置页开回来（见 companion 里的说明）。
+        // 用 post 而不是直接调：要等这一帧的布局量完，对话框才能按新主题的
+        // 尺寸与颜色落位，否则会先闪一下旧尺寸再跳。
+        if (reopenSettingsAfterRecreate) {
+            reopenSettingsAfterRecreate = false
+            binding.root.post { showSettings() }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -338,17 +357,17 @@ class SetupActivity : AppCompatActivity() {
         binding.lanCard.setOnClickListener { discoverLan() }
         // V2.45：两处「添加」开的是同一个对话框，不再滚页面展开折叠区。
         binding.manualToggle.setOnClickListener { showAddSourceDialog() }
-        binding.sourceAdd.setOnClickListener { showAddSourceDialog() }
+        // 2026-12-03 / B1：原来「＋ 加片库」和「找不到设备？手动填地址」绑的是同一个
+        // SMB 对话框——两个入口名字不同、做的事一模一样，用户分不出该点哪个。
+        // 现在各归各位：「＋ 加片库」带路去首屏那两张卡，「手动填地址」才是真的填地址。
+        binding.sourceAdd.setOnClickListener { guideToEntries() }
         binding.enterVrButton.setOnClickListener {
             // V2.46 / P0：空片库不能带着用户进 VR。原来按钮永远可用，
             // 戴镜后先见「戴稳了？」遮罩、再被叫回配置页，白折腾一趟。
             if (currentSources.isEmpty()) {
-                renderStatus(
-                    Status.ERR,
-                    "先加一个片库",
-                    "点上面的「手机里的视频」或「同一 Wi-Fi 下的设备」，加好之后再把手机放进纸盒。",
-                    "未添加"
-                )
+                // 2026-12-03 / E6：原来这里只往页内插一张同名卡「先加一个片库」，
+                // 页面没动、也没告诉用户下一步，点完等于什么都没发生。
+                guideToEntries()
                 return@setOnClickListener
             }
             startActivity(Intent(this, VrActivity::class.java))
@@ -1149,6 +1168,39 @@ class SetupActivity : AppCompatActivity() {
      * 两个入口（「＋ 加片库」与「找不到设备？手动填地址」）开的是同一层；
      * 选设备失败时 prefillManual 也走这里，顺手替用户填好类型和地址。
      */
+    /**
+     * 2026-12-03 / E6 + B1：空库时点「先加一个片库」或「＋ 加片库」，都不该弹框、
+     * 也不该往页里插一张同名卡——用户要的是「那我该点哪儿」。
+     * 这里做三件事：滚回入口区、把两张入口卡各脉冲一下、顶部状态条换成一句话。
+     * 零副作用：不发权限、不联网、不写存储，纯粹带路。
+     */
+    private fun guideToEntries() {
+        binding.setupScroll?.smoothScrollTo(0, 0)
+        // 用 OK 而不是 IDLE：`applyStatus` 对 IDLE 直接把状态条设成 GONE，
+        // 那样这句提示根本不会出现，点了还是像什么都没发生。
+        renderStatus(
+            Status.OK,
+            "先选一个入口",
+            "点上面两张卡任意一张就行，都不用填地址。",
+            "待选择"
+        )
+        listOf(binding.localCard, binding.lanCard).forEachIndexed { index, card ->
+            card.postDelayed({ pulseCard(card) }, index * 140L)
+        }
+    }
+
+    /** 轻微的放大再收回，用来指明「就是这两张」。不做无限循环，避免一直抢注意力。 */
+    private fun pulseCard(view: View) {
+        view.animate().cancel()
+        view.animate()
+            .scaleX(1.03f).scaleY(1.03f)
+            .setDuration(110)
+            .withEndAction {
+                view.animate().scaleX(1f).scaleY(1f).setDuration(170).start()
+            }
+            .start()
+    }
+
     private fun showAddSourceDialog(state: AddFormState? = null) {
         dismissAddDialog()
         val form = DialogAddSourceBinding.inflate(layoutInflater)
@@ -1710,6 +1762,8 @@ class SetupActivity : AppCompatActivity() {
                 if (ThemeStore.of(this) == id) return@setOnClickListener
                 ThemeStore.set(this, id)
                 RunLog.append("ui", "主题 → ${ThemeStore.labelOf(id)}")
+                // 2026-12-03：别让设置页跟着一起消失。见 `reopenSettingsAfterRecreate`。
+                reopenSettingsAfterRecreate = true
                 dialog.dismiss()
                 recreate()
             }
@@ -2145,9 +2199,19 @@ class SetupActivity : AppCompatActivity() {
 
     private fun renderSources(sources: List<SourceEntity>) {
         currentSources = sources
+        val totalVideos = mediaCounts.values.sum()
+        // 2026-12-03：副标题原来写死「先加一个片库」，有库之后同一屏里
+        // 既写「1 个片库 · 8 个视频」又写「先加一个片库」，第一行就自相矛盾。
+        binding.setupSub?.text = getString(
+            when {
+                sources.isEmpty() -> R.string.setup_sub
+                totalVideos == 0 -> R.string.setup_sub_empty_lib
+                else -> R.string.setup_sub_ready
+            }
+        )
         // V2.45：标题行写真实的片库数与视频总数，不再用含糊的「N 个片源」。
         binding.sourceCount.text = getString(
-            R.string.source_library_count, sources.size, mediaCounts.values.sum()
+            R.string.source_library_count, sources.size, totalVideos
         )
         binding.sourceList.removeAllViews()
         // V2.46 / P0：主按钮自己说明「现在还不能进」，不用等点了才被告知。
