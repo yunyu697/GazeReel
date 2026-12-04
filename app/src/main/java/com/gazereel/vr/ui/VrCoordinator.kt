@@ -56,7 +56,12 @@ class VrCoordinator(
      * 2.5.0-alpha2：只为注册「系统音量变化」监听。为 null 时不监听（单测 / 预览构造）。
      * 用 Application context 注册，不会持有 Activity。
      */
-    private val context: android.content.Context? = null
+    private val context: android.content.Context? = null,
+    /**
+     * 2.5.0-alpha9：把手挑字幕的「打开文件选择器」交给宿主（只有 Activity 能 startActivityForResult）。
+     * 为 null 时（单测 / 预览）按钮给出提示而不是静默无反应。
+     */
+    private val onPickSubtitle: (() -> Unit)? = null
 ) {
     @Volatile
     var uiState: VrUiState = VrUiState()
@@ -125,15 +130,59 @@ class VrCoordinator(
     }
 
     /**
-     * 2.5.0-alpha2：控制台「字幕轨」选中一条。
+     * 2.5.0-alpha9：让用户自己挑一条字幕（SAF 单选）。
      *
+     * 选择器只能由 Activity 打开，所以走 [onPickSubtitle] 回调；结果经
+     * [onSubtitleFilePicked] 回来。为什么不用「所有文件访问」代替这条路：
+     * 那是全盘权限，而 SAF 只给用户点的那一个文件——片子叫 `IMG_2031.mp4`、
+     * 字幕叫 `中英对照.srt` 这种不同名的情况，只有这条路能对上，且零权限。
+     */
+    private fun pickSubtitleFile() {
+        val open = onPickSubtitle
+        if (open == null) {
+            showMessage("这个环境打不开文件选择器")
+            return
+        }
+        RunLog.append("sub", "打开文件选择器 · 挑一条 srt / vtt")
+        open()
+    }
+
+    /** 用户挑完字幕回来了。读不出来就给一句话说清楚，不静默失败。 */
+    fun onSubtitleFilePicked(uri: android.net.Uri) {
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) { subtitles.loadFromUri(uri) }
+            if (loaded == null) {
+                RunLog.append("sub", "手选字幕读不出 · $uri")
+                showMessage("这个文件里没有能用的字幕 · 支持 srt / vtt")
+                return@launch
+            }
+            val (name, cues) = loaded
+            uiState = uiState.copy(
+                subtitles = cues,
+                pickedSubtitleName = name,
+                // 手选是「这一部就看这条」的明确表态，字幕总开关跟着打开。
+                settings = settings.update { it.copy(subtitlesEnabled = true) }
+            )
+            RunLog.append(
+                "sub",
+                "手选字幕 · $name · ${cues.size} 条 · 首条「${cues.first().text}」"
+            )
+            showMessage("已用你选的字幕 · $name")
+        }
+    }
+
+    /**
+     * 2.5.0-alpha2：控制台「字幕轨」选中一条。     *
      * 三件事一起做：写设置（下次打开还是这条）→ 按这条重新加载 cues →
      * 关掉字幕总开关当且仅当选了「关」。**只管内容**，样式不在这里碰。
      */
     private fun selectSubtitleTrack(track: String) {
         val enabled = track != VrSettings.SUBTITLE_TRACK_OFF
         uiState = uiState.copy(
-            settings = settings.update { it.copy(subtitleTrack = track, subtitlesEnabled = enabled) }
+            settings = settings.update { it.copy(subtitleTrack = track, subtitlesEnabled = enabled) },
+            // alpha9：用户改选「自动 / 外挂 srt / 关」= 放弃手挑的那条，
+            // 不保留名字，否则浮层会一直说「当前用你选的字幕」而内容已经换掉了。
+            pickedSubtitleName = null
         )
         RunLog.append(
             "ui", "字幕轨 → ${VrSettings.subtitleTrackLabel(track)}" +
@@ -772,6 +821,7 @@ class VrCoordinator(
             is VrAction.AdjustSubtitleDelay -> adjustSubtitleDelay(action.steps)
             is VrAction.SetSubtitleDelay -> setSubtitleDelay(action.ms)
             VrAction.OpenAllFilesAccess -> openAllFilesAccess()
+            VrAction.PickSubtitleFile -> pickSubtitleFile()
             VrAction.CycleTheme -> cycleTheme()
             VrAction.Back -> back()
             VrAction.Exit -> {
@@ -976,6 +1026,8 @@ class VrCoordinator(
                 externalItem = item,
                 refusal = resolution.refusal,
                 subtitles = emptyList(),
+                // alpha9：外部打开新片 = 换片，手选字幕随之作废。
+                pickedSubtitleName = null,
                 buffering = false,
                 bufferedMs = 0L,
                 lastActivityMs = SystemClock.elapsedRealtime()
@@ -1061,6 +1113,9 @@ class VrCoordinator(
             currentTitle = item.title,
             consoleVisible = true,
             subtitles = emptyList(),
+            // alpha9：手选字幕只属于上一部片，换片必须一起清掉——
+            // 留着会让新片一开头就套上旧片的时间轴，比没字幕更难发现问题。
+            pickedSubtitleName = null,
             // 19:2x：换片要把上一部的缓冲信息清掉，否则新片起播前会看到旧片的缓冲段。
             buffering = false,
             bufferedMs = 0L,
@@ -1109,6 +1164,12 @@ class VrCoordinator(
      * 回来还是没字幕，等于白给。
      */
     private fun loadSubtitles(ref: MediaRef) {
+        // alpha9：手挑的字幕优先。授权回来、或别的什么触发了重载，
+        // 都不能把用户亲手选的那条换成「同名的另一条」。
+        if (uiState.pickedSubtitleName != null) {
+            RunLog.append("sub", "手选字幕在用手，跳过同名重载")
+            return
+        }
         scope.launch {
             val track = settings.current.subtitleTrack
             val found = withContext(Dispatchers.IO) {

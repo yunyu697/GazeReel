@@ -2040,7 +2040,16 @@ class VrUiLayer(
     private fun drawSubtitleTracks(state: VrUiState) {
         panel(UiGrid.panel())
         heading("字幕轨", UiGrid.TITLE_Y)
-        label("这一部看哪条字幕", UiGrid.CONTENT_R, UiGrid.TITLE_Y, VrTheme.META, C_DIM, Paint.Align.RIGHT)
+        // alpha9：说明挪到标题右侧。原来它在底部 418f，而浮层底部现在是「动作行」
+        // （369–425），两行会叠在一起。这里按状态换一句话，信息一条不丢。
+        label(
+            when {
+                state.pickedSubtitleName != null -> "当前用你选的字幕：${state.pickedSubtitleName}"
+                !state.allFilesAccess -> "同名读不到时，从文件选一条也行"
+                else -> "「关」等于这一部不看字幕"
+            },
+            UiGrid.CONTENT_R, UiGrid.TITLE_Y, VrTheme.META, C_DIM, Paint.Align.RIGHT
+        )
 
         val current = state.settings.subtitleTrack
         val options = buildList {
@@ -2050,10 +2059,9 @@ class VrUiLayer(
                 add(ext to "外挂 ${ext.uppercase()}")
             }
         }
-        // 一行一个，占 4 栏：命中高 56（3.8°），一行就压得准；超过 5 项时只放下面的 5 项。
-        // alpha8：缺「所有文件访问」时会多出一行授权按钮，所以轨道最多排 4 行。
-        val needAccess = !state.allFilesAccess
-        val rows = options.take(if (needAccess) 4 else 5)
+        // 一行一个，占 4 栏：命中高 56（3.8°），一行就压得准。
+        // 轨道最多 4 项（自动 / 关 / srt / vtt），正好留最后一行给动作。
+        val rows = options.take(4)
         rows.forEachIndexed { i, (key, name) ->
             val r = UiGrid.cell(0, 4, UiGrid.BODY_TOP + i * (UiGrid.H_ROW + UiGrid.ROW_GAP), UiGrid.H_ROW)
             button(
@@ -2061,24 +2069,28 @@ class VrUiLayer(
                 highlighted = key == current
             )
         }
-        if (needAccess) {
-            // 只在真缺权限时出现。手机本地片子的 .srt 是非媒体文件，
-            // 没有这一项授权，App 在文件表里连它的行都看不到。
-            val r = UiGrid.cell(
-                0, 4,
-                UiGrid.BODY_TOP + rows.size * (UiGrid.H_ROW + UiGrid.ROW_GAP),
-                UiGrid.H_ROW
+        // alpha9 动作行：左「从文件选字幕…」（零权限，和同名无关），
+        // 右「开启所有文件访问」（只在真缺权限时出现）。
+        // 位置钉在第 5 行（369–425）：4 轨时正好接在列表下面，少几轨时也不至于
+        // 漂到面板中间——按钮位置会跳的界面，凝视很难打准。
+        val actTop = UiGrid.BODY_TOP + 5 * (UiGrid.H_ROW + UiGrid.ROW_GAP)
+        if (!state.allFilesAccess) {
+            button(
+                "subPick", "从文件选字幕…",
+                UiGrid.cell(0, 2, actTop, UiGrid.H_ROW), VrAction.PickSubtitleFile
             )
-            button("subAllFiles", "开启「所有文件访问」· 读手机里的字幕", r, VrAction.OpenAllFilesAccess)
+            // 手机本地片子的 .srt 是非媒体文件，没有这一项授权，
+            // App 在文件表里连它的行都看不到。
+            button(
+                "subAllFiles", "开「所有文件访问」",
+                UiGrid.cell(2, 2, actTop, UiGrid.H_ROW), VrAction.OpenAllFilesAccess
+            )
+        } else {
+            button(
+                "subPick", "从文件选字幕…（不同名也能用）",
+                UiGrid.cell(0, 4, actTop, UiGrid.H_ROW), VrAction.PickSubtitleFile
+            )
         }
-        if (rows.size < options.size) {
-            centerText("还有 ${options.size - rows.size} 条没排下：轨道太多请先整理片源目录", 400f, VrTheme.TINY)
-        }
-        centerText(
-            if (needAccess) "手机里的字幕要开「所有文件访问」才读得到 · 只是被系统挡住，不是文件不存在"
-            else "「关」等于这一部不看字幕；样式在设置 → 字幕样式里改",
-            418f, VrTheme.TINY
-        )
 
         button("subTrackBack", "关闭", UiGrid.centered(2, UiGrid.BUTTON_Y, UiGrid.H_ROW), VrAction.CloseOverlay)
     }
@@ -2113,29 +2125,33 @@ class VrUiLayer(
             }
         }
         // 2.5.0-alpha8：第五行「时间」——字幕整体挪 0.5s 一档。
-        // 与前四行不同，它是无级挪动而不是择档，所以中间那格只显示当前值、不可点；
-        // 到头的一侧不画按钮（按了也不会有变化，等于假选项），改写一句「到底」。
+        // 与前四行不同，它是无级挪动而不是择档；到头的一侧不画按钮（按了也不会有变化，
+        // 等于假选项），改写一句「到底」。
+        //
+        // alpha9 修溢出：原来这行排 4 格（早 / 当前值 / 晚 / 归零），
+        // `row(1, 4, …, 4, 1)` 从第 1 栏（x=320）起铺 4×184+3×16=784，终点 1104，
+        // 越过面板右缘 924 整整 180 —— 实拍里「归零」只剩半个「归」字压在被裁的边上。
+        // 现在排 3 格（早 / 晚 / 归零），正好 320..904 落在内容区右缘；
+        // 当前值挪进左侧标签，读数反而比原来那个不可点的小格子更靠前。
         val delay = s.subtitleDelayMs
         val delayTop = 92f + groups.size * 68f
         val delayH = 44f
-        label("时间", UiGrid.CONTENT_L, delayTop + 22f, VrTheme.META, C_DIM)
-        val dCells = UiGrid.row(1, 4, delayTop, delayH, 4, 1)
+        label(
+            "时间 · ${VrSettings.subtitleDelayLabel(delay)}",
+            UiGrid.CONTENT_L, delayTop + 22f, VrTheme.META, C_DIM
+        )
+        val dCells = UiGrid.row(1, 4, delayTop, delayH, 3, 1)
         if (delay > -VrSettings.SUBTITLE_DELAY_LIMIT_MS) {
             button("subDelayEarly", "早 0.5s", dCells[0], VrAction.AdjustSubtitleDelay(-1))
         } else {
             label("−5s 到底", dCells[0].centerX(), delayTop + 28f, VrTheme.META, C_DIM, Paint.Align.CENTER)
         }
-        label(
-            VrSettings.subtitleDelayLabel(delay),
-            dCells[1].centerX(), delayTop + 29f,
-            VrTheme.ITEM, if (delay == 0) C_DIM else C_ACCENT, Paint.Align.CENTER
-        )
         if (delay < VrSettings.SUBTITLE_DELAY_LIMIT_MS) {
-            button("subDelayLate", "晚 0.5s", dCells[2], VrAction.AdjustSubtitleDelay(1))
+            button("subDelayLate", "晚 0.5s", dCells[1], VrAction.AdjustSubtitleDelay(1))
         } else {
-            label("+5s 到底", dCells[2].centerX(), delayTop + 28f, VrTheme.META, C_DIM, Paint.Align.CENTER)
+            label("+5s 到底", dCells[1].centerX(), delayTop + 28f, VrTheme.META, C_DIM, Paint.Align.CENTER)
         }
-        button("subDelayZero", "归零", dCells[3], VrAction.SetSubtitleDelay(0))
+        button("subDelayZero", "归零", dCells[2], VrAction.SetSubtitleDelay(0))
         centerText(
             "「晚」= 字幕推后出现，用于字幕总是抢在说话前头；「早」相反",
             424f, VrTheme.TINY

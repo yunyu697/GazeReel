@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.net.Uri
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import com.gazereel.vr.core.MediaRef
 import com.gazereel.vr.core.SourceType
 import com.gazereel.vr.data.MediaAccess
@@ -220,8 +221,52 @@ class SubtitleRepository(
             load(ref)
         }
 
-    private fun readCues(ref: MediaRef): List<SubtitleCue> {
-        val source = sourceFactory.create(ref)
+    /**
+     * 2.5.0-alpha9：读用户手挑的那一条字幕（SAF 单选的结果）。
+     *
+     * 与 [load] 的三点不同：
+     * - 入口是 `content://`，用 `openInputStream` 读，**不经过** `RandomAccessSourceFactory`
+     *   （它按 path/URL 工作，不认 SAF 的树 URI）；
+     * - 不做同名匹配，名字对不上也能用 —— 这正是它存在的理由；
+     * - 不需要任何存储权限：SAF 授权的那一次读权限足够。
+     *
+     * 返回 `(显示名, cues)`；读不出来或解析为空时返回 null，由调用方给提示。
+     */
+    fun loadFromUri(uri: Uri): Pair<String, List<SubtitleCue>>? {
+        val r = resolver ?: run {
+            log("手选字幕跳过：没有 ContentResolver")
+            return null
+        }
+        val name = runCatching {
+            r.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull() ?: uri.lastPathSegment ?: "字幕文件"
+        val bytes = runCatching {
+            r.openInputStream(uri)?.use { input ->
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                while (out.size() < MAX_BYTES) {
+                    val count = input.read(buffer)
+                    if (count <= 0) break
+                    out.write(buffer, 0, count)
+                }
+                out.toByteArray()
+            }
+        }.onFailure {
+            log("手选字幕读失败：${it.javaClass.simpleName} ${it.message} · $uri")
+        }.getOrNull() ?: return null
+        val cues = runCatching { SubtitleParser.parse(bytes) }.getOrElse {
+            log("手选字幕解析抛错：${it.javaClass.simpleName} ${it.message} · $name")
+            emptyList()
+        }
+        if (cues.isEmpty()) {
+            log("手选字幕 0 条（${bytes.size} B）· $name")
+            return null
+        }
+        return name to cues
+    }
+
+    private fun readCues(ref: MediaRef): List<SubtitleCue> {        val source = sourceFactory.create(ref)
         try {
             source.open(ref)
             val out = ByteArrayOutputStream()

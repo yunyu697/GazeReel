@@ -13,6 +13,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import com.gazereel.vr.R
 import com.gazereel.vr.core.ActionDispatcher
@@ -65,6 +66,22 @@ class VrActivity : AppCompatActivity() {
     private lateinit var player: PlayerController
     private lateinit var headset: VrHeadsetProvider
     private lateinit var glView: VrSurfaceView
+
+    /**
+     * alpha9：挑字幕文件。
+     *
+     * `OpenDocument` 只授予**用户点的那一个文件**的读权限，不碰存储权限——
+     * 所以它在「没开所有文件访问」「片子与字幕不同名」两种情况下都能用。
+     *
+     * MIME 放开成全通配是刻意的：各 ROM 给 .srt 标的类型五花八门
+     * （`text/plain` / `application/x-subrip` / 甚至 `application/octet-stream`），
+     * 按类型过滤会让字幕文件在选择器里变灰、根本点不到。
+     */
+    private val subtitlePicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) coordinator.onSubtitleFilePicked(uri)
+    }
 
     /**
      * alpha35：手机物理屏幕中心线。
@@ -334,7 +351,9 @@ class VrActivity : AppCompatActivity() {
             prober = prober,
             onExit = { finish() },
             onRecenter = { gaze.reset() },
-            context = this
+            context = this,
+            // alpha9：字幕轨浮层里的「从文件选字幕…」→ 系统文件选择器。
+            onPickSubtitle = { subtitlePicker.launch(arrayOf("*/*")) }
         )
 
         stage("inputs")

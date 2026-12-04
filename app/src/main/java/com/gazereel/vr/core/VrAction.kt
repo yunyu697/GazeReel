@@ -232,6 +232,16 @@ sealed class VrAction {
     object OpenAllFilesAccess : VrAction()
 
     /**
+     * 2.5.0-alpha9：让用户自己挑一条字幕文件。
+     *
+     * 这是「同名查找」之外的第二条路，也是唯一**不需要任何权限**的那条：
+     * SAF 交给 App 的 `content://` 自带一次性读权限，与分区存储、与
+     * 「所有文件访问」都无关。片子叫 `IMG_2031.mp4`、字幕叫 `中英对照.srt`
+     * 这种不同名的情况，只有这条路能走通。
+     */
+    object PickSubtitleFile : VrAction()
+
+    /**
      * 2.5.0-alpha2：主题进 VR。控制台 / 设置里循环切三套手机主题，
      * VR 侧只换强调色，面板与卡片仍是哑光中性面。
      */

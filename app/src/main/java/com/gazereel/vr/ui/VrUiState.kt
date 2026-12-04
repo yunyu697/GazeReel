@@ -549,6 +549,15 @@ data class VrUiState(
      * 不在这里做任何强制。
      */
     val allFilesAccess: Boolean = true,
+
+    /**
+     * 2.5.0-alpha9：用户手挑的那条字幕的文件名，null 表示当前没有手选字幕。
+     *
+     * 它不是设置项：换片即清空（那条字幕是配那一部片的），也不落盘。
+     * 存在只为两件事——字幕轨浮层显示「当前用你选的字幕：xxx.srt」，
+     * 以及日志里能说清「这几句是从哪来的」。
+     */
+    val pickedSubtitleName: String? = null,
     val message: String? = null,
     /** V2.4：0 表示常驻；否则为提示自动淡出的时刻（SystemClock.elapsedRealtime）。 */
     val messageUntilMs: Long = 0L,
