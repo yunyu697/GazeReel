@@ -212,8 +212,21 @@ def main():
     check('android:exported="true"' in block, "跳板导出（am start 的身份是 shell，只能进导出组件）")
     check("intent-filter" not in block, "跳板没有 intent-filter：不会被「打开视频」的隐式请求撞上")
     vr = manifest.split('android:name=".ui.VrActivity"')
-    vrblock = vr[1].split("/>")[0] if len(vr) == 2 else ""
-    check('android:exported="false"' in vrblock, "VrActivity 仍然不导出（验收不该削弱这块边界）")
+    # 必须截到 </activity>：activity 开标签是 ">" 结尾而不是 "/>"，
+    # 按第一个 "/>" 截会停在 <action/> 上，后面的 <data> 一行都读不到。
+    vrblock = vr[1].split("</activity>")[0] if len(vr) == 2 else ""
+    # alpha6 起 VrActivity 导出：本地播放器必须能被文件管理器/相册「用凝影打开」调起。
+    # 这条原来守的是「不许导出」，现在守的是**导出后的边界**：
+    #   ① 只对 VIEW 开放，且只认 content/file 两种 scheme；
+    #   ② 两个 <data> 各自带 video/*，否则 content 会退化成「任意类型都匹配」。
+    # 断言不删——边界还在，只是从「不开门」换成「门只开这么大」。
+    check('android:exported="true"' in vrblock, "VrActivity 导出（外部「打开视频」需要它）")
+    vrfilters = vrblock.split("</intent-filter>")[0] if "intent-filter" in vrblock else ""
+    check("android.intent.action.VIEW" in vrfilters, "只收 ACTION_VIEW")
+    check(vrfilters.count('android:scheme="content"') == 1, "content scheme 只声明一次")
+    check(vrfilters.count('android:scheme="file"') == 1, "file scheme 只声明一次")
+    check(vrfilters.count('android:mimeType="video/*"') == 2,
+          "两个 <data> 各带 video/*（漏一个就变成 content 下任意类型都匹配）")
 
     activity = (ROOT / "app/src/main/java/com/gazereel/vr/ui/VrActivity.kt").read_text(encoding="utf-8")
     check("consumePendingClip()" in activity, "片库回调里会消化验收请求")
