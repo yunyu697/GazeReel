@@ -3,7 +3,7 @@
 配合 `output/design/function-audit-*.html` 使用。规则：**每轮全量复核所有 open / deferred，不允许只报新增**；状态四值 `open` / `deferred` / `fixed` / `wontfix`；`deferred` 必须写理由 + 可判断的复查触发。
 
 - 最近一轮：2026-12-04 · 2.5.0-alpha6（本地播放器第一批：导出 VrActivity + 外部打开）· 基线 `f56d345` + 本轮改动
-- 本轮结论：**VR 内界面从 Blocked 转实测**（`VrActivity` 已导出，模拟器可进，横屏 2400×1080）· 修掉 1 条渲染缺陷（G2）· A1 首次拿到 VR 实拍，仍 open · 新增 G1 / G3 两条 · 外部打开端到端跑通
+- 本轮结论：**VR 内界面从 Blocked 转实测**（`VrActivity` 已导出，模拟器可进，横屏 2400×1080）· 修掉 3 条（G1 浮层拦截 / G2 退播放残影 / G3 结束态不复位且不能重播）· 补 G4（热打开不生效、换片叠栈）· A1 首次拿到 VR 实拍，仍 open · 外部打开端到端跑通（含内容提供器 → 换片）
 - **核对方式声明**：本轮全部装机实拍（`emulator-5554`，1080×2400 @420dpi，API 35；VR 内实际为横屏 2400×1080，adb 点击必须用横屏坐标），证据存 `output/audit/20261204/`（`01`–`11` 系列）
 - 口径提醒：手机端无定稿设计稿，DPP-1.0 中仍为 `pending-baseline`；本台账所有「对齐」结论都不包含「像不像设计稿」这一项。
 
@@ -34,9 +34,10 @@
 | F3 | P1 | 首屏副标题「先加一个片库，再放进纸盒」是静态文案，有 1 个片库 8 个视频时仍照原样显示 | fixed | 2.5.0-alpha4 | 2.5.0-alpha5（2026-12-03）：按状态三分（无库 / 空库 / 已就绪）；实拍 空态「先加一个片库，再放进纸盒」→ 有库「片库已就绪，放进纸盒就能看」（`20` / `22`） | — | 动首屏标题区时回归 |
 | F4 | P2 | 日志页顶栏四键仅 35dp 高（复制 / 清空 / 返回 53×35、界面快照 79×35）；且日志页整页纯黑无卡片，与其余页卡片化不一致 | 部分修 | 2.5.0-alpha4 | 2.5.0-alpha5（2026-12-03）：四键改 48×48——实测 复制 / 清空 / 返回 48×48、界面快照 72×48（`52-log-48`）；视觉一致性未动 | 日志页是等宽文本页，卡片化反而降可读性，且用户未提过观感 | 若用户提出日志页视觉 |
 | F5 | P3 | 同页同一类动作三种尺寸：瞳距 ± 165×48 大钮、亮度/音量 ± 165×40、画面与鱼眼 ± 44×40 小方钮 | deferred | 2.5.0-alpha4 | 2.5.0-alpha5（2026-12-03）：高度已统一 48dp，宽度仍是两类（撑满 165 / 方钮 48） | 两类对应两种密度——鱼眼四项是密集列表用方钮、单行调节撑满一行，刻意保留 | 抽步进控件时 |
-| G1 | P1 | 从文件管理器/相册「用凝影打开」，进 VR 先被「戴稳了？按触发键开始」整屏拦住；片其实已在后台起播，画面被浮层遮住——8 秒的自拍片进到可视态时已播完 | open | 2.5.0-alpha6 | 2026-12-04：`02-vr-external.png`（浮层盖在片库页）、`03-vr-playing.png`（浮层压着正在播的 180° SBS，帧计数已 159） | 是否放行涉及「防塞手机误开」的既有语义，等用户裁决；未改 | 下次动 ArmGaze / 外部打开路径时 |
+| G1 | P1 | 从文件管理器/相册「用凝影打开」，进 VR 先被「戴稳了？按触发键开始」整屏拦住；片其实已在后台起播，画面被浮层遮住——8 秒的自拍片进到可视态时已播完 | fixed | 2.5.0-alpha6 | 2026-12-04：`02-vr-external.png`（浮层盖在片库页）、`03-vr-playing.png`（浮层压着正在播的 180° SBS，帧计数已 159）为修复前。修法：`openExternal` 里 `gazeArmed = true` —— ArmGaze 防的是「塞手机、调头带时蹭到触控片」，而 ACTION_VIEW 是用户在别的 App 里明确点选，不该再拦。修后 `14-open-now.png`、`22-after-reboot.png` 均为直达播放、无浮层 | — | 动 ArmGaze / 外部打开路径时回归 |
 | G2 | P2 | 从播放退回片库时，上一部片的最后一帧继续画在半透明面板背后（空片库页背后杵着定格网格） | fixed | 2.5.0-alpha6 | 2026-12-04：`VrRenderer` 视频层加 `state.screen == VrScreen.PLAYER` 前提。修复前 `04-vr-after-back.png`（网格透出），修复后 `06-back-clean.png`（纯黑底 + 面板） | — | 动视频层绘制条件 / 加叠层时回归 |
-| G3 | P2 | 短片播完（ENDED）后 `playing` 未复位：控制台按钮仍显示「暂停」，要点一次才变「播放」；进度停在 `00:08 / 00:08` | open | 2.5.0-alpha6 | 2026-12-04：`10-player-full.png`（已 00:08/00:08 却显示暂停图标）→ 点一次后 `11-player-paused.png`（变播放图标） | — | 下次动 `autoPlayNext` / ENDED 分支时 |
+| G3 | P2 | 短片播完（ENDED）后按钮不复位、按了也不重播：控制台仍显示「暂停」，进度停在 `00:08 / 00:08`，单击落在空处没有任何反应 | fixed | 2.5.0-alpha6 | 2026-12-04：三处一起修 —— ① `autoPlayNext` 无下一部时 `playing/wantPlay` 收态（日志「没有下一部 · 停在当前片」）② `PlayerController` 在 `STATE_ENDED` 把 `playWhenReady` 一起放下（键形跟 `wantPlay` 走，不清就一直画「暂停」）③ `togglePlay` 遇到 ENDED 先 `seekTo(0)` 再播。修后 `23-ended-ok.png` 显示 ▶ + `00:08 / 00:08`；重播链路日志 `state=ENDED → TogglePlay → BUFFERING → READY` | — | 动 ENDED / 自动连播 / 控制台键形时回归 |
+| G4 | P2 | 已经在 VR 里时再从别处「用凝影打开」另一部片，系统把 intent 投给现有实例（日志 `Activity not started, intent has been delivered to currently running top-most instance`），Activity 没有 `onNewIntent`，用户看到的是**什么都没发生**；若不加 `singleTop`，换 URI 还会在栈上再叠一个 VrActivity（日志里整套 `stage=` 重跑，GL 与片库重建，连点几次返回要按几次） | fixed | 2.5.0-alpha6 | 2026-12-04：`VrActivity.onNewIntent` + manifest `launchMode="singleTop"`。修后日志 `[play] external 热打开 1000000252` → `external open test-2d-grid-720p.mp4` → 判成 `2D 银幕 · Mono`，`stage=ready` 只出现一次（`21-hot-singletop.png`） | — | 动 `VrActivity` 生命周期或 launchMode 时回归 |
 
 ## 已修项（保留记录，供回归）
 
@@ -53,6 +54,7 @@
 - 证据：真机纸盒验收 0/9（`tools/verify_device.sh` 未跑）。
 - 2026-12-03 记：VR 内界面当时 **Blocked**（`am start` 报 `SecurityException: not exported`）。
 - 2026-12-04 解除：`VrActivity` 已导出并有 `ACTION_VIEW` filter，VR 片库空态 / 2D 影院 / 180° 半球 SBS 播放 / 控制台 6 键 / 格式确认 12 格 均已实拍（`02`–`10`）。
+- 2026-12-04 晚追加：外部打开 → 播完（ENDED）→ 单击重播 全链路实拍（`22` 起播 / `23` 结束态 ▶ / `25` 重播）；热打开换片（`21`）。**仍缺凝视类交互**：无头模拟器准星固定死在正前方，控制台上的具体按钮点不到，只能靠触发键的「空白处单击」语义。
 
 ## 变更记录
 
@@ -62,3 +64,4 @@
 | 2026-12-03 | GazeReel 界面自查（模拟器实拍） | B1 / E3 / E5 / E6 补实拍证据；新增 F1–F5；刷新「最近一轮」与核对方式声明 |
 | 2026-12-03 晚 | GazeReel 界面自查修复轮（alpha5） | B1、E3、E5、E6、F1、F3 转 fixed；F4 转部分修（尺寸已修、视觉延后）；F5 转 deferred；刷新「最近一轮」与核对方式声明 |
 | 2026-12-04 | 本地播放器第一批（alpha6）：导出 VrActivity + 外部打开 | 新增 G1（外部打开被 ArmGaze 拦）、G2（退播放残影，当轮修好）、G3（ENDED 后按钮不复位）；A1 补 VR 实拍、状态仍 open；PACES 的 VR Blocked 解除并补「横屏坐标」提醒；刷新「最近一轮」与核对方式声明 |
+| 2026-12-04 晚 | 第一批收口（alpha6 追加修复，装机二测） | G1 转 fixed（`gazeArmed`，`14` / `22`）；G3 转 fixed（`autoPlayNext` 收态 + ENDED 置 `playWhenReady=false` + `togglePlay` seekTo(0)，`23`，日志 ENDED→BUFFERING→READY）；新增 G4（热打开不生效 / 换片叠栈，`onNewIntent` + `singleTop` 修好，`21`）；「本轮结论」刷新 |

@@ -71,10 +71,16 @@
              - 只接受 content / file 两种 scheme，不接受任意自定义 scheme 或裸路径字符串。
 
              两个 <data> 各自带 mimeType：Android 会把同一 filter 内各 <data> 的属性取并集再组合，
-             若某一条漏写 mimeType，filter 就会变成「content 下任何类型都匹配」。 -->
+             若某一条漏写 mimeType，filter 就会变成「content 下任何类型都匹配」。
+
+             launchMode=singleTop（alpha6 实测后补）：standard 下换一个 URI 再「打开视频」，
+             系统判定 intent 不匹配，会在栈上再叠一个 VrActivity（日志里能看到整套 stage= 重跑）。
+             用户看到的是画面重进、GL 重建、片库重扫；连点几次就叠几层，返回要按好几次才出得来。
+             singleTop 让栈顶的实例直接收到 onNewIntent，换片只走 openExternal。 -->
         <activity
             android:name=".ui.VrActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboardHidden|navigation|uiMode"
             android:theme="@style/Theme.GazeReel.Immersive">

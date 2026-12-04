@@ -461,6 +461,29 @@ class VrActivity : AppCompatActivity() {
         runCatching { setContentView(scroll) }
     }
 
+    /**
+     * alpha6：已经在 VR 里时，再从文件管理器/相册「用凝影打开」另一部片。
+     *
+     * standard launchMode 下系统不会新建实例，而是把新 intent 投给现有实例并调这里
+     * （实测日志：`Activity not started, intent has been delivered to currently
+     * running top-most instance`）。不接这一枪，用户在别的 App 里点了视频却**什么
+     * 都没发生**——比报错更难理解，因为他刚刚才成功打开过一次。
+     *
+     * 只认 content/file 两种 scheme，与 onCreate 同一套判据；具体能不能读由
+     * openExternal 里那次 openFileDescriptor 试读决定，这里不做重复判断。
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // 让 getIntent() 与当前真正在处理的那一份保持一致，
+        // 否则后续任何读 intent 的代码拿到的还是第一次进来的 URI。
+        setIntent(intent)
+        val uri = intent.takeIf { it.action == Intent.ACTION_VIEW }?.data
+            ?.takeIf { it.scheme == "content" || it.scheme == "file" } ?: return
+        if (!::coordinator.isInitialized) return
+        RunLog.append(this, "play", "external 热打开 ${uri.lastPathSegment}")
+        coordinator.openExternal(uri)
+    }
+
     override fun onResume() {
         super.onResume()
         if (::glView.isInitialized) glView.onResume()

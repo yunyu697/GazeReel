@@ -914,6 +914,13 @@ class VrCoordinator(
             pendingOpen = Triple(item, ref, resolution.format)
             uiState = uiState.copy(
                 screen = VrScreen.PLAYER,
+                // alpha6：外部打开直接上膛。
+                // 「戴稳了？按触发键开始」防的是**塞手机、调头带时蹭到触控片**，
+                // 而这次播放是用户在文件管理器/相册里明确点「用凝影打开」发起的，
+                // 意图已经确认过一遍；再要一次触发键，等于把「点了播放」又拦一次，
+                // 短片（几秒到十几秒）进到可视态时往往已经播完。
+                // 不在这里 recenter：此刻姿态还没稳，定基准交给 Provider 的「稳定后兜底」。
+                gazeArmed = true,
                 overlay = if (resolution.needsConfirmation) VrOverlay.FORMAT else VrOverlay.NONE,
                 format = resolution.format,
                 suggestedFormat = resolution.format,
@@ -1085,8 +1092,16 @@ class VrCoordinator(
             return
         }
         scope.launch {
-            val next = withContext(Dispatchers.IO) { library.nextOf(mediaId) } ?: return@launch
-            val ref = buildRef(next) ?: return@launch
+            val next = withContext(Dispatchers.IO) { library.nextOf(mediaId) }
+            val ref = next?.let { buildRef(it) }
+            if (next == null || ref == null) {
+                // alpha6：没有下一部（片库最后一条、或外部打开的单片）时原来直接 return，
+                // 播放态留在 playing=true，控制台一直显示「暂停」，进度条却停在末尾——
+                // 已播完的片子看起来像还在播。
+                uiState = uiState.copy(playing = false, wantPlay = false)
+                RunLog.append("play", "没有下一部 · 停在当前片")
+                return@launch
+            }
             val resolution = resolveFormatFor(next, ref)
             pendingOpen = Triple(next, ref, resolution.format)
             // 自动连播也是一次「新打开」：格式按新片自己的证据重判，不继承上一部。

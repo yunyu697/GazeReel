@@ -193,7 +193,14 @@ class PlayerController(
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 RunLog.append(appContext, "play", "state=${stateName(playbackState)}")
-                if (playbackState == Player.STATE_ENDED) handleEnded()
+                if (playbackState == Player.STATE_ENDED) {
+                    // alpha6：播到结尾要把「意图」一起放下（playWhenReady=false）。
+                    // 控制台的键形跟 wantPlay 走，而它读的就是 playWhenReady ——
+                    // 不清掉的话进度已经停在末尾、按钮还画着「暂停」，像仍在播。
+                    // 自动连播不受影响：startPlayback → open() 会重新置 true。
+                    player.playWhenReady = false
+                    handleEnded()
+                }
                 emitState()
             }
 
@@ -436,7 +443,15 @@ class PlayerController(
 
     fun togglePlay() {
         onMain {
-            player.playWhenReady = !player.playWhenReady
+            // alpha6：播完之后再按播放，ExoPlayer 停在 ENDED，只翻 playWhenReady 不会重播
+            // （位置仍在末尾，状态仍是 ENDED，看着像「按了没反应」）。自拍视频普遍只有
+            // 几秒到十几秒，这是高频路径，必须先拉回开头再播。
+            if (player.playbackState == Player.STATE_ENDED) {
+                player.seekTo(0)
+                player.playWhenReady = true
+            } else {
+                player.playWhenReady = !player.playWhenReady
+            }
             emitState()
         }
     }
@@ -490,7 +505,13 @@ class PlayerController(
             val item = currentItem ?: return@onMain
             val position = player.currentPosition.coerceAtLeast(0L)
             val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
-            ioScope.launch { library.saveProgress(mediaKeyOf(item), position, duration) }
+            // alpha6：看完就归零。断点存在片尾，下次打开就是「一进去就结束」——
+            // 自拍视频只有十几秒，这条几乎每次都撞（实测 8 秒片存了 8048ms，
+            // 再打开 from=8048ms 直接黑屏 ENDED）。
+            // 判据与主流播放器一致：剩余不足 max(15 秒, 总长 3%) 视为看完。
+            val tail = maxOf(15_000L, duration * 3 / 100)
+            val resume = if (duration > 0L && position >= duration - tail) 0L else position
+            ioScope.launch { library.saveProgress(mediaKeyOf(item), resume, duration) }
         }
     }
 

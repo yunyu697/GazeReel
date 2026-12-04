@@ -173,6 +173,35 @@
 - 外部打开进来先看到「戴稳了？按触发键开始」整屏浮层，片已在后台播但被遮住。
 - 短片播完（ENDED）后控制台按钮仍显示「暂停」，要点一次才变「播放」。
 
+**装机二测后的追加修复（同一版，进正式发版）**
+
+四条问题都是实测暴露的，不是预判；每条都附了对照证据（`output/audit/20261204/`）。
+
+- **G1 外部打开还要求「按一下开始」** → `openExternal` 里置 `gazeArmed = true`。
+  ArmGaze 防的是「塞手机、调头带时蹭到触控片」；而 ACTION_VIEW 是用户在别的 App 里
+  **明确点选**了一部片，不是误触，再拦一次等于让他「先按一下才开始」。
+  不在这里 recenter（此刻姿态还没稳），正前方仍交给 Provider 的「稳定后兜底」。
+  `14-open-now.png` / `22-after-reboot.png`：直达播放，无浮层。
+- **G3 播完不复位、按了也不重播** → 三处一起改：
+  ① `autoPlayNext` 遇到「没有下一部」时把 `playing` / `wantPlay` 一起收掉；
+  ② `PlayerController` 在 `STATE_ENDED` 把 `playWhenReady` 也放下 —— 控制台的键形跟
+  **意图**（`wantPlay`）走而不是跟 `isPlaying` 走（缓冲时 `isPlaying` 是 false，照旧会翻回
+  三角形），所以意图不清，按钮就一直是「暂停」；
+  ③ `togglePlay` 在 ENDED 时先 `seekTo(0)` 再播 —— 只翻 `playWhenReady` 不会让已经
+  ENDED 的 ExoPlayer 重播，位置还在末尾，看起来就是「按了没反应」。
+  `23-ended-ok.png`：`00:08 / 00:08` + ▶；重播日志 `state=ENDED → TogglePlay → BUFFERING → READY`。
+- **G4 已经在 VR 里时再「打开视频」，什么都不会发生** → 系统把新 intent 投给现有实例
+  （日志 `Activity not started, intent has been delivered to currently running top-most
+  instance`），而 `VrActivity` 没有 `onNewIntent`。补上后只认 content/file、与 `onCreate`
+  同一套判据，读完交给同一个 `openExternal`。
+  同时给 `VrActivity` 加 `launchMode="singleTop"`：standard 下换一个 URI 会被判成
+  intent 不匹配，在栈上**再叠一个** VrActivity —— 整套 `stage=` 重跑、GL 与片库重建，
+  连点几次就要多按几次返回才出得来。`21-hot-singletop.png` 与日志：`external 热打开
+  1000000252` → 判成 `2D 银幕 · Mono`，`stage=ready` 只出现一次。
+- **断点存在片尾** → `saveProgress` 原来原样存 position，8 秒的片存成 8048ms，再打开就是
+  `from=8048ms` 直接进 ENDED 黑屏。改为「落在最后 3%（且至少 15 秒）」就归零 —— 片尾
+  断点对用户没有意义，只会让重看变成看黑屏。
+
 ### alpha5 — 2026-12-03
 
 界面自查（`ui-feature-audit` + PACES）的修复轮。**只修手机端，VR 内界面一条没动**——
