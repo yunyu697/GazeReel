@@ -2,7 +2,9 @@ package com.gazereel.vr.ui
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -94,7 +96,58 @@ class VrActivity : AppCompatActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var downAt = 0L
-    private val longPress = Runnable { injectTrigger(TriggerKind.LONG_PRESS) }
+
+    /**
+     * alpha10：长按 = 返回，但纸盒里「持续接触」太容易达成。
+     *
+     * 用户反馈：左右摇头就看片会触发返回——退出播放，再碰一次直接退出 VR。
+     * 机理是这条链：屏幕被鼻梁/脸颊压住 → `ACTION_DOWN` → 600ms 后长按 →
+     * `TriggerDispatcher` 把 `LONG_PRESS` 映射成 `VrAction.Back` → 逐层退。
+     * 脸在屏幕上蹭的时候 DOWN 来得又频繁、又不容易 UP，一次摇头就能攒满 600ms。
+     *
+     * 所以长按保留原语义，但加三道闸：接触面积过大的整段丢弃、位移超阈值取消、
+     * 触发后 1.5 秒内不再响应。真正的防线在 `VrCoordinator.back()`（片库首页要按两次）。
+     */
+    private val longPress = Runnable {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastLongPressAt < LONG_PRESS_COOLDOWN_MS) {
+            RunLog.append("ui", "长按被冷却忽略（${now - lastLongPressAt}ms 内重复）")
+            return@Runnable
+        }
+        lastLongPressAt = now
+        RunLog.append("ui", "长按 → 返回")
+        injectTrigger(TriggerKind.LONG_PRESS)
+    }
+
+    /** 脸颊/手掌级别接触的「size」下限。单指点击通常 0.05–0.20，贴脸常在 0.4 以上。 */
+    private val faceSizeLimit = 0.30f
+
+    /** 长按期间允许的抖动，超过就取消（24dp）。 */
+    private val moveCancelPx by lazy { 24f * resources.displayMetrics.density }
+
+    private var touchStartX = 0f
+    private var touchStartY = 0f
+
+    /** 本段触摸是否已被判为「不是用户意图」，后续 MOVE/UP 一律不产生动作。 */
+    private var touchRejected = false
+
+    private var lastLongPressAt = 0L
+
+    private companion object {
+        /** 一次误触之后，1.5 秒内不再接受第二次长按。 */
+        const val LONG_PRESS_COOLDOWN_MS = 1_500L
+
+        /**
+         * alpha10：「正在快速甩头」的角速度门槛（度/秒）。
+         *
+         * 正常看片转头 <100°/s；回头看画面两侧、找片、找按钮时 200–400°/s。
+         * 取 180 是为了只挡住前者之外的那种明确甩头，不误伤慢速转头。
+         */
+        const val HEAD_TURN_DPS = 180f
+
+        /** tick 周期。与 `handler.postDelayed(this, 33L)` 保持一致。 */
+        const val TICK_MS = 33f
+    }
 
     /** 当前初始化阶段，崩溃时写进日志，用来定位是哪一步。 */
     private var bootStage = "start"
@@ -137,6 +190,7 @@ class VrActivity : AppCompatActivity() {
             val now = SystemClock.elapsedRealtime()
             // V2.28：只保留手动「挪到这里」确认卡的倒计时；自动检测已停用。
             coordinator.updatePosture(headset.headRotation(), now)
+            trackHeadTurn(now)
             gaze.update(now)
             // B14：把准星原始落点交给状态机，调节条据此判断 hover 续时。
             coordinator.tick(gaze.hoveredId)
@@ -171,6 +225,34 @@ class VrActivity : AppCompatActivity() {
             "${state.screen}/${state.overlay} format=${state.format.label} " +
                 "items=${state.items.size}"
         )
+    }
+
+    /** 上一帧的偏航角（度），用于求「转头速度」。NaN 表示还没有上一帧。 */
+    private var lastYawDeg = Float.NaN
+
+    /**
+     * alpha10：每帧量一次偏航速度，快速甩头时通知状态机。
+     *
+     * 不能用 `GestureRecognizer` 的摇头判据替代：那个要求「往返 + 幅度 15° + 700ms 窗口」，
+     * 而这里要的是「此刻正在甩头」这个瞬时事实。阈值 180°/s 来自实测量级——
+     * 正常看片转头 <100°/s，回头看两侧、找片、找按钮时 200–400°/s。
+     */
+    private fun trackHeadTurn(now: Long) {
+        if (!::headset.isInitialized) return
+        val r = headset.headRotation()
+        if (r.size < 11) return
+        val yaw = Math.toDegrees(
+            kotlin.math.atan2((-r[8]).toDouble(), r[10].toDouble())
+        ).toFloat()
+        if (!lastYawDeg.isNaN()) {
+            var d = yaw - lastYawDeg
+            if (d > 180f) d -= 360f
+            if (d < -180f) d += 360f
+            // tick 周期 33ms，实测帧率稳定 20–30fps，按 33ms 折算够用。
+            val dps = kotlin.math.abs(d) * 1000f / TICK_MS
+            if (dps > HEAD_TURN_DPS) coordinator.noteHeadTurn(now)
+        }
+        lastYawDeg = yaw
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -575,16 +657,46 @@ class VrActivity : AppCompatActivity() {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                touchStartX = event.x
+                touchStartY = event.y
+                // alpha10：贴脸接触直接整段丢弃。`size` 是触点相对屏幕的归一化面积，
+                // 鼻梁、脸颊压上来时远大于手指点击；这类接触即便被当作「长按」也
+                // 绝不是用户意图。
+                if (event.size > faceSizeLimit) {
+                    touchRejected = true
+                    RunLog.append(
+                        "ui",
+                        "触摸忽略 · 接触面积 ${"%.2f".format(event.size)}（贴脸/手掌，不武装长按）"
+                    )
+                    return true
+                }
+                touchRejected = false
                 downAt = SystemClock.elapsedRealtime()
                 handler.postDelayed(longPress, TriggerDispatcher.LONG_PRESS_MS)
             }
-            MotionEvent.ACTION_UP -> {
-                handler.removeCallbacks(longPress)
-                if (SystemClock.elapsedRealtime() - downAt < TriggerDispatcher.LONG_PRESS_MS) {
-                    injectTrigger(TriggerKind.CLICK)
+            MotionEvent.ACTION_MOVE -> {
+                // 原来完全不看 MOVE：按住再划出去（或脸在屏幕上滑动）照样算长按。
+                if (!touchRejected &&
+                    (Math.abs(event.x - touchStartX) > moveCancelPx ||
+                        Math.abs(event.y - touchStartY) > moveCancelPx)
+                ) {
+                    handler.removeCallbacks(longPress)
+                    touchRejected = true
                 }
             }
-            MotionEvent.ACTION_CANCEL -> handler.removeCallbacks(longPress)
+            MotionEvent.ACTION_UP -> {
+                handler.removeCallbacks(longPress)
+                if (!touchRejected &&
+                    SystemClock.elapsedRealtime() - downAt < TriggerDispatcher.LONG_PRESS_MS
+                ) {
+                    injectTrigger(TriggerKind.CLICK)
+                }
+                touchRejected = false
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                handler.removeCallbacks(longPress)
+                touchRejected = false
+            }
         }
         return true
     }
@@ -626,6 +738,36 @@ class VrActivity : AppCompatActivity() {
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE
             )
+        excludeSystemGestures()
+    }
+
+    /**
+     * alpha10：把系统「边缘返回」手势从屏幕左右两侧排除掉。
+     *
+     * 用户反馈「左右摇头就触发返回」还有第二条通路，而且它比触摸更长：
+     * 手势导航的边缘返回由**系统**消费，事件根本不会进 `onTouchEvent`——
+     * 所以面积/位移过滤对它无效。横屏时视觉左右正好是物理屏幕的上下两端，
+     * 也正是鼻梁、眉骨压在屏幕上的位置，摇头时脸在那里一蹭就是一次边缘返回。
+     *
+     * `systemGestureExclusionRects` 是系统给全屏应用的正规出口（每侧上限 200dp）。
+     * 这里只排左右两条，不动上下：垂直方向没有返回手势，划走也只会拉出状态栏。
+     */
+    private fun excludeSystemGestures() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val decor = window.decorView
+        decor.post {
+            val w = decor.width
+            val h = decor.height
+            if (w <= 0 || h <= 0) return@post
+            val band = (200f * decor.resources.displayMetrics.density).toInt().coerceAtMost(w / 4)
+            runCatching {
+                decor.systemGestureExclusionRects = listOf(
+                    Rect(0, 0, band, h),
+                    Rect(w - band, 0, w, h)
+                )
+            }
+            RunLog.append("ui", "系统手势排除 · 左右各 ${band}px（屏幕 ${w}x$h）")
+        }
     }
 
     override fun onDestroy() {

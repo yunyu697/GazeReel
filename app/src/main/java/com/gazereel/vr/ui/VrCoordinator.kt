@@ -228,6 +228,22 @@ class VrCoordinator(
         const val EXTERNAL_SOURCE_ID = 0L
 
         /**
+         * alpha10：片库首页「再按一次才退出 VR」的窗口。
+         *
+         * 取 1.5 秒：短到打字式的连按够用，长到不会把「误触后过一会儿再碰一次」
+         * 也算成确认——纸盒里头的第二次接触往往只隔一两百毫秒，正是要防的那种。
+         */
+        const val EXIT_CONFIRM_MS = 1_500L
+
+        /**
+         * alpha10：快速转头之后「返回」的静默期。
+         *
+         * 400ms 覆盖「脸离开屏幕 → 系统判定手势 → 事件投递到 App」这条链的延迟；
+         * 再长就会把「停下来之后再按返回」也吞掉，那是用户的真实意图。
+         */
+        const val HEAD_TURN_GRACE_MS = 400L
+
+        /**
          * V2.33 / B14：静止后的淡出时长。对齐 AOSP `VolumeDialogImpl` 的默认 3000ms 量级。
          * 关键不是这个数字，而是**它不再是从激活那一刻起算的固定倒计时**。
          */
@@ -1322,7 +1338,41 @@ class VrCoordinator(
         RunLog.append("ui", "回到播放：${state.currentTitle}")
     }
 
+    /**
+     * alpha10：片库首页「退出 VR」的两段式闸门。
+     *
+     * 非 0 表示第一下返回已经按过，在这个时刻之前再按一次才真退。
+     * 放在 `back()` 外面是因为它必须跨调用保持——这正是两段式的全部意义。
+     */
+    private var exitArmedUntilMs = 0L
+
+    /** alpha10：最近一次「快速转头」的时刻；[back] 在它之后 400ms 内一律不响应。 */
+    private var lastHeadTurnAt = 0L
+
+    /**
+     * alpha10：由 `VrActivity` 每帧喂进来——只有真的在快速甩头时才更新。
+     *
+     * 为什么要在状态机这一层拦，而不是只靠输入过滤：纸盒里「返回」有两条来源，
+     * 一条是屏幕触摸（App 收得到，能在 `onTouchEvent` 拦），另一条是系统手势导航的
+     * 边缘返回（**事件根本不到 App**，`onTouchEvent` 完全看不到）。两条都会落到
+     * `onBackPressed` → 这里。所以真正的闸门必须放在这一层。
+     */
+    fun noteHeadTurn(now: Long) {
+        lastHeadTurnAt = now
+    }
+
     private fun back() {
+        val now = SystemClock.elapsedRealtime()
+        // alpha10：正在快速转头时的返回一律忽略。
+        //
+        // 用户反馈「左右摇头就看片会触发返回」：回头看画面两侧时甩头速度常在
+        // 200–400°/s，而纸盒里屏幕被脸压着，摇头本身就会蹭出触摸与边缘手势。
+        // 判据取「400ms 内有过甩头」而不是「恰好这一帧在甩」，因为返回事件的
+        // 到达总比脸离开屏幕晚一点。
+        if (now - lastHeadTurnAt < HEAD_TURN_GRACE_MS) {
+            RunLog.append("ui", "返回被忽略 · ${now - lastHeadTurnAt}ms 前在快速转头")
+            return
+        }
         // V2.46 / P0：播放错误卡是模态层（会清空下层凝视目标）。用户点
         // 「回片库」时必须把错误一起撤掉，否则片库页也被这张卡锁住，
         // 只能在「重试 / 回片库」之间打转，连「退出」都点不到。
@@ -1366,9 +1416,21 @@ class VrCoordinator(
                 // 原来这里只 showMessage("凝视「退出」可返回配置")，可播放页的「退出」
                 // 会随 8 秒控制台淡出消失，而这条提示本身在播放页根本不显示——
                 // 用户连按返回键永远出不去，只能把手机从纸盒里取出来。
-                player.saveProgress()
-                RunLog.append("ui", "片库首页再按返回 · 退出 VR")
-                onExit()
+                //
+                // alpha10：改成「1.5 秒内按两次」。
+                //
+                // 纸盒里返回键/边缘手势会被脸和手误触（一次摇头就可能攒出一次返回），
+                // 而原来这里是**直接退出 VR**——误触一次就整段进 VR 的代价全部白费，
+                // 还得重新戴、重新找片。现在第一下只上膛并给一条提示，第二下才退。
+                if (now < exitArmedUntilMs) {
+                    player.saveProgress()
+                    RunLog.append("ui", "片库首页再按返回 · 退出 VR")
+                    onExit()
+                } else {
+                    exitArmedUntilMs = now + EXIT_CONFIRM_MS
+                    showMessage("再按一次返回键退出 VR · 或凝视右上「退出」")
+                    RunLog.append("ui", "片库首页返回 · 已上膛退出（${EXIT_CONFIRM_MS}ms 内再按一次）")
+                }
             }
         }
     }

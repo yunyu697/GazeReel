@@ -2,9 +2,9 @@
 
 配合 `output/design/function-audit-*.html` 使用。规则：**每轮全量复核所有 open / deferred，不允许只报新增**；状态四值 `open` / `deferred` / `fixed` / `wontfix`；`deferred` 必须写理由 + 可判断的复查触发。
 
-- 最近一轮：2026-12-04 深夜（三） · 2.5.0-alpha9（从文件选字幕 SAF + 字幕样式页第五行溢出修复）· 基线 `78a8cce` + `587515c`
-- 本轮结论：新增两条并当轮修好 —— **G10（P1）** 字幕只有「同名查找」一条路，补上系统文件选择器这条零权限、不要求同名的第二条路，实测选不同名 GBK 字幕得 3 条并在双眼里出字；**G11（P2）** 「字幕样式」页第五行「时间」自 alpha8 上线起最右一格越出面板 180px，实拍「归零」只剩半个字，改 3 格后右缘与上面四行齐平
-- **核对方式声明**：本轮全部装机实拍（`emulator-5554`，1080×2400 @420dpi，API 35；VR 内实际为横屏 2400×1080，adb 点击必须用横屏坐标）。浮层里的凝视类按钮在无头模拟器点不到，本轮用**一次性 intent 触发（验完即删，已确认工作树无残留）**打开浮层与文件选择器取证；证据存 `output/audit/20261204/`（`39`–`43`，均为旋转到正向的截图）
+- 最近一轮：2026-12-05 · 2.5.0-alpha10（戴镜摇头误触返回）· 基线待发版提交
+- 本轮结论：用户报「左右摇头会触发返回，退出播放甚至退出 VR」，查下来是**三条通路叠加**并当轮全部封住 —— **G12（P0）**：① 脸压屏幕 600ms 无条件变成长按 → `VrAction.Back`（加面积/位移/冷却三道闸）；② 系统手势导航的边缘返回 App 根本收不到、横屏视觉左右正是鼻梁压住的位置（`systemGestureExclusionRects` 排除左右各 200dp）；③ 片库首页返回直接 `finish()`（改成 1.5s 内两次，第一下只上膛并提示）。另加一道对症闸：快速甩头（>180°/s）后 400ms 内的 `back()` 直接丢弃——不管返回从哪条路来，最后都落到同一个 `back()`，这道闸同时管住前两条
+- **核对方式声明**：装机实测（`emulator-5554`，API 35，VR 内 2400×1080）。**本轮同时推翻了一条旧结论**：这台模拟器上触摸事件进不了 `VrActivity.onTouchEvent`（`InputDispatcher` 报 `ActivityRecordInputSink … NO_INPUT_CHANNEL`），所以面积/位移过滤只能代码层成立、未实测；能实测的是硬件键 `input keyevent 4` 的三段行为（回片库 / 只上膛 / 二次退出）与系统手势排除日志，另用一次性 intent 钩子冒充甩头验证「返回被忽略」，验完即删（`TEMP-VERIFY|force_turn` 残留 0）
 - 口径提醒：手机端无定稿设计稿，DPP-1.0 中仍为 `pending-baseline`；本台账所有「对齐」结论都不包含「像不像设计稿」这一项。
 
 ## 问题台账
@@ -45,6 +45,7 @@
 | G9 | P2 | 字幕和声音差半拍时无处可调——只能自己改 srt 文件的时间轴 | fixed | 2.5.0-alpha8 | 2026-12-04 深夜：`VrSettings.subtitleDelayMs`（步长 500ms、上限 ±5000ms）+ `subtitleDelayLabel`（`+1.5s` / `−0.5s` / `0`），持久化 `subtitle_delay_ms`；渲染处改成 `cueAt(state.subtitles, positionMs - subtitleDelayMs)`。字幕样式页加第五行「时间」：`早 0.5s` | 当前值 | `晚 0.5s` | `归零`，到头一侧不画按钮改画「±5s 到底」（画了也点不动，等于假选项）。实测把值写 3000 后：`t=0.65s` 无字幕、`t=7.955s` 显示的是覆盖 3.5–5.5s 的**第二句**（`37-subtitle-delay-3s.png`），方向与幅度都对 | 第五行与提示语 / 关闭按钮的间距只有 6–10px，1080×2400 下不重叠但偏挤 | 动 `drawSubtitleStyle` 行距或 `SUBTITLE_DELAY_*` 常量时回归；三套主题未逐一实拍 |
 | G10 | P1 | 字幕只有「同名查找」一条路：片子叫 `IMG_2031.mp4`、字幕叫「中英对照.srt」时读不到；没开「所有文件访问」时更是彻底没有入口——用户手里明明有字幕文件，界面上却没有任何办法把它给播放器 | fixed | 2.5.0-alpha9 | 2026-12-04 深夜（三）：加第二条路 `VrAction.PickSubtitleFile` + `ActivityResultContracts.OpenDocument`（MIME 放开成全通配，各 ROM 给 .srt 标的类型不一，按类型过滤会让文件变灰）。`SubtitleTrack.loadFromUri` 走 `resolver.openInputStream`（`RandomAccessSourceFactory` 按 path/URL 工作，不认 SAF 树 URI），仍受 512KB 上限，`OpenableColumns` 取显示名；`pickedSubtitleName` 不落盘，换片 / 外部打开新片 / 用户改选轨三处清空；`loadSubtitles` 加守卫，手选在用时不拿同名文件盖掉。浮层第 5 行（369–425）动作行：未授权左右半栏（「从文件选字幕…」+「开『所有文件访问』」），已授权全宽（「…（不同名也能用）」）。实测选 `Download/中英对照字幕.srt`（与片子不同名、GBK）→ 日志 `手选字幕 · 中英对照字幕.srt · 3 条 · 首条「第一句：中文应当正常显示」` → 双眼各一条字幕；两条权限分支的浮层均实拍 | — | 动 `SubtitleRepository` 加载顺序 / `pickedSubtitleName` 清理点时回归；真机纸盒下凝视点选未验 |
 | G11 | P2 | 「字幕样式」页第五行「时间」最右一格被面板右缘裁掉，实拍里「归零」只剩半个「归」字压在裁切边上——这一行自 alpha8 上线起就没被人眼看过（凝视点不到，浮层无法在模拟器里操作） | fixed | 2.5.0-alpha9 | 2026-12-04 深夜（三）：根因是 `UiGrid.row(1, 4, …, 4, 1)` —— `cols` 是「占几栏宽」而不是「结束于第几栏」，从第 1 栏（x=320）起铺 4×184+3×16=784，终点 1104，越过面板右缘 924 整整 180。改成 3 格（早 0.5s / 晚 0.5s / 归零），正好落在 320..904；当前值挪进左侧标签「时间 · +1.5s」，读数比原来那个不可点的小格子更靠前。实测 `t4`（值 0）/ `t5`（+1.5s，日志 `+0.5 → +1.0 → +1.5`）两态，右缘与上面四行齐平 | 与提示语（基线 424）、关闭按钮（434）的间距仍偏挤，未在本轮调整 | 动 `drawSubtitleStyle` 行距时一并看间距 |
+| G12 | P0 | 戴镜看片时**左右摇头会触发返回**：一次退出播放（PLAYER → 片库），再碰一次直接退出 VR（片库首页 → `finish()`）。用户原话「左右摇头收拾会触发返回操作，导致播放时意外退出播放，甚至退出 VR 模式」 | fixed | 2.5.0-alpha10 | 2026-12-05：三条通路叠加，逐条封。① **脸压着屏幕**：`VrActivity.onTouchEvent` 里 `ACTION_DOWN` 后 600ms 无条件发 `LONG_PRESS`，`TriggerDispatcher` 把它映射成 `VrAction.Back`；纸盒里屏幕被鼻梁/脸颊压着是常态，摇头时接触面来回擦、DOWN 多 UP 少，一次摇头就攒满 600ms。现在加三道闸——`event.size > 0.30`（贴脸/手掌）整段丢弃、`ACTION_MOVE` 位移超 24dp 取消长按（原来完全不看 MOVE）、触发后 1.5s 冷却。② **系统手势导航的边缘返回**：事件由系统消费，App 的 `onTouchEvent` 根本收不到（日志 `InputDispatcher: Not sending touch gesture ... NO_INPUT_CHANNEL` 即此路径），横屏视觉左右 = 物理屏幕上下两端、正是鼻梁压住的位置；用 `systemGestureExclusionRects` 排除左右各 200dp，实测日志 `系统手势排除 · 左右各 525px（屏幕 2400x1080）`。③ **误触之后的动作太狠**：片库首页返回改「1.5 秒内按两次」，第一下只上膛并提示「再按一次返回键退出 VR」，退出仍可用右上「退出」按钮。④ 对症闸：每帧量偏航角速度，>180°/s 记一次「甩头」，其后 400ms 内 `back()` 直接丢弃——不管返回从触摸还是系统手势来，最后都落到同一个 `back()`，这道闸同时管住前两条。实测：起播后返回 → 回片库；片库按一次 → 只上膛不走；400ms 内再按 → `片库首页再按返回 · 退出 VR` 并回桌面；临时钩子冒充甩头 → `返回被忽略 · 33ms 前在快速转头`、画面继续播。取证钩子已撤净（`TEMP-VERIFY|force_turn` 残留 0），干净包重建冒烟正常 | 「接触面积过滤」因模拟器上触摸进不了 `onTouchEvent` 未实测，待真机纸盒；`systemGestureExclusionRects` 只覆盖左右 200dp，全屏排除不被系统允许 | 动 `onTouchEvent` / `TriggerDispatcher.LONG_PRESS` 语义 / `back()` 逐层退 / `immersive()` 时回归；真机需验「摇头不再退、正常按返回仍退」 |
 
 ## 已修项（保留记录，供回归）
 
@@ -62,6 +63,7 @@
 - 2026-12-03 记：VR 内界面当时 **Blocked**（`am start` 报 `SecurityException: not exported`）。
 - 2026-12-04 解除：`VrActivity` 已导出并有 `ACTION_VIEW` filter，VR 片库空态 / 2D 影院 / 180° 半球 SBS 播放 / 控制台 6 键 / 格式确认 12 格 均已实拍（`02`–`10`）。
 - 2026-12-04 晚追加：外部打开 → 播完（ENDED）→ 单击重播 全链路实拍（`22` 起播 / `23` 结束态 ▶ / `25` 重播）；热打开换片（`21`）。**仍缺凝视类交互**：无头模拟器准星固定死在正前方，控制台上的具体按钮点不到，只能靠触发键的「空白处单击」语义。
+- 2026-12-05 更正（重要）：上面「触发键（屏幕点击 = `VrActivity.onTouchEvent`）已实测可用」这条**在本机当前模拟器上不成立**。`adb shell input tap` 后 `logcat` 给的是 `InputDispatcher: Not sending touch gesture to badf876 ActivityRecordInputSink com.gazereel.vr/.ui.VrActivity because it has config NO_INPUT_CHANNEL`，点/长按都没有任何效果，`onTouchEvent` 里一行日志都没有。所以触摸类改动（G12 的接触面积过滤）在模拟器上**零覆盖**；能实测的只有硬件键 `input keyevent 4` 与系统手势排除日志。真机上触摸是否可达，需要另做一次现场确认。
 
 ## 变更记录
 
@@ -75,3 +77,4 @@
 | 2026-12-04 深夜 | 片尾提示（alpha7）+ 前台服务超时崩溃 | 新增 G5（`ForegroundServiceDidNotStartInTimeException` 把进程带走，服务启动挪到 `boot()` 之前 + `onCreate` 全兜住，`adb reboot` 后复测无 crash）、G6（片尾无提示且单击不重播，`atTail` 单一判据 + 触发键例外 + pill，`28` / `30`）；「最近一轮」与核对方式刷新 |
 | 2026-12-04 深夜（二） | 字幕第二批（alpha8）：GBK 兜底 + 延迟微调 + 所有文件访问 | 新增 G7（GBK 乱码，严格 UTF-8 判据 + GB18030 兜底，7 组编码实测）、G8（手机本地片子读不到外挂字幕，方案 A `MANAGE_EXTERNAL_STORAGE` + 直读路径 + 授权入口 + 返回自动重试，`appops` 实测 0 条 → 3 条）、G9（字幕延迟无处可调，第五行「时间」±5s，渲染改 `positionMs - subtitleDelayMs`，写 3000 实测 t=7.955 显示第二句）；删除控制台顶行「· 已播完」，片尾说法只留 pill 一处；补 `36` / `37` / `38` 三张证据 |
 | 2026-12-04 深夜（三） | 字幕第三批（alpha9）：从文件选字幕（SAF）+ 第五行溢出修复 | 新增 G10（字幕只有同名查找一条路，OpenDocument 手选 + `loadFromUri` + `pickedSubtitleName` 三处清理，实测不同名 GBK 字幕 3 条）、G11（第五行「时间」第 4 格越出面板 180，`row(1,4,…,4,1)` 误用，改 3 格 + 值进标签）；G9 的「偏挤」保留为待观察 |
+| 2026-12-05 | 戴镜摇头误触返回（alpha10）：三条通路逐条封 + 退出改两次确认 | 新增 G12（脸压屏 600ms → 长按 → Back；系统手势边缘返回 App 收不到；片库首页返回直接 `finish()`）。修法：`onTouchEvent` 加面积/位移/冷却三道闸、`systemGestureExclusionRects` 排除左右 200dp、片库首页 1.5s 内两次才退、`back()` 在快速甩头后 400ms 内直接丢弃。实测返回回片库、上膛后二次才退、冒充甩头时返回被忽略；PACES 补记「API 35 模拟器触摸进不了 `onTouchEvent`」这一新事实，推翻上一版「触发键已实测可用」的表述 |
