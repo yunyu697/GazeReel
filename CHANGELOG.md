@@ -127,6 +127,50 @@
 **上机实测（模拟器 API 35，清空数据后首启）**：点「更新」不再弹输入框，
 直接「正在读更新源…」→「已是最新 · 上次检查 12-02 16:58」，全程零配置。
 
+### alpha7 — 2026-12-04
+
+**片尾有了「播完了」，以及一个会把 App 踢回桌面的硬崩溃**
+
+上一版修完「播完按了没反应」（G3）之后，留下一个产品空白：片子停了，屏幕上没有任何
+一个字说明它停了；而控制台收起时单击只负责把控制台叫出来——「按一下重看」这条路径
+在界面上根本不可发现。这一版补上提示，同时修掉装机验证时撞出来的前台服务超时崩溃。
+
+**片尾提示：一个判据，三个消费者**
+
+- `VrUiState.atTail`：`durationMs > 0 && !playing && !buffering && positionMs >= durationMs - TAIL_MS`
+  （`TAIL_MS = 300`）。判据只写这一次——顶行文案、片尾 pill、触发键短路三处共用。
+  各写一遍就是台账里反复出现的漂移源（G3 那次三处不同步已经吃过一次）。
+- `TriggerDispatcher`：`consoleWasHidden && !tuning` 加了 `&& !before.atTail`，片尾成为
+  `ShowConsole` 的**唯一例外**。用户按下去想的是「再看一遍」，不是「调出控制台再找播放键」；
+  放行到 `TogglePlay`，由 ENDED 分支 `seekTo(0)` 从头播。
+- `VrUiLayer.drawTailHint`：控制台收起时，在画面下方居中画一条 pill「播完了 · 按一下重看」，
+  暗底 `0xE6161A20` + 中性灰描边。**故意不跟主题走** —— 它是提示不是控件，抢主题色会
+  让人以为那是可凝视的按钮。控制台显示时改在顶行追加「· 已播完」，两处形态不同、判据同一个。
+
+**修：`ForegroundServiceDidNotStartInTimeException` 把进程带走（P0）**
+
+装机时外部打开视频，十几秒后画面回到桌面。最初被当成「截图拍早了」，直到 crash buffer
+里出现 `Context.startForegroundService() did not then call Service.startForeground()`。
+
+- 根因不是没调 `startForeground`（`PlaybackService.onCreate` 里一直有），而是**调得太晚**：
+  `startForegroundService` 原来排在 `boot()` 末尾，服务与 Activity 同进程，`Service.onCreate`
+  要排主线程队列，前面压着 GL / Cardboard / ExoPlayer 的初始化，模拟器上 5 秒窗口被吃光。
+- 两处一起改：
+  1. `VrActivity.startPlaybackService()` 提到 `boot()` **之前**，服务抢在最重的初始化前上队；
+  2. `PlaybackService.onCreate` 里通知渠道 + `startForeground` 整段 `runCatching`，失败写
+     `[svc] startForeground 失败 …` 并 `stopSelf()` —— 起不了前台服务就自己收掉，
+     总好过留一条「已 startForegroundService 但永不 startForeground」的记录等系统超时。
+- 这个崩溃在 alpha6 已发出版本里同样存在，与片尾提示无关，是这一轮装机才暴露的。
+
+**实测（模拟器冷启，`output/audit/20261204/`）**
+
+- `32-tail-upright.png`：片尾双眼各一条 pill，画面正立，`t = 7.95s f = 159`，不再有黑屏或空画面。
+- `30-replay-playing.png`：片尾单击后 `t = 1.75s`、进度条回 `00:01`，从头重播。
+  日志 `state=ENDED → TogglePlay via TRIGGER → BUFFERING → READY`。
+- 冷启验证：`adb reboot` 后外部打开跑满 8 秒到 ENDED，进程存活 40 秒以上，crash buffer 为空。
+- 姿态仍会整体转 90°（`[posture] 打开前偏航 -90°`）—— 这是 AVD 虚拟传感器的姿态基准，
+  不是渲染问题（DT-167），截图 `28` / `31` 都带这个旋转，`32` 是偏航 0° 那次。
+
 ### alpha6 — 2026-12-04
 
 **从「只能自己用」到「能给别人用」：系统里终于有它**

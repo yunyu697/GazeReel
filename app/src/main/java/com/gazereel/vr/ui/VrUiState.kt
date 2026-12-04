@@ -602,7 +602,25 @@ data class VrUiState(
     /** 总页数；没有片源时也算 1 页，避免页码出现「第 1 / 0 页」。 */
     val pageCount: Int get() = ((cellCount + PAGE_SIZE - 1) / PAGE_SIZE).coerceAtLeast(1)
 
+    /**
+     * alpha7：播到结尾且没在走 —— 「播完了」的唯一判据。
+     *
+     * 三个条件缺一不可：有总时长、不在播、不在缓冲，且位置落在最后 [TAIL_MS] 之内。
+     * 暂停在末尾也算：对用户是同一件事（画面定格、进度满格、按键没在走），
+     * 而 `togglePlay` 在 ENDED 与「末尾暂停」两条路上都会 `seekTo(0)` 重播。
+     *
+     * 为什么要收在这里：这个判据至少有三个消费者——控制台顶行的「· 已播完」、
+     * 控制台收起时的片尾提示、以及触发键「片尾单击直接重播」的短路。
+     * 三处各写一遍，就是台账里反复出现的那种「同一状态多处各写一套」的漂移源。
+     */
+    val atTail: Boolean
+        get() = durationMs > 0L && !playing && !buffering &&
+            positionMs >= durationMs - TAIL_MS
+
     companion object {
+        /** 「片尾」的容差：最后 300ms 内都算已经到头（截图/回调常有几十毫秒误差）。 */
+        const val TAIL_MS = 300L
+
         /**
          * alpha43：一页 9 格 = 中栏 **3 列 × 3 行**（`VrUiLayer.LIB_COLS`）。
          *

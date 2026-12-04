@@ -2,9 +2,9 @@
 
 配合 `output/design/function-audit-*.html` 使用。规则：**每轮全量复核所有 open / deferred，不允许只报新增**；状态四值 `open` / `deferred` / `fixed` / `wontfix`；`deferred` 必须写理由 + 可判断的复查触发。
 
-- 最近一轮：2026-12-04 · 2.5.0-alpha6（本地播放器第一批：导出 VrActivity + 外部打开）· 基线 `f56d345` + 本轮改动
-- 本轮结论：**VR 内界面从 Blocked 转实测**（`VrActivity` 已导出，模拟器可进，横屏 2400×1080）· 修掉 3 条（G1 浮层拦截 / G2 退播放残影 / G3 结束态不复位且不能重播）· 补 G4（热打开不生效、换片叠栈）· A1 首次拿到 VR 实拍，仍 open · 外部打开端到端跑通（含内容提供器 → 换片）
-- **核对方式声明**：本轮全部装机实拍（`emulator-5554`，1080×2400 @420dpi，API 35；VR 内实际为横屏 2400×1080，adb 点击必须用横屏坐标），证据存 `output/audit/20261204/`（`01`–`11` 系列）
+- 最近一轮：2026-12-04 深夜 · 2.5.0-alpha7（片尾提示 + 前台服务超时崩溃）· 基线 `27e3780` + 本轮改动
+- 本轮结论：新增两条并当轮修好 —— **G5（P0）** 前台服务 5 秒超时被系统杀进程，用户看到的是「打开又回桌面」，这是 alpha6 已发出版本里就存在的硬伤，非本轮引入；**G6** 片尾无任何提示、控制台收起时单击不重播。修后 `adb reboot` 冷启外部打开不再崩，片尾出现 pill「播完了 · 按一下重看」，按一下从头重播
+- **核对方式声明**：本轮全部装机实拍（`emulator-5554`，1080×2400 @420dpi，API 35；VR 内实际为横屏 2400×1080，adb 点击必须用横屏坐标），证据存 `output/audit/20261204/`（`27`–`30`）
 - 口径提醒：手机端无定稿设计稿，DPP-1.0 中仍为 `pending-baseline`；本台账所有「对齐」结论都不包含「像不像设计稿」这一项。
 
 ## 问题台账
@@ -38,6 +38,8 @@
 | G2 | P2 | 从播放退回片库时，上一部片的最后一帧继续画在半透明面板背后（空片库页背后杵着定格网格） | fixed | 2.5.0-alpha6 | 2026-12-04：`VrRenderer` 视频层加 `state.screen == VrScreen.PLAYER` 前提。修复前 `04-vr-after-back.png`（网格透出），修复后 `06-back-clean.png`（纯黑底 + 面板） | — | 动视频层绘制条件 / 加叠层时回归 |
 | G3 | P2 | 短片播完（ENDED）后按钮不复位、按了也不重播：控制台仍显示「暂停」，进度停在 `00:08 / 00:08`，单击落在空处没有任何反应 | fixed | 2.5.0-alpha6 | 2026-12-04：三处一起修 —— ① `autoPlayNext` 无下一部时 `playing/wantPlay` 收态（日志「没有下一部 · 停在当前片」）② `PlayerController` 在 `STATE_ENDED` 把 `playWhenReady` 一起放下（键形跟 `wantPlay` 走，不清就一直画「暂停」）③ `togglePlay` 遇到 ENDED 先 `seekTo(0)` 再播。修后 `23-ended-ok.png` 显示 ▶ + `00:08 / 00:08`；重播链路日志 `state=ENDED → TogglePlay → BUFFERING → READY` | — | 动 ENDED / 自动连播 / 控制台键形时回归 |
 | G4 | P2 | 已经在 VR 里时再从别处「用凝影打开」另一部片，系统把 intent 投给现有实例（日志 `Activity not started, intent has been delivered to currently running top-most instance`），Activity 没有 `onNewIntent`，用户看到的是**什么都没发生**；若不加 `singleTop`，换 URI 还会在栈上再叠一个 VrActivity（日志里整套 `stage=` 重跑，GL 与片库重建，连点几次返回要按几次） | fixed | 2.5.0-alpha6 | 2026-12-04：`VrActivity.onNewIntent` + manifest `launchMode="singleTop"`。修后日志 `[play] external 热打开 1000000252` → `external open test-2d-grid-720p.mp4` → 判成 `2D 银幕 · Mono`，`stage=ready` 只出现一次（`21-hot-singletop.png`） | — | 动 `VrActivity` 生命周期或 launchMode 时回归 |
+| G5 | P0 | 从外部打开视频，十几秒后界面整体落回桌面：`ForegroundServiceDidNotStartInTimeException`，进程被系统杀掉。极易被当成「截图拍早了」——`27-tail-hint.png` 当时就是这么被误读的 | fixed | 2.5.0-alpha6 | 2026-12-04 晚：`VrActivity.boot()` 末尾才 `startForegroundService`，而服务与 Activity 同进程，`Service.onCreate` 排在 GL / Cardboard / ExoPlayer 初始化之后，模拟器上 5 秒窗口被吃光。修法两条：① `startForegroundService` 提到 `boot()` **之前**（`startPlaybackService()`）；② `PlaybackService.onCreate` 里通知渠道 + `startForeground` 整段 `runCatching`，失败记 `[svc] startForeground 失败 …` 并 `stopSelf()`，不让异常把 5 秒耗到超时。实测 `adb reboot` 后外部打开跑满 8 秒到 ENDED，`crash` 缓冲为空 | — | 动 `PlaybackService` / `VrActivity.onCreate` 顺序 / manifest 前台服务声明时回归；真机（省电策略更狠）需补一次 |
+| G6 | P2 | 短片播完后停在末帧，屏幕上没有一个字说明「播完了」；控制台收起时单击只叫出控制台、不重播——「片尾按一下重看」这条路在界面上完全不可发现，VR 里再让用户凝视 60px 的播放键也不现实 | fixed | 2.5.0-alpha7 | 2026-12-04：① `VrUiState.atTail` 做**唯一判据**（`durationMs > 0 && !playing && !buffering && positionMs >= durationMs - TAIL_MS`，`TAIL_MS = 300`），顶行文案 / 片尾提示 / 触发键短路三处共用，不再各写一遍；② `TriggerDispatcher` 片尾是 `ShowConsole` 的例外（`consoleWasHidden && !tuning && !before.atTail`），放行到 `TogglePlay`，由 ENDED 分支 `seekTo(0)` 重播；③ `VrUiLayer.drawTailHint` 居中偏下画一条 pill「播完了 · 按一下重看」（暗底 + 中性灰描边，不随主题变色），控制台显示时顶行追加「· 已播完」。实测 `28-tail-hint.png`（pill 出现）、`30-replay-playing.png`（按后 `t=1.75s`、进度条回 `00:01`），日志 `state=ENDED → TogglePlay → BUFFERING → READY` | — | 动 `atTail` 判据 / 控制台单击语义 / 播放层底部绘制区时回归 |
 
 ## 已修项（保留记录，供回归）
 
@@ -65,3 +67,4 @@
 | 2026-12-03 晚 | GazeReel 界面自查修复轮（alpha5） | B1、E3、E5、E6、F1、F3 转 fixed；F4 转部分修（尺寸已修、视觉延后）；F5 转 deferred；刷新「最近一轮」与核对方式声明 |
 | 2026-12-04 | 本地播放器第一批（alpha6）：导出 VrActivity + 外部打开 | 新增 G1（外部打开被 ArmGaze 拦）、G2（退播放残影，当轮修好）、G3（ENDED 后按钮不复位）；A1 补 VR 实拍、状态仍 open；PACES 的 VR Blocked 解除并补「横屏坐标」提醒；刷新「最近一轮」与核对方式声明 |
 | 2026-12-04 晚 | 第一批收口（alpha6 追加修复，装机二测） | G1 转 fixed（`gazeArmed`，`14` / `22`）；G3 转 fixed（`autoPlayNext` 收态 + ENDED 置 `playWhenReady=false` + `togglePlay` seekTo(0)，`23`，日志 ENDED→BUFFERING→READY）；新增 G4（热打开不生效 / 换片叠栈，`onNewIntent` + `singleTop` 修好，`21`）；「本轮结论」刷新 |
+| 2026-12-04 深夜 | 片尾提示（alpha7）+ 前台服务超时崩溃 | 新增 G5（`ForegroundServiceDidNotStartInTimeException` 把进程带走，服务启动挪到 `boot()` 之前 + `onCreate` 全兜住，`adb reboot` 后复测无 crash）、G6（片尾无提示且单击不重播，`atTail` 单一判据 + 触发键例外 + pill，`28` / `30`）；「最近一轮」与核对方式刷新 |

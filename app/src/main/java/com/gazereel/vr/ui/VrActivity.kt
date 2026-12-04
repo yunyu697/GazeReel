@@ -173,6 +173,15 @@ class VrActivity : AppCompatActivity() {
         // 这条路径完全不走（片库照旧停在原地等凝视）。
         pendingClip = ClipRequest.normalize(intent?.getStringExtra(ClipRequest.EXTRA_CLIP))
         pendingItem = ClipRequest.item(intent?.getStringExtra(ClipRequest.EXTRA_ITEM))
+        // alpha7：前台服务必须在**任何重活之前**拉起来。
+        //
+        // 原来它排在 boot() 末尾（GL / Cardboard / ExoPlayer 都初始化完之后）。服务与
+        // Activity 同进程，它的 onCreate 要排主线程消息队列，而 boot() 之后 tick 每 33ms
+        // 就跑一轮头追与绘制；模拟器上这段初始化够重，等轮到 Service.onCreate 时
+        // 系统给的 5 秒已经用光，于是抛
+        // `ForegroundServiceDidNotStartInTimeException` —— 整个进程被系统带走，
+        // 用户看到的正是「点开视频又回到桌面」，且日志里只有一句 CRASH，极易被当成别的问题。
+        startPlaybackService()
         try {
             boot()
             // 外部打开与验收点名的区别：它不经过片库，boot 完就能起播，
@@ -185,6 +194,28 @@ class VrActivity : AppCompatActivity() {
 
     /** 外部「打开视频」传进来的 URI；null 表示这次不是从外部打开进来的。 */
     private var externalUri: Uri? = null
+
+    /**
+     * 把前台服务拉起来（WifiLock / PARTIAL_WAKE_LOCK 的持有者）。
+     *
+     * 为什么单独成函数并且放在 onCreate 最前面：`startForegroundService` 之后，
+     * 系统只给 5 秒让服务调用 `startForeground()`，否则以
+     * `ForegroundServiceDidNotStartInTimeException` 把**整个进程**杀掉。
+     * 服务与 Activity 同进程，它的 onCreate 排在主线程队列里，只要前面压着
+     * 一段重活（GL、Cardboard、ExoPlayer 的初始化），这个窗口就可能用完。
+     *
+     * 失败不致命：服务只负责保活与锁，起不来最多是后台被系统回收，不该挡住看片。
+     */
+    private fun startPlaybackService() {
+        runCatching { startForegroundService(Intent(this, PlaybackService::class.java)) }
+            .onFailure {
+                RunLog.append(
+                    this, "svc",
+                    "前台服务启动失败 ${it.javaClass.simpleName}: ${it.message?.take(120)}"
+                )
+                CrashLog.write(this, it, "foreground-service")
+            }
+    }
 
     /** 验收请求：片名片段；null 表示这次进 VR 不是验收驱动。 */
     private var pendingClip: String? = null
@@ -407,11 +438,7 @@ class VrActivity : AppCompatActivity() {
         // V2.46 / P0：通知权限一律在戴镜前的 SetupActivity 申请。
         // 原来这里在 IMMERSIVE_STICKY 全屏里弹系统授权框，手机已经塞进纸盒，
         // 用户既看不清也够不着，而且没有 onRequestPermissionsResult 处理结果。
-
-        // 前台服务失败（权限 / 系统限制）不该让整个 VR 界面跟着挂掉。
-        stage("foreground-service")
-        runCatching { startForegroundService(Intent(this, PlaybackService::class.java)) }
-            .onFailure { CrashLog.write(this, it, "foreground-service") }
+        // alpha7：服务启动已挪到 onCreate 里 boot() 之前，见 startPlaybackService()。
 
         stage("ready")
         // 走到这里说明整套初始化都过了，撤掉「正在启动」标记。

@@ -108,7 +108,13 @@ class TriggerDispatcher(
                 // 原来这条路径落到 TogglePlay，于是控制台一收起就再也叫不回来——
                 // 之前它永远不隐藏，正好把这个洞盖住了。
                 // 调瞳距时控制台是故意收起的，单击不该把它叫回来挡住画面。
-                if (consoleWasHidden && !tuning) {
+                //
+                // alpha7：片尾是这条规则的例外。片子播完、画面已经定格，用户按下触发键
+                // 想的是「再看一遍」，不是「调出控制台再找那个播放键」。此时若还走
+                // ShowConsole，屏幕上会只是多出一块控制台、片子一动不动 —— 正是
+                // 用户反馈的「按了没反应」的另一种形态。放行到下面的 TogglePlay，
+                // 由 `PlayerController.togglePlay` 的 ENDED 分支从头重播。
+                if (consoleWasHidden && !tuning && !before.atTail) {
                     dispatcher.dispatch(VrAction.ShowConsole, InputChannel.TRIGGER)
                     return
                 }

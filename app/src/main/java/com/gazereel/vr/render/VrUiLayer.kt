@@ -1747,6 +1747,46 @@ class VrUiLayer(
         }
     }
 
+    /**
+     * alpha7：片尾提示 —— 「播完了 · 按一下重看」。
+     *
+     * 为什么需要它：短片播完时画面是**一张定格帧**，控制台 8 秒后淡出，
+     * 屏幕上没有一个字说明「已经播完、按一下就能重看」。这个 App 要给别人用，
+     * 而别人第一次拿到时看到的最后一幕正好就是这张不动的画面 ——
+     * 和「卡死了」在视觉上完全无法区分。
+     *
+     * 位置放在**下方**而不是正中央：缓冲提示必须抢视线（回答「在走还是真卡住」），
+     * 片尾是新常态、不紧急，不该压住定格画面。y 与收起态的控制台同一区域，
+     * 控制台在的时候这里被它占着，所以只在收起时画。
+     *
+     * 只在收起态画还有第二个理由：控制台在的时候播放键已经是 ▶、顶行也带了
+     * 「· 已播完」，再叠一条就是同一句话说了两遍。
+     */
+    private fun drawTailHint(state: VrUiState) {
+        // 没上膛时整屏被「戴稳了？」盖着，画了也看不见。
+        if (!state.gazeArmed) return
+        // 是否画，判据只认 `atTail` 一处（见 VrUiState.atTail 的注释）。
+        if (!state.atTail) return
+
+        val txt = "播完了 · 按一下重看"
+        text.textSize = VrTheme.BODY
+        val half = text.measureText(txt) / 2f
+        val pill = RectF(W / 2f - half - 30f, 406f, W / 2f + half + 30f, 458f)
+        // 与缓冲提示同一套材质：暗底 + 1.5px 描边。描边用中性灰而不是强调色 ——
+        // 强调色在这里会被读成「有事情正在发生」，而片尾恰恰是「已经结束了」。
+        fill.color = 0xE6161A20.toInt()
+        canvas.drawRoundRect(pill, 26f, 26f, fill)
+        stroke.color = 0xFF303036.toInt()
+        stroke.strokeWidth = 1.5f
+        canvas.drawRoundRect(pill, 26f, 26f, stroke)
+
+        text.color = C_TEXT
+        text.textAlign = Paint.Align.CENTER
+        canvas.drawText(txt, W / 2f, 440f, text)
+        // 复位：后面的绘制都按左对齐算坐标，不能把这个状态漏出去。
+        text.textAlign = Paint.Align.LEFT
+    }
+
     private fun drawPlayer(state: VrUiState) {
         // 字幕独立于控制台淡出：戴镜时控制台消失，字幕仍需可读。
         if (state.settings.subtitlesEnabled) {
@@ -1759,6 +1799,8 @@ class VrUiLayer(
             // 2.1.0：控制台收起后，缓冲就彻底没有任何反馈了 —— 画面停住、什么都没有，
             // 「缓冲」和「卡死」在 VR 里长得一模一样。见 drawBufferingHint 的边界说明。
             drawBufferingHint(state)
+            // alpha7：片尾同理 —— 定格帧 + 空白画面，最像「卡死」。
+            drawTailHint(state)
             return
         }
 
@@ -1792,6 +1834,9 @@ class VrUiLayer(
             append(state.format.label)
             append(" · 快退/快进 ").append(VrSettings.seekStepLabel(step))
             if (state.buffering) append(" · 缓冲中")
+            // alpha7：播完时顶行要说明，否则「键变成 ▶」是这里唯一的变化，
+            // 而它和「用户暂停了」长得一样。
+            else if (state.atTail) append(" · 已播完")
         }
         label(topLine, x0 + 32f, 280f, VrTheme.META, if (state.buffering) C_ACCENT else C_DIM)
 
