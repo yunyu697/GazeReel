@@ -1,6 +1,7 @@
 package com.gazereel.vr.input
 
 import android.content.Context
+import com.gazereel.vr.core.TriggerBinding
 import com.gazereel.vr.ui.VrSettings
 
 /** 设置项内存态 + 轻量持久化；戴镜状态下的加减操作立即生效。 */
@@ -37,6 +38,18 @@ class SettingsRepository(context: Context) {
         // 免得某次写坏了（0 秒 / 999 秒）让倒计时变成「立刻定」或「永远不定」。
         alignCountdownMs = prefs.getLong("align_countdown_ms", 10_000L).coerceIn(
             VrSettings.ALIGN_MIN_MS, VrSettings.ALIGN_MAX_MS
+        ),
+        // 2.5.0-alpha11：触发键三手势绑定。旧安装没有这三个 key，落回默认
+        // （单击=控制台 / 双击=重定 / 长按=返回）；读到不认识的串或把破坏性
+        // 动作写在单击上也一律落回默认，坏配置不会把返回键接到最容易误触的手势上。
+        clickBinding = TriggerBinding.parse(
+            prefs.getString("trigger_click", null), TriggerBinding.DEFAULT_CLICK, forLongPress = false
+        ),
+        doubleBinding = TriggerBinding.parse(
+            prefs.getString("trigger_double", null), TriggerBinding.DEFAULT_DOUBLE, forLongPress = false
+        ),
+        longBinding = TriggerBinding.parse(
+            prefs.getString("trigger_long", null), TriggerBinding.DEFAULT_LONG, forLongPress = true
         ),
         // alpha43：两项新增设置。读到非档位值（写坏过 / 旧版本残留）一律落回默认值，
         // 免得 UI 加减按 index 走时指向不存在的档。
@@ -108,6 +121,9 @@ class SettingsRepository(context: Context) {
             .remove("flip_vertical")
             .remove("invert_pitch")
             .putLong("align_countdown_ms", next.alignCountdownMs)
+            .putString("trigger_click", next.clickBinding.name)
+            .putString("trigger_double", next.doubleBinding.name)
+            .putString("trigger_long", next.longBinding.name)
             .putInt("ui_scale_percent", next.uiScalePercent)
             .putInt("seek_step_seconds", next.seekStepSeconds)
             .putInt("screen_width_percent", next.screenWidthPercent)

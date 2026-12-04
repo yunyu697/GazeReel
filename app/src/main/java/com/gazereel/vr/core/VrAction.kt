@@ -60,6 +60,32 @@ sealed class VrAction {
     /** 18:2x：设置浮层两页切换（第 2 页放银幕宽度 / 内容缩放）。 */
     data class SettingsPage(val page: Int) : VrAction()
 
+    /**
+     * 2.5.0-alpha11：控制台开合。
+     *
+     * 原来只有 [ShowConsole]，收起只能等 8 秒自动超时 —— 用户把「单击」绑成
+     * 「切换控制台」时，第二下按下去没有可收的东西。开合放在同一个动作里，
+     * 浮层开着时先收浮层，否则切控制台。
+     *
+     * **[wasVisible] 必须由派发方带过来**：`TriggerDispatcher.onTrigger()` 会先调
+     * `onActivity()`，而它会把控制台点亮；等动作真正落到 `VrCoordinator.handle()`
+     * 时再看「当前可见吗」已经永远是「可见」，取反于是永远得到「收起」——
+     * 实测按两次都收不起来，等于绑了个空动作。
+     */
+    data class ToggleConsole(val wasVisible: Boolean) : VrAction()
+
+    /**
+     * 2.5.0-alpha11：触发键手势绑定，点一下切到下一个候选。
+     *
+     * `slot` 只认 `click` / `double` / `long`。单击与双击的候选里不含破坏性动作
+     * （见 [TriggerBinding]），所以这里不需要再判一次。
+     */
+    data class CycleBinding(val slot: String) : VrAction()
+
+    /** alpha11：三个手势一键回默认（控制台 / 重定中心 / 返回）。 */
+    object ResetBindings : VrAction()
+
+
     /** 19:0x：鱼眼预设。点一下同时改张角与画面圆大小，不写库里的「按片记忆」。 */
     data class ApplyFisheye(val preset: FisheyePreset) : VrAction()
 

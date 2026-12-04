@@ -115,7 +115,11 @@ class VrActivity : AppCompatActivity() {
             return@Runnable
         }
         lastLongPressAt = now
-        RunLog.append("ui", "长按 → 返回")
+        // alpha11：长按成立时，这一段按压不再产出单击；同时丢弃上一段还挂着的单击，
+        // 用户已经按住 600ms，明显不是在凑双击。
+        longPressFired = true
+        cancelPendingTap()
+        RunLog.append("ui", "长按 · 已按住 ${TriggerDispatcher.LONG_PRESS_MS}ms")
         injectTrigger(TriggerKind.LONG_PRESS)
     }
 
@@ -132,6 +136,25 @@ class VrActivity : AppCompatActivity() {
     private var touchRejected = false
 
     private var lastLongPressAt = 0L
+
+    /**
+     * alpha11：这一段落按压是否已经升级成长按。
+     *
+     * 长按定时器一跑成，UP 就不能再算单击——否则「按住 600ms 再松手」会同时
+     * 产生一次长按和一次单击，等于一次按压执行两个动作。
+     */
+    private var longPressFired = false
+
+    /**
+     * alpha11：挂起中的单击。
+     *
+     * 双击消歧的全部代价都在这里：第一下 UP 不立刻执行单击，先挂 300ms；
+     * 窗口内来了第二下就取消它、改发双击。**这是「双击不再顺手触发单击」的唯一办法**
+     * ——旧实现里第一下 CLICK 当场就执行完了，第二下才认出是双击，于是双击必然
+     * 附带一次暂停或一次控制台弹出。
+     */
+    private var pendingTap: Runnable? = null
+    private var pendingTapAt = 0L
 
     private companion object {
         /** 一次误触之后，1.5 秒内不再接受第二次长按。 */
@@ -446,7 +469,7 @@ class VrActivity : AppCompatActivity() {
             { coordinator.uiState }
         )
         trigger = TriggerDispatcher(
-            uiLayer, headset, dispatcher,
+            uiLayer, headset, dispatcher, settings,
             { coordinator.uiState }, { coordinator.touch() }
         )
 
@@ -636,6 +659,8 @@ class VrActivity : AppCompatActivity() {
         if (::glView.isInitialized) glView.onPause()
         // 后台不再每 33ms 轮询头追与 UI，省电也避免状态在看不见时继续推进。
         handler.removeCallbacks(tick)
+        // alpha11：挂起中的单击不能在后台落地，否则回来时凭空执行一次控件动作。
+        cancelPendingTap()
         super.onPause()
     }
 
@@ -671,6 +696,7 @@ class VrActivity : AppCompatActivity() {
                     return true
                 }
                 touchRejected = false
+                longPressFired = false
                 downAt = SystemClock.elapsedRealtime()
                 handler.postDelayed(longPress, TriggerDispatcher.LONG_PRESS_MS)
             }
@@ -686,19 +712,58 @@ class VrActivity : AppCompatActivity() {
             }
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(longPress)
-                if (!touchRejected &&
-                    SystemClock.elapsedRealtime() - downAt < TriggerDispatcher.LONG_PRESS_MS
-                ) {
-                    injectTrigger(TriggerKind.CLICK)
+                // alpha11：长按已经跑成的这一按不再算单击 —— 否则一次按压出两个动作。
+                if (!touchRejected && !longPressFired) {
+                    handleTap()
                 }
                 touchRejected = false
+                longPressFired = false
             }
             MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(longPress)
                 touchRejected = false
+                longPressFired = false
             }
         }
         return true
+    }
+
+    /**
+     * alpha11：单击 / 双击消歧。
+     *
+     * 第一下松手不立刻执行，先挂 [TriggerDispatcher.DOUBLE_TAP_MS]；窗口内来了第二下，
+     * 就取消挂起的那次、只发双击。这样双击不会顺手触发一次单击 —— 旧实现里
+     * 第一下已经当场执行完，用户双击重定中心时片子和控制台会先被搅一次。
+     *
+     * 代价是每次单击晚 300ms 生效，这是消歧的必要成本；300ms 与系统
+     * `ViewConfiguration.getDoubleTapTimeout()` 一致，不会出现「窗口内第二下
+     * 既不算双击也不算单击」的空档。
+     */
+    private fun handleTap() {
+        val now = SystemClock.elapsedRealtime()
+        val pending = pendingTap
+        if (pending != null && now - pendingTapAt in 0..TriggerDispatcher.DOUBLE_TAP_MS) {
+            handler.removeCallbacks(pending)
+            pendingTap = null
+            RunLog.append("ui", "双击 · 两下间隔 ${now - pendingTapAt}ms")
+            injectTrigger(TriggerKind.DOUBLE_CLICK)
+            return
+        }
+        cancelPendingTap()
+        val single = Runnable {
+            pendingTap = null
+            RunLog.append("ui", "单击 · ${TriggerDispatcher.DOUBLE_TAP_MS}ms 内无第二下")
+            injectTrigger(TriggerKind.CLICK)
+        }
+        pendingTap = single
+        pendingTapAt = now
+        handler.postDelayed(single, TriggerDispatcher.DOUBLE_TAP_MS)
+    }
+
+    /** 丢弃还挂着的单击。Activity 退到后台、或长按成立时都必须调用。 */
+    private fun cancelPendingTap() {
+        pendingTap?.let { handler.removeCallbacks(it) }
+        pendingTap = null
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -715,7 +780,9 @@ class VrActivity : AppCompatActivity() {
                 coordinator.handle(VrAction.Adjust(key, -1), InputChannel.SYSTEM); true
             }
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER -> {
-                injectTrigger(TriggerKind.CLICK); true
+                // alpha11：实体键与触控片走同一套消歧，否则同一块纸盒上
+                // 「触控双击能重定、实体键双击却先后执行两次单击」。
+                handleTap(); true
             }
             KeyEvent.KEYCODE_BACK -> {
                 // 统一走 onBackPressed()，硬件键与手势导航不再有两条行为。
@@ -773,6 +840,7 @@ class VrActivity : AppCompatActivity() {
     override fun onDestroy() {
         handler.removeCallbacks(tick)
         handler.removeCallbacks(longPress)
+        cancelPendingTap()
         // C5 / V2.32：SDK 畸变渲染器与离屏 FBO 必须在 GL 线程释放。
         // 排在 onPause() 之前投递，保证 GL 线程还活着、事件能排到队列前面；
         // 默认关时 renderer.releaseGl() 是空操作，直出路径行为完全不变。

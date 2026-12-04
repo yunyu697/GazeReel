@@ -7,6 +7,7 @@ import com.gazereel.vr.core.ClipRequest
 import com.gazereel.vr.core.InputChannel
 import com.gazereel.vr.core.MediaRef
 import com.gazereel.vr.core.SourceType
+import com.gazereel.vr.core.TriggerBinding
 import com.gazereel.vr.core.Optics
 import com.gazereel.vr.core.VrAction
 import com.gazereel.vr.core.VrHeadsetProvider
@@ -851,6 +852,50 @@ class VrCoordinator(
                 consoleVisible = true,
                 lastActivityMs = SystemClock.elapsedRealtime()
             )
+            /**
+             * alpha11：单击的默认绑定。开合放在一起 —— 原来只有 ShowConsole，
+             * 收起只能等 8 秒自动超时，用户把单击绑成「显示 / 隐藏」时第二下没东西可收。
+             *
+             * 浮层优先：设置 / 字幕 / 格式开着时，先收它（字幕样式回到设置，其余回播放页）；
+             * 片库页没有控制台，退而收柜子 / 叠，别让用户按了以为坏了。
+             */
+            is VrAction.ToggleConsole -> {
+                val now = SystemClock.elapsedRealtime()
+                val s = uiState
+                when {
+                    s.overlay != VrOverlay.NONE -> uiState = s.copy(
+                        overlay = if (s.overlay == VrOverlay.SUBTITLE_STYLE) VrOverlay.SETTINGS
+                        else VrOverlay.NONE,
+                        settingsPage = 0,
+                        lastActivityMs = now
+                    )
+                    s.screen == VrScreen.PLAYER -> {
+                        uiState = s.copy(
+                            consoleVisible = !action.wasVisible,
+                            lastActivityMs = now
+                        )
+                        // 落地一行：光看「手势 单击 → 切换控制台」分不出到底是开还是关，
+                        // 上一轮排查「按了没反应」就是卡在这上面。
+                        RunLog.append("ui", "控制台 ${if (action.wasVisible) "收起" else "展开"}")
+                    }
+                    s.cabinetsOpen -> uiState = s.copy(cabinetsOpen = false)
+                    s.activeStack != null -> closeStack()
+                    else -> showMessage("片库页没有控制台 · 凝视卡片即可打开")
+                }
+            }
+            is VrAction.CycleBinding -> cycleBinding(action.slot)
+            VrAction.ResetBindings -> {
+                val next = settings.update { current ->
+                    current.copy(
+                        clickBinding = TriggerBinding.DEFAULT_CLICK,
+                        doubleBinding = TriggerBinding.DEFAULT_DOUBLE,
+                        longBinding = TriggerBinding.DEFAULT_LONG
+                    )
+                }
+                uiState = uiState.copy(settings = next)
+                RunLog.append("ui", "手势绑定 · 已恢复默认")
+                showMessage("已恢复：单击控制台 · 双击重定 · 长按返回")
+            }
             VrAction.ArmGaze -> {
                 // V2.9：戴稳之后的第一次触发键。这里只负责解锁凝视，
                 // 不顺带确认任何目标——准星此刻压着的东西要重新「进入」才算数。
@@ -1790,6 +1835,38 @@ class VrCoordinator(
         uiState = uiState.copy(settings = next)
     }
 
+    /**
+     * alpha11：设置页「触发键手势」三行，点一下切到下一个候选。
+     *
+     * 候选表由 [TriggerBinding.choices] 给：长按多两个破坏性动作，单击 / 双击没有。
+     * 切完回一条短提示，让人确认绑定确实换了 —— 设置页那一行同时也会刷新文字。
+     */
+    private fun cycleBinding(slot: String) {
+        val next = settings.update { current ->
+            when (slot) {
+                "click" -> current.copy(
+                    clickBinding = TriggerBinding.next(current.clickBinding, forLongPress = false)
+                )
+                "double" -> current.copy(
+                    doubleBinding = TriggerBinding.next(current.doubleBinding, forLongPress = false)
+                )
+                "long" -> current.copy(
+                    longBinding = TriggerBinding.next(current.longBinding, forLongPress = true)
+                )
+                else -> current
+            }
+        }
+        uiState = uiState.copy(settings = next)
+        val (name, binding) = when (slot) {
+            "click" -> "单击" to next.clickBinding
+            "double" -> "双击" to next.doubleBinding
+            "long" -> "长按" to next.longBinding
+            else -> return
+        }
+        RunLog.append("ui", "手势绑定 · $name → ${binding.label}")
+        showMessage("$name → ${binding.label}")
+    }
+
     fun onPlaybackState(state: PlaybackState) {
         // 播放状态回调很频繁；只有在真的报错时才覆盖提示，
         // 否则 showMessage 的短反馈会在下一帧被 null 抹掉。
@@ -1835,8 +1912,7 @@ class VrCoordinator(
     }
 
     /** 控制台已经显示时，把淡出计时推后；没显示 / 调瞳距时就不动它。 */
-    private fun keepConsoleAlive() {
-        val state = uiState
+    private fun keepConsoleAlive() {        val state = uiState
         if (state.consoleVisible && !state.ipdTuning) {
             uiState = state.copy(lastActivityMs = SystemClock.elapsedRealtime())
         }

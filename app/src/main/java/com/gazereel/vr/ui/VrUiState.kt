@@ -2,6 +2,7 @@ package com.gazereel.vr.ui
 
 import com.gazereel.vr.core.Refusal
 import com.gazereel.vr.core.StereoLayout
+import com.gazereel.vr.core.TriggerBinding
 import com.gazereel.vr.core.VrFormat
 import com.gazereel.vr.data.db.MediaItemEntity
 import com.gazereel.vr.data.db.PlayProgressEntity
@@ -88,6 +89,19 @@ data class VrSettings(
      * 已经摆好只想确认的人想给 5 秒。手机端设置里以秒为单位加减。
      */
     val alignCountdownMs: Long = 10_000L,
+
+    /**
+     * 2.5.0-alpha11：触发键三种手势各绑什么。
+     *
+     * 纸盒里只有一块触控片，单击 / 双击 / 长按是它全部的表达力，所以绑什么交给用户。
+     * 默认值就是最常用的三件事：单击叫控制台、双击重定中心、长按返回。
+     *
+     * 破坏性动作（返回 / 退出 VR）只允许出现在 [longBinding] 上；读取时由
+     * [TriggerBinding.parse] 兜住，写的时候由设置页的候选表兜住。
+     */
+    val clickBinding: TriggerBinding = TriggerBinding.DEFAULT_CLICK,
+    val doubleBinding: TriggerBinding = TriggerBinding.DEFAULT_DOUBLE,
+    val longBinding: TriggerBinding = TriggerBinding.DEFAULT_LONG,
 
     /**
      * alpha43：UI 整体缩放（百分比）。真机反馈「UI 有点小，看清文字非常费劲」。

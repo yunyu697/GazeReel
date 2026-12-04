@@ -16,6 +16,7 @@ import com.gazereel.vr.core.FisheyePreset
 import com.gazereel.vr.core.GazeTarget
 import com.gazereel.vr.core.Projection
 import com.gazereel.vr.core.Refusal
+import com.gazereel.vr.core.TriggerBinding
 import com.gazereel.vr.core.VrAction
 import com.gazereel.vr.core.VrFormat
 import com.gazereel.vr.data.db.MediaItemEntity
@@ -1598,7 +1599,10 @@ class VrUiLayer(
     private fun drawConsoleWakeHint(state: VrUiState) {
         // 未上膛时画布被「戴稳了？」头锁定层整块盖住；调瞳距 / 重定倒计时期间
         // 控制台是故意收起的，都不该冒出唤醒区。
+        // alpha11：浮层（设置 / 字幕轨 / 格式）打开时也不该画 —— 播放页在浮层下当背景，
+        // 那个白圆会浮在设置面板旁边，看着像个可以点的目标，点下去却什么都不会发生。
         if (!state.gazeArmed || state.ipdTuning || state.alignCountdown != null) return
+        if (state.overlay != VrOverlay.NONE) return
         // 18:5x：设置里可关。关掉之后**连命中区都不注册** —— 只藏视觉、判定还在，
         // 等于「看不见却仍会误触发」，比不做开关更糟。
         // 触发键单击（`TriggerDispatcher.consoleWasHidden`）不走这里，关掉照样能唤出。
@@ -1768,7 +1772,15 @@ class VrUiLayer(
         // 是否画，判据只认 `atTail` 一处（见 VrUiState.atTail 的注释）。
         if (!state.atTail) return
 
-        val txt = "播完了 · 按一下重看"
+        // alpha11：单击默认改绑「显示 / 隐藏控制台」，这句话不能再承诺「按一下就重看」——
+        // 否则用户按下去只弹出一块面板，文案当场变成谎话。按实际绑定分支：
+        // 只有真的绑了播放 / 暂停才保留原文案，绑控制台就说开控制台，
+        // 其余（重定中心 / 设置 / 返回）说清重看要在控制台里做。
+        val txt = when (state.settings.clickBinding) {
+            TriggerBinding.PLAY_PAUSE -> "播完了 · 按一下重看"
+            TriggerBinding.CONSOLE -> "播完了 · 按一下开控制台"
+            else -> "播完了 · 控制台里重看"
+        }
         text.textSize = VrTheme.BODY
         val half = text.measureText(txt) / 2f
         val pill = RectF(W / 2f - half - 30f, 406f, W / 2f + half + 30f, 458f)
@@ -2200,6 +2212,7 @@ class VrUiLayer(
             when (state.settingsPage) {
                 1 -> "画面调节"
                 2 -> "界面与手势"
+                3 -> "触发键手势"
                 else -> "设置"
             },
             UiGrid.TITLE_Y
@@ -2255,13 +2268,73 @@ class VrUiLayer(
                     VrAction.CycleTheme),
                 UiGrid.cell(0, 2, 247f, UiGrid.H_ROW)
             )
+            // alpha11：触发键三个手势的绑定单独一页 —— 这一页已经是满的，
+            // 三行选择器再塞进来会压到说明与页脚，而绑定本身需要一句「为什么」。
+            settingCard(
+                "setBindEnter",
+                CardSpec(
+                    "触发键手势",
+                    "单击 · ${s.clickBinding.label}",
+                    null, VrAction.SettingsPage(3)
+                ),
+                UiGrid.cell(2, 2, 247f, UiGrid.H_ROW)
+            )
             centerText("三个手势各自独立；全关只停手势，凝视与按键不受影响", 316f, VrTheme.META, C_MUTED)
-            centerText("强调色跟着主题走；面板、卡片与文字保持哑光中性面", 342f, VrTheme.TINY)
-            centerText("界面大小 / 步长 / 倒计时与手机端设置是同一份值，改哪边都生效", 346f, VrTheme.TINY)
+            centerText("强调色跟着主题走；面板、卡片与文字保持哑光中性面", 366f, VrTheme.TINY)
+            centerText("界面大小 / 步长 / 倒计时与手机端设置是同一份值，改哪边都生效", 390f, VrTheme.TINY)
 
             val f = UiGrid.footer(2, 2)
             button("setUiBack", "← 返回设置", f[0], VrAction.SettingsPage(0))
             button("setUiDone", "完成", f[1], VrAction.CloseOverlay)
+            return
+        }
+
+        if (state.settingsPage == 3) {
+            // alpha11：触发键三个手势各绑什么。
+            //
+            // 纸盒里只有一块触控片，单击 / 双击 / 长按就是它全部的表达力；
+            // 所以这里不预设「哪个手势该干什么」，只保证三件事：
+            // 三行都能改、破坏性动作只出现在长按那一行的候选里、改完立刻生效。
+            val s = state.settings
+            settingCard(
+                "setBindClick",
+                CardSpec("单击", s.clickBinding.label, null, VrAction.CycleBinding("click")),
+                UiGrid.cell(0, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
+            )
+            settingCard(
+                "setBindDouble",
+                CardSpec("双击", s.doubleBinding.label, null, VrAction.CycleBinding("double")),
+                UiGrid.cell(2, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
+            )
+            settingCard(
+                "setBindLong",
+                CardSpec("长按", s.longBinding.label, null, VrAction.CycleBinding("long")),
+                // 恢复默认移走后，右半边空着会让「长按」像半张卡；让它独占整行，
+                // 值的右边界与上两行对齐。
+                UiGrid.cell(0, 3, 125f, UiGrid.H_ROW)
+            )
+            // 恢复默认单独一行、居中：原来它和「长按」同一行，
+            // 读起来像长按那一项的第四个值。
+            button(
+                "setBindReset", "恢复默认",
+                UiGrid.centered(2, 350f, UiGrid.H_ROW),
+                VrAction.ResetBindings
+            )
+            // alpha11：三条说明原用 TINY(15px)。控制台面板每度 21.1px，
+            // 15px 折算约 0.71°，是项目里已经判定过的「远低于可读下限」，
+            // 而这一页讲的正是「为什么会误触」，读不清等于没写。统一提到 META(17px)。
+            centerText("点一行就换下一个功能；准星压在按钮上时，单击总是点那个按钮", 200f,
+                VrTheme.META, C_MUTED)
+            centerText("返回 / 退出 VR 只允许绑在长按上：纸盒里只有长按能表达「我确实要这样」", 232f,
+                VrTheme.META, C_MUTED)
+            centerText("单击会晚 0.3 秒生效 —— 系统要先确认你不是在双击", 264f,
+                VrTheme.META, C_MUTED)
+            centerText("默认：单击切换控制台 · 双击重定中心 · 长按返回", 300f,
+                VrTheme.META, C_TEXT)
+
+            val f = UiGrid.footer(2, 2)
+            button("setBindBack", "← 返回设置", f[0], VrAction.SettingsPage(0))
+            button("setBindDone", "完成", f[1], VrAction.CloseOverlay)
             return
         }
 
