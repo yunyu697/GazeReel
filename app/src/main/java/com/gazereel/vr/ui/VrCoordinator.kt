@@ -12,6 +12,7 @@ import com.gazereel.vr.core.VrAction
 import com.gazereel.vr.core.VrHeadsetProvider
 import com.gazereel.vr.data.FormatProber
 import com.gazereel.vr.data.LibraryRepository
+import com.gazereel.vr.data.MediaAccess
 import com.gazereel.vr.data.RunLog
 import com.gazereel.vr.data.db.FileNameOrder
 import com.gazereel.vr.data.db.MediaItemEntity
@@ -66,7 +67,13 @@ class VrCoordinator(
         // 就进 state。原来这里一直是 VrSettings() 的构造默认值，只有 VR 内主动 toggle
         // 过一次才会 copy(settings = next) 同步 —— 于是戴镜前设好的值在 state 里读不到
         // （连设置页显示的瞳距都是假的 62.0mm）。新增两项设置同样依赖这条同步。
-        uiState = VrUiState(settings = settings.current, themeId = themeIdNow())
+        // 2.5.0-alpha8：进 VR 就把「所有文件访问」状态带进 state。
+        // 缺它时字幕轨浮层才会显示授权入口；默认 true 会让入口永远不出现。
+        uiState = VrUiState(
+            settings = settings.current,
+            themeId = themeIdNow(),
+            allFilesAccess = context?.let { MediaAccess.hasAllFiles(it) } ?: true
+        )
         // 2.5.0-alpha2：手机端主题的强调色必须在第一帧之前就生效，
         // 否则进 VR 会先闪一帧琥珀再变。
         VrTheme.applyFor(themeIdNow())
@@ -80,6 +87,41 @@ class VrCoordinator(
     /** 退出 VR 时注销系统音量监听。 */
     fun release() {
         context?.let { systemVolume.stopObserving(it) }
+    }
+
+    /**
+     * 2.5.0-alpha8：字幕整体挪时间。正数 = 推后，负数 = 提前，一档 0.5s、上限 ±5s。
+     *
+     * 只改设置、不动 cues：偏移在渲染时按 `position - delay` 查表，
+     * 所以来回挪不累积误差，也不需要重新解码字幕文件。
+     */
+    private fun adjustSubtitleDelay(steps: Int) {
+        if (steps == 0) return
+        setSubtitleDelay(settings.current.subtitleDelayMs + steps * VrSettings.SUBTITLE_DELAY_STEP_MS)
+    }
+
+    private fun setSubtitleDelay(ms: Int) {
+        val next = settings.update { it.copy(subtitleDelayMs = VrSettings.clampSubtitleDelay(ms)) }
+        uiState = uiState.copy(settings = next)
+        RunLog.append("ui", "字幕延迟 → ${VrSettings.subtitleDelayLabel(next.subtitleDelayMs)}")
+    }
+
+    /**
+     * 2.5.0-alpha8：去系统设置开「所有文件访问」。
+     *
+     * 会离开前台，导致播放暂停（正常）。回来时 [onReturnForeground] 会比对权限状态，
+     * 由无变有时自动重跑一次字幕加载 —— 用户不该授权完还要手动重新进片。
+     */
+    private fun openAllFilesAccess() {
+        val ctx = context ?: return
+        RunLog.append("sub", "打开系统「所有文件访问」授权页")
+        runCatching {
+            ctx.startActivity(
+                MediaAccess.requestIntent(ctx).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure {
+            showMessage("系统设置打不开 · 请到「设置 → 应用 → 特殊权限」里手动打开")
+        }
     }
 
     /**
@@ -727,6 +769,9 @@ class VrCoordinator(
                 overlay = VrOverlay.SUBTITLE_STYLE, settingsPage = 0
             )
             is VrAction.SetSubtitleTrack -> selectSubtitleTrack(action.track)
+            is VrAction.AdjustSubtitleDelay -> adjustSubtitleDelay(action.steps)
+            is VrAction.SetSubtitleDelay -> setSubtitleDelay(action.ms)
+            VrAction.OpenAllFilesAccess -> openAllFilesAccess()
             VrAction.CycleTheme -> cycleTheme()
             VrAction.Back -> back()
             VrAction.Exit -> {
@@ -1053,16 +1098,40 @@ class VrCoordinator(
             player.open(item, ref, resume)
         }
         // 字幕走独立低优先级任务：同名字幕不存在时的网络超时不能拖慢起播。
-        // 2.5.0-alpha2：按**当前选定的轨**加载（用户可能在控制台里选过 srt/vtt），
-        // 并顺手探测这一部真实有哪些轨，供「字幕轨」浮层列项。
+        loadSubtitles(ref)
+    }
+
+    /**
+     * 2.5.0-alpha8：加载一部片子的字幕（探测有哪些轨 + 按当前选定的轨取内容）。
+     *
+     * 抽成独立函数，是因为它现在有两个触发源：起播时、以及用户去系统设置
+     * 开完「所有文件访问」回到前台时 —— 后者必须能重跑一次，否则用户授权完
+     * 回来还是没字幕，等于白给。
+     */
+    private fun loadSubtitles(ref: MediaRef) {
         scope.launch {
             val track = settings.current.subtitleTrack
             val found = withContext(Dispatchers.IO) {
-                val tracks = runCatching { subtitles.probe(ref) }.getOrDefault(emptyList())
-                val cues = runCatching { subtitles.load(ref, track) }.getOrDefault(emptyList())
-                tracks to cues
+                val tracks = runCatching { subtitles.probe(ref) }
+                val cues = runCatching { subtitles.load(ref, track) }
+                Triple(
+                    tracks.getOrElse { emptyList() },
+                    cues.getOrElse { emptyList() },
+                    (tracks.exceptionOrNull() ?: cues.exceptionOrNull())
+                        ?.let { "${it.javaClass.simpleName}: ${it.message}" }
+                )
             }
             uiState = uiState.copy(subtitles = found.second, subtitleTracks = found.first)
+            // 字幕加载结果必须可诊断。「没字幕」在 VR 里和「字幕是空的」长得一模一样，
+            // 只有这里留一行，才分得清是没找到文件、编码不认、还是读被拒。
+            if (found.second.isEmpty()) {
+                RunLog.append(
+                    "sub",
+                    "字幕 0 条 · 轨=${found.first} · ${found.third ?: "同目录无同名 srt/vtt"} · 文件访问=${if (uiState.allFilesAccess) "开" else "关"}"
+                )
+            } else {
+                RunLog.append("sub", "字幕 ${found.second.size} 条 · 轨=${found.first} · 首条「${found.second.first().text}」")
+            }
         }
     }
 
@@ -1736,6 +1805,15 @@ class VrCoordinator(
 
     /** V2.46 / P0：回到前台。控制台叫回来，并用一条可见短提示说明已暂停。 */
     fun onReturnForeground() {
+        // alpha8：从系统设置回来时，权限可能刚被打开。刷新状态并在「由无变有」时
+        // 重跑一次字幕加载 —— 否则用户授权完回来，这一部还是没字幕。
+        val granted = context?.let { MediaAccess.hasAllFiles(it) } ?: true
+        val changed = granted != uiState.allFilesAccess
+        if (changed) {
+            uiState = uiState.copy(allFilesAccess = granted)
+            RunLog.append("sub", "所有文件访问 → ${if (granted) "已开启" else "已关闭"}")
+            if (granted) currentRef?.let { loadSubtitles(it) }
+        }
         uiState = uiState.copy(
             consoleVisible = true,
             lastActivityMs = SystemClock.elapsedRealtime()

@@ -213,6 +213,25 @@ sealed class VrAction {
     data class SetSubtitleTrack(val track: String) : VrAction()
 
     /**
+     * 2.5.0-alpha8：字幕整体挪时间（±0.5s 一档）。
+     *
+     * 用步数而不是绝对值，和音量/亮度的 `Adjust` 一致：调用方只说「往晚挪一格」，
+     * 夹边界和档位对齐都在设置层做，不会出现两处各算一套。
+     */
+    data class AdjustSubtitleDelay(val steps: Int) : VrAction()
+
+    /** 直接把延迟设成某个值（「归零」用），同样在设置层夹边界与对齐档位。 */
+    data class SetSubtitleDelay(val ms: Int) : VrAction()
+
+    /**
+     * 2.5.0-alpha8：去系统设置开「所有文件访问」。
+     *
+     * 只在「字幕本来该有、却因为读不到文件而没出来」时出现在字幕轨浮层里，
+     * 不做首启强弹：没这个权限播放照旧，只是手机本地的字幕读不到。
+     */
+    object OpenAllFilesAccess : VrAction()
+
+    /**
      * 2.5.0-alpha2：主题进 VR。控制台 / 设置里循环切三套手机主题，
      * VR 侧只换强调色，面板与卡片仍是哑光中性面。
      */

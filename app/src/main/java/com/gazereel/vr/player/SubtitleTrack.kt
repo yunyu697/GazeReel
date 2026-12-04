@@ -1,9 +1,17 @@
 package com.gazereel.vr.player
 
+import android.content.ContentResolver
+import android.content.ContentUris
+import android.net.Uri
+import android.provider.MediaStore
 import com.gazereel.vr.core.MediaRef
 import com.gazereel.vr.core.SourceType
+import com.gazereel.vr.data.MediaAccess
 import com.gazereel.vr.data.RandomAccessSourceFactory
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 
 data class SubtitleCue(val startMs: Long, val endMs: Long, val text: String)
 
@@ -70,18 +78,59 @@ object SubtitleParser {
             .takeIf { it.isNotBlank() }
 
     private fun decode(bytes: ByteArray): String {
-        // 去掉开头的 UTF-8 BOM（EF BB BF），只去开头，避免误删正文里的 U+FEFF。
-        var start = 0
+        val text = decodeToText(bytes)
+        return text.trimStart('\uFEFF')
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+    }
+
+    /**
+     * 字节 → 文本。**这是「字幕打不开 / 满屏乱码」最常见的现场**。
+     *
+     * 原来一律按 UTF-8 解。国内电影的外挂字幕大量是 GBK 编码（老字幕组遗留，
+     * 或从 Windows 记事本另存的默认编码），用 UTF-8 硬解就是成片的 `锟斤拷`／
+     * 问号方块 —— 用户看到的不是「编码不对」，而是「这播放器字幕是坏的」。
+     *
+     * 顺序：
+     * 1. 有 BOM 就信 BOM（UTF-8 / UTF-16LE / UTF-16BE）；
+     * 2. 无 BOM 先试 **严格** UTF-8：合法就一定是 UTF-8，纯 ASCII 也从这里过；
+     * 3. UTF-8 严格解失败 → GB18030（GBK/GB2312 的超集，覆盖国内常见全部）；
+     * 4. 仍失败 → 宽松 UTF-8 兜底，宁可出现替换符也不让整个字幕加载失败。
+     *
+     * 为什么用「严格解码是否抛异常」做判据，而不是猜编码或统计乱码率：
+     * UTF-8 的字节结构约束极强，一段合法 GBK 中文几乎不可能同时是合法 UTF-8，
+     * 这个判据几乎没有假阴性；反过来按乱码率猜，短字幕样本太少，判不准。
+     */
+    private fun decodeToText(bytes: ByteArray): String {
         if (bytes.size >= 3 &&
             (bytes[0].toInt() and 0xFF) == 0xEF &&
             (bytes[1].toInt() and 0xFF) == 0xBB &&
             (bytes[2].toInt() and 0xFF) == 0xBF
-        ) start = 3
-        return String(bytes, start, bytes.size - start, Charsets.UTF_8)
-            .trimStart('\uFEFF')
-            .replace("\r\n", "\n")
-            .replace('\r', '\n')
+        ) {
+            return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+        }
+        if (bytes.size >= 2) {
+            val b0 = bytes[0].toInt() and 0xFF
+            val b1 = bytes[1].toInt() and 0xFF
+            if (b0 == 0xFF && b1 == 0xFE) return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+            if (b0 == 0xFE && b1 == 0xFF) return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+        }
+        decodeStrict(bytes, 0, Charsets.UTF_8)?.let { return it }
+        // GB18030 用宽松模式：个别非法字节只丢那一个字，不该让整条轨加载失败。
+        runCatching { String(bytes, 0, bytes.size, Charset.forName("GB18030")) }
+            .onSuccess { return it }
+        return String(bytes, 0, bytes.size, Charsets.UTF_8)
     }
+
+    /** 严格解码：遇到非法字节返回 null，而不是塞 U+FFFD。 */
+    private fun decodeStrict(bytes: ByteArray, offset: Int, charset: Charset): String? =
+        runCatching {
+            charset.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes, offset, bytes.size - offset))
+                .toString()
+        }.getOrNull()
 
     private fun cleanLine(line: String): String =
         decodeEntities(TAG.replace(line, "")).trim()
@@ -124,14 +173,21 @@ object SubtitleParser {
  * 复用 RandomAccessSourceFactory，因此 SMB / WebDAV / HTTP / DLNA / 本地
  * 都能用同一条链路读取字幕，不需要为字幕单独写一套网络访问代码。
  */
-class SubtitleRepository(private val sourceFactory: RandomAccessSourceFactory) {
+class SubtitleRepository(
+    private val sourceFactory: RandomAccessSourceFactory,
+    /** 手机视频是 content://，只有靠它才能顺着同名找字幕，见 [mediaSidecar]。 */
+    private val resolver: ContentResolver? = null,
+    /** 找字幕是一条「多层查询 + 每层都可能静默返回空」的路，必须能被诊断。 */
+    private val log: (String) -> Unit = {}
+) {
     companion object {
         private const val MAX_BYTES = 512 * 1024
     }
 
     fun load(ref: MediaRef): List<SubtitleCue> {
         for (ext in listOf("srt", "vtt")) {
-            val cues = runCatching { readCues(sidecar(ref, ext)) }.getOrDefault(emptyList())
+            val target = sidecar(ref, ext) ?: continue
+            val cues = runCatching { readCues(target) }.getOrDefault(emptyList())
             if (cues.isNotEmpty()) return cues
         }
         return emptyList()
@@ -146,7 +202,9 @@ class SubtitleRepository(private val sourceFactory: RandomAccessSourceFactory) {
      */
     fun probe(ref: MediaRef): List<String> =
         listOf("srt", "vtt").filter { ext ->
-            runCatching { readCues(sidecar(ref, ext)) }.getOrDefault(emptyList()).isNotEmpty()
+            sidecar(ref, ext)?.let { target ->
+                runCatching { readCues(target) }.getOrDefault(emptyList()).isNotEmpty()
+            } ?: false
         }
 
     /**
@@ -155,7 +213,9 @@ class SubtitleRepository(private val sourceFactory: RandomAccessSourceFactory) {
      */
     fun load(ref: MediaRef, track: String): List<SubtitleCue> =
         if (track == "srt" || track == "vtt") {
-            runCatching { readCues(sidecar(ref, track)) }.getOrDefault(emptyList())
+            sidecar(ref, track)?.let { target ->
+                runCatching { readCues(target) }.getOrDefault(emptyList())
+            } ?: emptyList()
         } else {
             load(ref)
         }
@@ -177,7 +237,21 @@ class SubtitleRepository(private val sourceFactory: RandomAccessSourceFactory) {
         }
     }
 
-    private fun sidecar(ref: MediaRef, extension: String): MediaRef {
+    /**
+     * 同目录同名的 sidecar **按来源分两种找法**，这是 2.5.0-alpha8 补上的洞。
+     *
+     * 以前只有下面那一支：把 path 的扩展名换掉就完事。它对 SMB / WebDAV / HTTP
+     * 这类「path 就是真路径」的源成立，但对手机上的视频从来就没成立过 ——
+     * 片库与外部打开拿到的都是 `content://media/external/video/media/<id>`，
+     * 换扩展名得到的是 `<id>.srt`，一个不存在的 URI。结果是字幕功能在真机上
+     * 形同虚设，只有从 NAS 播才碰得上。
+     *
+     * 手机视频走 [mediaSidecar]：先问媒体库这条视频的真实路径，再拿它去文件表里
+     * 找同名同扩展的那一条，返回**文件自己的 content URI**。全程走 ContentResolver，
+     * 不需要「所有文件访问」这种重权限，也不会被分区存储拦住。
+     */
+    private fun sidecar(ref: MediaRef, extension: String): MediaRef? {
+        if (ref.path.startsWith("content://")) return mediaSidecar(ref, extension)
         val candidate = when (ref.type) {
             SourceType.WEBDAV, SourceType.HTTP, SourceType.DLNA ->
                 ref.path.substringBefore('?').substringBefore('#')
@@ -185,5 +259,55 @@ class SubtitleRepository(private val sourceFactory: RandomAccessSourceFactory) {
             else -> ref.path.substringBeforeLast('.') + ".$extension"
         }
         return ref.copy(path = candidate)
+    }
+
+    /** content:// 视频 → 媒体库里同名字幕的 content://。查不到就当作没有字幕。 */
+    private fun mediaSidecar(ref: MediaRef, extension: String): MediaRef? {
+        val r = resolver ?: run {
+            log("sidecar 跳过：没有 ContentResolver")
+            return null
+        }
+        val files = MediaStore.Files.getContentUri("external")
+        // 1) 视频自己的真实路径。查不到（不在媒体库里、或已被移除）就没有同名可比。
+        val videoPath = runCatching {
+            r.query(Uri.parse(ref.path), arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.onFailure { log("sidecar 查视频 _data 抛错：${it.javaClass.simpleName} ${it.message}") }
+            .getOrNull()
+        if (videoPath == null) {
+            log("sidecar 查不到视频 _data（$ref.path）")
+            return null
+        }
+        val target = videoPath.substringBeforeLast('.') + "." + extension
+        // 0) 有「所有文件访问」就直接读文件 —— 这是最省事也最可靠的一条：
+        //    不必依赖媒体库是否索引过 .srt（很多 ROM 压根不索引），
+        //    也不受文件名里带空格、下划线等影响。
+        if (MediaAccess.hasAllFiles()) {
+            val file = java.io.File(target)
+            if (file.isFile && file.canRead()) {
+                log("sidecar 直读 $target")
+                return ref.copy(path = target)
+            }
+            log("sidecar 有权限但文件不存在：$target")
+            return null
+        }
+        // 1) 文件表里精确找这一条。用等值而不是 LIKE：把 `%` 和 `_` 都交给字面量，
+        //    免得片名里带下划线时匹配到别人的字幕。
+        val id = runCatching {
+            r.query(
+                files,
+                arrayOf(MediaStore.MediaColumns._ID),
+                "${MediaStore.MediaColumns.DATA} = ?",
+                arrayOf(target),
+                null
+            )?.use { if (it.moveToFirst()) it.getLong(0) else null }
+        }.onFailure { log("sidecar 查文件表抛错：${it.javaClass.simpleName} ${it.message}") }
+            .getOrNull()
+        if (id == null) {
+            log("sidecar 文件表无此路径：$target")
+            return null
+        }
+        log("sidecar 命中 $target → id=$id")
+        return ref.copy(path = ContentUris.withAppendedId(files, id).toString())
     }
 }

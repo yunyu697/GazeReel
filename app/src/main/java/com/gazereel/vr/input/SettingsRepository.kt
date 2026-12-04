@@ -67,7 +67,10 @@ class SettingsRepository(context: Context) {
         subtitleBgIndex = prefs.getInt("subtitle_bg", 1)
             .coerceIn(0, VrSettings.SUBTITLE_BG_LABELS.lastIndex),
         subtitlePosIndex = prefs.getInt("subtitle_pos", 0)
-            .coerceIn(0, VrSettings.SUBTITLE_POS_LABELS.lastIndex)
+            .coerceIn(0, VrSettings.SUBTITLE_POS_LABELS.lastIndex),
+        // 2.5.0-alpha8：字幕延迟。旧安装没有这一项即 0；写坏的值夹回 ±5s 并对齐 0.5s 档，
+        // 免得出现「+1.37s」这种界面上根本调不出来的值。
+        subtitleDelayMs = VrSettings.clampSubtitleDelay(prefs.getInt("subtitle_delay_ms", 0))
     )
 
     /** 旧版总闸；只用于升级时的三开关继承值。 */
@@ -117,6 +120,7 @@ class SettingsRepository(context: Context) {
             .putInt("subtitle_color", next.subtitleColorIndex)
             .putInt("subtitle_bg", next.subtitleBgIndex)
             .putInt("subtitle_pos", next.subtitlePosIndex)
+            .putInt("subtitle_delay_ms", next.subtitleDelayMs)
             .apply()
         return next
     }

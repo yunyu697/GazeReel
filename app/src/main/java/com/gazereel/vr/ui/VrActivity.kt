@@ -294,7 +294,11 @@ class VrActivity : AppCompatActivity() {
         val uiLayer = VrUiLayer(posters::load)
         val sourceFactory = RandomAccessSourceFactory(pool, credentials, this)
         val dataSourceFactory = UnifiedDataSourceFactory(sourceFactory)
-        val subtitles = SubtitleRepository(sourceFactory)
+        // alpha8：再给一个字幕仓储一个 ContentResolver —— 手机视频是 content:// 的，
+        // 同名 .srt 只能经媒体库文件表去认（见 SubtitleRepository.mediaSidecar）。
+        val subtitles = SubtitleRepository(sourceFactory, contentResolver) { msg ->
+            com.gazereel.vr.data.RunLog.append("sub", msg)
+        }
         // V2.7.6：播放前读一次容器里的球面声明与真实宽高，不再靠文件名猜格式。
         val prober = FormatProber(sourceFactory, this)
 

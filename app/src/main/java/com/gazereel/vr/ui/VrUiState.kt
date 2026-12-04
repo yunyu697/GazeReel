@@ -159,7 +159,18 @@ data class VrSettings(
     /** 底衬三档（无 / 半透 / 实底）。 */
     val subtitleBgIndex: Int = 1,
     /** 位置三档（下 1/4 / 下 1/8 / 居中）。 */
-    val subtitlePosIndex: Int = 0
+    val subtitlePosIndex: Int = 0,
+
+    /**
+     * 2.5.0-alpha8：字幕整体时间偏移，单位毫秒，正数 = 字幕**推后**。
+     *
+     * 为什么必须有它：外挂字幕与片源的帧率/版本经常差一截（23.976 与 25 的片源混用、
+     * 蓝光与 WEB 版剪辑不同），表现为「字幕总是比说话早半秒」。这不是片源坏了，
+     * 是两条时间轴对不齐 —— 用户唯一能做的就是把字幕整体挪一下。
+     *
+     * 步长 500ms、上限 ±5s：小于 0.5s 的差异人耳也分不清，超过 5s 基本是拿错了字幕文件。
+     */
+    val subtitleDelayMs: Int = 0
 ) {
     /** 米制毫米，供渲染层每帧读取；不另存，避免两套数值打架。 */
     val ipdMm: Float get() = ipdHalfMm / 2f
@@ -322,6 +333,24 @@ data class VrSettings(
             "${SUBTITLE_SIZE_LABELS[s.subtitleSizeIndex]} · " +
                 "${SUBTITLE_COLOR_LABELS[s.subtitleColorIndex]} · " +
                 SUBTITLE_BG_LABELS[s.subtitleBgIndex]
+
+        /** 延迟步长与上下限（毫秒）。0.5s 一档、±5s 封顶，见 [VrSettings.subtitleDelayMs]。 */
+        const val SUBTITLE_DELAY_STEP_MS = 500
+        const val SUBTITLE_DELAY_LIMIT_MS = 5000
+
+        fun clampSubtitleDelay(ms: Int): Int =
+            (ms / SUBTITLE_DELAY_STEP_MS * SUBTITLE_DELAY_STEP_MS)
+                .coerceIn(-SUBTITLE_DELAY_LIMIT_MS, SUBTITLE_DELAY_LIMIT_MS)
+
+        /**
+         * 延迟文案：`+1.5s` = 字幕推后 1.5 秒，`−0.5s` = 字幕提前，
+         * `0` 就是原样。正负号必须写出来 —— 只写「1.5s」没人知道往哪边挪。
+         */
+        fun subtitleDelayLabel(ms: Int): String = when {
+            ms == 0 -> "0"
+            ms > 0 -> String.format(Locale.US, "+%.1fs", ms / 1000f)
+            else -> String.format(Locale.US, "−%.1fs", -ms / 1000f)
+        }
 
         fun ipdHalfOf(mm: Float): Int =
             (mm * 2f).roundToInt().coerceIn(IPD_MIN_HALF, IPD_MAX_HALF)
@@ -511,6 +540,15 @@ data class VrUiState(
      * 片子旁边没有 .srt，就不该出现「外挂 SRT」这一行让人按下去没反应。
      */
     val subtitleTracks: List<String> = emptyList(),
+
+    /**
+     * 2.5.0-alpha8：有没有「所有文件访问」。
+     *
+     * 只影响一件事：手机本地片子的外挂字幕读不读得到（.srt 是非媒体文件，
+     * 分区存储下普通权限看不见）。false 时字幕轨浮层给一个去授权的入口，
+     * 不在这里做任何强制。
+     */
+    val allFilesAccess: Boolean = true,
     val message: String? = null,
     /** V2.4：0 表示常驻；否则为提示自动淡出的时刻（SystemClock.elapsedRealtime）。 */
     val messageUntilMs: Long = 0L,

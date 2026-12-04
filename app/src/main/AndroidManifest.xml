@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- 局域网串流 -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -17,6 +18,21 @@
     <!-- 2.4.0-alpha2：26–28 把安装包放进公共「下载」目录要这条；29+ 走 MediaStore，不需要。 -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <!--
+      2.5.0-alpha8：读取片子旁边的外挂字幕（.srt / .vtt）与 poster.jpg。
+
+      为什么非要这条：Android 11 起的分区存储下，字幕文件是「非媒体文件」，
+      App 只能看见 MediaStore 里的图片/视频/音频，**看不见同目录的 .srt** ——
+      连 MediaStore.Files 查询都返回空行。没有这条权限，「外挂字幕」这个功能
+      对手机本地的片子就是摆设（只有 NAS / SMB 源才碰得上）。
+
+      播放器申请「所有文件访问」属系统允许的正当用途；本项目经 GitHub Release
+      分发，不经 Play 审核。授权入口在手机侧设置里，运行期用
+      Environment.isExternalStorageManager() 判断，未授权时功能自动退回旧行为。
+    -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
     <!-- 2.4.0：应用内更新。没有这一条，PackageInstaller 会在提交那一步直接拒绝，
          而且不会有任何可见提示——用户只会看到「点了没反应」。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

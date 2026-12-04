@@ -1759,8 +1759,8 @@ class VrUiLayer(
      * 片尾是新常态、不紧急，不该压住定格画面。y 与收起态的控制台同一区域，
      * 控制台在的时候这里被它占着，所以只在收起时画。
      *
-     * 只在收起态画还有第二个理由：控制台在的时候播放键已经是 ▶、顶行也带了
-     * 「· 已播完」，再叠一条就是同一句话说了两遍。
+     * 只在收起态画：控制台展开时这一片区域就是控制台自己（它压在同一高度），
+     * 硬画会被盖住，也没必要和它的进度条抢位置。片尾这件事全应用只有这一处说法。
      */
     private fun drawTailHint(state: VrUiState) {
         // 没上膛时整屏被「戴稳了？」盖着，画了也看不见。
@@ -1790,7 +1790,10 @@ class VrUiLayer(
     private fun drawPlayer(state: VrUiState) {
         // 字幕独立于控制台淡出：戴镜时控制台消失，字幕仍需可读。
         if (state.settings.subtitlesEnabled) {
-            SubtitleParser.cueAt(state.subtitles, state.positionMs)?.let { drawSubtitle(it) }
+            // 2.5.0-alpha8：延迟在查表这一步生效 —— 偏移为正时拿更早的时刻去查，
+            // 字幕就整体晚出现；cues 本身不动，来回调不会累积误差。
+            val at = state.positionMs - state.settings.subtitleDelayMs
+            SubtitleParser.cueAt(state.subtitles, at)?.let { drawSubtitle(it) }
         }
         if (!state.consoleVisible) {
             // alpha43：控制台淡出后不再「什么都没有」——留一个头控唤醒区，
@@ -1834,9 +1837,10 @@ class VrUiLayer(
             append(state.format.label)
             append(" · 快退/快进 ").append(VrSettings.seekStepLabel(step))
             if (state.buffering) append(" · 缓冲中")
-            // alpha7：播完时顶行要说明，否则「键变成 ▶」是这里唯一的变化，
-            // 而它和「用户暂停了」长得一样。
-            else if (state.atTail) append(" · 已播完")
+            // 片尾不在顶行写任何东西：真正的提示是收起态那条 pill（drawTailHint）。
+            // 原来这里还有一句「· 已播完」，但控制台 4 秒就自动收起，用户极难在
+            // 「控制台开着 + 恰好在片尾」这一帧看到它；两处各写一句话，改文案时还要改两边。
+            // 现在片尾只有一处说法：pill。
         }
         label(topLine, x0 + 32f, 280f, VrTheme.META, if (state.buffering) C_ACCENT else C_DIM)
 
@@ -2047,7 +2051,9 @@ class VrUiLayer(
             }
         }
         // 一行一个，占 4 栏：命中高 56（3.8°），一行就压得准；超过 5 项时只放下面的 5 项。
-        val rows = options.take(5)
+        // alpha8：缺「所有文件访问」时会多出一行授权按钮，所以轨道最多排 4 行。
+        val needAccess = !state.allFilesAccess
+        val rows = options.take(if (needAccess) 4 else 5)
         rows.forEachIndexed { i, (key, name) ->
             val r = UiGrid.cell(0, 4, UiGrid.BODY_TOP + i * (UiGrid.H_ROW + UiGrid.ROW_GAP), UiGrid.H_ROW)
             button(
@@ -2055,10 +2061,24 @@ class VrUiLayer(
                 highlighted = key == current
             )
         }
+        if (needAccess) {
+            // 只在真缺权限时出现。手机本地片子的 .srt 是非媒体文件，
+            // 没有这一项授权，App 在文件表里连它的行都看不到。
+            val r = UiGrid.cell(
+                0, 4,
+                UiGrid.BODY_TOP + rows.size * (UiGrid.H_ROW + UiGrid.ROW_GAP),
+                UiGrid.H_ROW
+            )
+            button("subAllFiles", "开启「所有文件访问」· 读手机里的字幕", r, VrAction.OpenAllFilesAccess)
+        }
         if (rows.size < options.size) {
             centerText("还有 ${options.size - rows.size} 条没排下：轨道太多请先整理片源目录", 400f, VrTheme.TINY)
         }
-        centerText("「关」等于这一部不看字幕；样式在设置 → 字幕样式里改", 418f, VrTheme.TINY)
+        centerText(
+            if (needAccess) "手机里的字幕要开「所有文件访问」才读得到 · 只是被系统挡住，不是文件不存在"
+            else "「关」等于这一部不看字幕；样式在设置 → 字幕样式里改",
+            418f, VrTheme.TINY
+        )
 
         button("subTrackBack", "关闭", UiGrid.centered(2, UiGrid.BUTTON_Y, UiGrid.H_ROW), VrAction.CloseOverlay)
     }
@@ -2092,9 +2112,33 @@ class VrUiLayer(
                     highlighted = i == g.index)
             }
         }
+        // 2.5.0-alpha8：第五行「时间」——字幕整体挪 0.5s 一档。
+        // 与前四行不同，它是无级挪动而不是择档，所以中间那格只显示当前值、不可点；
+        // 到头的一侧不画按钮（按了也不会有变化，等于假选项），改写一句「到底」。
+        val delay = s.subtitleDelayMs
+        val delayTop = 92f + groups.size * 68f
+        val delayH = 44f
+        label("时间", UiGrid.CONTENT_L, delayTop + 22f, VrTheme.META, C_DIM)
+        val dCells = UiGrid.row(1, 4, delayTop, delayH, 4, 1)
+        if (delay > -VrSettings.SUBTITLE_DELAY_LIMIT_MS) {
+            button("subDelayEarly", "早 0.5s", dCells[0], VrAction.AdjustSubtitleDelay(-1))
+        } else {
+            label("−5s 到底", dCells[0].centerX(), delayTop + 28f, VrTheme.META, C_DIM, Paint.Align.CENTER)
+        }
+        label(
+            VrSettings.subtitleDelayLabel(delay),
+            dCells[1].centerX(), delayTop + 29f,
+            VrTheme.ITEM, if (delay == 0) C_DIM else C_ACCENT, Paint.Align.CENTER
+        )
+        if (delay < VrSettings.SUBTITLE_DELAY_LIMIT_MS) {
+            button("subDelayLate", "晚 0.5s", dCells[2], VrAction.AdjustSubtitleDelay(1))
+        } else {
+            label("+5s 到底", dCells[2].centerX(), delayTop + 28f, VrTheme.META, C_DIM, Paint.Align.CENTER)
+        }
+        button("subDelayZero", "归零", dCells[3], VrAction.SetSubtitleDelay(0))
         centerText(
-            "当前：${VrSettings.subtitleStyleLabel(s)} · 位置 ${VrSettings.SUBTITLE_POS_LABELS[s.subtitlePosIndex]}",
-            372f, VrTheme.TINY
+            "「晚」= 字幕推后出现，用于字幕总是抢在说话前头；「早」相反",
+            424f, VrTheme.TINY
         )
         button("subStyleBack", "关闭", UiGrid.centered(2, UiGrid.BUTTON_Y, UiGrid.H_ROW), VrAction.CloseOverlay)
     }
