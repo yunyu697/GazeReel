@@ -1086,7 +1086,9 @@ class VrUiLayer(
     private fun drawResumeColumn(state: VrUiState) {
         panel(RectF(COL_R, COL_T, COL_R + COL_RW, COL_B))
 
-        val cur = state.items.firstOrNull { it.id == state.currentMediaId }
+        // 2.5.0-alpha6：外部打开的那一部不在 items 里，必须走 currentItem() 才拿得到，
+        // 否则「继续观看」这张卡对它是空的——而它恰好是用户刚看的那一部。
+        val cur = state.currentItem()
         val curProgress = cur?.let { state.progress[mediaKeyOf(it)]?.positionMs ?: state.positionMs }
         val curDuration = cur?.durationMs?.takeIf { it > 0L } ?: state.durationMs
 

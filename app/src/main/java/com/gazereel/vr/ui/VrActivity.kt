@@ -2,6 +2,7 @@ package com.gazereel.vr.ui
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -158,6 +159,15 @@ class VrActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         immersive()
+        // 2.5.0-alpha6 本地播放器：从文件管理器 / 相册 / 其它 App「打开视频」进来时，
+        // data 里是 content:// 或 file://。
+        //
+        // 这条路径对**所有应用**开放（manifest 里导出了，见 AndroidManifest 的说明），
+        // 所以只认这两种 scheme，并且后面每个环节都要能承受「给了一个假 URI」：
+        // VrCoordinator.openExternal 会先真的 openFileDescriptor 试读，失败只提示不崩。
+        // 不接受自定义 scheme 或裸路径字符串——那等于把「任意字符串当文件打开」的入口开在外面。
+        externalUri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data
+            ?.takeIf { it.scheme == "content" || it.scheme == "file" }
         // 真机验收入口（tools/verify_device.sh）：extra 里点名要播哪一部片。
         // 只有带着这个 extra 进来才会自动起播；正常从配置页进 VR 时它是 null，
         // 这条路径完全不走（片库照旧停在原地等凝视）。
@@ -165,10 +175,16 @@ class VrActivity : AppCompatActivity() {
         pendingItem = ClipRequest.item(intent?.getStringExtra(ClipRequest.EXTRA_ITEM))
         try {
             boot()
+            // 外部打开与验收点名的区别：它不经过片库，boot 完就能起播，
+            // 不需要等 mediaDao 第一次回调（片库可能是空的，用户就是从别处点进来的）。
+            externalUri?.let { coordinator.openExternal(it) }
         } catch (t: Throwable) {
             showFailure(t)
         }
     }
+
+    /** 外部「打开视频」传进来的 URI；null 表示这次不是从外部打开进来的。 */
+    private var externalUri: Uri? = null
 
     /** 验收请求：片名片段；null 表示这次进 VR 不是验收驱动。 */
     private var pendingClip: String? = null

@@ -1,6 +1,8 @@
 package com.gazereel.vr.ui
 
+import android.net.Uri
 import android.os.SystemClock
+import android.provider.OpenableColumns
 import com.gazereel.vr.core.ClipRequest
 import com.gazereel.vr.core.InputChannel
 import com.gazereel.vr.core.MediaRef
@@ -126,6 +128,14 @@ class VrCoordinator(
     }
 
     private companion object {
+        /**
+         * 2.5.0-alpha6 本地播放器：外部「打开视频」进来的临时片，sourceId 固定 0。
+         *
+         * 库里真实片源的自增 id 从 1 起，0 不会被任何片源占用，所以
+         * `mediaKey = "0:<uri>"` 既不会撞现有断点，又能在同一文件重复打开时命中。
+         */
+        const val EXTERNAL_SOURCE_ID = 0L
+
         /**
          * V2.33 / B14：静止后的淡出时长。对齐 AOSP `VolumeDialogImpl` 的默认 3000ms 量级。
          * 关键不是这个数字，而是**它不再是从激活那一刻起算的固定倒计时**。
@@ -865,6 +875,77 @@ class VrCoordinator(
         )
         openSelected()
         return target.title
+    }
+
+    /**
+     * 2.5.0-alpha6 本地播放器：从外部「打开视频」直接起播。
+     *
+     * 与验收点名（[playByTitle]）的三点不同，每一点都是刻意的：
+     *
+     * 1. **不查片库**。这份文件可能根本不在片库里——用户是从相册、文件管理器、
+     *    聊天记录里点进来的，片库是空的也应当能播。
+     * 2. **不写片库**。文件还在不在、下次还认不认得，都不是本应用能保证的；
+     *    往用户片库里塞一条来路不明的记录，比不塞更糟。
+     * 3. **但格式记忆与断点照写**。`mediaKey = "0:<uri>"`（见 [EXTERNAL_SOURCE_ID]），
+     *    同一个文件再打开一次仍然记得格式、接着上次播——对稳定的 MediaStore URI
+     *    这正是想要的行为。
+     *
+     * 起播前先真的读一次：URI 是外部给的，必须假设它是假的。
+     * 读不到只提示、不崩，也不把用户扔回一个空片库还不说话。
+     */
+    fun openExternal(uri: Uri) {
+        val path = uri.toString()
+        scope.launch {
+            val size = withContext(Dispatchers.IO) {
+                runCatching {
+                    context?.contentResolver?.openFileDescriptor(uri, "r")?.use { it.statSize }
+                }.getOrNull()
+            }
+            if (size == null || size <= 0L) {
+                RunLog.append("play", "external 读不到 ${path.takeLast(80)}")
+                showMessage("这个视频打不开——文件可能已被移动，或没有读取权限")
+                return@launch
+            }
+            val name = withContext(Dispatchers.IO) { externalDisplayName(uri) }
+            val item = MediaItemEntity(sourceId = EXTERNAL_SOURCE_ID, path = path, title = name)
+            val ref = MediaRef(sourceId = EXTERNAL_SOURCE_ID, type = SourceType.LOCAL, path = path)
+            RunLog.append("play", "external open $name ${size}B path=${path.takeLast(60)}")
+            val resolution = resolveFormatFor(item, ref)
+            pendingOpen = Triple(item, ref, resolution.format)
+            uiState = uiState.copy(
+                screen = VrScreen.PLAYER,
+                overlay = if (resolution.needsConfirmation) VrOverlay.FORMAT else VrOverlay.NONE,
+                format = resolution.format,
+                suggestedFormat = resolution.format,
+                currentMediaId = EXTERNAL_SOURCE_ID,
+                currentTitle = name,
+                // 外部片不在 items 里，当前片只能靠这个字段带进 state，
+                // 否则控制台标题与进度条都是空的（见 VrUiState.currentItem）。
+                externalItem = item,
+                refusal = resolution.refusal,
+                subtitles = emptyList(),
+                buffering = false,
+                bufferedMs = 0L,
+                lastActivityMs = SystemClock.elapsedRealtime()
+            )
+            if (!resolution.needsConfirmation) startPlayback()
+        }
+    }
+
+    /**
+     * 外部 URI 的显示名：优先问 provider 要 `DISPLAY_NAME`，拿不到才退回 URI 末段。
+     * 这里不做任何「美化」——美化是渲染层 `prettyName()` 的事，这一层只取事实。
+     */
+    private fun externalDisplayName(uri: Uri): String {
+        val fromProvider = runCatching {
+            context?.contentResolver
+                ?.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null }
+        }.getOrNull()
+        if (!fromProvider.isNullOrBlank()) return fromProvider
+        return Uri.decode(uri.lastPathSegment ?: "")
+            .substringAfterLast('/')
+            .ifBlank { "外部视频" }
     }
 
     private fun openSelected() {

@@ -463,6 +463,14 @@ data class VrUiState(
     val postureRemainingMs: Long = 0L,
     val currentMediaId: Long = 0L,
     val currentTitle: String = "",
+    /**
+     * 2.5.0-alpha6 本地播放器：从外部「打开视频」进来的那一部。
+     *
+     * 它**不在 [items] 里**（不进片库，理由见 `VrCoordinator.openExternal`），
+     * 所以任何「按 currentMediaId 去 items 里找当前片」的地方都会找不到：
+     * 控制台标题空着、进度条停在满格。统一走 [currentItem]，不要再各自写一遍查找。
+     */
+    val externalItem: MediaItemEntity? = null,
     val format: VrFormat = VrFormat.DEFAULT,
     val suggestedFormat: VrFormat = VrFormat.DEFAULT,
     /**
@@ -547,6 +555,16 @@ data class VrUiState(
     val selectedItem: MediaItemEntity? get() = items.getOrNull(selectedIndex)
 
     /**
+     * 2.5.0-alpha6：**当前正在播的那一部**，唯一取法。
+     *
+     * 先找片库，找不到才回落到外部打开的那一部。这个顺序不能反：
+     * 从外部片切回片库里的片子时，`currentMediaId` 变成真实 id、`items` 命中，
+     * 必须返回片库那部；而 `externalItem` 此时还留着（不清），只是没人再问它。
+     */
+    fun currentItem(): MediaItemEntity? =
+        items.firstOrNull { it.id == currentMediaId } ?: externalItem
+
+    /**
      * 19:1x：**该眼区域的像素宽高比**，鱼眼圆度补偿要用（SBS 取半幅、TAB 取半高）。
      *
      * 放在状态里而不是渲染器私有：设置第 2 页要把「补偿了没有、按多少补偿」写给人看，
@@ -555,7 +573,7 @@ data class VrUiState(
      * 宁可对正方形片源少做，也不能把规范片源改坏。
      */
     fun eyeAspect(): Float {
-        val item = items.firstOrNull { it.id == currentMediaId } ?: return 1f
+        val item = currentItem() ?: return 1f
         var w = item.width
         var h = item.height
         if (w <= 0 || h <= 0) return 1f

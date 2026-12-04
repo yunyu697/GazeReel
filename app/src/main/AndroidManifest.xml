@@ -59,18 +59,38 @@
             android:screenOrientation="portrait"
             android:label="@string/log_title" />
 
-        <!-- 戴镜后：全屏横屏、锁定方向，不响应键盘输入 -->
+        <!-- 戴镜后：全屏横屏、锁定方向，不响应键盘输入。
+
+             2.5.0-alpha6：**改为导出并挂 ACTION_VIEW**。产品定位定死为「本地播放器」，
+             而播放器的身份有一半来自双向链接——从文件管理器 / 相册 / 其它 App 点开一个视频，
+             在「打开方式」里能选到它。不导出就只剩「先开 App 再找片」，那是 App 不是播放器。
+
+             安全边界（导出后任何应用都能拉起它，所以三条都要在代码里守住）：
+             - intent-filter 只认 video/*，其它 mime 进不来；
+             - VrActivity 收到 URI 先 openFileDescriptor 试读，读不到就退回配置页并说明原因；
+             - 只接受 content / file 两种 scheme，不接受任意自定义 scheme 或裸路径字符串。
+
+             两个 <data> 各自带 mimeType：Android 会把同一 filter 内各 <data> 的属性取并集再组合，
+             若某一条漏写 mimeType，filter 就会变成「content 下任何类型都匹配」。 -->
         <activity
             android:name=".ui.VrActivity"
-            android:exported="false"
+            android:exported="true"
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboardHidden|navigation|uiMode"
-            android:theme="@style/Theme.GazeReel.Immersive" />
+            android:theme="@style/Theme.GazeReel.Immersive">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:mimeType="video/*" />
+                <data android:scheme="file" android:mimeType="video/*" />
+            </intent-filter>
+        </activity>
 
         <!-- 真机验收跳板（tools/verify_device.sh）：`am start` 的身份是 shell，
-             只能进导出组件，所以单独开一个只转发 extra、不画界面的壳；
-             VrActivity 保持 exported=false 不变。没有 intent-filter，
-             也就不会被任何「打开视频」的隐式请求撞上。
+             只能进导出组件。VrActivity 自 2.5.0-alpha6 起已导出（为了 ACTION_VIEW），
+             但这条跳板保留：它带 noHistory + excludeFromRecents，脚本批量起播时
+             不会在最近任务里堆一串记录；正式入口也不依赖它。
              noHistory + excludeFromRecents：它自己不留页面，也不进最近任务。 -->
         <activity
             android:name=".ui.VerifyLaunchActivity"

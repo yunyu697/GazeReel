@@ -127,6 +127,52 @@
 **上机实测（模拟器 API 35，清空数据后首启）**：点「更新」不再弹输入框，
 直接「正在读更新源…」→「已是最新 · 上次检查 12-02 16:58」，全程零配置。
 
+### alpha6 — 2026-12-04
+
+**从「只能自己用」到「能给别人用」：系统里终于有它**
+
+- `AndroidManifest.xml`：`VrActivity` 由 `exported="false"` 改为 `true`，并加 `ACTION_VIEW`
+  filter —— `content` 与 `file` 两种 scheme，各自带 `video/*`。文件管理器、相册、下载器里
+  点开视频，「打开方式」里出现「凝影」。两个 `<data>` 必须各带 `mimeType`，否则 content
+  scheme 会退化成「任意类型都匹配」。
+- `VrActivity`：`onCreate` 解析 `ACTION_VIEW` 的 data，只认 `content` / `file`；`boot()`
+  完成后立刻 `openExternal()`，不等片库首次回调 —— 外部打开不经过片库。
+- `VrCoordinator.openExternal(uri)`：先 `openFileDescriptor(uri,"r")` 试读，读不到（文件
+  被移动 / 没授权）就提示「这个视频打不开——文件可能已被移动，或没有读取权限」并返回；
+  读得到就取 `OpenableColumns.DISPLAY_NAME` 当标题（回落 URI 末段），构造临时
+  `MediaItemEntity`（`sourceId = 0`）走 `resolveFormatFor` 判格式。
+  - **不查片库、不写片库**：外部片不进书架，下次还从系统那边进。
+  - 但**格式记忆与断点照写**（`mediaKey = "0:<uri>"`），同一部再看仍然认得格式。
+- 播放路径零改动：`LocalRandomAccessSource` 早就支持 `content://`，缺的只是入口。
+- `VrUiState`：加 `externalItem` 与唯一的取法 `currentItem()`（内部 `items` 命中优先）。
+  外部片不在 `items` 里，所有「按 currentMediaId 查当前片」的地方会查空 —— 统一走
+  `currentItem()`，否则标题空、进度条满格。
+
+**修：退出播放后定格画面还糊在片库上**
+
+- `VrRenderer` 视频层原来只判断「帧纹理已分配」，而纹理只在 `onSurfaceCreated` 才
+  `forget()`。于是从播放退回片库，最后一帧继续画在半透明面板背后 —— 空片库页后面杵着
+  一张定格的测试网格。
+- 改成 `state.screen == VrScreen.PLAYER` 才画。实测：修复前背后是网格，修复后纯黑底。
+
+**实测（模拟器 1080×2400 @420dpi，VR 内横屏 2400×1080）**
+
+- `am start -a VIEW -d content://media/external/video/media/<id> -t video/mp4
+  --grant-read-uri-permission`（不带 `-n`，让系统自己解析）→ 系统「打开方式」列出「凝影」
+  → 点选 → 进 VR。
+- 180° SBS：`items=0`（片库空）也能起播，日志 `external open test-180-sbs.mp4` →
+  `state=READY` → `开始出帧`；双眼各取半幅，「前 FRONT」落在正前方。
+- 2D 网格：判成 `2D 银幕 · Mono`，影院（红墙 / 木地板 / 银幕）与 12 格格式确认面板都渲染
+  出来，建议项高亮在 `2D · Mono`。
+- 触发键 = 屏幕点击：`VrActivity.onTouchEvent` 收 `ACTION_UP` 后注入 `CLICK`，第一次
+  「戴稳 · 定正前方」，第二次 `TogglePlay`。
+- 不带 `--grant-read-uri-permission` 时日志 `[play] external 读不到 content://…` 并提示，未崩。
+
+**已知未修（台账 G1 / G3）**
+
+- 外部打开进来先看到「戴稳了？按触发键开始」整屏浮层，片已在后台播但被遮住。
+- 短片播完（ENDED）后控制台按钮仍显示「暂停」，要点一次才变「播放」。
+
 ### alpha5 — 2026-12-03
 
 界面自查（`ui-feature-audit` + PACES）的修复轮。**只修手机端，VR 内界面一条没动**——

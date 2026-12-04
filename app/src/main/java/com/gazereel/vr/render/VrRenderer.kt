@@ -17,6 +17,7 @@ import com.gazereel.vr.core.VrHeadsetProvider
 import com.gazereel.vr.core.eyeTextureRegion
 import com.gazereel.vr.data.RunLog
 import com.gazereel.vr.input.SettingsRepository
+import com.gazereel.vr.ui.VrScreen
 import com.gazereel.vr.ui.VrUiState
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -405,7 +406,10 @@ class VrRenderer(
 
             // 2.3.0：只在帧纹理就绪时画视频。纹理没分配（尺寸未到 / 分配失败）时不画 ——
             // 画了只会拿到一张空的采样结果，屏幕上是一片纯色，看起来像「渲染坏了」。
-            if (videoFrame.textureId != 0) videoGeometry?.let { geometry ->
+            // alpha6：再加一道「只在播放屏画」。原来只判断纹理分配过，而退出播放后纹理
+            // 一直留着（`forget()` 只在 onSurfaceCreated 调用），于是从播放退回片库时，
+            // 最后一帧会继续画在半透明面板背后——实测空片库页背后杵着一张定格的测试网格。
+            if (state.screen == VrScreen.PLAYER && videoFrame.textureId != 0) videoGeometry?.let { geometry ->
                 drawGeometry(
                     program = videoProgram ?: return@let,
                     geometry = geometry,
