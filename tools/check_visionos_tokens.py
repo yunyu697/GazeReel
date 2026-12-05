@@ -170,8 +170,14 @@ if BD_LIB.exists():
     bd = text(BD_LIB)
     ok(f"const val W = {BD.get('w')}" in bd, f"GlassBackdrop.W 与令牌 {BD.get('w')} 不一致")
     ok(f"const val H = {BD.get('h')}" in bd, f"GlassBackdrop.H 与令牌 {BD.get('h')} 不一致")
-    ok(f"const val INTERVAL_FRAMES = {BD.get('intervalFrames')}" in bd,
-       f"抓帧节流与令牌 {BD.get('intervalFrames')} 不一致")
+    iv = BD.get("intervalFrames") or {}
+    ok(f"const val INTERVAL_GPU = {iv.get('gpu')}" in bd,
+       f"真机抓帧节流与令牌 {iv.get('gpu')} 不一致")
+    ok(f"const val INTERVAL_SOFT = {iv.get('software')}" in bd,
+       f"软件渲染抓帧节流与令牌 {iv.get('software')} 不一致")
+    # 必须按渲染器分档，写死一档就是在某一类设备上必然出事
+    ok("GL_RENDERER" in bd and "pickInterval" in bd,
+       "抓帧节流没有按 GL_RENDERER 分档")
     ok(f"private const val CROP = {BD.get('crop')}f" in bd,
        f"取景比例与令牌 {BD.get('crop')} 不一致")
     # 模糊必须是多点平均而不是单点采样，否则「玻璃后面」还是原始画面

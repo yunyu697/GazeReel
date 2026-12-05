@@ -32,10 +32,17 @@ class GlassBackdrop {
         const val W = 96
         const val H = 48
 
-        /** 抓取间隔（帧）。软件渲染（SwiftShader 模拟器）上 glReadPixels 会同步等
-         * 管线排空，实测 8 帧一次就把帧率压到个位数并触发 ANR；30 帧（真机约 0.5 秒、
-         * 模拟器 1.5 秒）对「玻璃后面的色块」完全够用。 */
-        const val INTERVAL_FRAMES = 30
+        /**
+         * 抓取间隔（帧）。两档，`setup()` 时按 `GL_RENDERER` 选：
+         *
+         * - 真机 GPU **10 帧**（20fps 下 0.5 秒、60fps 下 0.16 秒）：背板跟得上摇镜，
+         *   读回在硬件管线上只是多一次 fence，实测代价可忽略。
+         * - 软件渲染（SwiftShader / llvmpipe / 模拟器自带 GLES）**30 帧**：
+         *   `glReadPixels` 会让 CPU 等整条管线排空，8 帧一次就把帧率压到个位数并
+         *   触发 ANR（`Input dispatching timed out`）；30 帧是这台模拟器上验过的安全值。
+         */
+        const val INTERVAL_GPU = 10
+        const val INTERVAL_SOFT = 30
 
         /** 取视频画面的中心比例。UI 面板约占视野中心 50°×28°，对应 180° 半球的中段。 */
         private const val CROP = 0.42f
@@ -47,6 +54,9 @@ class GlassBackdrop {
     private var vertices = 0
     private var frames = 0
 
+    /** 本机实际的抓帧间隔，`setup()` 里按渲染器定一次。 */
+    private var interval = INTERVAL_SOFT
+
     /** 最近一次抓到的缩略图；分配失败或还没有帧时为 null。 */
     var bitmap: Bitmap? = null
         private set
@@ -57,6 +67,7 @@ class GlassBackdrop {
 
     fun setup() {
         release()
+        interval = pickInterval()
         val tex = IntArray(1)
         GLES20.glGenTextures(1, tex, 0)
         colorTex = tex[0]
@@ -92,6 +103,25 @@ class GlassBackdrop {
     }
 
     /**
+     * 是硬件 GL 还是软件光栅。`GL_RENDERER` 在模拟器上是 `Android Emulator OpenGL ES
+     * Translator (Google, SwiftShader)`、在无加速容器里是 `llvmpipe` / `softpipe`。
+     * 认不出来时按软件渲染保守处理 —— 抓帧慢一档只是背板更新迟一点，抓帧太快是会 ANR 的。
+     */
+    private fun pickInterval(): Int {
+        val renderer = (GLES20.glGetString(GLES20.GL_RENDERER) ?: "").lowercase()
+        val soft = renderer.contains("swiftshader") || renderer.contains("software") ||
+            renderer.contains("llvmpipe") || renderer.contains("softpipe")
+        val picked = if (soft) INTERVAL_SOFT else INTERVAL_GPU
+        // 真机验收时 `adb logcat -s GlassBackdrop` 就能确认走了哪一档，
+        // 否则「玻璃后面的色块不动」会被误判成背板没生效。
+        android.util.Log.i(
+            "GlassBackdrop",
+            "renderer=${GLES20.glGetString(GLES20.GL_RENDERER)} interval=${picked}f"
+        )
+        return picked
+    }
+
+    /**
      * 每帧调用；内部自己按 [INTERVAL_FRAMES] 节流。
      *
      * @param videoTex 视频的 2D 纹理，0 表示没有画面
@@ -100,7 +130,7 @@ class GlassBackdrop {
     fun update(videoTex: Int, format: VrFormat) {
         if (program == null || videoTex == 0) return
         frames++
-        if (frames % INTERVAL_FRAMES != 0) return
+        if (frames % interval != 0) return
 
         val region = format.eyeTextureRegion(Eye.LEFT)
         val inset = (1f - CROP) / 2f
