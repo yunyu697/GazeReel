@@ -84,13 +84,27 @@ class ProjectionMesh {
         const val ROOM_FLOOR_Y = -1.25f
 
         /**
-         * 18:2x：银幕宽度档位（80~110%，默认 100）。墙不动、只改幕宽，
-         * 张角 2·atan(W/2d) 随之变化，等效于「坐第几排」但不改厅进深。
-         * 上限 110% 是**天花约束**：幕头顶 = FLOOR_Y + H + SKIRT + FRAME_W，
-         * 110% 时约 2.722 m < 天花 2.9 m；再放大幕头会穿顶。
+         * 18:2x：银幕宽度档位（80~250%，默认 100）。
+         *
+         * 影院段（≤ [ROOM_MAX_PERCENT]）：墙不动、只改幕宽，张角 2·atan(W/2d) 随之变化，
+         * 等效于「坐第几排」但不改厅进深。上限 110 是**天花约束**：幕头顶 =
+         * FLOOR_Y + H + SKIRT + FRAME_W，110% 时约 2.722 m < 天花 2.9 m；再放大幕头会穿顶。
+         *
+         * 暗场段（> [ROOM_MAX_PERCENT]）：**不画厅**，幕在纯黑里、中心回到视线高度。
+         * 25:1x 加这一段的原因：影院档最大也只有 61.4° 横张角，而 Cardboard 有效视场
+         * 约 90°，边框永远在视野里；想「看不到边框」只能不给框，而不是把框做小。
          */
         fun screenWidth(percent: Int): Float = SCREEN_WIDTH * percent / 100f
         fun screenHeight(percent: Int): Float = screenWidth(percent) * 9f / 16f
+
+        /**
+         * 厅能容纳的最后一档。超过它就没有墙、没有幕框、没有幕帘。
+         * 必须与 `VrSettings.SCREEN_WIDTH_ROOM_MAX` 相等，两个门禁会核对。
+         */
+        const val ROOM_MAX_PERCENT = 110
+
+        /** 暗场档：画面落在纯黑里，四周没有任何可被认成「框」的几何。 */
+        fun isImmersive(percent: Int): Boolean = percent > ROOM_MAX_PERCENT
 
         /**
          * 中心高度必须由「地板 + 半高 + 墙裙」推导，**不能写死**。
@@ -98,10 +112,14 @@ class ProjectionMesh {
          * 幕放到 120% 时半高 1.82，底边就落到 −1.20、几乎贴地。
          * 推导后底边恒为 FLOOR_Y + SKIRT = −0.89875，墙裙恒定 0.35125 m，
          * 各档都不会再陷进地板。100% 时正好等于基准 SCREEN_CENTER_Y = 0.62。
+         *
+         * 25:1x：暗场档没有地板可依，那套推导失去意义 —— 画面中心直接回到
+         * 视线高度（0），否则 200% 时中心会被推到 2.14 m、要仰头 23° 才看中心。
          */
         private const val SCREEN_SKIRT = 0.35125f
         fun screenCenterY(percent: Int): Float =
-            ROOM_FLOOR_Y + screenHeight(percent) / 2f + SCREEN_SKIRT
+            if (isImmersive(percent)) 0f
+            else ROOM_FLOOR_Y + screenHeight(percent) / 2f + SCREEN_SKIRT
     }
 
     /**

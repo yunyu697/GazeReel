@@ -111,6 +111,17 @@ def main() -> int:
         inside = math.degrees(math.atan(s_bot / dist)) <= deg <= math.degrees(math.atan(s_top / dist))
         print(f"  {name} y={y:>3} → {deg:+.1f}°  {'压在银幕画面上' if inside else '在银幕之外（厅内）'}")
 
+    print("── 暗场档（25:1x）──")
+    # 影院段止于 ROOM_MAX_PERCENT：再大幕框就穿天花，此时不画厅、中心回到视线。
+    mesh_text = MESH.read_text(encoding="utf-8")
+    render_text = (ROOM.parent / "VrRenderer.kt").read_text(encoding="utf-8")
+    room_max = m.get("ROOM_MAX_PERCENT", 0)
+    center_ok = "if (isImmersive(percent)) 0f" in mesh_text
+    room_ok = "ProjectionMesh.isImmersive(settings.current.screenWidthPercent)" in render_text
+    print(f"  厅的物理上限 {room_max:.0f}%（幕框顶 {f_top:+.3f} / 天花 {ceil:.2f}）")
+    print("  isImmersive 让中心归零：" + ("OK" if center_ok else "FAIL（暗场档会仰头看中心）"))
+    print("  渲染层暗场档不画厅：" + ("OK" if room_ok else "FAIL（厅还在，只是幕变大）"))
+
     ok = True
     checks = [
         ("银幕不穿地", s_bot > floor + 0.01),

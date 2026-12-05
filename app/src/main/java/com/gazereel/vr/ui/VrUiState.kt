@@ -263,8 +263,29 @@ data class VrSettings(
         const val SEEK_STEP_DEFAULT = 60
 
         // ── 18:2x：银幕宽度 / 内容缩放 ──────────────────────────────────
-        /** 上限 110% 由天花决定：幕头顶 = FLOOR_Y + H + SKIRT + FRAME_W < CEIL_Y。 */
-        val SCREEN_WIDTH_STEPS = intArrayOf(80, 85, 90, 95, 100, 105, 110)
+        /**
+         * 25:1x：档位从 80~110 扩到 80~250，分两段。
+         *
+         * 原来止于 110% 是**天花板**：幕框顶 = FLOOR_Y + H + SKIRT + FRAME_W，
+         * 110% 时 2.72 m，天花 2.9 m，再高就穿顶。但 110% 只有 61.4° 横张角，
+         * 而 Cardboard 的有效视场约 90° —— 边框永远落在视野边缘之内。
+         * 所以「看不到边框」不是把框做小能做到的，只能**把厅去掉**：
+         * 超过 [SCREEN_WIDTH_ROOM_MAX] 一律进暗场档（`ProjectionMesh.isImmersive`），
+         * 房间 / 幕框 / 幕帘全部不画，画面中心回到视线高度，四周是纯黑，
+         * 没有可被认成「框」的东西。
+         *
+         * 最高 250%：横张角 107°、竖 76°，已越过单眼有效视场；再往上只会
+         * 加重平面幕的边缘透视拉伸，收益是负的。必须与
+         * `ProjectionMesh.ROOM_MAX_PERCENT` 相等，`tools/check_format_and_view.py` 会核对。
+         */
+        const val SCREEN_WIDTH_ROOM_MAX = 110
+        // 前 7 档（80~110）有厅、有幕框、有幕帘；其后全是暗场档。
+        // 这里不要写行尾注释 —— 门禁用 `intArrayOf\(([^)]+)\)` 抓这段数字，
+        // 注释里的中文和逗号会被一起抓进去，逐个 int() 直接失败。
+        val SCREEN_WIDTH_STEPS = intArrayOf(
+            80, 85, 90, 95, 100, 105, 110,
+            125, 140, 160, 180, 200, 225, 250
+        )
         const val SCREEN_WIDTH_DEFAULT = 100
         /** 95% 是「轻微推远」，越界只有 2.6%，clamp 后的边缘拉伸几乎看不见。 */
         val CONTENT_SCALE_STEPS = intArrayOf(95, 100, 105, 110, 115, 120)
@@ -281,7 +302,11 @@ data class VrSettings(
         fun uiScaleLabel(percent: Int): String = "$percent%"
         // 只显示百分比：张角由 ProjectionMesh 的幕宽/距离算，这里再写一份 5.4/5.0
         // 就成了第二个真相源；真要显示角度应由渲染层传进来。
-        fun screenWidthLabel(percent: Int): String = "$percent%"
+        //
+        // 25:1x：暗场档带后缀。跨过 110% 时厅会消失、画面整体下移（中心回到
+        // 视线高度），不标出来用户会以为是 bug。后缀只有 2 个字，半栏卡片放得下。
+        fun screenWidthLabel(percent: Int): String =
+            if (percent > SCREEN_WIDTH_ROOM_MAX) "$percent% 暗场" else "$percent%"
         fun contentScaleLabel(percent: Int): String = "$percent%"
         fun fisheyeFovLabel(deg: Int): String = "$deg°"
         fun fisheyeCircleLabel(percent: Int): String = "$percent%"

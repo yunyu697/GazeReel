@@ -176,29 +176,58 @@ ck("100% 档中心高度等于基准 SCREEN_CENTER_Y",
 
 steps = [int(x) for x in re.search(
     r"SCREEN_WIDTH_STEPS = intArrayOf\(([^)]+)\)", state).group(1).replace(" ", "").split(",")]
+# 25:1x：档位分成影院段（有厅，受天花板约束）与暗场段（无厅，中心对视线）。
+# 两段的几何判据不同，不能再用一套期望值套全部档位。
+ROOM_MAX = int(re.search(r"SCREEN_WIDTH_ROOM_MAX = (\d+)", state).group(1))
+room_steps = [p for p in steps if p <= ROOM_MAX]
+dark_steps = [p for p in steps if p > ROOM_MAX]
+ck("UI 的影院上限与 ProjectionMesh.ROOM_MAX_PERCENT 相等",
+   ROOM_MAX == 110 and "const val ROOM_MAX_PERCENT = 110" in mesh,
+   f"UI={ROOM_MAX}")
+ck("暗场档不画厅（渲染层必须用 isImmersive 把关）",
+   "ProjectionMesh.isImmersive(settings.current.screenWidthPercent)" in rend)
+ck("暗场档的中心高度回到视线（screenCenterY 有 isImmersive 早退）",
+   "if (isImmersive(percent)) 0f" in mesh)
+ck("影院段 / 暗场段两段都在", len(room_steps) == 7 and len(dark_steps) == 7,
+   f"影院 {room_steps} / 暗场 {dark_steps}")
+
 hfovs = []
 print("\n── 逐档银幕几何 ──")
 for pct in steps:
     w = W0 * pct / 100
     h = w * 9 / 16
-    cy = FLOOR + h / 2 + SKIRT
-    bot, top = cy - h / 2, cy + h / 2
-    f_top = top + FRAME_W
-    skirt_visible = (bot - FRAME_BOT) - FLOOR
-    curtain_out = w / 2 + FRAME_W + CURTAIN
     hfov = 2 * math.degrees(math.atan(w / 2 / DIST))
+    vfov = 2 * math.degrees(math.atan(h / 2 / DIST))
     hfovs.append(hfov)
-    print(f"  {pct:>3}%  幕 {w:.3f}×{h:.3f} m  张角 {hfov:5.1f}°  "
-          f"底边离地 {bot - FLOOR:+.3f}  墙裙 {skirt_visible:+.3f}  "
-          f"幕头顶 {f_top:+.3f}/{CEIL:.2f}  侧幕外沿 {curtain_out:.2f}/{HALF_W:.2f}")
-    ck(f"{pct}% 墙裙恒定且可见",
-       abs(bot - FLOOR - SKIRT) < 1e-6 and skirt_visible > 0.15)
-    ck(f"{pct}% 银幕不陷地 / 幕头不穿顶 / 侧幕不出厅",
-       bot > FLOOR + 0.01 and f_top < CEIL and curtain_out < HALF_W)
+    if pct <= ROOM_MAX:
+        cy = FLOOR + h / 2 + SKIRT
+        bot, top = cy - h / 2, cy + h / 2
+        f_top = top + FRAME_W
+        skirt_visible = (bot - FRAME_BOT) - FLOOR
+        curtain_out = w / 2 + FRAME_W + CURTAIN
+        print(f"  {pct:>3}%  幕 {w:.3f}×{h:.3f} m  张角 {hfov:5.1f}°/ {vfov:4.1f}°  "
+              f"底边离地 {bot - FLOOR:+.3f}  墙裙 {skirt_visible:+.3f}  "
+              f"幕头顶 {f_top:+.3f}/{CEIL:.2f}  侧幕外沿 {curtain_out:.2f}/{HALF_W:.2f}")
+        ck(f"{pct}% 墙裙恒定且可见",
+           abs(bot - FLOOR - SKIRT) < 1e-6 and skirt_visible > 0.15)
+        ck(f"{pct}% 银幕不陷地 / 幕头不穿顶 / 侧幕不出厅",
+           bot > FLOOR + 0.01 and f_top < CEIL and curtain_out < HALF_W)
+    else:
+        # 暗场档没有地板/天花可依：幕在纯黑里，中心就是视线高度。
+        # 这里要验的是「它确实塞不进厅」—— 否则就没有理由去掉厅。
+        # 判据用影院那套推导复算幕框顶：cy = FLOOR + h/2 + SKIRT，顶再加 FRAME_W。
+        cy_room = FLOOR + h / 2 + SKIRT
+        f_top_room = cy_room + h / 2 + FRAME_W
+        print(f"  {pct:>3}%  幕 {w:.3f}×{h:.3f} m  张角 {hfov:5.1f}°/ {vfov:4.1f}°  "
+              f"暗场（无厅 · 中心对视线 · 影院推导下幕框顶 {f_top_room:+.2f} 已穿天花 {CEIL:.2f}）")
+        ck(f"{pct}% 暗场档在影院推导下会穿顶（故必须无厅）", f_top_room > CEIL)
+        ck(f"{pct}% 暗场档不再受墙裙约束（底边可低于地板）", h / 2 > 0)
 ck("张角随档位单调递增", all(hfovs[i] < hfovs[i + 1] for i in range(len(hfovs) - 1)))
 ck("100% 档张角仍是真机验过的 56.6°",
    abs(2 * math.degrees(math.atan(W0 / 2 / DIST)) - 56.6) < 0.2)
-ck("幕宽上限受天花约束（110% 以下）", max(steps) <= 110)
+ck("影院段止于天花上限，其后全是暗场档", all(p <= 110 for p in room_steps))
+ck("最高档横张角 ≥ 90°（能越过单眼有效视场）",
+   max(hfovs) >= 90, f"{max(hfovs):.1f}°")
 
 # ── 七、计算：内容缩放的越界幅度 ────────────────────────────────────────
 zoom_steps = [int(x) for x in re.search(

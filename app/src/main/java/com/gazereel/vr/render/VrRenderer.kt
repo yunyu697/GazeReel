@@ -413,7 +413,13 @@ class VrRenderer(
             // 180°/360° 是相机中心的内翻球面，半径远大于房间，房间会被它整个挡住。
             // `screenLuma` 用亮度设置当代理：画面调亮，厅里的间接光跟着亮，
             // 这是「坐在厅里看幕」和「贴脸看一块板」之间最容易察觉的差别。
-            if (state.format.projection == Projection.PLANE_2D) {
+            //
+            // 25:1x：暗场档（> ROOM_MAX_PERCENT）不画厅。厅是硬约束 —— 幕超过 110%
+            // 一定穿天花板，而用户要的恰恰是「看不到边框」，所以不是把框做小，
+            // 是把厅、幕框、幕帘整组抽掉，画面直接落在纯黑里。
+            if (state.format.projection == Projection.PLANE_2D &&
+                !ProjectionMesh.isImmersive(settings.current.screenWidthPercent)
+            ) {
                 val screenLuma = (state.settings.brightness / 70f).coerceIn(0.14f, 1.30f)
                 scene.draw(mvp, screenLuma, settings.current.screenWidthPercent)
             }
