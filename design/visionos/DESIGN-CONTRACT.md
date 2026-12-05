@@ -586,3 +586,59 @@ FRAME_W`，110% 时 2.723 m，离天花 2.90 m 只剩 18 cm；再放大就穿顶
    透视拉伸随之消失。工作量大于调档位，且会动到既有的 2D 采样路径，待用户拍板。
 3. 暗场档不画厅这一条，在模拟器上**可验证**（厅整组消失，见 16.5），但「影厅在真机
    上的存在感」仍无真机数据。
+
+### 16.7 档位标签跟着投影类型走（2.5.1-alpha7）
+
+**缝在哪。** 档位只进 `ProjectionMesh.build()` 的 `PLANE_2D` 分支。球面 / 鱼眼片读它、
+存它、日志里也打印它，但画面一个像素都不动。而设置卡片在任何片型下都照写
+「250% 暗场」—— 用户在 180° 片底下把档位从 100 拉到 250，画面毫无变化，最后归因成
+「坏了」。这正是 16.1 里「三次实拍一模一样」时踩过的同一个坑，只不过那次坑在验证，
+这次坑在界面。
+
+**修法。** 画面页第一格（`setView0`）按当前投影二选一：
+
+| 当前片 | 值位显示 |
+| --- | --- |
+| `Projection.PLANE_2D` | `VrSettings.screenWidthLabel(percent)`（如 `250% 暗场`） |
+| 其余（360 / 180 / 鱼眼） | `仅 2D 生效` |
+
+档位本身**仍可调、仍持久化**：切到 2D 片立刻按它生效。这里只换标签，不锁交互 ——
+锁掉会变成另一种「改不动，像坏了」。
+
+布局不动：格子 2 栏 = 384px，减两侧 `PAD 20` 可用 344px；标题「银幕宽度 · 2D」约
+150px + 「仅 2D 生效」约 90px，余 100px 以上。
+
+**门禁 3 条**（`check_format_and_view.py` §六，179 → 182）：
+
+1. 银幕宽度格的窗口内必须同时出现 `Projection.PLANE_2D` 与 `仅 2D 生效`；
+2. 同一窗口内必须仍有 `VrSettings.screenWidthLabel`（2D 片下不能只剩提示）；
+3. `仅 2D 生效` 全项目只出现一次（防止文案被复制到别处而判据没跟过去）。
+
+**反向验证**：把 `else "仅 2D 生效"` 改成 `else "不生效"`，门禁立刻报 2 条 FAIL；还原后 182/182。
+
+**这条为什么必须新增通道才验得了。** 模拟器没有头部传感器，凝视点被钉在画面正中；
+「画面 / 手势」两页的入口是控制台上的一颗键 —— 瞄不到就永远进不去。于是这两页的排版
+从来没被实拍校验过（16.5 里那三张「暗场档实拍」其实是在播放页拍的，压根没进设置页）。
+新增 debug 通道：
+
+```
+adb shell am start -a android.intent.action.VIEW \
+  -d "content://media/external/video/media/<id>" -t video/mp4 \
+  --grant-read-uri-permission --es gazereel.debug.overlay settings:1
+```
+
+`VrActivity.debugOpenOverlay()` 只认 debuggable 包，不改任何用户路径；正式包里这个
+extra 读都不读。
+
+**通道本身踩了两次时序坑（都留了日志）。** 浮层是被 `openExternal` 的协程重置掉的
+（`VrCoordinator` 的 `uiState.copy(overlay = VrOverlay.NONE)`），起播前还会再清一次：
+
+| 做法 | 结果 |
+| --- | --- |
+| `onCreate` 里同步开 | `[debug]` 写了，2 秒后 overlay 回到 NONE，浮层没出现 |
+| 固定延时 7 秒 | 那一次正好落在 `startPlayback()` 之前，0.9 秒后又被清 |
+| **等 `buffering` 落回 false** | 第 3–4 次探测命中（`[ui] PLAYER/SETTINGS`），浮层稳住 |
+
+**实拍**（`gazereel-2d-width-label-scope.png`）：同一份设置（档位 250%），
+180° 半球 SBS 片下第一格写「仅 2D 生效」，2D 平面 Mono 片下写「250% 暗场」。
+

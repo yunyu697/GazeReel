@@ -2494,10 +2494,20 @@ class VrUiLayer(
         if (state.settingsPage == 1) {
             // 19:0x：按栅格重排。四项参数两列两行（各 2 栏），下面是四支鱼眼预设（各 1 栏）。
             val s = state.settings
+            // 25:2x：这个档位只进 `ProjectionMesh.build` 的 PLANE_2D 分支，球面/鱼眼片读它
+            // 也不看它 —— 档位会被正确保存，但画面一个像素都不动。继续把「250% 暗场」
+            // 摆在球面片底下，等于让人对着一个不生效的数字找变化，最后归因成「坏了」。
+            // 这里如实标成「只对 2D 影片有效」；档位本身仍可调（切到 2D 片就按它生效）。
+            val widthApplies = state.format.projection == Projection.PLANE_2D
             settingCard(
                 "setView0",
-                CardSpec("银幕宽度 · 2D", VrSettings.screenWidthLabel(s.screenWidthPercent), null,
-                    VrAction.Adjust("screenWidth", 1)),
+                CardSpec(
+                    "银幕宽度 · 2D",
+                    if (widthApplies) VrSettings.screenWidthLabel(s.screenWidthPercent)
+                    else "仅 2D 生效",
+                    null,
+                    VrAction.Adjust("screenWidth", 1)
+                ),
                 UiGrid.cell(0, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
             )
             settingCard(

@@ -229,6 +229,21 @@ ck("影院段止于天花上限，其后全是暗场档", all(p <= 110 for p in 
 ck("最高档横张角 ≥ 90°（能越过单眼有效视场）",
    max(hfovs) >= 90, f"{max(hfovs):.1f}°")
 
+# 25:2x：档位只进 PLANE_2D 分支的几何。球面/鱼眼片下必须如实标「仅 2D 生效」——
+# 摆一个不生效的百分比在那儿，用户会对着它找画面变化，最后归因成「功能坏了」。
+# 这条断言钉的是「文案跟着投影类型走」，不是「文案存在」。
+_layer = txt["layer"]
+_i = _layer.find('"setView0"')
+# 判据（val widthApplies = …）写在 settingCard 调用之前一行，所以窗口要往前带一段。
+_width_card = _layer[max(0, _i - 420): _i + 460] if _i >= 0 else ""
+ck("银幕宽度格：非 2D 片下改标「仅 2D 生效」",
+   "仅 2D 生效" in _width_card and "Projection.PLANE_2D" in _width_card,
+   f"窗口 {len(_width_card)} 字符，含 PLANE_2D={'Projection.PLANE_2D' in _width_card}")
+ck("银幕宽度格：2D 片下仍显示百分比档位（不能只剩提示）",
+   "VrSettings.screenWidthLabel" in _width_card)
+ck("「仅 2D 生效」全项目只此一处", _layer.count("仅 2D 生效") == 1,
+   f"出现 {_layer.count('仅 2D 生效')} 次")
+
 # ── 七、计算：内容缩放的越界幅度 ────────────────────────────────────────
 zoom_steps = [int(x) for x in re.search(
     r"CONTENT_SCALE_STEPS = intArrayOf\(([^)]+)\)", state).group(1).replace(" ", "").split(",")]

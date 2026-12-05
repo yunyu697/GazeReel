@@ -171,6 +171,12 @@ class VrActivity : AppCompatActivity() {
 
         /** tick 周期。与 `handler.postDelayed(this, 33L)` 保持一致。 */
         const val TICK_MS = 33f
+
+        /**
+         * 25:2x：`--es gazereel.debug.overlay settings:<page>` 把浮层直接开到指定页。
+         * 只认 debug 包（`BuildConfig.DEBUG`），正式包里这个 extra 读都不读。
+         */
+        const val DEBUG_OVERLAY = "gazereel.debug.overlay"
     }
 
     /** 当前初始化阶段，崩溃时写进日志，用来定位是哪一步。 */
@@ -312,6 +318,7 @@ class VrActivity : AppCompatActivity() {
             // 外部打开与验收点名的区别：它不经过片库，boot 完就能起播，
             // 不需要等 mediaDao 第一次回调（片库可能是空的，用户就是从别处点进来的）。
             externalUri?.let { coordinator.openExternal(it) }
+            debugOpenOverlay()
         } catch (t: Throwable) {
             showFailure(t)
         }
@@ -344,6 +351,49 @@ class VrActivity : AppCompatActivity() {
 
     /** 验收请求：片名片段；null 表示这次进 VR 不是验收驱动。 */
     private var pendingClip: String? = null
+
+    /**
+     * 模拟器专用通道：把设置浮层直接开到第 N 页。
+     *
+     * 为什么需要它：模拟器没有头部传感器，凝视点被钉在画面正中，而「画面 / 手势」两页的
+     * 入口是控制台上的一颗键 —— 瞄不到就永远进不去。于是在这套环境下，这两页的排版
+     * 只能靠纸上算，从来没被实拍校验过（25:1x 的「250% 暗场」标签就是这样漏掉的）。
+     * 这条通道不改任何用户路径：正式包连这个 extra 都不读。
+     */
+    private fun debugOpenOverlay() {
+        // 这个项目没开 buildConfig 生成（没有 BuildConfig.DEBUG 可用），
+        // 直接问系统的 debuggable 标志 —— 语义更准，也不依赖 Gradle 开关。
+        val debuggable = (applicationInfo.flags and
+            android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (!debuggable) return
+        val spec = runCatching { intent?.getStringExtra(DEBUG_OVERLAY) }.getOrNull() ?: return
+        if (!spec.startsWith("settings")) return
+        val page = spec.substringAfter(':', "0").toIntOrNull() ?: 0
+        // 不能在 onCreate 里同步开：`openExternal` 跑在协程里，落地时把 overlay 重置成
+        // NONE（VrCoordinator 1071），起播前还会再清一次（1271）。实测两种固定延时都被吃掉：
+        // 同步开 → 2 秒后被覆盖；延时 7 秒开 → 那一次正好落在 startPlayback 之前，0.9 秒后又被清。
+        // 所以这里不猜时间，等「真的出帧」（buffering 落回 false）再开，最多等 40 秒。
+        var tries = 0
+        val open = object : Runnable {
+            override fun run() {
+                tries++
+                val st = coordinator.uiState
+                if (st.screen == VrScreen.PLAYER && !st.buffering) {
+                    coordinator.handle(VrAction.OpenSettings, InputChannel.SYSTEM)
+                    if (page != 0) {
+                        coordinator.handle(VrAction.SettingsPage(page), InputChannel.SYSTEM)
+                    }
+                    RunLog.append(
+                        this@VrActivity, "debug",
+                        "浮层直达 settings:$page（出帧后第 $tries 次探测）"
+                    )
+                } else if (tries < 40) {
+                    handler.postDelayed(this, 1_000L)
+                }
+            }
+        }
+        handler.postDelayed(open, 1_500L)
+    }
 
     /** 验收项号，只写日志。 */
     private var pendingItem: String? = null
