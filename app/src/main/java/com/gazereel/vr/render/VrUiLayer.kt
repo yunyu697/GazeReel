@@ -690,7 +690,7 @@ class VrUiLayer(
         // 没有摇头手势。alpha2 只改了片库那处，这屏漏了，仍写着「摇头翻页」，
         // 会让人真的去摇。按 R2 以「底栏翻页」为唯一口径。
         label(
-            "开始之后：凝视 ${"%.1f".format(state.settings.gazeDurationMs / 1000f)} 秒确认 · 长按返回 · 底栏翻页",
+            "开始之后：凝视 ${"%.1f".format(state.settings.gazeDurationMs / 1000f)} 秒确认 · 长按回到进入点 · 底栏翻页",
             W / 2f, 350f, 22f, C_MUTED, Paint.Align.CENTER
         )
     }
@@ -2485,9 +2485,12 @@ class VrUiLayer(
                 CardSpec("双击", s.doubleBinding.label, null, VrAction.CycleBinding("double")),
                 UiGrid.cell(2, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
             )
+            // alpha9：长按不再是「可绑定项」。用户指出长按的语义是返回（从哪进来回哪去），
+            // 而这是一条页面规则、不是个人偏好 —— 留着可改会让「我绑成长按退出」变成
+            // 一次盲退。这里改成只读行：看得见它是什么，点不出任何动作。
             settingCard(
                 "setBindLong",
-                CardSpec("长按", s.longBinding.label, null, VrAction.CycleBinding("long")),
+                CardSpec("长按", "返回进入点 · 固定", null, VrAction.BackToOrigin, enabled = false),
                 // 恢复默认移走后，右半边空着会让「长按」像半张卡；让它独占整行，
                 // 值的右边界与上两行对齐。
                 UiGrid.cell(0, 3, 125f, UiGrid.H_ROW)
@@ -2504,16 +2507,15 @@ class VrUiLayer(
             // 而这一页讲的正是「为什么会误触」，读不清等于没写。统一提到 META(17px)。
             centerText("点一行就换下一个功能；准星压在按钮上时，单击总是点那个按钮", 200f,
                 VrTheme.META, C_MUTED)
-            centerText("返回 / 退出 VR 只允许绑在长按上：纸盒里只有长按能表达「我确实要这样」", 232f,
+            centerText("长按不参与绑定：它是页面语义 —— 从哪进来就回哪去，到首页才问退出", 232f,
                 VrTheme.META, C_MUTED)
             centerText("单击会晚 0.3 秒生效 —— 系统要先确认你不是在双击", 264f,
                 VrTheme.META, C_MUTED)
-            centerText("默认：单击切换控制台 · 双击重定中心 · 长按返回", 300f,
+            centerText("默认：单击切换控制台 · 双击重定中心 · 长按回到进入点", 300f,
                 VrTheme.META, C_TEXT)
-            // alpha8：长按在片库页有页面级语义（回到播放），这类「覆盖用户绑定」的规则
-            // 必须写在用户看得见的地方 —— alpha2 的教训就是规则只活在注释里，
-            // 注释被删掉之后没人知道有这个手势。
-            centerText("片库页长按固定＝回到播放（页面语义优先于上面的绑定）", 332f,
+            // alpha9：长按的完整语义必须写在用户看得见的地方（alpha2 的教训是规则
+            // 只活在注释里，注释一删就没人知道）。三条按「退到哪一层」排列。
+            centerText("长按：浮层开着就收浮层 · 片库是从播放退回来的就回那一部 · 首页才上膛退出", 332f,
                 VrTheme.META, C_MUTED)
 
             // alpha8：页脚统一为四页签 + 完成，任意页可直跳。
@@ -2524,34 +2526,41 @@ class VrUiLayer(
         if (state.settingsPage == 1) {
             // 19:0x：按栅格重排。四项参数两列两行（各 2 栏），下面是四支鱼眼预设（各 1 栏）。
             val s = state.settings
-            // 25:2x：这个档位只进 `ProjectionMesh.build` 的 PLANE_2D 分支，球面/鱼眼片读它
-            // 也不看它 —— 档位会被正确保存，但画面一个像素都不动。继续把「250% 暗场」
-            // 摆在球面片底下，等于让人对着一个不生效的数字找变化，最后归因成「坏了」。
-            // 这里如实标成「只对 2D 影片有效」；档位本身仍可调（切到 2D 片就按它生效）。
+            // alpha9：按投影类型只画适用的项 —— 用户的原话是「根据格式来直接让不适用的
+            // 项目不显示或者不可操作」。继续把「250% 暗场」摆在一个 180° 球面片底下，
+            // 等于让人对着一个不生效的数字找变化；只在旁边标一句「本项只对 2D 有效」
+            // 也只是承认它没用。现在：2D 片只剩银幕宽度、球面片只剩画面缩放、
+            // 鱼眼片只剩鱼眼四项 —— 不适用的一律不出现，页脚上方那两句说明这一页为什么这么短。
             val widthApplies = state.format.projection == Projection.PLANE_2D
-            settingCard(
-                "setView0",
-                CardSpec(
-                    "银幕宽度 · 2D",
-                    if (widthApplies) VrSettings.screenWidthLabel(s.screenWidthPercent)
-                    else "仅 2D 生效",
-                    null,
-                    // alpha8：点一下直接开轨道，凝视落档；不再一级一级点 6 下。
-                    VrAction.OpenAdjust("screenWidth")
-                ),
-                UiGrid.cell(0, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
-            )
-            settingCard(
-                "setView1",
-                CardSpec("画面缩放 · 球面", VrSettings.contentScaleLabel(s.contentScalePercent), null,
-                    VrAction.OpenAdjust("contentZoom")),
-                UiGrid.cell(2, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
-            )
+            val fishActive = state.format.projection == Projection.FISHEYE
+            val sphereZoomApplies = !widthApplies && !fishActive
+            if (widthApplies) {
+                settingCard(
+                    "setView0",
+                    CardSpec(
+                        "银幕宽度 · 2D",
+                        VrSettings.screenWidthLabel(s.screenWidthPercent),
+                        null,
+                        // alpha8：点一下直接开轨道，凝视落档；不再一级一级点 6 下。
+                        VrAction.OpenAdjust("screenWidth")
+                    ),
+                    UiGrid.cell(0, 4, UiGrid.BODY_TOP, UiGrid.H_ROW)
+                )
+            }
+            if (sphereZoomApplies) {
+                settingCard(
+                    "setView1",
+                    CardSpec("画面缩放 · 球面", VrSettings.contentScaleLabel(s.contentScalePercent), null,
+                        VrAction.OpenAdjust("contentZoom")),
+                    UiGrid.cell(0, 4, UiGrid.BODY_TOP, UiGrid.H_ROW)
+                )
+            }
+            if (fishActive) {
             settingCard(
                 "setFishFov",
                 CardSpec("鱼眼张角", "${s.fisheyeFovDeg}°", null,
                     VrAction.OpenAdjust("fisheyeFov")),
-                UiGrid.cell(0, 2, 125f, UiGrid.H_ROW)
+                UiGrid.cell(0, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
             )
             // 19:2x：全画幅时画面圆不起作用，这里直接写「不计」而不是继续显示一个假数字。
             settingCard(
@@ -2561,7 +2570,7 @@ class VrUiLayer(
                     if (s.fisheyeFullFrame) "不计" else "${s.fisheyeCirclePercent}%",
                     null, VrAction.OpenAdjust("fisheyeCircle")
                 ),
-                UiGrid.cell(2, 2, 125f, UiGrid.H_ROW)
+                UiGrid.cell(2, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
             )
             // 19:2x：画幅形态是**模式开关**，不是第七个旋钮 —— 单占一格，
             // 与「恢复默认」配成一行，用户不用去猜「圆 100% 是不是就等于全画幅」。
@@ -2569,37 +2578,39 @@ class VrUiLayer(
                 "setFishFrame",
                 CardSpec("鱼眼全画幅", null, s.fisheyeFullFrame,
                     VrAction.ToggleOption("fisheyeFullFrame")),
-                UiGrid.cell(0, 2, 186f, UiGrid.H_ROW)
+                UiGrid.cell(0, 2, 125f, UiGrid.H_ROW)
             )
             button(
-                "fishReset", "恢复 200° · 圆形", UiGrid.cell(2, 2, 186f, UiGrid.H_ROW),
+                "fishReset", "恢复 200° · 圆形", UiGrid.cell(2, 2, 125f, UiGrid.H_ROW),
                 VrAction.ResetFisheye
             )
             FisheyePreset.entries.forEachIndexed { i, preset ->
                 button(
-                    "fishPreset$i", preset.label, UiGrid.cell(i, 1, 247f, UiGrid.H_ROW),
+                    "fishPreset$i", preset.label, UiGrid.cell(i, 1, 186f, UiGrid.H_ROW),
                     VrAction.ApplyFisheye(preset),
                     highlighted = s.fisheyeFovDeg == preset.fovDeg && !s.fisheyeFullFrame
                 )
             }
+            }
+            // 面板是玻璃（86% 透光），这两句会直接压在下面的画面上 —— 实拍里白色测试卡
+            // 从字缝里穿过去，几乎读不出来。先铺一块哑光底，再写字（鱼眼/非鱼眼都要）。
+            notePlate(304f, 366f)
             // 19:0x：当前片不是鱼眼时，这几项和四个预设改了都不会有画面变化。
-            // 与其让人怀疑「是不是坏了」，不如把那句话直接写在页面上。
-            val fishActive = state.format.projection == Projection.FISHEYE
+            // alpha9：它们现在**直接不画**（不适用就不出现），这里只剩鱼眼片自己的说明 ——
+            // 所以这两句也必须跟着 fishActive 一起门控，否则会和非鱼眼那两句压在同一行上。
+            val eyeAspect = state.eyeAspect()
+            if (fishActive) {
             centerText(
                 when {
-                    !fishActive -> "当前 ${state.format.label} · 这几项只在鱼眼片生效"
                     s.fisheyeFullFrame -> "全画幅 · 四角也采样，画面圆不计（按 ± 会自动退回圆形）"
                     else -> "圆形 · 圆外不采样；圆没占满画幅时把画面圆调小"
                 },
-                320f, VrTheme.META,
-                if (fishActive) C_MUTED else C_ACCENT
+                320f, VrTheme.META, C_MUTED
             )
             // 19:1x：把「补偿了没有、按多少补偿」写出来。真机上圆是不是正的，
             // 只有戴上才知道；至少让这里的数字能对上他手上的片源。
-            val eyeAspect = state.eyeAspect()
             centerText(
                 when {
-                    !fishActive -> "画面圆小于 100% 用于「圆没占满画面」的机器"
                     s.fisheyeFullFrame ->
                         "眼画幅 ${eyeAspectText(eyeAspect)} · 半径按半对角线归一，四角正好落在圆边"
                     kotlin.math.abs(eyeAspect - 1f) < 0.02f ->
@@ -2608,6 +2619,25 @@ class VrUiLayer(
                 },
                 346f, VrTheme.TINY
             )
+            }
+            // alpha9：非鱼眼片只有一项可调，位置与鱼眼那两句对齐（320 / 346），
+            // 让「这一页为什么只剩一项」有答案，而不是让人以为界面没画完。
+            if (!fishActive) {
+                centerText(
+                    if (widthApplies)
+                        "当前 2D 平面幕 · 只剩银幕宽度；球面缩放与鱼眼四项在 2D 下不存在，已隐藏"
+                    else
+                        "当前 ${state.format.label} · 只剩画面缩放；银幕宽度只对 2D 片生效，鱼眼四项只对鱼眼片生效，都已隐藏",
+                    320f, VrTheme.META, C_MUTED
+                )
+                centerText(
+                    if (widthApplies)
+                        "100% 为基准；超过 110% 进入暗场（不画厅与幕框），再往上只放大画面"
+                    else
+                        "100% 为原取景；球面片缩小时画面边缘会一起收进来",
+                    346f, VrTheme.TINY
+                )
+            }
             // 第 2 页原来只提供「← 返回设置」：必须回第 1 页才能再进别的页。
             // alpha8：页脚统一成四页签 + 完成，任意页都能一眼跳到另一页（见 settingsFooter）。
             // 「清除格式记忆」搬到正文最后一行 —— 它是这一页独有的动作，
@@ -2683,6 +2713,14 @@ class VrUiLayer(
      *
      * 五格等分 784（5×144 + 4×16），最后一格是「完成」，闭合出口一点没少。
      */
+    /** alpha9：压说明句的哑光底 —— 玻璃面板透出的视频会把正文字吃掉。 */
+    private fun notePlate(top: Float, bottom: Float) {
+        VisionShape.drawMatte(
+            canvas, RectF(UiGrid.CONTENT_L, top, UiGrid.CONTENT_R, bottom),
+            VrTheme.R_CARD, VrTheme.CARD_FACE, VrTheme.CARD_LIFT, 0x1A000000
+        )
+    }
+
     private fun settingsFooter(page: Int) {
         val labels = arrayOf("设置", "画面", "界面", "按键")
         val w = 144f
@@ -2707,12 +2745,20 @@ class VrUiLayer(
         val title: String,
         val value: String?,
         val on: Boolean?,
-        val action: VrAction
+        val action: VrAction,
+        /**
+         * alpha9：只读行（例如「长按 = 返回进入点 · 固定」）。
+         *
+         * 关掉之后不注册凝视目标、标题降到次级色 —— 看得见规则，点不出动作。
+         * 用「显示但不生效」而不是「整行删掉」，是因为这条规则本身需要被读到：
+         * alpha2 的教训就是规则只活在注释里，注释一删就没人知道有这个手势。
+         */
+        val enabled: Boolean = true
     )
 
     /** 一格设置：左边名字、右边值或开关；整格就是一个凝视目标。 */
     private fun settingCard(id: String, card: CardSpec, rect: RectF) {
-        targets += GazeTarget(id, card.title, RectF(rect), card.action)
+        if (card.enabled) targets += GazeTarget(id, card.title, RectF(rect), card.action)
         // visionOS 皮肤（2026-12-05 重做）：设置列表属于内容层，必须哑光——
         // 不做镜面、不做外投影、不加边线，只靠「比窗口面亮一档」+ 顶部一丝暗示。
         // 上一版给它加了 1px 亮边和顶部提亮，一眼就是安卓卡片。
@@ -2722,7 +2768,8 @@ class VrUiLayer(
         )
         // 15:0x：16px → 21px。18:5x 卡片高从 68 压到 56（11 格要 6 行），
         // 21px 仍居中，上下各留 17px，不贴边；56px ≈ 3.8°，高于凝视命中下限。
-        label(card.title, rect.left + UiGrid.PAD, rect.centerY() + 8f, VrTheme.BODY, C_TEXT)
+        label(card.title, rect.left + UiGrid.PAD, rect.centerY() + 8f, VrTheme.BODY,
+            if (card.enabled) C_TEXT else C_MUTED)
         val value = card.value
         val on = card.on
         if (on != null) {

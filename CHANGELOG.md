@@ -121,6 +121,40 @@
   长按日志链 `LIBRARY/NONE → 长按 → 回到播放 → PLAYER/NONE`；设置四页页签逐页实拍。
 - 契约 §17、台账 DT-273 / DT-274 / DT-275。
 
+### alpha9 — 2026-12-05
+
+用户对 alpha8 提了三条返工意见，第一条是逻辑问题：**「回到播放」本质上也是返回操作**，
+所以长按的真正语义是「从哪进来就回哪去，只有到首页才二次确认」；第二条采纳曲面幕方向；
+第三条要求「根据格式直接让不适用的项目不显示或不可操作」。
+
+- **长按改「返回进入点」**：新增 `VrAction.BackToOrigin`（priority 2），
+  删掉 `TriggerDispatcher` 里「片库 + 无浮层 + 有当前片 → ResumePlayback」的四前提特判，
+  改在 align / posture / ipd 三个独占层之后、CLICK 命中之前统一发。
+  `VrCoordinator.backToOrigin()` 的判定顺序就是这句话：甩头防护 → `layered` 走 `back()`
+  → `libraryFromPlayer && currentItem() != null` 回那一部 → 否则 `back()`（复用两段式
+  `exitArmedUntilMs`，长按在首页也只上膛、绝不一次退出）。`back()` 的 PLAYER 分支置
+  `libraryFromPlayer = true`，这就是「进入点」的记忆，不另开一套返回逻辑。
+- **按键页「长按」改成只读行**：`CardSpec` 新增 `enabled`（默认 true），`settingCard`
+  在 false 时不注册 `GazeTarget`、标题降 `C_MUTED`；值写「返回进入点 · 固定」，
+  说明补成「长按不参与绑定：它是页面语义 —— 从哪进来就回哪去，到首页才问退出」。
+- **设置第 1 页按格式门控**：`widthApplies`（只 2D）/ `sphereZoomApplies`（非 2D 非鱼眼）/
+  `fishActive`（只鱼眼）三个互斥判据，适用的那一项独占整行，其余**不画**；
+  鱼眼块整体上移一行（`BODY_TOP` / `125` / `186`）；非鱼眼时在 320 / 346 说明「为什么只剩一项」。
+  删掉 alpha7 的「仅 2D 生效」占位文案。
+- **实拍抓到门控只做了一半（本轮新坑）**：卡片进了 `if (fishActive)`，但两句**鱼眼说明**
+  （眼画幅补偿那段）仍是无条件绘制 —— 2D 页上两套说明压在同一行（320 / 346），字叠字读不出。
+  修法：说明句整体进门控 + 新增 `notePlate(304..366)` 哑光底（玻璃面板 86% 透光，
+  说明压在白测试卡上会被吃掉）。
+- 门禁：`check_navigation.py` 57 → **65**（§7 整体重写：长按必须发 BackToOrigin、
+  不得再出现 ResumePlayback / LIBRARY 条件、`backToOrigin` 必须复用 `back()` 且判
+  `libraryFromPlayer` 与 `currentItem()`、不得直接 `onExit()`）；`check_format_and_view.py`
+  182 → **186**（三判据包裹 + 鱼眼说明必须进门控 + `notePlate` 被调用）。
+  反证三条各报 1 红后还原。
+- 实测（alpha9 包）：2D 片页 1 只剩「银幕宽度 · 2D / 140% 暗场」；180° 半球页 1 只剩
+  「画面缩放 · 球面 / 100%」；按键页长按为只读「返回进入点 · 固定」；长按三次注入链
+  `LIBRARY → PLAYER → LIBRARY → PLAYER` 逐跳可对。截图方向的处理见契约 §18.6。
+- 契约 §18、台账 DT-277 / DT-278。
+
 ---
 
 ## 2.5.0 · 主题 / 手势分开关 / 双端设置（进行中）

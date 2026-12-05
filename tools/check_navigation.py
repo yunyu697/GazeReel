@@ -177,20 +177,43 @@ if screens:
         ok(needle in layer, why)
         ok(name in names, f"VrScreen 里没有 {name}")
 
-# --- 7. 零瞄准回程：片库页长按 = 回到播放 --------------------------------
-# alpha5 的出口是「空库中栏那颗大按钮」，仍然要求**瞄得中**；纸盒里磁力计漂几度、
-# 头带歪一点就压不到。长按是唯一不需要看屏幕的表达，必须存在且带齐三个前提，
-# 少一个都会在某种形态下误抢用户绑定（片库空着、有浮层、没有当前片）。
+# --- 7. 长按 = 返回进入点（alpha9 语义）------------------------------------
+# alpha8 曾把长按在片库页固定成「回到播放」。用户指出这在逻辑上不成立：
+# 「回到播放」本身就是返回，长按应当是「从哪进来就回哪去」，到退出才二次确认。
+# 现在判据钉三件事：
+#   ① 长按一律发 BackToOrigin，不再按屏幕/浮层/当前片分支（任何一页都能用）；
+#   ② coordinator 里 backToOrigin 先走「有上层就 back」，片库且从播放退回来才回播放；
+#   ③ 首页没有上一层时交给 back()，退出仍是两段式（exitArmedUntilMs），长按一次退不出去。
 trig = strip_comments(TRIG.read_text(encoding="utf-8"))
 lp = body_of(trig, "fun onTrigger(")
 ok(lp is not None, "找不到 TriggerDispatcher.onTrigger()")
 if lp:
-    ok("TriggerKind.LONG_PRESS" in lp and "VrAction.ResumePlayback" in lp,
-       "片库页长按没有映射到 ResumePlayback（零瞄准回程缺失）")
-    ok("VrScreen.LIBRARY" in lp, "长按回播放没有限定在片库页（会在播放页抢掉用户绑定）")
-    ok("VrOverlay.NONE" in lp, "长按回播放没有排除浮层（设置/格式浮层开着时会被长按穿透）")
-    ok("currentItem()" in lp,
-       "长按回播放没有判 currentItem()（片库空着时会发出「回到播放」，等于空动作）")
+    ok("TriggerKind.LONG_PRESS" in lp and "VrAction.BackToOrigin" in lp,
+       "长按没有映射到 BackToOrigin（长按仍按分支/绑定走，不是统一的返回）")
+    ok("VrAction.ResumePlayback" not in lp,
+       "长按仍在片库页特判成 ResumePlayback（alpha9 已改为按进入点返回）")
+    ok("VrScreen.LIBRARY" not in lp,
+       "长按仍被屏幕条件限住（长按应当是页面无关的返回）")
+
+bto = body_of(coord, "fun backToOrigin(")
+ok(bto is not None, "找不到 backToOrigin()")
+if bto:
+    ok("back()" in bto, "backToOrigin 没有复用 back() 的逐层收起与甩头防护")
+    ok("libraryFromPlayer" in bto,
+       "backToOrigin 没有判「片库是不是从播放退回来的」（会把两层片库都当首页）")
+    ok("currentItem()" in bto,
+       "backToOrigin 回播放前没有判 currentItem()（片库空着时等于空动作）")
+    ok("resumePlayback()" in bto, "backToOrigin 没有真的回到那一部")
+    # 退出必须是两段式：首页分支只能落到 back()，不能直接 onExit()。
+    ok("onExit()" not in bto,
+       "backToOrigin 直接调用了 onExit()（长按一次就退出 VR，绕过了二次确认）")
+
+bk = body_of(coord, "private fun back(")
+ok(bk is not None, "找不到 back()")
+if bk:
+    ok("libraryFromPlayer = true" in bk,
+       "back() 从播放退到片库时没有记住来源（长按就不知道该回哪去）")
+    ok("exitArmedUntilMs" in bk, "back() 没有退出上膛时间戳（退出不是两段式）")
 
 # --- 8. 档位型设置项必须一次凝视落档 -------------------------------------
 # 「银幕宽度只能一级一级点」是实拍里最费时间的操作：100% → 250% 要凝视点 6 次。

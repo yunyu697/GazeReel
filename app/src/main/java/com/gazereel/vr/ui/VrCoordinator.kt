@@ -842,6 +842,8 @@ class VrCoordinator(
             VrAction.PickSubtitleFile -> pickSubtitleFile()
             VrAction.CycleTheme -> cycleTheme()
             VrAction.Back -> back()
+            // 2.5.1-alpha9：长按专用 —— 先回到「进入当前页的地方」，没有上一层才退出。
+            VrAction.BackToOrigin -> backToOrigin()
             VrAction.Exit -> {
                 // V2.46 / P0：退出前落盘断点。原来只有 back() 的 PLAYER→LIBRARY
                 // 分支会存，直接凝视「退出」的用户下次进 VR 就从头播。
@@ -984,7 +986,7 @@ class VrCoordinator(
 
     /** 只有「还在调」这一组动作能留在瞳距态里；其余一律先退出。 */
     private fun keepsIpdTuning(action: VrAction): Boolean = when (action) {
-        is VrAction.Adjust, VrAction.ToggleIpdMode, VrAction.Back -> true
+        is VrAction.Adjust, VrAction.ToggleIpdMode, VrAction.Back, VrAction.BackToOrigin -> true
         else -> false
     }
 
@@ -1401,6 +1403,54 @@ class VrCoordinator(
      */
     private var exitArmedUntilMs = 0L
 
+    /**
+     * 2.5.1-alpha9：现在这块片库是从播放页退回来的吗。
+     *
+     * 长按的语义是「从哪进来就回哪去」，而片库有两个来源：启动/配置页进来（没有上一层，
+     * 长按只能问到退出），播放页退回来（上一层就是那一部，长按直接回播放）。
+     * `back()` 的 PLAYER→LIBRARY 分支置 true，其余入口（冷启动、外部打开回片库）保持 false。
+     */
+    private var libraryFromPlayer = false
+
+    /**
+     * 2.5.1-alpha9：长按 = 回到进入点。
+     *
+     * 用户的原话是「『回到播放』本质上也是返回操作，所以长按的语义应该是返回——
+     * 从哪里进入的，长按就返回到哪里，只是到了退出时要二次确认」。
+     * 所以这里不新增目的地，只是把 [back] 的次序反过来问一句：**这一页是从哪来的**。
+     *
+     * - 瞳距 / 姿态卡 / 浮层 / 柜子 / 某一叠 / 播放页：上一处就是被它们盖住的那一层，
+     *   直接交给 [back]（它已经按这个次序逐层收，并且带甩头防护）；
+     * - 片库且从播放退回来：上一处是那一部，走 [resumePlayback]；
+     * - 片库且没有可回的上一层：也交给 [back]，由它做「1.5 秒内按两次」的退出确认 ——
+     *   长按在这里绝不一次退出去。
+     */
+    fun backToOrigin() {
+        val now = SystemClock.elapsedRealtime()
+        // 甩头防护与 back() 同源：纸盒里摇头会蹭出触发，长按同样要挡。
+        if (now - lastHeadTurnAt < HEAD_TURN_GRACE_MS) {
+            RunLog.append("ui", "长按返回被忽略 · ${now - lastHeadTurnAt}ms 前在快速转头")
+            return
+        }
+        val state = uiState
+        val layered = state.ipdTuning || state.postureCandidate != null ||
+            state.overlay != VrOverlay.NONE || state.cabinetsOpen ||
+            state.activeStack != null || state.screen == VrScreen.PLAYER
+        if (layered) {
+            RunLog.append("ui", "长按 → 收掉上一层（${state.screen}）")
+            back()
+            return
+        }
+        if (libraryFromPlayer && state.currentItem() != null) {
+            RunLog.append("ui", "长按 → 回到播放（片库的进入点）")
+            resumePlayback()
+            return
+        }
+        // 片库首页 = 没有上一层；back() 会先上膛再等第二次，退出仍是两段式。
+        RunLog.append("ui", "长按 → 没有上一层，转退出确认")
+        back()
+    }
+
     /** alpha10：最近一次「快速转头」的时刻；[back] 在它之后 400ms 内一律不响应。 */
     private var lastHeadTurnAt = 0L
 
@@ -1445,6 +1495,8 @@ class VrCoordinator(
             state.postureCandidate != null -> dismissPosture()
             state.overlay != VrOverlay.NONE -> uiState = state.copy(overlay = VrOverlay.NONE)
             state.screen == VrScreen.PLAYER -> {
+                // alpha9：记下「片库是从播放退回来的」，长按才知道该回哪去。
+                libraryFromPlayer = true
                 player.saveProgress()
                 player.pause()
                 // V2.8：回到正在看的这一部所在的页，而不是第 1 页。

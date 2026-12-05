@@ -702,3 +702,79 @@ check_format_and_view.py 182：SettingsPage(1) 字面量换成 settingsFooter(1)
   真机手指按压时长仍未验（真机 0 台）。
 - 暗场段 250% 垂直张角 74.4°，距 Cardboard 垂直有效视场仍有约 10° 余量；
   再往上开是曲面幕的活，平面幕放大会加剧边缘透视拉伸。
+
+## §18 长按 = 返回进入点 · 设置按格式门控（2.5.1-alpha9）
+
+### 18.1 三条返工意见
+
+用户对 alpha8 逐条驳回，第一条是**逻辑上的**，不是手感上的：
+
+1. 「回到播放」本质上也是返回操作 —— alpha8 把长按在片库页特判成「回播放」，
+   等于给同一个手势按页面开了两个特例。真正该统一的语义是「从哪进来就回哪去」，
+   只有到首页没有上一层时才转退出确认。
+2. 250% 平面幕已顶到透镜成像圆，再加档只会裁内容 → 采纳**曲面幕**方向（未实现）。
+3. 「根据格式来直接让不适用的项目不显示或者不可操作」—— alpha7 的「仅 2D 生效」
+   是在承认这一项没用，而不是解决问题。
+
+### 18.2 长按 = 返回进入点
+
+- `VrAction.BackToOrigin`（priority 2）替代原来的页面级特判。`TriggerDispatcher.onTrigger`
+  在 align / posture / ipd 三个**独占层之后**、CLICK 命中之前统一发它 ——
+  那三层的长按语义（拖角度、候选姿势、瞳距微调）保持不变，其余场景一律走新语义。
+- `VrCoordinator.backToOrigin()` 的判定顺序就是这句话本身：
+  1. 甩头防护（`now - lastHeadTurnAt < HEAD_TURN_GRACE_MS` 直接丢弃，与 back() 同源）；
+  2. `layered`（ipd / 姿势候选 / 浮层 / 抽屉 / 栈 / 播放页）→ 记日志并走 `back()`；
+  3. `libraryFromPlayer && currentItem() != null` → `resumePlayback()`（片库的进入点就是那一部）；
+  4. 否则 → `back()`，**复用**两段式 `exitArmedUntilMs`：长按在首页也只上膛，绝不一次退出。
+- `back()` 的 PLAYER → LIBRARY 分支置 `libraryFromPlayer = true`，这就是「进入点」的记忆。
+  不新开一套返回逻辑，是为了不让两条回程在同一个状态机上分叉（alpha5 的教训）。
+
+### 18.3 设置第 1 页按格式门控
+
+三个判据互斥，各画各的，不画的那一项**不出现**：
+
+| 判据 | 条件 | 页 1 内容 |
+| --- | --- | --- |
+| `widthApplies` | `projection == PLANE_2D` | 银幕宽度（整行 `cell(0,4,BODY_TOP,H_ROW)`） |
+| `sphereZoomApplies` | 非 2D 且非鱼眼 | 画面缩放 · 球面（同一整行） |
+| `fishActive` | `projection == FISHEYE` | 鱼眼四项 + 四个预设（张角/画面圆 `BODY_TOP`，全画幅/恢复 `125`，预设 `186`） |
+
+非鱼眼时在 `320 / 346` 补两句说明「这一页为什么只剩一项」，而不是留一片空白让人以为没画完。
+`CardSpec` 新增 `enabled: Boolean = true`；`settingCard` 在 `enabled = false` 时**不注册**
+`GazeTarget` 且标题降 `C_MUTED` —— 按键页的「长按」行用它变成只读行（值「返回进入点 · 固定」）。
+
+### 18.4 实拍抓到门控只做了一半
+
+第一张 2D 页实拍里，卡片确实只剩一张，但 320 / 346 两行是**两套说明叠在一起**：
+`if (fishActive)` 只包住了四张卡，两句鱼眼说明（眼画幅补偿那段）仍是无条件绘制。
+修法两条：① 两句说明整体进门控；② 玻璃面板 86% 透光，说明句正压在白色测试卡上时会被吃干净，
+新增 `notePlate(304..366)` 先铺哑光底再写字。门禁补两条钉住（见 18.5）。
+
+### 18.5 门禁（65 + 186）
+
+- `check_navigation.py` 57 → **65**：§7 从「片库长按四前提」整体重写 —— 长按必须发
+  `BackToOrigin`、不得再出现 `ResumePlayback` 或 `VrScreen.LIBRARY` 条件、
+  `backToOrigin` 必须复用 `back()`、必须判 `libraryFromPlayer` 与 `currentItem()`、
+  不得直接 `onExit()`；`back()` 必须写 `libraryFromPlayer = true` 且存在 `exitArmedUntilMs`。
+- `check_format_and_view.py` 182 → **186**：三判据包裹 + 不再出现「仅 2D 生效」+
+  鱼眼两句说明必须在 `fishActive` 内 + `notePlate` 存在且被页 1 调用。
+- 反向验证（各报 1 条红，随后还原）：长按改回 `VrAction.Back`；`if (fishActive)` 改 `if (true)`；
+  `backToOrigin` 里插入 `onExit()`。
+
+### 18.6 实拍（模拟器 · alpha9 包）
+
+| 项 | 证据 |
+| --- | --- |
+| 2D 片 · 页 1 | 只剩「银幕宽度 · 2D / 140% 暗场」+ 两句说明，无叠字 |
+| 180° 半球 · 页 1 | 只剩「画面缩放 · 球面 / 100%」，银幕宽度与鱼眼四项均不出现 |
+| 按键页 | 「长按 / 返回进入点 · 固定」为只读行（无开关、无高亮） |
+| 长按往返链 | 片库 →（长按）播放 →（长按）片库 →（长按）播放，日志逐跳可对 |
+
+截图方向仍是老问题：`screencap` 出来的方向随启动翻转（90/270 随机）。本轮的有效做法是
+**先 `wm user-rotation lock 1`、再冷启动**，之后直接截图不再二次旋转；三张证据图同一裁切框。
+
+### 18.7 未做 / 已知边界
+
+- 曲面幕（用户已采纳方向）尚未实现：`ProjectionMesh.plane` 的 UV 与顶点要按曲率重排，
+  且要与「超过 110% 进暗场」合流；曲率与档位上限待定。
+- 真机手指长按仍未验（模拟器只能用 debug 通道注入 LONG_PRESS）。

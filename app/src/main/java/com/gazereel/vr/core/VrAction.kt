@@ -221,6 +221,22 @@ sealed class VrAction {
         override val isPlaybackRelated = true
     }
     object Back : VrAction() { override val priority = 2 }
+
+    /**
+     * 2.5.1-alpha9：长按触发键 = 「回到进入点」。
+     *
+     * alpha8 把长按在片库页固定成 [ResumePlayback]，用户指出这在逻辑上不成立：
+     * 「回到播放」本身就是一种返回，长按的语义应当是「我从哪进来就回哪去」，
+     * 而不是给某一页单配一条特例。现在长按一律发这个动作：
+     *
+     * - 播放页 → 片库（播放是从片库进来的）；
+     * - 片库（从播放退回来的）→ 回到那一部；
+     * - 浮层 / 瞳距 / 姿态卡 / 柜子 / 叠 → 收掉这一层（沿用 [Back] 的次序）；
+     * - 已经在片库首页、且没有可回的上一层 → 才走退出，而退出本身仍是
+     *   「1.5 秒内按两次」的两段式，长按不会一下就把 VR 退掉。
+     */
+    object BackToOrigin : VrAction() { override val priority = 2 }
+
     object Exit : VrAction() { override val priority = 4 }
 
     /**

@@ -395,16 +395,29 @@ class VrActivity : AppCompatActivity() {
                     if (kind == "longpress") {
                         // 纸盒触控片的长按在模拟器里注入不了（input tap 进不到 onTouchEvent），
                         // `input keyevent --longpress` 也只是带个 flag、按住时长不到 600ms。
-                        // 所以这里直接走「先进片库 → 再发一个 LONG_PRESS 触发事件」，
-                        // 把 TriggerDispatcher 那条分支真正跑一遍，仍然可回归。
+                        // 所以这里直接发 LONG_PRESS 触发事件，把 TriggerDispatcher 那条分支真正跑一遍。
+                        //
+                        // alpha9：长按不再只认片库，语义是「回进入点」，所以这条通道要连发三次
+                        // 把三种情形都走一遍（日志可逐行核对）：
+                        //   ① 播放页长按 → 片库（进入点是片库）
+                        //   ② 片库（刚从播放退回来）长按 → 回到那一部
+                        //   ③ 播放页再长按 → 又回片库（不会一路退出去）
                         coordinator.handle(VrAction.Back, InputChannel.SYSTEM)
                         handler.postDelayed({
                             injectTrigger(TriggerKind.LONG_PRESS)
                             RunLog.append(
                                 this@VrActivity, "debug",
-                                "长按注入（片库页 · ${tries} 次探测后）"
+                                "长按注入 1/3（片库 · ${tries} 次探测后）"
                             )
                         }, 900L)
+                        handler.postDelayed({
+                            injectTrigger(TriggerKind.LONG_PRESS)
+                            RunLog.append(this@VrActivity, "debug", "长按注入 2/3（应已回到播放）")
+                        }, 2_100L)
+                        handler.postDelayed({
+                            injectTrigger(TriggerKind.LONG_PRESS)
+                            RunLog.append(this@VrActivity, "debug", "长按注入 3/3（应已回到片库）")
+                        }, 3_300L)
                         return
                     }
                     if (kind == "adjust") {

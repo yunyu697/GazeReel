@@ -105,22 +105,19 @@ class TriggerDispatcher(
             TriggerKind.LONG_PRESS -> settings.current.longBinding
         }
 
-        // 2.5.1-alpha8：片库页长按 = 回到正在看的那一部（零瞄准回程）。
+        // 2.5.1-alpha9：长按 = 回到「进入当前页的地方」，页面无关。
         //
-        // alpha5 给的出口是空库中栏那颗「回到播放」大按钮 —— 但它仍然要求**瞄得中**。
-        // 纸盒里磁力计漂几度、头带歪一点，准星就可能压不到；这时按返回只会看到
-        // 「再按一次退出 VR」，越按越危险。用户的原话是「入口有了，又没有返回的入口」。
+        // alpha8 只在片库页把长按固定成「回到播放」，用户当场指出这在逻辑上不成立：
+        // 「回到播放」本身就是一次返回，长按的语义应当是「从哪进来就回哪去」，
+        // 不该给某一页配特例，也不该在别的页面继续沿用用户绑定（那样同一个手势
+        // 在四页里是四件事，VR 里没人记得住）。
         //
-        // 长按是唯一不需要看屏幕的表达方式，且与短按是两种 TriggerKind，不抢义：
-        // 短按仍按原样（片库首页 = 退出上膛），退出 VR 这条路一点没变窄。
-        // 只认「片库 + 没浮层 + 真有在放的片」；片库空着或无当前片时仍走用户绑定。
-        if (event.kind == TriggerKind.LONG_PRESS &&
-            before.screen == VrScreen.LIBRARY &&
-            before.overlay == VrOverlay.NONE &&
-            before.currentItem() != null
-        ) {
-            RunLog.append("ui", "长按 → 回到播放（片库页零瞄准回程）")
-            dispatcher.dispatch(VrAction.ResumePlayback, InputChannel.TRIGGER)
+        // 现在长按统一发 BackToOrigin，具体退到哪一层由 coordinator 按页面决定：
+        // 播放页 → 片库、片库（从播放退回来的）→ 那一部、浮层 → 收浮层、
+        // 首页且无上一层 → 两段式退出确认。短按语义完全不变。
+        if (event.kind == TriggerKind.LONG_PRESS) {
+            RunLog.append("ui", "长按 → 返回进入点（页面语义，优先于绑定）")
+            dispatcher.dispatch(VrAction.BackToOrigin, InputChannel.TRIGGER)
             return
         }
 

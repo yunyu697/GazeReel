@@ -231,20 +231,43 @@ ck("影院段止于天花上限，其后全是暗场档", all(p <= 110 for p in 
 ck("最高档横张角 ≥ 90°（能越过单眼有效视场）",
    max(hfovs) >= 90, f"{max(hfovs):.1f}°")
 
-# 25:2x：档位只进 PLANE_2D 分支的几何。球面/鱼眼片下必须如实标「仅 2D 生效」——
-# 摆一个不生效的百分比在那儿，用户会对着它找画面变化，最后归因成「功能坏了」。
-# 这条断言钉的是「文案跟着投影类型走」，不是「文案存在」。
+# alpha9：用户拍板「根据格式来直接让不适用的项目不显示或者不可操作」。
+# 上一版是标一行「仅 2D 生效」—— 那是承认它没用。现在判据改成三件事：
+#   ① 银幕宽度只在 PLANE_2D 下画；
+#   ② 球面缩放只在非 2D、非鱼眼时画；
+#   ③ 鱼眼四项（张角/画面圆/全画幅/恢复）只在 FISHEYE 下画。
+# 光断言「有 if」不够：条件写成 == 也会绿，所以同时钉住「不是画了再置灰」——
+# 页 1 不得再出现「仅 2D 生效」这种解释性占位文案。
 _layer = txt["layer"]
 _i = _layer.find('"setView0"')
-# 判据（val widthApplies = …）写在 settingCard 调用之前一行，所以窗口要往前带一段。
-_width_card = _layer[max(0, _i - 420): _i + 460] if _i >= 0 else ""
-ck("银幕宽度格：非 2D 片下改标「仅 2D 生效」",
-   "仅 2D 生效" in _width_card and "Projection.PLANE_2D" in _width_card,
-   f"窗口 {len(_width_card)} 字符，含 PLANE_2D={'Projection.PLANE_2D' in _width_card}")
-ck("银幕宽度格：2D 片下仍显示百分比档位（不能只剩提示）",
+_width_card = _layer[max(0, _i - 900): _i + 400] if _i >= 0 else ""
+ck("银幕宽度格：整块被 widthApplies 包住（2D 之外不画）",
+   "val widthApplies = state.format.projection == Projection.PLANE_2D" in _width_card
+   and "if (widthApplies) {" in _width_card,
+   f"窗口 {len(_width_card)} 字符")
+ck("银幕宽度格：2D 下仍显示百分比档位（不能只剩提示）",
    "VrSettings.screenWidthLabel" in _width_card)
-ck("「仅 2D 生效」全项目只此一处", _layer.count("仅 2D 生效") == 1,
-   f"出现 {_layer.count('仅 2D 生效')} 次")
+ck("球面缩放格：由 sphereZoomApplies 门控（2D / 鱼眼都不出现）",
+   "val sphereZoomApplies = !widthApplies && !fishActive" in _layer
+   and "if (sphereZoomApplies) {" in _layer)
+ck("鱼眼四项：由 fishActive 门控整块绘制",
+   "val fishActive = state.format.projection == Projection.FISHEYE" in _layer
+   and "if (fishActive) {" in _layer
+   and '"setFishFov"' in _layer and '"fishReset"' in _layer)
+ck("页 1 不再用「仅 2D 生效」占位解释", "仅 2D 生效" not in _layer,
+   f"仍出现 {_layer.count('仅 2D 生效')} 次")
+
+# alpha9 实拍抓到的第二层问题：卡片门控了，但页 1 那两句**鱼眼说明**还是无条件画的，
+# 非鱼眼片下它们和新增的两句说明落在同一行（320 / 346），实拍里就是字叠字、读不出来。
+# 判据：两句鱼眼说明必须整体包在 fishActive 里；且说明句要先铺哑光底 ——
+# 面板是玻璃（86% 透光），下面演的是白色测试卡时正文会被吃干净。
+_i_note = _layer.find('"眼画幅')
+_fish_note = _layer[max(0, _i_note - 700): _i_note] if _i_note >= 0 else ""
+ck("鱼眼两句说明：跟着 fishActive 门控（否则与非鱼眼说明叠在同一行）",
+   '"眼画幅' in _layer and "if (fishActive) {" in _fish_note,
+   f"窗口 {len(_fish_note)} 字符")
+ck("说明句先铺哑光底：notePlate 存在且被页 1 调用",
+   "private fun notePlate(" in _layer and "notePlate(304f, 366f)" in _layer)
 
 # ── 七、计算：内容缩放的越界幅度 ────────────────────────────────────────
 zoom_steps = [int(x) for x in re.search(
