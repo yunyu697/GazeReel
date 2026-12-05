@@ -70,9 +70,9 @@ class VrUiLayer(
         // V2.50 / 01：配色全部改从 VrTheme 取（APK 序列化真值），
         // 这里保留旧名字，是为了让 1864 行绘制代码不用一次性改完——
         // 逐个函数重写时再把调用点换成 VrTheme.xxx，避免「改名 + 改布局」混在一次改动里。
-        private val C_PANEL = VrTheme.Panel
-        private val C_PANEL_HI = VrTheme.Card
-        private val C_BORDER = VrTheme.Line2
+        private val C_PANEL: Int get() = VrTheme.Panel
+        private val C_PANEL_HI: Int get() = VrTheme.Card
+        private val C_BORDER: Int get() = VrTheme.Line2
         /**
          * V2.50：强调色从品牌青蓝 `#67E8F9` 改为 SourceVR 的琥珀 `#FFD570`。
          *
@@ -80,15 +80,15 @@ class VrUiLayer(
          * 用户自己的片子里大量是暖色（室内、日落、肤色），青蓝压在上面像一层滤镜。
          * 琥珀是画面里本来就有的颜色，只在「现在该点这个」时出现，反而更跳。
          */
-        private val C_ACCENT = VrTheme.Accent
-        private val C_TEXT = VrTheme.Ink
-        private val C_MUTED = VrTheme.Ink2
-        private val C_POSTER = VrTheme.SubPanel
-        private val C_DIM = VrTheme.Ink4
+        private val C_ACCENT: Int get() = VrTheme.Accent
+        private val C_TEXT: Int get() = VrTheme.Ink
+        private val C_MUTED: Int get() = VrTheme.Ink2
+        private val C_POSTER: Int get() = VrTheme.SubPanel
+        private val C_DIM: Int get() = VrTheme.Ink4
         /** V2.38：倒计时最后一程还在动时的提示色。不用红色——那是报错，这里是「再稳一下」。 */
-        private val C_WARN = VrTheme.Warn
+        private val C_WARN: Int get() = VrTheme.Warn
         /** 20:2x：片库「本机解不了」角标是失败态，用 Danger，不用 Warn。 */
-        private val C_DANGER = VrTheme.Danger
+        private val C_DANGER: Int get() = VrTheme.Danger
 
         // 片库格子：4 列 × 2 行，每格 232×165px。
         // V2.13：格子在画布里变高（原来 106px），配合片库专用的大平面，

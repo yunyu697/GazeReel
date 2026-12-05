@@ -25,6 +25,9 @@
     <color name="switch_off">#FF6B7789</color>
     <color name="theme_amber_accent">#FFFFD570</color>
     <color name="theme_indigo_accent">#FF8FA8FF</color>
+    <!-- visionOS 26：控件层没有彩色笔，强调色就是白。紫/黄/青那三支是品牌色，
+         不属于这套规范 —— 见 DESIGN-CONTRACT §11「配色：无彩优先」。 -->
+    <color name="theme_vision_accent">#FFFFFFFF</color>
     <!-- GazeReel / 凝影：电光青蓝，取自 stereo-cyan-dark 品牌图标 -->
     <color name="brand">#FF2563EB</color>
     <color name="brand_dark">#FF1D4ED8</color>

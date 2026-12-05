@@ -88,7 +88,7 @@ class VrCoordinator(
     }
 
     /** 当前主题 id；没有 context（单测 / 预览）时按琥珀算。 */
-    private fun themeIdNow(): String = context?.let { ThemeStore.of(it) } ?: ThemeStore.AMBER
+    private fun themeIdNow(): String = context?.let { ThemeStore.of(it) } ?: ThemeStore.VISION
 
     /** 退出 VR 时注销系统音量监听。 */
     fun release() {

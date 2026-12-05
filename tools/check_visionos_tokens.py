@@ -234,6 +234,54 @@ ok(layer_b.count("backdrop = backdrop") >= 5,
    f"只有 {layer_b.count('backdrop = backdrop')} 处玻璃接了背板，应至少 5 处")
 ok("var backdrop: Bitmap? = null" in layer_b, "VrUiLayer 没有 backdrop 入口")
 
+# --- A11 配色：控件层无彩色，且换主题必须真的换得动
+# 用户的判词是「黄色很扎眼，高亮按钮可读性差」。琥珀不是对比度不够（11.59:1 过 AAA），
+# 是高饱和实心大面积在暗场里像一块自发光色块。visionOS 的 material 不携带色相，
+# 色相只允许来自被采样的背景 —— 所以控件层落到白，彩色只留 Warn / Danger。
+PAL = IMPL.get("palette", {})
+ACC = PAL.get("accent", {})
+ok(PAL.get("themeId") == "vision", "令牌里的默认主题不是 vision")
+theme_p = text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrTheme.kt")
+vm = re.search(r'"vision" -> \{(.+?)\n\s{12}\}', theme_p, re.S)
+ok(vm is not None, "VrTheme.applyFor 没有 vision 分支")
+if vm:
+    vb = vm.group(1)
+    for name in ("Accent", "AccentFill", "OnAccent", "AccentCache"):
+        want = ACC.get(name, "")
+        m2 = re.search(rf"{name} = (0x[0-9A-Fa-f]+)", vb)
+        ok(m2 is not None and bool(want)
+           and int(m2.group(1), 16) == int(want, 16),
+           f"vision 主题 {name} 与令牌 {want} 不一致")
+    m3 = re.search(r"Accent = 0x([0-9A-Fa-f]{8})", vb)
+    ok(m3 is not None and m3.group(1)[2:4] == m3.group(1)[4:6] == m3.group(1)[6:8]
+       and int(m3.group(1)[2:4], 16) >= 0xF0,
+       "vision 的强调色不是无彩白（只要带色相就退回品牌色了）")
+ok(not re.search(r"val Track = 0xFF555555", theme_p),
+   "进度轨仍是不透明灰 #555555，不是半透明白（玻璃上会变成一条实心灰棒）")
+
+# 默认值是三处联动，漏一处就是「换了主题但第一眼还是黄」
+store = text(ROOT / "app/src/main/java/com/gazereel/vr/ui/ThemeStore.kt")
+ok('const val VISION = "vision"' in store, "ThemeStore 没有 VISION")
+ok("listOf(VISION," in store, "VISION 不是 ThemeStore.ids 首项（循环切换顺序错）")
+ok("getString(KEY, VISION)" in store, "ThemeStore 默认值不是 VISION")
+ok("else VISION" in store, "ThemeStore.set 的兜底不是 VISION")
+state_src = text(ROOT / "app/src/main/java/com/gazereel/vr/ui/VrUiState.kt")
+ok('val themeId: String = "vision"' in state_src, "VrUiState.themeId 默认值不是 vision")
+
+# 快照陷阱（2026-12-05 实测真 bug）：companion object 里写 `val C_X = VrTheme.X`
+# 会在类加载时把初始值拷死，applyFor 之后再改令牌，画面仍是旧色 ——
+# 第一版改完重装，截图里还是黄圆按钮，原因就在这里。必须用自定义 getter。
+ok(not re.search(r"private val C_\w+ = VrTheme\.", layer_b),
+   "VrUiLayer 用 val 快照了 VrTheme 颜色，换主题不会生效（必须 get()）")
+
+themes_xml = text(ROOT / "app/src/main/res/values/themes.xml")
+ok('<style name="Theme.GazeReel.Vision"' in themes_xml,
+   "themes.xml 缺 Theme.GazeReel.Vision（手机端会 setTheme 不到）")
+vx = re.search(r'Theme\.GazeReel\.Vision"(.*?)</style>', themes_xml, re.S)
+if vx:
+    ok('<item name="gr_accent">#FFFFFFFF</item>' in vx.group(1),
+       "主题里的 gr_accent 不是纯白")
+
 # --- B 与实现比对（只报告）
 def grab(path, pattern, label):
     if not path.exists():

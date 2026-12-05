@@ -15,28 +15,32 @@ import com.gazereel.vr.R
  */
 object ThemeStore {
 
+    const val VISION = "vision"
     const val CYAN = "cyan"
     const val AMBER = "amber"
     const val INDIGO = "indigo"
 
-    val ids: List<String> = listOf(CYAN, AMBER, INDIGO)
+    /** 顺序即循环切换的顺序：中性在最前，因为它是默认。 */
+    val ids: List<String> = listOf(VISION, CYAN, AMBER, INDIGO)
 
     private const val PREFS = "ui_theme"
     private const val KEY = "theme"
 
     fun of(context: Context): String {
         val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY, CYAN)
-        return if (saved in ids) saved!! else CYAN
+            .getString(KEY, VISION)
+        return if (saved in ids) saved!! else VISION
     }
 
     fun labelOf(id: String): String = when (id) {
+        VISION -> "凝影中性"
         AMBER -> "放映琥珀"
         INDIGO -> "靛蓝"
         else -> "品牌青"
     }
 
     fun styleOf(id: String): Int = when (id) {
+        VISION -> R.style.Theme_GazeReel_Vision
         AMBER -> R.style.Theme_GazeReel_Amber
         INDIGO -> R.style.Theme_GazeReel_Indigo
         else -> R.style.Theme_GazeReel
@@ -50,7 +54,7 @@ object ThemeStore {
     }
 
     fun set(context: Context, id: String) {
-        val safe = if (id in ids) id else CYAN
+        val safe = if (id in ids) id else VISION
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY, safe).apply()
     }

@@ -88,6 +88,37 @@
         <item name="colorControlActivated">@color/theme_indigo_accent</item>
     </style>
 
+    <!--
+      visionOS 26 中性灰阶（2026-12-05）。
+
+      这一套不是「第四支品牌色」，而是**无彩色**：色相全部压到 N（R=G=B 或极小偏差），
+      只靠明度分层。依据 visionOS HIG 的两条硬约束：
+        · 界面材质本身不携带色相 —— 色相只允许出现在「材质采样到的背景」里；
+        · 系统强调色（systemBlue）只用于极少数「正在发生」的状态，控件默认是白。
+      所以 gr_accent 是纯白，而不是某一支彩色。
+    -->
+    <style name="Theme.GazeReel.Vision" parent="Theme.GazeReel">
+        <item name="gr_bg">#FF0D0D0F</item>
+        <item name="gr_card">#FF1B1B1E</item>
+        <item name="gr_field">#FF141416</item>
+        <item name="gr_deep">#FF0D0D0F</item>
+        <item name="gr_text">#FFF5F5F7</item>
+        <item name="gr_muted">#FF9A9AA1</item>
+        <item name="gr_border">#FF2E2E33</item>
+        <item name="gr_accent">#FFFFFFFF</item>
+        <item name="gr_surface">#FF232327</item>
+        <item name="gr_icon_tile">#FF26262B</item>
+        <item name="gr_icon_edge">#FF47474E</item>
+        <item name="gr_chip_fill">#FF26262B</item>
+        <item name="gr_chip_edge">#FF47474E</item>
+        <item name="gr_divider">#FF232328</item>
+
+        <item name="colorPrimary">@color/theme_vision_accent</item>
+        <item name="colorAccent">@color/theme_vision_accent</item>
+        <item name="colorSecondary">@color/theme_vision_accent</item>
+        <item name="colorControlActivated">@color/theme_vision_accent</item>
+    </style>
+
     <!-- V2.6：选文件夹 / 编辑 / 删除确认对话框沿用当前主题，别突然弹出一块白 -->
     <style name="SetupDialog" parent="Theme.MaterialComponents.Dialog.Alert">
         <item name="android:windowBackground">?attr/gr_card</item>

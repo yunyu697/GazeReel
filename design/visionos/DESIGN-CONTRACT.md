@@ -217,7 +217,64 @@ DPP 不允许凭比例估，换算必须有两端实数：
 
 ### 10.7 验收
 
-`python tools/check_visionos_tokens.py` → **198 项断言全绿**（A6 覆盖全部玻璃令牌；A8 图标集/许可/条目数/glyph 不得回退手绘；A9 进度条；**A10 背板尺寸/节流/取景比例/5 点核/`drawGlass` 真的把背板画进去/至少 5 处玻璃接背板**）。
-其余：`check_theme.py` 205 / `check_format_and_view.py` 160 / `check_structure.py` / `check_ui_grid.py` 全通过。
+`python tools/check_visionos_tokens.py` → **214 项断言全绿**（A6 覆盖全部玻璃令牌；A8 图标集/许可/条目数/glyph 不得回退手绘；A9 进度条；**A10 背板尺寸/节流/取景比例/5 点核/`drawGlass` 真的把背板画进去/至少 5 处玻璃接背板**；**A11 配色见 §11.4**）。
+其余：`check_theme.py` 206 / `check_format_and_view.py` 160 / `check_structure.py` / `check_ui_grid.py` 全通过。
+
+## 11. 配色：无彩优先（2026-12-05）
+
+判词：**「黄色的配色很扎眼，尤其是高亮按钮，可读性很差」**，同时要求「总体配色也做到一致」。
+
+### 11.1 琥珀不是对比度不够
+
+实测（WCAG 2.1 相对亮度，脚本 `tools/_tmp_cr.py` 的口径，四舍五入到两位）：
+
+| 前景 / 背景 | 对比度 | 判断 |
+|---|---|---|
+| 琥珀 `#FFD570` / 面板 `#202025` | **11.59:1** | 过 AAA，不构成「看不清」 |
+| 深灰 `#333333` / 琥珀 | 9.03:1 | 同上 |
+| 白 `#FFFFFF` / 面板 `#202025` | **16.22:1** | 当前可达最高一档 |
+| `#1A1A1F` / 白 | **17.33:1** | 白底深字，最高一档 |
+| 白 / 琥珀 | 1.40:1 | **这一组永远不能用** |
+
+所以「扎眼」不是对比低，是**高饱和实心大面积**：播放按钮是一块 34px 半径的纯琥珀实心圆，在暗场里等于一个自发光色块；它与画面里的暖色（室内、日落、肤色）色相相同，叠上去互相污染，观感就显脏。visionOS 的 material 本身不携带色相，色相只允许出现在**被采样的背景**里 —— 这条是根因。
+
+### 11.2 落地：第四套主题 `vision`（无彩），并为默认
+
+- `VrTheme.applyFor("vision")`：`Accent 0xFFFFFFFF` / `AccentFill 0xFFF5F5F7` / `OnAccent 0xFF1A1A1F` / `AccentCache 0x66FFFFFF`。
+  - `AccentFill` 比纯白压 4%：进度条是成片的白，纯白在 VR 里轻微过曝并在边缘晕开，`F5F5F7` 保住边界。
+  - `OnAccent` 近黑：压在白底上的字，17.33:1，这是 visionOS primary button 的读法。
+- `ThemeStore.ids = [vision, cyan, amber, indigo]`，默认 `vision`，兜底 `vision`；`VrUiState.themeId` 默认 `"vision"`。三套品牌色**保留**（用户仍可在设置里循环切），只是不再是第一眼。
+- `themes.xml` 新增 `Theme.GazeReel.Vision`：全灰阶（`gr_bg #0D0D0F` / `gr_card #1B1B1E` / `gr_text #F5F5F7` / `gr_muted #9A9AA1` / `gr_accent #FFFFFFFF`）。
+- 进度轨 `Track 0xFF555555` → `0x36FFFFFF`（21% 白）。不透明灰在玻璃上是一条实心灰棒，与「玻璃里的轨」不是同一种物质。
+- 彩色只剩两个语义：`Warn`（再稳一下）与 `Danger`（失败/断开）。
+
+### 11.3 踩到的真 bug：颜色被 val 快照
+
+第一版改完令牌、重装、截图**仍然是黄圆按钮**。原因：`VrUiLayer` 的 companion object 里写的是
+
+```kotlin
+private val C_ACCENT = VrTheme.Accent   // 类加载时拷死初始值
+```
+
+`applyFor()` 在 `VrCoordinator` 初始化时调用，晚于类加载，于是所有 `C_*` 永远停在初始的琥珀。这也是「无论切哪套主题都像琥珀」的隐因。全部 10 个令牌改为自定义 getter：
+
+```kotlin
+private val C_ACCENT: Int get() = VrTheme.Accent
+```
+
+A11 里加了反向断言：`private val C_\w+ = VrTheme\.` 出现即失败。
+
+### 11.4 A11 覆盖项
+
+令牌 `palette`（默认主题 / 四支 accent 值 / 六组对比度 / 轨色 / 六个材质色）与实现双向比对；`vision` 分支的强调色必须 R=G=B 且 ≥ `0xF0`（带一点色相就退回品牌色）；默认值三处联动（`ThemeStore` 常量 / `ids` 首项 / `getString` 默认与 `set` 兜底、`VrUiState.themeId`）；快照反向断言；`themes.xml` 必须有 `Theme.GazeReel.Vision` 且 `gr_accent` 纯白。
+
+### 11.5 与 visionOS 仍有的差距（不粉饰）
+
+配色这一刀只解决「色相」。观感上还差三处，按影响排序：
+
+1. **整体亮度**。visionOS 的窗口在暗环境里也是「亮一层的中性玻璃」，我们是「压暗的遮罩」——`PANEL_VEIL 0xC0202025` 只有 25% 透光，黑背景下等于近实心深灰。要接近，面板基色得从「暗灰」换成「中亮灰」，这跟「内容层哑光」不冲突，但要重定 veil 一族，属于材质第二轮。
+2. **选中态的形**。visionOS 用「白色胶囊底 + 深字」表达选中；我们现在是「白字 + 白描边」，靠明度差（16.22 vs 9.79）勉强分辨。
+3. **图标形态**。Lucide 是 2px 线性，SF Symbols 是圆头、更粗、光学对齐；同尺寸下 Lucide 显细。
+
 
 实拍：模拟器 2400×1080 双眼渲染。`00:00` 缓冲态（批次 3 张）与 `00:07` 播放态，控制台内背板为模糊色雾、图标行无实底、顶边迎光带可辨。`UiSnapshot.build()` 1024×5138 长图覆盖全部 10 个状态（含拒绝卡）。

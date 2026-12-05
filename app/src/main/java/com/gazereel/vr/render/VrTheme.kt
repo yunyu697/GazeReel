@@ -28,7 +28,7 @@ object VrTheme {
     /** 面包屑胶囊。 */
     val Crumb = 0xFF2C2D2F.toInt()
     /** 未选中的进度轨道。 */
-    val Track = 0xFF555555.toInt()
+    val Track = 0x36FFFFFF
 
     // ── 强调 ────────────────────────────────────────────────────────
     /**
@@ -61,6 +61,22 @@ object VrTheme {
      */
     fun applyFor(themeId: String) {
         when (themeId) {
+            "vision" -> {
+                // visionOS 26：控件层无彩色。进度、播放头、选中态全是白，
+                // 强调色只用于「错误 / 警告」两个语义（Warn / Danger）。
+                //
+                // 三个值的取法：
+                // · Accent 纯白 —— 播放头、图标、选中描边用它，与 #202025 面板底
+                //   对比 15.8:1，比原来的琥珀（8.4:1）高一档；
+                // · AccentFill 比纯白压 4% —— 进度条是成片的白，纯白在 VR 里会
+                //   轻微过曝并晕开，F5F5F7 保住边缘；
+                // · OnAccent 近黑 #1A1A1F —— 压在白底上的字，对比 17.4:1，
+                //   这是 visionOS primary button（白底深字）的读法。
+                Accent = 0xFFFFFFFF.toInt()
+                AccentFill = 0xFFF5F5F7.toInt()
+                OnAccent = 0xFF1A1A1F.toInt()
+                AccentCache = 0x66FFFFFF
+            }
             "cyan" -> {
                 Accent = 0xFF67E8F9.toInt()
                 AccentFill = 0xFF5FD8E8.toInt()

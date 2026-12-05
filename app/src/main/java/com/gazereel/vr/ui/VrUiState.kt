@@ -448,7 +448,7 @@ data class VrUiState(
      * 只为了让设置页那张「主题」卡显示名字（「放映琥珀」）；真正换色在
      * `VrTheme.applyFor()`，这里不参与绘制。
      */
-    val themeId: String = "amber",
+    val themeId: String = "vision",
     /** 18:2x：设置浮层页码。第 1 页 11 格排满，两项新参数放第 2 页，不压字号。 */
     val settingsPage: Int = 0,
     val items: List<MediaItemEntity> = emptyList(),
