@@ -7,7 +7,7 @@
 1. **栅格自洽** —— `UiGrid` 里的常量必须真的等于「4 栏 + 3 缝 = 内容区」；
 2. **浮层不许裸坐标** —— 改动范围内的浮层函数里，出现四个纯数字的 `RectF(...)`
    就失败（例如 `RectF(20f, 14f, 1004f, 498f)`，那是上一版「拼起来」的来源）；
-3. **字号只在阶梯上** —— `textSize = Nf` 必须是 14/15/17/21/26/30/40 之一；
+3. **字号只在阶梯上** —— `textSize = Nf` 必须是 14/15/17/19/21/26/30/40 之一（19 是 visionOS kit 的控件标签档）；
    44（海报时刻）与 60（对齐倒计时）是页面级例外，见 `UI_GRID.md`。
 
 用法：python tools/check_ui_grid.py
@@ -102,7 +102,7 @@ def main():
         ck(f"{name} 用 UiGrid.panel()", "panel(UiGrid.panel())" in function_body(src, name))
 
     print("\n── 四、字号只在阶梯上 ──")
-    allowed = {14, 15, 17, 21, 26, 30, 40, 44, 60}
+    allowed = {14, 15, 17, 19, 21, 26, 30, 40, 44, 60}
     bad = []
     for m in re.finditer(r"textSize = (\d+(?:\.\d+)?)f", src):
         v = float(m.group(1))

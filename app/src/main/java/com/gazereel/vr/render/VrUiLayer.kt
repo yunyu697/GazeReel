@@ -376,6 +376,15 @@ class VrUiLayer(
     private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = C_MUTED; textAlign = Paint.Align.CENTER
     }
+    /**
+     * 2.5.1-alpha3：visionOS kit 的 tab 标签是 `SF Pro Medium`，不是 Regular。
+     * 中文对应 `sans-serif-medium`（思源黑体 Medium）——Regular 的细笔画在
+     * 暗场 + 1/4 缩放里会糊成一团，这也是「标签不好看」的直接原因之一。
+     */
+    private val medium = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = C_TEXT; textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
     /** 片库里「日期 + 时刻」用的粗体；与 text 分开是为了互不污染字号。 */
     private val strong = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = C_TEXT; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD
@@ -2042,7 +2051,7 @@ class VrUiLayer(
         toolButton("tSet", "设置", toolCenters[4], Glyph.SLIDERS, VrAction.OpenSettings)
         stroke.color = 0x1FFFFFFF
         stroke.strokeWidth = 1f
-        canvas.drawLine(771.2f, 456f, 771.2f, 502f, stroke)
+        canvas.drawLine(771.2f, 450f, 771.2f, 500f, stroke)
         toolButton("tLib", "片库", toolCenters[5], Glyph.GRID, VrAction.Back)
     }
 
@@ -2078,26 +2087,33 @@ class VrUiLayer(
     ) {
         // 2.5.1：整行上移 2px、胶囊底收进 4px（原 450..508 与板底 y1=508 平齐，
         // 选中态的胶囊底会被板缘切掉一条）。
-        targets += GazeTarget(id, name, RectF(cx - 45f, 448f, cx + 45f, 504f), action)
+        targets += GazeTarget(id, name, RectF(cx - 45f, 440f, cx + 45f, 504f), action)
         // 2.5.1：选中项加一块淡白胶囊底（白 16%）。visionOS 的 tab 选中永远有
         // 「容器变亮」这一步，只把图标文字改色在暗场里分不出「选中」和「亮图标」。
         if (active) {
             fill.color = 0x29FFFFFF
             canvas.drawRoundRect(
-                RectF(cx - 44f, 449f, cx + 44f, 503f), 14f, 14f, fill
+                RectF(cx - 44f, 441f, cx + 44f, 503f), 16f, 16f, fill
             )
         }
         val color = if (active) C_ACCENT else C_TEXT
-        // 2.5.1：图标上移 2px、标签下移 2px，中间空出 8px；标签不再是「糊灰点」。
-        glyph(kind, cx, 464f, 23f, color, 2.8f)
-        if (active) {
-            strongLabel(name, cx, 496f, VrTheme.META, C_TEXT, Paint.Align.CENTER)
-        } else {
-            label(
-                name, cx, 496f, VrTheme.META, 0xFFE0E0E5.toInt(),
-                Paint.Align.CENTER, tracking = 0.4f
-            )
-        }
+        // 2.5.1-alpha3：标签数值取自 visionOS 26 kit。
+        // 出处：hig-visionos（visionOS 26 (Community).fig）/ FRAME "Tab Bar" [3:70967]
+        // → SYMBOL "State=Idle" [121:91558]，实测：
+        //   tab 单元 126×44、r=100 胶囊、stackSpacing 4、padding 竖直 10
+        //   Symbol TEXT：44×24，fs=19，SF Pro Medium，lh=24，ls=0
+        //   Label  TEXT：50×24，fs=19，SF Pro Medium，lh=24，ls=0
+        // 取三条：标签 **19 / Medium / 字距 0**（原来自己加的 0.4 与 kit 不符）。
+        // 不取的两条：①图标不跟 19——kit 的 19 是 SF Symbol 的光学尺寸（图形占满
+        // em box），Lucide 在 24 视口里只画到 18/24，同数字号会轻一档，所以图标
+        // 维持 23（≈19×1.33 的补偿）；②横排 gap 4 换成竖排 6（贴太近字顶会啃图标）。
+        // 竖向预算：图标 22 + gap 8 + 字身 19 = 49，单元 64（440..504）上下留 8/5。
+        // gap 给 8 而不是 kit 的 4：kit 是横排（图标在左、字在右），换成竖排后
+        // 汉字 em box 上方自带留白，行盒间隔 4 会让字顶「啃」到图标底边。
+        glyph(kind, cx, 459f, 22f, color, 2.8f)
+        medium.textSize = VrTheme.LABEL
+        medium.color = if (active) C_TEXT else 0xFFE0E0E5.toInt()
+        canvas.drawText(name, cx, 495f, medium)
     }
 
     /** 字幕画在控制台上方，不与 300px 起的面板重叠；半透明底保证亮画面下可读。 */

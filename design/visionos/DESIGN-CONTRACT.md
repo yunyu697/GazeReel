@@ -217,8 +217,8 @@ DPP 不允许凭比例估，换算必须有两端实数：
 
 ### 10.7 验收
 
-`python tools/check_visionos_tokens.py` → **226 项断言全绿**（A6 覆盖全部玻璃令牌；A8 图标集/许可/条目数/glyph 不得回退手绘；A9 进度条；**A10 背板尺寸/节流/取景比例/5 点核/`drawGlass` 真的把背板画进去/至少 5 处玻璃接背板**；**A11 配色见 §11.4**；**A12 亮度分场景 / 选中的形 / 图标形态，见 §12.5**）。
-其余：`check_theme.py` 206 / `check_format_and_view.py` 160 / `check_structure.py` / `check_ui_grid.py` 全通过。
+`python tools/check_visionos_tokens.py` → **233 项断言全绿**（A6 覆盖全部玻璃令牌；A8 图标集/许可/条目数/glyph 不得回退手绘；A9 进度条；**A10 背板尺寸/节流/取景比例/5 点核/`drawGlass` 真的把背板画进去/至少 5 处玻璃接背板**；**A11 配色见 §11.4**；**A12 亮度分场景 / 选中的形 / 图标形态 / 底栏可发现性 / 标签照 kit，见 §12.5 与 §13**）。
+其余：`check_theme.py` 206 / `check_format_and_view.py` 160 / `check_structure.py` / `check_ui_grid.py` 全通过（`check_ui_grid` 的字号阶梯白名单新增 19）。
 
 ## 11. 配色：无彩优先（2026-12-05）
 
@@ -309,7 +309,7 @@ A11 里加了反向断言：`private val C_\w+ = VrTheme\.` 出现即失败。
 
 ### 12.5 验收
 
-`check_visionos_tokens.py` → **228 项全绿**。A12 新增 12 项：`PANEL_VEIL_LIT` 存在、`panel()` 按 `isLitScene()` 选底、`isLitScene()` 以播放页为界、高亮底必须是 `AccentFill`、高亮字必须是 `OnAccent`、副标题走 `SUB_ON_ACCENT`、竖条坐标不得回潮、卡面提亮 ≥2 处、底栏胶囊底存在、图标默认 2.4 且圆头圆角；A12 后续又加 2 项：播放页必须存在可见的「片库」入口、底栏不得再出现 `toolButton("tExit"`。
+`check_visionos_tokens.py` → **233 项全绿**。A12 新增 12 项：`PANEL_VEIL_LIT` 存在、`panel()` 按 `isLitScene()` 选底、`isLitScene()` 以播放页为界、高亮底必须是 `AccentFill`、高亮字必须是 `OnAccent`、副标题走 `SUB_ON_ACCENT`、竖条坐标不得回潮、卡面提亮 ≥2 处、底栏胶囊底存在、图标默认 2.4 且圆头圆角；A12 后续又加 2 项：播放页必须存在可见的「片库」入口、底栏不得再出现 `toolButton("tExit"`。
 
 实拍：`output/panel_lit_cmp.png`（同一帧只改 veil 的 A/B，片库页）、`output/shot_console_lit.png`（播放页控制台，图标加粗后）。
 
@@ -321,27 +321,50 @@ A11 里加了反向断言：`private val C_\w+ = VrTheme\.` 出现即失败。
 
 取舍：播放页是「看片」的场合，误触退出整机会让整副眼镜黑掉重开，代价远高于多点一步。所以第 6 键给「片库」（`VrAction.Back`，进播放页时 `saveProgress()` + `pause()`，回当前片所在页），退出整机退回片库左栏 `railExit`，两步可达。这符合 visionOS 的「Tab 里不放入口类的破坏性动作」。
 
-### 13.2 标签：两字化 + 字距 + 亮度
+### 13.2 标签：两字化 + 亮度 + 字号字重照 kit
 
-| 项 | 旧 | 新 | 依据 |
+第一版（alpha2）改的是文案、字色、字距、间距，字号没动。用户看过后仍说不好看，并给出方向：**参考 vision pro 的 kit**。于是不再凭手感调，直接去 kit 里取 tab 标签的值。
+
+**取值路径（可复核）**
+
+| 步 | 对象 | 值 |
+| --- | --- | --- |
+| 1 | `D:\DesignKits\hig\visionOS 26 (Community).fig`（kit 缓存 `hig-visionos`，64.4 MB） | 用 `tools/parity/fig/fig.mjs` 解包 |
+| 2 | FRAME `Tab Bar` `[3:70967]` | 1880×1760 的组件页 |
+| 3 | SYMBOL `Tabs=2, Selected=1, Hover=True` `[3:72719]` | 150×124、r=34、stackSpacing 12、padding 12 |
+| 4 | FRAME `_Tab Button - Expanded - Unselected` `[128:102112]` → SYMBOL `State=Idle` `[121:91558]` | 单元 126×44、r=100、gap 4、竖直 padding 10、右 padding 28 |
+| 5 | 其下两个 TEXT | `Symbol` 44×24、`Label` 50×24 |
+
+**TEXT 实测**：`fontSize = 19`、`fontName = SF Pro / Medium`、`lineHeight = 24`、`letterSpacing = 0`（未设）。
+整个 kit 的字体统计也印证这一点：1362 个 TEXT 里 `SF Pro/Medium` 775 次居首，`Regular` 只有 148 次；字距 1234 处为 0，负字距（-0.4）只出现在大字号标题上。
+
+**落地的三项**：`19` / `Medium` / `字距 0`。
+
+| 项 | alpha2 | alpha3 | 依据 |
 | --- | --- | --- | --- |
 | 文案 | 音量/亮度/**字幕轨**/格式/设置/退出 | 音量/亮度/**字幕**/格式/设置/片库 | 六项等宽才排得齐；三字项是整行唯一的节奏断点 |
-| 字色 | `C_MUTED #C9C9C9` | `#E0E0E5` | 与图标 `#FFFFFF` 拉近但不齐平，保层级 |
-| 字距 | 0 | **0.4px** | 17px 中文默认排距在暗场里糊成色块，松开后两字才有轮廓 |
-| 图标↔标签 | 2px 左右 | **8px** | 46px 高的单元里挤在一起会读成一团；分开后图标是图标、标签是标签 |
-| 字号 | `META 17` | **不变** | 用户已拍板字号不动，靠上面四项改善 |
+| 字号 | `META 17` | **`LABEL 19`**（新增档位） | kit `fs=19` |
+| 字重 | Regular（`small` paint） | **Medium**（新增 `medium` paint，`Typeface.create("sans-serif-medium")`） | kit `SF Pro Medium`；中文对应思源黑体 Medium |
+| 字距 | 0.4px | **0**（撤掉） | kit `letterSpacing` 未设 = 0；0.4 是上一轮自己发明的 |
+| 字色 | `C_MUTED #C9C9C9` | `#E0E0E5`（选中纯白） | 与图标 `#FFFFFF` 拉近但不齐平，保层级 |
+| 图标↔标签 | ~2px | **8px** | 见下 |
 
-`label()` 新增可选 `tracking: Float = 0f`（内部设 `small.letterSpacing`，画完复位 0，避免污染后续文本）。
+**没照搬的两条，及原因**：
+
+1. **图标不跟 19**。kit 的 `Symbol` 虽然是 `fs=19` 的 TEXT，但 SF Symbol 是图形占满 em box；Lucide 在 24 视口里只画到 18/24，同数字号会轻一档。所以图标维持 22（≈19×1.16 的补偿）。
+2. **gap 不用 4 而用 8**。kit 的 4 是**横排**（图标在左、字在右）的行内间距；换成竖排后汉字 em box 上方自带留白，行盒间隔 4 会让字顶啃到图标底边。第一版实测 gap 1.5px 时「音量」二字顶端已经贴住喇叭图标。
+
+**竖向预算**：图标 22 + gap 8 + 字身 19 = 49，单元从 `448..504`（56）加高到 **`440..504`（64）**，上下留 8/5；图标 cy 464→459、标签基线 496→495；胶囊 `441..503`、圆角 14→16；分组竖线 y `456..502`→`450..500`。
 
 ### 13.3 满宽 ≠ 对齐
 
-六项中心原为 `176…848`，而控制台 `x0=132 / x1=892`：两端命中区（`cx±45`）正好压在板缘上，选中胶囊底 `848+44=892` 与 22px 圆角挤在一起，「片库」看着像贴在角上。改成 `188…836`，两端各留 **56px**，间距 129.6，命中区 90 宽、间隙 39.6。竖向上命中区 `450..508` 与板底 `y1=508` 平齐同样贴边，整体上移 2px 到 `448..504`，胶囊 `449..503`。
+六项中心原为 `176…848`，而控制台 `x0=132 / x1=892`：两端命中区（`cx±45`）正好压在板缘上，选中胶囊底 `848+44=892` 与 22px 圆角挤在一起，「片库」看着像贴在角上。改成 `188…836`，两端各留 **56px**，间距 129.6，命中区 90 宽、间隙 39.6。
 
-「设置 | 片库」之间加 1px 竖线（`x=771.2`，y `456..502`，`0x1FFFFFFF`）分组 —— 前五项调当前这支片，最后一项离开这支片，是两类动作。visionOS 用分隔而非间距表达分组。
+「设置 | 片库」之间加 1px 竖线（`x=771.2`，`0x1FFFFFFF`）分组 —— 前五项调当前这支片，最后一项离开这支片，是两类动作。visionOS 用分隔而非间距表达分组。
 
-实拍：`output/tabs_row2.png`（六项全行）、`output/tabs_lib2.png`（片库键与右缘留白、分隔线）。
+实拍：`output/kit_final2.png`（六项全行，19/Medium/字距 0）。
 
-**仍未验证**：真机双眼下的 8px 间距与 0.4 字距是否被透镜畸变吃掉；纸盒 9 项验收 0/9。
+**仍未验证**：真机双眼下 19px 与 8px 间距是否被透镜畸变吃掉；纸盒 9 项验收 0/9。
 
 
 **未覆盖**：高亮按钮白底深字只有断言与代码保证，没有实拍 —— 它出现在设置页与消息卡，模拟器无输入通道进不去（`input tap` 对 VR 面无效，`NO_INPUT_CHANNEL`）。留到真机。

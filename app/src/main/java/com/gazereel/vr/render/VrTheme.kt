@@ -126,6 +126,12 @@ object VrTheme {
     const val ITEM = 26f
     /** 26：正文。 */
     const val BODY = 21f
+    /**
+     * 19：控件标签。取 visionOS 26 kit 的 tab label 实测值
+     * （`Tab Bar` [3:70967] → `State=Idle` [121:91558]，fs=19 / Medium / ls=0）。
+     * 夹在 BODY 21 与 META 17 之间，正好填上「控件上那行小字」缺的一档。
+     */
+    const val LABEL = 19f
     /** 21：次要说明。 */
     const val META = 17f
     /** 17：角标 / 时间码。 */

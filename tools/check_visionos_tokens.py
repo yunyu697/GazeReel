@@ -324,6 +324,19 @@ ok('toolButton("tLib", "片库", toolCenters[5], Glyph.GRID, VrAction.Back)' in 
 ok('toolButton("tExit"' not in layer_b,
    "播放页底栏还在放「退出整机」——会误触把 VR 关掉，退出应退回片库左栏")
 
+# 底栏标签的字体规格必须来自 visionOS 26 kit，不许自己调（2026-12-05 · alpha3）。
+# kit 实测：Tab Bar [3:70967] → State=Idle [121:91558]，Label fs=19 / SF Pro Medium / ls=0。
+ok('sans-serif-medium' in layer_b,
+   "缺少 Medium 字重的 Paint——kit 的 tab 标签是 SF Pro Medium，不是 Regular")
+ok("medium.textSize = VrTheme.LABEL" in layer_b,
+   "底栏标签没有走 LABEL 字号档（kit 值 19）")
+ok("canvas.drawText(name, cx, 495f, medium)" in layer_b,
+   "底栏标签没有用 medium 画 / 基线不是 495")
+ok("tracking = 0.4f" not in layer_b,
+   "底栏标签又加回了 0.4 字距——kit 的 ls=0，加字距是自己发明的")
+ok("const val LABEL = 19f" in theme_src,
+   "VrTheme 没有 LABEL = 19 这一档")
+
 # 图标形态：SF Symbols 的圆头更粗，Lucide 默认 2px 在同尺寸下显细发灰。
 icons_src = text(ROOT / "app/src/main/java/com/gazereel/vr/render/Icons.kt")
 ok("strokePx: Float = 2.4f" in icons_src,
