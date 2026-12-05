@@ -140,3 +140,57 @@ DPP 不允许凭比例估，换算必须有两端实数：
 **A 档暴露的问题（未修，属布局层）**：行高 56 + 行缝 5 + 圆角 12 时，相邻行圆角几乎相接，整组看起来是「一串独立药丸」。kit 的分组列表是「首尾圆角、中间无圆角、行间无缝」。修它要动栅格与分组边界，列入 B 档。
 
 验收口径：`python tools/check_visionos_tokens.py` 现 142 项断言（新增 A5 圆角一致、A6 玻璃分层一致、A7 三组件必须走 VisionShape 且不得用正圆弧画本体），全绿；`check_ui_grid.py`、`check_theme.py`（203 项）同时全绿。
+
+## 10. 材质重做 · 图标 · 进度条（2026-12-05）
+
+用户看过 A 档实拍后判定「材质差得太远，一股山寨味」，并明确两点：图标不允许自绘、更不允许用 Unicode 字符，要从有许可的图标集里找；进度条要换。
+
+### 10.1 山寨感的真实来源
+
+| # | 症状 | 根因 | 修法 |
+| --- | --- | --- | --- |
+| 1 | 控制台像一块纯黑板贴了条灰线 | 底板在 `drawPlayer()` 里硬编码 `0xF2101013` + `0xFF303036` 1.5px 描边，**根本没走** `panel()` | 改为 `VisionShape.drawGlass(consoleRect, 22f, …)` |
+| 2 | 顶部一片白雾，不像光 | 旧实现是整幅 16px 白渐变 | 换成 2.5px「迎光带」，水平两端淡出 |
+| 3 | 实机上亮边看不见 | 1024 逻辑宽的界面在 VR 里缩到约 1/4，1.2px 边≈0.3px | 光成片：≥2.5px，并按尺寸放大 |
+| 4 | 面板与背景分不开 | VR 环境是纯黑，95% 黑面 + 灰边 = 只剩一圈线 | 面必须比环境亮（`#202025`） |
+
+### 10.2 透光的天花板（已实测，勿重复试）
+
+面板 alpha 13%（`0xDE2B2B30`）时，背后视频的格子线清楚透出，面板内出现一道一道横向条纹，**反而更脏**。visionOS 敢透是因为先对背景做了模糊；本层 UI 是独立 `Bitmap`（每帧 `eraseColor(TRANSPARENT)` 后自绘），拿不到视频帧，**真背景模糊在当前架构下做不到**。故透光压到 3%（`0xF7202025`）。要真模糊只能改成双 Pass 采样视频纹理，属架构级改动，未做。
+
+### 10.3 材质实现
+
+`VisionShape.drawGlass(canvas, rect, radius, veil, ambientTop, innerBottom, rimTop, rimBottom, shadow, shadowDy)`：
+外投影（`BlurMaskFilter(radius*2+10)`，下偏 12）→ 面 `veil` → clip 内顶部环境光（高 72%）→ 底部内阴影（`min(20, h*0.14)`）→ 顶部 2.5px 迎光带 → 边缘分上下两半各 1.1px。
+
+`VisionShape.drawMatte(...)`：内容层哑光，无高光边、无投影，只做顶部 10px 提亮 + 底部 10px 压暗。
+
+| 令牌 | 值 | 用途 |
+| --- | --- | --- |
+| `PANEL_VEIL` | `0xF7202025` | 控制台 / 设置面板底 |
+| `CARD_FACE` | `0xFF28282D` | 内容卡片、图标按钮底 |
+| `GLASS_TOP` / `GLASS_BOTTOM` | `0x14FFFFFF` / `0x42000000` | 面内上下渐变 |
+| `RIM_TOP` / `RIM_BOTTOM` | `0x66FFFFFF` / `0x4D000000` | 上亮下暗边缘 |
+| `PANEL_SHADOW` | `0xB3000000` | 外投影 |
+| `BTN_TOP` / `BTN_BOTTOM` | `0xFF303035` / `0xFF1B1B1F` | 按钮 |
+| `BTN_RIM_TOP` / `BTN_RIM_BOTTOM` | `0x1CFFFFFF` / `0x33000000` | 按钮边（比面板边弱一档） |
+
+`iconButton()` 同步从「`C_PANEL` 实底 + 2px 灰边」换成 `drawGlass` —— 同层元素必须同材质，否则一眼看出是拼的。
+
+### 10.4 图标：Lucide 1.87.0（ISC）
+
+- 选型：SF Symbols 的许可只覆盖 Apple 平台产品，不能用于 Android 分发，排除。取 **Lucide v1.87.0**，ISC（可商用、可修改，保留声明即可）。
+- 18 个图标全部换成 Lucide 原始几何，`Icons.kt` 内以 24×24 视图盒的路径字符串存放，运行时 `PathParser.createPathFromPathData` 解析并按尺寸缩放，按名字缓存。
+- 映射：`CHEVRON_LEFT/RIGHT→chevron-*`、`GEAR→settings`、`POWER→power`、`GRID→layout-grid`、`CLOCK→clock`、`CC→captions`、`FRAME→film`、`PLAY/PAUSE→play/pause`、`PREV/NEXT→skip-back/skip-forward`、`SEEK_BACK/FORWARD→rewind/fast-forward`、`MORE→ellipsis`、`SLIDERS→sliders-horizontal`、`SPEAKER→volume-2`、`SUN→sun`。
+- `filled` 分支走 `FILL_AND_STROKE` 而不是纯 `FILL`：`skip-back` 这类图形是「实心三角 + 一条零面积的竖线（`M3 20V4`）」，纯填充会把竖线吃掉。
+- 许可声明：`Icons.LICENCE` 常量 + 仓库根 `THIRD-PARTY-NOTICES.md`。
+
+### 10.5 进度条
+
+旧：8px 粗轨道（半圆头）+ 16px 裸白圆点 —— 像一个独立的「进度条组件」，不是「内容与时间」的关系。
+新：4px 全圆角轨道（未播 `0x55FFFFFF`、缓冲 `0x38FFFFFF`、已播强调色），播放头 13.6px 白圆 + 16.4px 深色光晕（亮画面上保边界）。
+
+### 10.6 验收
+
+`python tools/check_visionos_tokens.py` → **170 项断言全绿**（A6 扩展到全部 10 个玻璃令牌；新增 A8 图标集/许可/条目数/glyph 不得回退手绘；A9 进度条粗细、未播色、播放头直径与令牌逐位一致）。
+实拍：模拟器 2400×1080 双眼渲染，控制台在 `00:00` 缓冲态与 `00:07` 播放态各一张，图标与面板分层均可辨。

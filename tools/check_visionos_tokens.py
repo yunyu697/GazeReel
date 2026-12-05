@@ -124,6 +124,44 @@ if SHAPE.exists():
             ok(f"drawRoundRect(rect, VrTheme.{RADIUS_OF[fn]}" not in src,
                f"VrUiLayer.{fn}() 仍用正圆弧画卡片本体")
 
+# --- A8 图标：必须是 Lucide + ISC，且 glyph() 不再手绘、不出现 Unicode 字形
+ICON_META = IMPL.get("icons", {})
+ICON_LIB = ROOT / ICON_META.get("lib", "")
+ok(ICON_LIB.exists(), "Icons.kt 不存在")
+if ICON_LIB.exists():
+    ic = text(ICON_LIB)
+    ok(ICON_META.get("set", "") and ICON_META["set"] in ic,
+       "Icons.kt 未标注图标集来源")
+    ok(ICON_META.get("license", "") and ICON_META["license"] in ic,
+       "Icons.kt 未保留许可声明（ISC 要求分发时保留）")
+    ok(f'private const val BOX = {ICON_META.get("box")}f' in ic,
+       f"Icons.BOX 与令牌 {ICON_META.get('box')} 不一致")
+    n = len(re.findall(r'^        "([A-Z_]+)" to "', ic, re.M))
+    ok(n == ICON_META.get("count"),
+       f"Icons.DATA 有 {n} 条，令牌写 {ICON_META.get('count')} 条")
+    layer_g = text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt")
+    body = re.search(r"private fun glyph\((?:.|\n)*?\n    \}\n", layer_g)
+    ok(body is not None, "VrUiLayer.glyph() 未找到")
+    if body:
+        ok("Icons.draw(" in body.group(0), "glyph() 没有走 Icons")
+        ok("Path()" not in body.group(0), "glyph() 又回退成手绘 Path")
+    # 枚举里每个图标都得在 DATA 里有对应条目，否则运行时静默不画。
+    for k in ("CHEVRON_LEFT", "GEAR", "POWER", "GRID", "CLOCK", "CC", "FRAME",
+              "PLAY", "PAUSE", "PREV", "NEXT", "SEEK_BACK", "SEEK_FORWARD",
+              "MORE", "SLIDERS", "SPEAKER", "SUN"):
+        ok(f'"{k}" to "' in ic, f"图标 {k} 在 Icons.DATA 里没有路径")
+
+# --- A9 进度条：轨道粗细、未播色、播放头直径必须与令牌一致
+PROG = IMPL.get("progress", {})
+layer_p = text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt")
+half = PROG.get("trackPx", 0) / 2
+ok(f"RectF(barL, barY - {half:g}f, barR, barY + {half:g}f)" in layer_p,
+   f"进度条轨道不是令牌的 {PROG.get('trackPx')}px")
+ok(PROG.get("trackIdle", "") in layer_p,
+   f"进度条未播色与令牌 {PROG.get('trackIdle')} 不一致")
+ok(f"canvas.drawCircle(knobX, barY, {PROG.get('knobPx', 0) / 2:g}f, fill)" in layer_p,
+   f"播放头直径与令牌 {PROG.get('knobPx')} 不一致")
+
 # --- B 与实现比对（只报告）
 def grab(path, pattern, label):
     if not path.exists():

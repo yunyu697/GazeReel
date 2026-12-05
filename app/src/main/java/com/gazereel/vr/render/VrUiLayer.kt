@@ -1833,11 +1833,16 @@ class VrUiLayer(
         val y0 = 240f
         val x1 = 892f
         val y1 = 508f
-        fill.color = 0xF2101013.toInt()
-        canvas.drawRoundRect(RectF(x0, y0, x1, y1), 22f, 22f, fill)
-        stroke.color = 0xFF303036.toInt()
-        stroke.strokeWidth = 1.5f
-        canvas.drawRoundRect(RectF(x0, y0, x1, y1), 22f, 22f, stroke)
+        // 控制台底板：这原来是 `0xF2101013` 的近纯黑 + 1.5px #303036 灰描边，
+        // 也就是「黑底描灰边」——山寨感最重的一处，它和背景黑到分不开，
+        // 只剩一圈灰线在提醒「这里有个面板」。现在走同一套玻璃材质：
+        // 比环境亮的灰玻璃、留 13% 透光、顶部迎光带、底部内阴影、外面一层投影。
+        val consoleRect = RectF(x0, y0, x1, y1)
+        VisionShape.drawGlass(
+            canvas, consoleRect, 22f,
+            VrTheme.PANEL_VEIL, VrTheme.GLASS_TOP, VrTheme.GLASS_BOTTOM,
+            VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM, VrTheme.PANEL_SHADOW
+        )
 
         val step = state.settings.seekStepSeconds
         // 格式与步长合成一行放在板顶。它仍然是「状态，不是控件」，但不再飘在
@@ -1873,24 +1878,32 @@ class VrUiLayer(
         val buffered = if (state.durationMs > 0L && state.bufferedMs > 0L) {
             (state.bufferedMs.toFloat() / state.durationMs).coerceIn(played, 1f)
         } else played
-        fill.color = 0xFF3A3A40.toInt()
-        canvas.drawRoundRect(RectF(barL, barY - 4f, barR, barY + 4f), 4f, 4f, fill)
+        // visionOS 皮肤：轨道从 8px 收到 3px，全圆角；8px 粗轨在 51° 宽的面板里
+        // 像一条「进度条组件」，细轨才是「内容与时间」的关系。
+        fill.color = 0x55FFFFFF
+        canvas.drawRoundRect(RectF(barL, barY - 2f, barR, barY + 2f), 2f, 2f, fill)
         if (buffered > played) {
             // 用设计稿里现成的 `VrTheme.AccentCache`（0x63FFC96B，同色 39% 不透明）。
             // 这个 token 从 01 批起就定义着，一直没人用 —— 就是缺这一段。
-            fill.color = VrTheme.AccentCache
+            // 缓冲段用白色 22%，不用强调色：强调色只留给「已播」，两层颜色才分得开。
+            fill.color = 0x38FFFFFF
             canvas.drawRoundRect(
-                RectF(barL, barY - 4f, barL + (barR - barL) * buffered, barY + 4f), 4f, 4f, fill
+                RectF(barL, barY - 2f, barL + (barR - barL) * buffered, barY + 2f), 2f, 2f, fill
             )
         }
         if (played > 0f) {
             fill.color = C_ACCENT
             canvas.drawRoundRect(
-                RectF(barL, barY - 4f, barL + (barR - barL) * played, barY + 4f), 4f, 4f, fill
+                RectF(barL, barY - 2f, barL + (barR - barL) * played, barY + 2f), 2f, 2f, fill
             )
         }
+        // 播放头：12px 白圆 + 一圈 1.5px 的深色描边。裸白圆在亮画面上会「化」进背景，
+        // 描边是让它永远有边界的唯一办法（visionOS 的播放头也带这圈分离线）。
+        val knobX = barL + (barR - barL) * played
+        fill.color = 0x66000000
+        canvas.drawCircle(knobX, barY, 8.2f, fill)
         fill.color = 0xFFFFFFFF.toInt()
-        canvas.drawCircle(barL + (barR - barL) * played, barY, 8f, fill)
+        canvas.drawCircle(knobX, barY, 6.8f, fill)
 
         // alpha35：整条轨道只注册一个目标，动作是 SeekAt —— 具体 fraction 在
         // 确认那一刻由 resolveAction() 按真实凝视 x 换算，和 played 条用同一条映射。
@@ -2002,7 +2015,7 @@ class VrUiLayer(
     ) {
         targets += GazeTarget(id, name, RectF(cx - 45f, 450f, cx + 45f, 508f), action)
         val color = if (active) C_ACCENT else C_TEXT
-        glyph(kind, cx, 468f, 21f, color, 2.4f)
+        glyph(kind, cx, 468f, 23f, color, 2.8f)
         label(name, cx, 498f, VrTheme.META, if (active) C_ACCENT else C_MUTED, Paint.Align.CENTER)
     }
 
@@ -2478,16 +2491,13 @@ class VrUiLayer(
     /** 一格设置：左边名字、右边值或开关；整格就是一个凝视目标。 */
     private fun settingCard(id: String, card: CardSpec, rect: RectF) {
         targets += GazeTarget(id, card.title, RectF(rect), card.action)
-        fill.color = C_PANEL_HI
-        VisionShape.draw(canvas, rect, VrTheme.R_CARD, fill)
-        // visionOS 皮肤（A 档）：卡片比窗口面亮一档，靠一层顶部提亮 + 极淡亮边
-        // 表达「可点」，而不是靠 8px 圆弧和描边。
-        VisionShape.drawGlassEdge(
-            canvas, rect, VrTheme.R_CARD, VrTheme.CARD_LIFT, 0x00000000, 10f
+        // visionOS 皮肤（2026-12-05 重做）：设置列表属于内容层，必须哑光——
+        // 不做镜面、不做外投影、不加边线，只靠「比窗口面亮一档」+ 顶部一丝暗示。
+        // 上一版给它加了 1px 亮边和顶部提亮，一眼就是安卓卡片。
+        VisionShape.drawMatte(
+            canvas, rect, VrTheme.R_CARD,
+            VrTheme.CARD_FACE, VrTheme.CARD_LIFT, 0x1A000000
         )
-        stroke.color = 0x14FFFFFF
-        stroke.strokeWidth = 1f
-        VisionShape.draw(canvas, rect, VrTheme.R_CARD, stroke)
         // 15:0x：16px → 21px。18:5x 卡片高从 68 压到 56（11 格要 6 行），
         // 21px 仍居中，上下各留 17px，不贴边；56px ≈ 3.8°，高于凝视命中下限。
         label(card.title, rect.left + UiGrid.PAD, rect.centerY() + 8f, VrTheme.BODY, C_TEXT)
@@ -2515,18 +2525,16 @@ class VrUiLayer(
 
     // ── 绘制辅助 ───────────────────────────────────────────────────────
     private fun panel(rect: RectF) {
-        // V2.50：面板改成不透明实底。半透明 `0xEE` 在视频上会透出画面，
-        // 亮场景里文字对比度掉到看不清；SourceVR 的面板是纯 #19191A。
-        // visionOS 皮肤（A 档）：形状换连续曲率，面仍是实底，只叠一层
-        // 顶亮底沉的分层玻璃，保留放映室基调的同时有薄片厚度。
-        fill.color = C_PANEL
-        VisionShape.draw(canvas, rect, VrTheme.R_PANEL, fill)
-        VisionShape.drawGlassEdge(
-            canvas, rect, VrTheme.R_PANEL, VrTheme.GLASS_TOP, VrTheme.GLASS_BOTTOM
+        // V2.50：面板一度是不透明实底 0xEE/#19191A，怕亮场景里透出视频压对比度。
+        // visionOS 皮肤（2026-12-05 重做）：玻璃必须能透一点背景，否则怎么叠光都是贴纸。
+        // 定为 95% 深黑 —— 亮场景下白字对比仍 >12:1，暗场景里能看见背后画面在动，
+        // 边缘上亮下暗、底部内阴影、外面一层向下投影，四件事一起才成立。
+        // 不再画整周描边：同一条线颜色沿 y 渐变才是玻璃，一圈同色线是圆角卡片。
+        VisionShape.drawGlass(
+            canvas, rect, VrTheme.R_PANEL,
+            VrTheme.PANEL_VEIL, VrTheme.GLASS_TOP, VrTheme.GLASS_BOTTOM,
+            VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM, VrTheme.PANEL_SHADOW
         )
-        stroke.color = C_BORDER
-        stroke.strokeWidth = 1.5f
-        VisionShape.draw(canvas, rect, VrTheme.R_PANEL, stroke)
     }
 
     private fun button(
@@ -2538,16 +2546,21 @@ class VrUiLayer(
         sub: String? = null
     ) {
         targets += GazeTarget(id, label, RectF(rect), action)
-        fill.color = if (highlighted) C_PANEL_HI else C_PANEL
-        VisionShape.draw(canvas, rect, VrTheme.R_BUTTON, fill)
-        // visionOS 皮肤（A 档）：未高亮按钮几乎无边框，只留 1.2px 极淡亮边定边界；
-        // 高亮态收细到 2.5px 强调色，靠「一道亮线」而不是「一圈粗框」表达选中。
-        VisionShape.drawGlassEdge(
-            canvas, rect, VrTheme.R_BUTTON, VrTheme.CARD_LIFT, VrTheme.GLASS_BOTTOM, 12f
-        )
-        stroke.color = if (highlighted) C_ACCENT else C_BORDER
-        stroke.strokeWidth = if (highlighted) 2.5f else 1.2f
-        VisionShape.draw(canvas, rect, VrTheme.R_BUTTON, stroke)
+        // visionOS 皮肤（2026-12-05 重做）：未高亮是「上亮下暗」的玻璃小方，
+        // 高亮时才披强调色，并在四周散一圈同色微光——靠光而不是靠描边表示焦点。
+        if (highlighted) {
+            VisionShape.drawGlass(
+                canvas, rect, VrTheme.R_BUTTON,
+                C_ACCENT, 0x2EFFFFFF, 0x30000000,
+                0x73FFFFFF, 0x40000000, VrTheme.AccentCache, 0f
+            )
+        } else {
+            VisionShape.drawGlass(
+                canvas, rect, VrTheme.R_BUTTON,
+                VrTheme.BTN_BOTTOM, 0x12FFFFFF, 0x24000000,
+                VrTheme.BTN_RIM_TOP, VrTheme.BTN_RIM_BOTTOM, 0
+            )
+        }
         // V2.5：格式确认屏改三列后按钮只有 248px 宽，长标签按可用宽度等比缩字，
         // 绘制完立刻复位，避免共用 Paint 影响后续按钮与标题。
         // 15:0x：25px → 28px（约 1.9°）。下限也从 17px 提到 20px ——
@@ -2921,13 +2934,19 @@ class VrUiLayer(
      * 但纸盒上只有凝视可用，图标不能真的画成 40px 的小东西——那样根本瞄不中。
      * 所以做法是：**图标画小，命中区不缩小**，按钮框仍是 96×66px（约 5.8°×4.3°）。
      */
-    private enum class Glyph {
+    private enum class Glyph(val filled: Boolean = false) {
         CHEVRON_LEFT, CHEVRON_RIGHT, GEAR, POWER,
         // V2.42：控制台要全是图标，光靠上面四个不够——文字按钮是这块「简陋」的主因。
-        GRID, CLOCK, CC, FRAME, PLAY, PAUSE, PREV, NEXT,
+        GRID, CLOCK, CC, FRAME,
+        // 播放/暂停是填充型：Lucide 的 play/pause 本来就是实心形状，
+        // 描边渲染会变成空心框，在 26px 下完全认不出。
+        PLAY(filled = true), PAUSE(filled = true),
+        // 上一首/下一首、快退/快进：Lucide 原始就是实心三角（skip-* / rewind / fast-forward），
+        // 按描边画出来是「空心三角轮廓」，32px 下比实心弱一档，真机上像没画完。
+        PREV(filled = true), NEXT(filled = true),
         // alpha43：REW30/FWD30 的 3/4 圈弧线箭头在 26px 下箭头尖端与弧末端
-        // 对不齐，真机上看起来就是「图标错位」。换成严格对称的双三角。
-        SEEK_BACK, SEEK_FORWARD, MORE, SLIDERS,
+        // 对不齐，真机上看起来就是「图标错位」。
+        SEEK_BACK(filled = true), SEEK_FORWARD(filled = true), MORE, SLIDERS,
         // 2.5.0-alpha2：控制台 6 键里的音量 / 亮度。
         SPEAKER, SUN
     }
@@ -2941,14 +2960,15 @@ class VrUiLayer(
         dimmed: Boolean = false
     ) {
         targets += GazeTarget(id, name, RectF(rect), action)
-        fill.color = C_PANEL
-        canvas.drawRoundRect(rect, 16f, 16f, fill)
-        stroke.color = C_BORDER
-        stroke.strokeWidth = 2f
-        canvas.drawRoundRect(rect, 16f, 16f, stroke)
+        // 和其它按钮同一套玻璃：面板上再挖一块纯色 + 1px 灰边，是「山寨感」的
+        // 另一个来源 —— 同层元素必须用同一套材质，否则一眼看出是拼的。
+        VisionShape.drawGlass(
+            canvas, rect, 16f, VrTheme.CARD_FACE, 0x0EFFFFFF, 0x24000000,
+            VrTheme.BTN_RIM_TOP, VrTheme.BTN_RIM_BOTTOM, 0
+        )
 
         val color = if (dimmed) 0x66F2F2F3 else C_TEXT
-        glyph(glyph, rect.centerX(), rect.centerY(), 30f, color, 4f)
+        glyph(glyph, rect.centerX(), rect.centerY(), 30f, color, 3.2f)
         stroke.strokeCap = Paint.Cap.BUTT
         stroke.color = C_BORDER
         stroke.strokeWidth = 2f
@@ -2956,175 +2976,15 @@ class VrUiLayer(
 
 
     /**
-     * 统一图标绘制（V2.42）。
+     * 图标统一走 [Icons]（Lucide v1.87.0 · ISC）。
      *
-     * 约定：`u/v` 是**图标单位**（−1..1，u 向右、v 向下），乘 `s` 之后才是画布像素。
-     * 之前这里踩过 `(cx - 0.55) * s * S` 这种把画布坐标和图标单位乘到一起的坑，
-     * 结果是图标整个缩到中心、看起来像"没画"。所有分支只准通过 p() 取值。
+     * 这里不再手绘，也不再用任何 Unicode 字符：符号字形在不同系统字体下
+     * 渲染完全两样（有的变成 emoji、有的缺字变成方块），是「山寨感」的
+     * 直接来源。`size` 与 `lw` 都是**画布像素**，Icons 内部按 24 单位视图盒换算。
      */
     private fun glyph(kind: Glyph, cx: Float, cy: Float, size: Float, color: Int, lw: Float = 2.4f) {
-        val s = size / 2f
-        stroke.color = color
-        stroke.strokeWidth = lw
-        stroke.strokeCap = Paint.Cap.ROUND
-        stroke.strokeJoin = Paint.Join.ROUND
-        fill.color = color
-
-        fun ux(u: Float) = cx + u * s
-        fun uy(v: Float) = cy + v * s
-
-        fun line(vararg uv: Float) {
-            val path = Path()
-            path.moveTo(ux(uv[0]), uy(uv[1]))
-            var i = 2
-            while (i + 1 < uv.size) {
-                path.lineTo(ux(uv[i]), uy(uv[i + 1]))
-                i += 2
-            }
-            canvas.drawPath(path, stroke)
-        }
-
-        fun shape(vararg uv: Float) {
-            val path = Path()
-            path.moveTo(ux(uv[0]), uy(uv[1]))
-            var i = 2
-            while (i + 1 < uv.size) {
-                path.lineTo(ux(uv[i]), uy(uv[i + 1]))
-                i += 2
-            }
-            path.close()
-            canvas.drawPath(path, fill)
-        }
-
-        fun box(u0: Float, v0: Float, u1: Float, v1: Float, r: Float = 0f, filled: Boolean = true) {
-            val rect = RectF(ux(u0), uy(v0), ux(u1), uy(v1))
-            if (filled) canvas.drawRoundRect(rect, r * s, r * s, fill)
-            else canvas.drawRoundRect(rect, r * s, r * s, stroke)
-        }
-
-        fun circle(r: Float, filled: Boolean = false) {
-            if (filled) canvas.drawCircle(cx, cy, r * s, fill) else canvas.drawCircle(cx, cy, r * s, stroke)
-        }
-
-        // alpha43：旧 REW30/FWD30 的「弧末端开口箭头」辅助函数随弧线图标一起删除。
-        // 它按弧终点切向手算箭头，26px 下尖端与弧末端对不齐 —— 真机看到的
-        // 「前进/后退图标错位」就出在这里。新图标只用 shape/line，严格居中对称。
-
-        when (kind) {
-            Glyph.CHEVRON_LEFT -> line(0.25f, -0.5f, -0.3f, 0f, 0.25f, 0.5f)
-            Glyph.CHEVRON_RIGHT -> line(-0.25f, -0.5f, 0.3f, 0f, -0.25f, 0.5f)
-            Glyph.GEAR -> {
-                // 齿轮：细环 + 8 颗短齿。齿细长会看成太阳，和「亮度」撞车（V2.13 的老问题）。
-                circle(0.34f)
-                val tooth = lw * 1.4f
-                stroke.strokeWidth = tooth
-                for (i in 0 until 8) {
-                    val a = i * PI / 4.0
-                    canvas.drawLine(
-                        ux((cos(a) * 0.52).toFloat()), uy((sin(a) * 0.52).toFloat()),
-                        ux((cos(a) * 0.86).toFloat()), uy((sin(a) * 0.86).toFloat()), stroke
-                    )
-                }
-                stroke.strokeWidth = lw
-            }
-            Glyph.POWER -> {
-                canvas.drawArc(
-                    RectF(ux(-0.72f), uy(-0.72f), ux(0.72f), uy(0.72f)), -58f, 296f, false, stroke
-                )
-                line(0f, -0.9f, 0f, -0.05f)
-            }
-            Glyph.GRID -> {
-                // 2×2 小方块：描边必须比格子窄一大截，否则 22px 下四个格子糊成四个点。
-                stroke.strokeWidth = lw * 0.72f
-                for (du in floatArrayOf(-1f, 1f)) {
-                    for (dv in floatArrayOf(-1f, 1f)) {
-                        val c = 0.44f
-                        box(du * c - 0.34f, dv * c - 0.34f, du * c + 0.34f, dv * c + 0.34f, 0.12f, false)
-                    }
-                }
-                stroke.strokeWidth = lw
-            }
-            Glyph.CLOCK -> {
-                circle(0.8f)
-                line(0f, 0f, 0f, -0.5f)
-                line(0f, 0f, 0.4f, 0.18f)
-            }
-            Glyph.CC -> {
-                box(-0.92f, -0.55f, 0.92f, 0.55f, 0.16f, false)
-                line(-0.6f, 0.06f, -0.34f, 0.06f)
-                line(0.16f, 0.06f, 0.56f, 0.06f)
-            }
-            Glyph.FRAME -> {
-                box(-0.86f, -0.6f, 0.86f, 0.6f, 0.12f, false)
-                line(-0.86f, -0.12f, 0.86f, -0.12f)
-            }
-            Glyph.PLAY -> shape(-0.5f, -0.85f, -0.5f, 0.85f, 0.95f, 0f)
-            Glyph.PAUSE -> {
-                box(-0.62f, -0.8f, -0.16f, 0.8f, 0.08f)
-                box(0.16f, -0.8f, 0.62f, 0.8f, 0.08f)
-            }
-            Glyph.PREV -> {
-                box(-0.9f, -0.7f, -0.6f, 0.7f, 0.08f)
-                shape(0.8f, -0.7f, 0.8f, 0.7f, -0.4f, 0f)
-            }
-            Glyph.NEXT -> {
-                box(0.6f, -0.7f, 0.9f, 0.7f, 0.08f)
-                shape(-0.8f, -0.7f, -0.8f, 0.7f, 0.4f, 0f)
-            }
-            // alpha43：快退 / 快进 = 两个同向三角，x 范围严格 [−0.8, 0.8] 居中对称。
-            // 与 PREV/NEXT（竖条 + 单三角 = 换一部）区分得开，小尺寸下也不会糊。
-            Glyph.SEEK_BACK -> {
-                shape(0.8f, -0.68f, 0.8f, 0.68f, 0f, 0f)
-                shape(0f, -0.68f, 0f, 0.68f, -0.8f, 0f)
-            }
-            Glyph.SEEK_FORWARD -> {
-                shape(-0.8f, -0.68f, -0.8f, 0.68f, 0f, 0f)
-                shape(0f, -0.68f, 0f, 0.68f, 0.8f, 0f)
-            }
-            Glyph.SLIDERS -> {
-                // 设置用「滑杆」而不是齿轮：齿轮 8 颗齿缩到 22px 就成太阳，
-                // 和「亮度」撞车（V2.13 已经踩过）。滑杆在任何尺寸都是「可调」。
-                val us = floatArrayOf(-0.3f, 0.28f, -0.08f)
-                for (i in 0 until 3) {
-                    val v = -0.58f + i * 0.58f
-                    line(-0.78f, v, 0.78f, v)
-                    canvas.drawCircle(ux(us[i]), uy(v), 0.19f * s, fill)
-                }
-            }
-            Glyph.MORE -> {
-                for (i in -1..1) canvas.drawCircle(ux(i * 0.5f), cy, 0.13f * s, fill)
-            }
-            // 2.5.0-alpha2：控制台 6 键需要「音量 / 亮度」两个新图标。
-            // 喇叭用「箱体 + 两道声波」，太阳用「圆 + 8 条短射线」——
-            // 与齿轮的区别在射线不相连、且中心是实心圆，22px 下不会糊在一起。
-            Glyph.SPEAKER -> {
-                shape(-0.85f, -0.28f, -0.45f, -0.28f, -0.1f, -0.72f, -0.1f, 0.72f, -0.45f, 0.28f, -0.85f, 0.28f)
-                stroke.strokeWidth = lw * 0.9f
-                canvas.drawArc(
-                    RectF(ux(-0.16f), uy(-0.5f), ux(0.62f), uy(0.5f)), -52f, 104f, false, stroke
-                )
-                canvas.drawArc(
-                    RectF(ux(-0.16f), uy(-0.86f), ux(0.98f), uy(0.86f)), -46f, 92f, false, stroke
-                )
-                stroke.strokeWidth = lw
-            }
-            Glyph.SUN -> {
-                canvas.drawCircle(cx, cy, 0.34f * s, fill)
-                stroke.strokeWidth = lw * 0.9f
-                for (i in 0 until 8) {
-                    val a = i * PI / 4.0
-                    canvas.drawLine(
-                        ux((cos(a) * 0.58).toFloat()), uy((sin(a) * 0.58).toFloat()),
-                        ux((cos(a) * 0.92).toFloat()), uy((sin(a) * 0.92).toFloat()), stroke
-                    )
-                }
-                stroke.strokeWidth = lw
-            }
-        }
-        stroke.strokeCap = Paint.Cap.BUTT
-        stroke.strokeJoin = Paint.Join.MITER
+        Icons.draw(canvas, kind.name, cx, cy, size, color, strokePx = lw, filled = kind.filled)
     }
-
 
     // ── 文件名 → 人能读的身份（V2.13） ───────────────────────────────
     private data class Stamp(val date: String, val time: String)

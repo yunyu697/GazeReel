@@ -117,18 +117,44 @@ object VrTheme {
 
     // ── 玻璃材质（visionOS 26 皮肤）──────────────────────────────────
     /**
-     * 分层玻璃。visionOS 的窗口面在 kit 里不是一个颜色，而是
-     * `white .07 + gray .15` 的合成；我们面板必须不透明（视频会透上来，
-     * 见 [Panel] 的注释），所以这里只取**分层效果**、不取半透明：
-     * 顶部一道向下渐隐的白、底部一道极淡的黑，做出薄片的厚度感。
+     * 玻璃靠四件事成立，缺一件就变拟物：弱边缘光、面内的环境光衰减、
+     * 底部内阴影（厚度）、外部投影（离地）。
      *
-     * 数值出处：`D:\DesignKits\hig\visionOS 26 (Community).fig` →
-     * `Materials/Views` 的 top/bottom 分层，按 `white .07 / .15` 的强度折算。
+     * 上一版把面板做成不透明实底 + 顶部 16px 白雾 + 1.5px 全周描边，
+     * 等于「黑板上刷一道白漆再描个框」，这是山寨味的来源。现在：
+     * 一、面留 5% 让视频透上来；二、边缘上亮下暗沿 y 渐变；三、光峰值白 20%。
+     *
+     * 数值出处：`<kitsRoot>/hig/visionOS 26 (Community).fig` →
+     * `Materials/Views`（窗口面 white .07 + gray .15）与组件状态图的边缘高光，
+     * 按 8bit alpha 折算并压到 VR 内可读的低强度。
      */
-    const val GLASS_TOP = 0x16FFFFFF       // 白 8.6%
-    const val GLASS_BOTTOM = 0x26000000    // 黑 15%
-    /** 卡片在面板上的一层提亮（kit 里卡片比窗口面亮一档）。 */
-    const val CARD_LIFT = 0x0FFFFFFF       // 白 5.9%
+    /** 顶部环境光起点（白 12%）。UI 在 VR 里被缩到约 1/4，1px 的细节全部消失，光必须成片。 */
+    const val GLASS_TOP = 0x14FFFFFF
+    /** 底部内阴影（黑 26%）。 */
+    const val GLASS_BOTTOM = 0x42000000
+    /** 内容层顶部的可点暗示（白 5.5%）。 */
+    const val CARD_LIFT = 0x0EFFFFFF
+    /**
+     * 面板面色：87% 的 #2B2B30。
+     *
+     * 三条都必须成立，缺一条就变山寨：**比环境亮**（VR 里背景是纯黑与暗视频，
+     * 一块 #19191A 的黑玻璃在黑底上根本不存在）、**留 13% 透光**（能看见背后的
+     * 画面在动，才有玻璃的实感）、**面上有从顶到底的明暗**（不是一块死色）。
+     */
+    const val PANEL_VEIL = 0xF7202025.toInt()
+    /** 设置卡片的哑光面，比面板再亮一档。 */
+    const val CARD_FACE = 0xFF28282D.toInt()
+    /** 上半圈反光（白 40%）。暗场玻璃靠这一圈才立得住。 */
+    const val RIM_TOP = 0x66FFFFFF
+    /** 下半圈背光（黑 30%）。 */
+    const val RIM_BOTTOM = 0x4D000000
+    /** 面板外投影。 */
+    const val PANEL_SHADOW = 0xB3000000.toInt()
+    /** 未高亮按钮的垂直渐变，上亮下暗。 */
+    const val BTN_TOP = 0xFF303035.toInt()
+    const val BTN_BOTTOM = 0xFF1B1B1F.toInt()
+    const val BTN_RIM_TOP = 0x1CFFFFFF
+    const val BTN_RIM_BOTTOM = 0x33000000
 
     // ── 圆角 ────────────────────────────────────────────────────────
     /**
