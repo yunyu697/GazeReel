@@ -29,8 +29,13 @@ import com.gazereel.vr.core.VrFormat
 class GlassBackdrop {
 
     companion object {
-        const val W = 96
-        const val H = 48
+        /**
+         * 抓帧尺寸。96×48 时面板后面仍认得出「那是网格线」——5 点平均抹得掉噪声，
+         * 抹不掉几十像素宽的大结构。降到 48×24，单个 texel 覆盖面积翻四倍，5 点平均
+         * 才真的变成色雾；读回字节数也从 18KB 降到 4.6KB，软件 GL 上更安全。
+         */
+        const val W = 48
+        const val H = 24
 
         /**
          * 抓取间隔（帧）。两档，`setup()` 时按 `GL_RENDERER` 选：

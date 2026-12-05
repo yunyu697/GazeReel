@@ -184,10 +184,17 @@ if BD_LIB.exists():
     ok(bd.count("texture2D(uVideo") == 5,
        f"背板模糊核不是 5 点（实际 {bd.count('texture2D(uVideo')} 次采样）")
     ok("glReadPixels" in bd, "背板没有读回像素")
-    # 步长 <0.18 时背后的网格仍认得出是线（0.12 实测），等于没模糊
-    step = re.search(r"uStep\"\), \(u1 - u0\) \* ([\d.]+)f", bd)
+    # 步长 <0.18 时背后的网格仍认得出是线（0.12 实测），等于没模糊。
+    # 步长自 2026-12-05 起可真机热调（GlassTune），所以断言的是「回落定稿值」。
+    step = re.search(r"GlassTune\.step \?: ([\d.]+)f", bd)
     ok(step is not None and float(step.group(1)) >= 0.18,
        "背板模糊步长不足 0.18，背后内容还认得出是线")
+    ok("GlassTune.veil ?: VrTheme.PANEL_VEIL"
+       in text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt"),
+       "面板 veil 没有走 GlassTune 热调回落")
+    # 48×24 以下再降就是纯色块；96×48 以上背后的大结构又认得出（2026-12-05 实测）
+    ok(BD.get("w") == 48 and BD.get("h") == 24,
+       f"抓帧尺寸应为 48×24，令牌是 {BD.get('w')}×{BD.get('h')}")
 
 if SHAPE.exists():
     shp2 = text(SHAPE)
