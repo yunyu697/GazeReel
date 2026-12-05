@@ -157,7 +157,7 @@ object VisionShape {
         // 3) 整面提亮：玻璃永远比它背后的东西亮一档，这是「一层薄片浮在内容上」
         //    的底气。没有这一层，暗场景下面板和黑背景是一块，只剩一圈边。
         body.shader = null
-        body.color = LIFT
+        body.color = GlassTune.lift ?: LIFT
         canvas.drawRect(0f, 0f, w, h, body)
 
         // 3) 顶部环境光衰减：占上半部，很弱，只让面「有光从上面来」

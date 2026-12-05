@@ -220,8 +220,11 @@ class VrRenderer(
         val state = stateProvider()
         val ipdMeters = settings.current.ipdMm / 1_000f
 
+        // 真机定档：settings 里改了玻璃的三个变量，这里每 0.7 秒收一次（release 包是空操作）。
+        GlassTune.maybeRefresh()
+
         // 2026-12-05：玻璃背板。要在 UI 合成之前抓，本帧的 `render()` 才用得上；
-        // 内部自己按 8 帧节流，非播放态直接把背板置空（片库页不该透出上一部片子）。
+        // 内部自己按渲染器分档节流，非播放态直接把背板置空（片库页不该透出上一部片子）。
         if (state.screen == VrScreen.PLAYER && videoFrame.textureId != 0) {
             backdrop.update(videoFrame.textureId, state.format)
             uiLayer.backdrop = backdrop.bitmap

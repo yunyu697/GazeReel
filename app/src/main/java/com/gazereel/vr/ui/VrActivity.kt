@@ -45,6 +45,7 @@ import com.gazereel.vr.player.PlayerController
 import com.gazereel.vr.player.SystemVolume
 import com.gazereel.vr.player.SubtitleRepository
 import com.gazereel.vr.render.CenterLineView
+import com.gazereel.vr.render.GlassTune
 import com.gazereel.vr.render.VrRenderer
 import com.gazereel.vr.render.VrSurfaceView
 import com.gazereel.vr.render.VrUiLayer
@@ -281,6 +282,8 @@ class VrActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         immersive()
+        // 真机定档通道：debug 包才生效，读 settings 里的玻璃三档（veil / lift / step）。
+        GlassTune.bind(this)
         // 2.5.0-alpha6 本地播放器：从文件管理器 / 相册 / 其它 App「打开视频」进来时，
         // data 里是 content:// 或 file://。
         //

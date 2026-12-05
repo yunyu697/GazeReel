@@ -1859,9 +1859,11 @@ class VrUiLayer(
         // 只剩一圈灰线在提醒「这里有个面板」。现在走同一套玻璃材质：
         // 比环境亮的灰玻璃、留 13% 透光、顶部迎光带、底部内阴影、外面一层投影。
         val consoleRect = RectF(x0, y0, x1, y1)
+        // veil 走 GlassTune：真机定透光率时用 settings 热改，不用重装（release 包恒为常量）。
+        val veil = GlassTune.veil ?: VrTheme.PANEL_VEIL
         VisionShape.drawGlass(
             canvas, consoleRect, 22f,
-            VrTheme.PANEL_VEIL, VrTheme.GLASS_TOP, VrTheme.GLASS_BOTTOM,
+            veil, VrTheme.GLASS_TOP, VrTheme.GLASS_BOTTOM,
             VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM, VrTheme.PANEL_SHADOW,
             backdrop = backdrop
         )
@@ -2551,7 +2553,8 @@ class VrUiLayer(
         // 面仍留 86%：暗场景里能看见背后画面在动，亮场景下白字对比 >10:1。
         VisionShape.drawGlass(
             canvas, rect, VrTheme.R_PANEL,
-            VrTheme.PANEL_VEIL, VrTheme.GLASS_TOP, VrTheme.GLASS_BOTTOM,
+            GlassTune.veil ?: VrTheme.PANEL_VEIL,
+            VrTheme.GLASS_TOP, VrTheme.GLASS_BOTTOM,
             VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM, VrTheme.PANEL_SHADOW,
             backdrop = backdrop
         )

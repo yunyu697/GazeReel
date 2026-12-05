@@ -154,7 +154,9 @@ class GlassBackdrop {
         // 十字 5 点采样的步长：窗口的 22%。96×48 上这一步只多 4 次纹理取，
         // 但把「网格线还看得出是线」压成「一片色雾」—— 双线性放大只解决锯齿，
         // 不解决「背后东西还认得出是什么」。12% 时仍能看见格子的轮廓。
-        GLES20.glUniform2f(prog.uniform("uStep"), (u1 - u0) * 0.22f, (v1 - v0) * 0.22f)
+        // 步长可真机热调（GlassTune），release 包恒为 22%。
+        val step = GlassTune.step ?: 0.22f
+        GLES20.glUniform2f(prog.uniform("uStep"), (u1 - u0) * step, (v1 - v0) * step)
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vertices)
         val posLoc = prog.attrib("aPos")
