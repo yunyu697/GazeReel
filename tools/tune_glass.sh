@@ -20,9 +20,10 @@
 #    否则下次装了新包还带着旧值，会看不出自己改的常量到底有没有生效。
 #
 # 常用几组（面板 80x46dp，veil alpha 越高越不透）：
-#   veil C8202025   → 透光 24%，暗场景里背后画面很清楚，亮场景白字开始吃力
-#   veil D4202025   → 透光 16%，当前定稿
-#   veil E0202025   → 透光 12%，最稳的对比度，但玻璃感只剩一圈边
+#   veil B0202025   → 透光 31%，模糊够硬时也只是「更亮一点」，先动 step 别动这个
+#   veil C0202025   → 透光 25%，当前定稿（配 step 0.45）
+#   veil D4202025   → 透光 16%，暗场景里最稳，但玻璃感只剩一圈边
+# 定档顺序：先把 step 拉到 0.45–0.50 直到背后结构消失，再用 veil 在 C0/D4 之间配平。
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
@@ -32,9 +33,9 @@ ADB=${ADB:-adb}
 SERIAL=${SERIAL:-}
 
 # 与代码里的定稿值一一对应（render/VrTheme.kt、VisionShape.kt、GlassBackdrop.kt）
-DEFAULT_VEIL=D4202025
+DEFAULT_VEIL=C0202025
 DEFAULT_LIFT=10FFFFFF
-DEFAULT_STEP=0.22
+DEFAULT_STEP=0.45
 
 key_of() {
   case "$1" in
@@ -72,7 +73,7 @@ case "$cmd" in
     show_one lift gazereel_glass_lift "$DEFAULT_LIFT"
     show_one step gazereel_glass_step "$DEFAULT_STEP"
     echo
-    echo "改法：bash tools/tune_glass.sh veil C8202025   （定完档记得 reset）"
+    echo "改法：bash tools/tune_glass.sh veil C0202025 / step 0.45   （定完档记得 reset）"
     ;;
   reset)
     for n in veil lift step; do adb_ shell settings delete global "$(key_of "$n")" >/dev/null; done

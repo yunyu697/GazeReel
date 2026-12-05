@@ -156,11 +156,12 @@ class GlassBackdrop {
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, videoTex)
         GLES20.glUniform1i(prog.uniform("uVideo"), 0)
         GLES20.glUniform4f(prog.uniform("uWindow"), u0, v0, u1, v1)
-        // 十字 5 点采样的步长：窗口的 22%。96×48 上这一步只多 4 次纹理取，
-        // 但把「网格线还看得出是线」压成「一片色雾」—— 双线性放大只解决锯齿，
-        // 不解决「背后东西还认得出是什么」。12% 时仍能看见格子的轮廓。
-        // 步长可真机热调（GlassTune），release 包恒为 22%。
-        val step = GlassTune.step ?: 0.22f
+        // 十字 5 点采样的步长：窗口的 45%。48×24 上这一步只多 4 次纹理取，
+        // 把它从「网格线还看得出是线」压成「只剩大块明暗」—— 双线性放大只解决锯齿，
+        // 不解决「背后东西还认得出是什么」。22% 在这一步仍能看出格子的走向，
+        // 45% 才彻底丢掉结构；模糊半径是玻璃像不像的主旋钮，透光率只是配平。
+        // 步长可真机热调（GlassTune），release 包恒为 45%。
+        val step = GlassTune.step ?: 0.45f
         GLES20.glUniform2f(prog.uniform("uStep"), (u1 - u0) * step, (v1 - v0) * step)
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vertices)

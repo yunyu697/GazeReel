@@ -184,11 +184,14 @@ if BD_LIB.exists():
     ok(bd.count("texture2D(uVideo") == 5,
        f"背板模糊核不是 5 点（实际 {bd.count('texture2D(uVideo')} 次采样）")
     ok("glReadPixels" in bd, "背板没有读回像素")
-    # 步长 <0.18 时背后的网格仍认得出是线（0.12 实测），等于没模糊。
+    # 步长 <0.18 时背后的网格仍认得出是线（0.12 实测），等于没模糊；
+    # 0.22 在 48×24 上仍能看出蓝条走向，0.45 才丢结构 —— 所以定稿门禁是 ≥0.40。
     # 步长自 2026-12-05 起可真机热调（GlassTune），所以断言的是「回落定稿值」。
     step = re.search(r"GlassTune\.step \?: ([\d.]+)f", bd)
-    ok(step is not None and float(step.group(1)) >= 0.18,
-       "背板模糊步长不足 0.18，背后内容还认得出是线")
+    ok(step is not None and float(step.group(1)) >= 0.40,
+       "背板模糊步长不足 0.40，背后结构还认得出（0.45 才是定稿）")
+    ok(BD.get("blur") and "0.45" in BD.get("blur"),
+       "令牌 blur 没跟到 step 0.45")
     ok("GlassTune.veil ?: VrTheme.PANEL_VEIL"
        in text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt"),
        "面板 veil 没有走 GlassTune 热调回落")
