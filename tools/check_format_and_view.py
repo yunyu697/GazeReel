@@ -32,6 +32,8 @@ FILES = {
     "repo": SRC / "input/SettingsRepository.kt",
     "coordinator": SRC / "ui/VrCoordinator.kt",
     "activity": SRC / "ui/VrActivity.kt",
+    "spatial": SRC / "player/SpatialAudio.kt",
+    "player": SRC / "player/PlayerController.kt",
     "snapshot": SRC / "ui/UiSnapshot.kt",
     "setup": SRC / "ui/SetupActivity.kt",
     "dlgsettings": ROOT / "app/src/main/res/layout/dialog_settings.xml",
@@ -769,6 +771,44 @@ ck("环境有持久化 key，越界夹回合法档",
 ck("设置第 2 页有环境卡，点击循环三档",
    '"setView0e"' in txt["layer"] and 'VrAction.ToggleOption("environment")' in txt["layer"] and
    "Environment.entries.size" in txt["coordinator"])
+
+# ── 2.5.1-alpha15：空间音频（固定声场）+ 竖屏遮挡实测 + 曲面档文案 ──────────
+# 这一节的目的不是「证明写了这个类」，而是钉住三条**会悄悄退回去**的约束：
+# ① 不许调用公开 SDK 里不存在的 setEnabled；② 属性必须是 Media3 的那个同名类；
+# ③ 卡片显示必须读系统真实状态，不读设置里的意愿布尔。
+_sp = txt["spatial"]
+_dev = txt["player"]
+# 注释里会写「曾经试过 .setEnabled」作为前车之鉴，所以只剥掉注释行再断言。
+_sp_code = "\n".join(
+    ln for ln in _sp.splitlines()
+    if not ln.lstrip().startswith(("//", "*", "/*"))
+)
+ck("空间音频只用公开的读接口（Spatializer.setEnabled 是 system API，不可调）",
+   ".setEnabled(" not in _sp_code and "isAvailable" in _sp and "isEnabled" in _sp and
+   "immersiveAudioLevel" in _sp)
+ck("音频属性是 Media3 的那一个，且用「媒体 + 电影」",
+   "androidx.media3.common.AudioAttributes.Builder()" in _sp and
+   "C.USAGE_MEDIA" in _sp and "C.AUDIO_CONTENT_TYPE_MOVIE" in _sp)
+ck("开关落点是 spatializationBehavior（AUTO / NEVER 两支都在）",
+   "SPATIALIZATION_BEHAVIOR_AUTO" in _sp and "SPATIALIZATION_BEHAVIOR_NEVER" in _sp and
+   "setSpatializationBehavior" in _sp)
+ck("播放器建播放器与切开关都设属性（否则「开了没声场」）",
+   _dev.count("setAudioAttributes(") >= 2 and "SpatialAudio.attributes(" in _dev and
+   "fun setSpatialAudio(" in _dev)
+ck("空间音频有持久化 key 与默认值（意愿与能力分开存）",
+   '"spatial_audio"' in repo and "SPATIAL_AUDIO_DEFAULT" in txt["state"] and
+   "spatialAudio: Boolean = SPATIAL_AUDIO_DEFAULT" in txt["state"])
+ck("设置首页第 11 格是空间音频，显示系统真实状态而不是意愿",
+   '"空间音频"' in txt["layer"] and 'VrAction.ToggleOption("spatialAudio")' in txt["layer"] and
+   "SpatialAudio.statusLabel()" in txt["layer"] and "enabled = SpatialAudio.available" in txt["layer"])
+ck("卡片排到第 6 行时瞳距收到右半（正中 512 必须落在两卡之间的缝里）",
+   "UiGrid.cell(2, 2, 369f, UiGrid.H_ROW)" in txt["layer"] and
+   "UiGrid.cell(0, 4, 372f, 48f)" not in txt["layer"])
+ck("曲面档的环境说明与「超 70°」分开（自带暗场 ≠ 用户把厅关了）",
+   '"曲面档自带暗场"' in txt["layer"])
+ck("取证通道 spatial:<0|1> 走与卡片相同的 toggle 路径",
+   '"spatial"' in txt["activity"] and "debugSetSpatial(" in txt["activity"] and
+   "fun debugSetSpatial(" in txt["coordinator"])
 
 # ── 汇总 ────────────────────────────────────────────────────────────────
 print("\n── 判定 ──")

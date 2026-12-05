@@ -48,6 +48,9 @@ class SettingsRepository(context: Context) {
         cursorEnabled = prefs.getBoolean("cursor", true),
         // 18:5x：默认开（与旧行为一致）。关掉后唤醒热区连命中区都不注册。
         wakeZoneEnabled = prefs.getBoolean("wake_zone", true),
+        // 2.5.1-alpha15：空间音频默认开；不支持的系统由 SpatialAudio 回读成关，
+        // 这里只存「用户的意愿」，能力判定不放持久化 —— 换台设备就该重新判。
+        spatialAudio = prefs.getBoolean("spatial_audio", VrSettings.SPATIAL_AUDIO_DEFAULT),
         // V2.38：旧安装没有这一项，默认 10 秒；读到的值一律夹进合法范围，
         // 免得某次写坏了（0 秒 / 999 秒）让倒计时变成「立刻定」或「永远不定」。
         alignCountdownMs = prefs.getLong("align_countdown_ms", 10_000L).coerceIn(
@@ -160,6 +163,7 @@ class SettingsRepository(context: Context) {
             .putBoolean("subtitles", next.subtitlesEnabled)
             .putBoolean("cursor", next.cursorEnabled)
             .putBoolean("wake_zone", next.wakeZoneEnabled)
+            .putBoolean("spatial_audio", next.spatialAudio)
             // V2.44：两个旧方向开关键一并清掉，避免旧安装的残留值被以后的代码误读。
             .remove("flip_vertical")
             .remove("invert_pitch")

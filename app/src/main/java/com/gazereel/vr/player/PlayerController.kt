@@ -138,6 +138,10 @@ class PlayerController(
                 .setBackBuffer(BACK_BUFFER_MS, true)
                 .build()
         )
+        // 2.5.1-alpha15：空间音频的两个前提（属性 + 不抢音频焦点时不打断）。
+        // 这里先按「允许空间化」建；用户关掉开关时由 [setSpatialAudio] 改成 NEVER。
+        .setAudioAttributes(SpatialAudio.attributes(want = true), /* handleAudioFocus = */ true)
+        .setHandleAudioBecomingNoisy(true)
         .build()
     private val handler = Handler(Looper.getMainLooper())
     private val ioScope = CoroutineScope(Dispatchers.IO)
@@ -587,6 +591,25 @@ class PlayerController(
      */
     fun setSpeed(speed: Float) {
         onMain { player.setPlaybackSpeed(speed.coerceIn(0.25f, 4f)) }
+    }
+
+    /**
+     * 2.5.1-alpha15：切空间音频（固定声场）。
+     *
+     * 公开 API 里没有 `Spatializer.setEnabled`，所以「开关」的落点是
+     * **AudioAttributes 的 `setSpatializationBehavior(AUTO|NEVER)`** ——
+     * 这是应用唯一能表达「这段音频要不要被系统空间化」的地方。
+     * 必须在主线程改；改属性会让音频链重配一次，所以只在开关真正变化时调
+     * （协调器只在 toggle / 启动各调一次，不在每帧调）。
+     */
+    fun setSpatialAudio(want: Boolean) {
+        onMain {
+            runCatching {
+                player.setAudioAttributes(SpatialAudio.attributes(want), /* handleAudioFocus = */ true)
+            }.onFailure {
+                RunLog.append(appContext, "audio", "空间音频属性设置失败 · ${it.javaClass.simpleName}")
+            }
+        }
     }
 
     /**

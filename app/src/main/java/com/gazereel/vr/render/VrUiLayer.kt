@@ -21,6 +21,7 @@ import com.gazereel.vr.core.VrAction
 import com.gazereel.vr.core.VrFormat
 import com.gazereel.vr.data.db.MediaItemEntity
 import com.gazereel.vr.data.PosterRepository
+import com.gazereel.vr.player.SpatialAudio
 import com.gazereel.vr.player.SubtitleParser
 import com.gazereel.vr.ui.AdjustFeedback
 import com.gazereel.vr.ui.AlignCountdown
@@ -2626,7 +2627,11 @@ class VrUiLayer(
                     "setView0e",
                     CardSpec(
                         "环境",
-                        if (hallKept) VrSettings.environmentLabel(s.environment) else "随暗场收起",
+                        if (hallKept) VrSettings.environmentLabel(s.environment)
+                        // alpha15：曲面与「超过 70°」是两种不同的收起理由，不能共用一句话 ——
+                        // 曲面是这一档**自带**暗场（几何上装不进厅），不是用户把厅关了。
+                        else if (s.screenCurved) "曲面档自带暗场"
+                        else "随暗场收起",
                         null,
                         VrAction.ToggleOption("environment"),
                         enabled = hallKept
@@ -2778,6 +2783,19 @@ class VrUiLayer(
                 "音轨",
                 VrSettings.audioTrackLabel(state.audioTracks, state.audioTrackIndex),
                 null, VrAction.CycleAudioTrack
+            ),
+            // 2.5.1-alpha15：空间音频（固定声场，visionOS 清单第 4 条）。
+            //
+            // 值直接读 `SpatialAudio.statusLabel()`，不读设置里的布尔 ——
+            // 用「意愿」当显示值就会出现「开关是开的、其实系统没开」这种界面谎话。
+            // 不支持时整张卡按只读处理（`enabled = available`），标题保留：
+            // 用户需要知道「这台设备没有这个能力」，而不是这一项凭空消失。
+            CardSpec(
+                "空间音频",
+                SpatialAudio.statusLabel(),
+                null,
+                VrAction.ToggleOption("spatialAudio"),
+                enabled = SpatialAudio.available
             )
         )
         // 2.5.0-alpha2：8 格 = 4 行 × 2 列，每格 2 栏（384×56），行距 5；
@@ -2799,11 +2817,12 @@ class VrUiLayer(
         // 仍压在按钮行 434 之上）；高度收 8px 是为了不与页签行贴边。
         // 「瞳距 · 边看边调」从页脚搬到这里独占整行（784 宽）：它是这一页唯一的
         // 「边看边改」动作，比挤在 1/4 格里好瞄，也给页脚腾出四个页签的位置。
-        // alpha8 收尾：这里原来也是白填充，和页脚「当前页签」的白撞在一起，
-        // 一屏两个同等强度的白块 = 主次不分。白留给页签（它回答「我在哪」），
-        // 这颗动作按钮改用普通卡面 + 描边，靠整行宽度和不带副标题来区分。
+        //
+        // 2.5.1-alpha15：第 11 格（空间音频）把卡片排到第 6 行（369–425），
+        // 瞳距随之从整行收到右半两栏、与第 11 格并排 —— 两半都占 384，
+        // 中间 504–520 的缝正好让开画布正中 (512, 256)，准星不会落在任何一颗上。
         button(
-            "ipdTune", "瞳距 · 边看边调", UiGrid.cell(0, 4, 372f, 48f),
+            "ipdTune", "瞳距 · 边看边调", UiGrid.cell(2, 2, 369f, UiGrid.H_ROW),
             VrAction.StartIpdTuning
         )
         // alpha8：页脚统一为四页签 + 完成。原来这里是「关闭 / 瞳距边调 / 画面 / 手势」，

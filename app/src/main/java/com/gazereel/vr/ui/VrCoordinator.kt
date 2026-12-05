@@ -86,6 +86,11 @@ class VrCoordinator(
         VrTheme.applyFor(themeIdNow())
         // 2.5.0-alpha2：系统侧音量变了要推回 UI（双向同步的另一半）。
         context?.let { systemVolume.observe(it) { onSystemVolumeChanged() } }
+        // 2.5.1-alpha15：空间音频。能力先读一遍（日志只写一次），
+        // 再把用户的意愿落到播放器的 AudioAttributes 上 —— 第一次建轨前就必须定，
+        // 否则「设置里是开的、第一秒却没有声场」。
+        context?.let { com.gazereel.vr.player.SpatialAudio.refresh(it) }
+        player.setSpatialAudio(settings.current.spatialAudio)
     }
 
     /** 当前主题 id；没有 context（单测 / 预览）时按琥珀算。 */
@@ -2016,6 +2021,9 @@ class VrCoordinator(
                 "shakePage" -> current.copy(shakePage = !current.shakePage)
                 "nodPlay" -> current.copy(nodPlay = !current.nodPlay)
                 "nodConfirmFormat" -> current.copy(nodConfirmFormat = !current.nodConfirmFormat)
+                // 2.5.1-alpha15：空间音频（固定声场）。存的是「意愿」，
+                // 真实生效值由 SpatialAudio 回读 —— 设备不支持时下次进设置页照样显示「本机不支持」。
+                "spatialAudio" -> current.copy(spatialAudio = !current.spatialAudio)
                 else -> current
             }
         }
@@ -2029,6 +2037,19 @@ class VrCoordinator(
         }
         if (key == "environment") {
             RunLog.append("gl", "环境 → ${VrSettings.environmentLabel(next.environment)}")
+        }
+        if (key == "spatialAudio") {
+            // 落点是 AudioAttributes 的 spatializationBehavior：公开 API 没有
+            // `Spatializer.setEnabled`，所以我们只能声明「要/不要被空间化」。
+            player.setSpatialAudio(next.spatialAudio)
+            uiState = uiState.copy(
+                settings = next,
+                message = when {
+                    !com.gazereel.vr.player.SpatialAudio.available -> "本机不支持空间音频"
+                    next.spatialAudio -> "空间音频已开 · " + com.gazereel.vr.player.SpatialAudio.statusLabel()
+                    else -> "空间音频已关"
+                }
+            )
         }
     }
 
@@ -2065,6 +2086,31 @@ class VrCoordinator(
         }
         uiState = uiState.copy(settings = next)
         RunLog.append("debug", "环境 → ${VrSettings.environmentLabel(next.environment)}")
+    }
+
+    /**
+     * 2.5.1-alpha15：调试通道 —— 直接切空间音频。
+     *
+     * 与 [debugSetEnvironment] 同一条理由：卡在设置首页最后一行，模拟器瞄不到。
+     * 走 `settings.update` + `SpatialAudio.apply` 的同一条路，拍到的就是按下后的真实状态。
+     */
+    fun debugSetSpatial(on: Boolean) {
+        val next = settings.update { it.copy(spatialAudio = on) }
+        uiState = uiState.copy(settings = next)
+        player.setSpatialAudio(on)
+        RunLog.append(
+            "debug",
+            "空间音频 → 意愿 ${if (on) "开" else "关"} · 实际 " +
+                com.gazereel.vr.player.SpatialAudio.statusLabel() + " · " +
+                com.gazereel.vr.player.SpatialAudio.describe()
+        )
+        uiState = uiState.copy(
+            message = when {
+                !com.gazereel.vr.player.SpatialAudio.available -> "本机不支持空间音频"
+                on -> "空间音频已开 · " + com.gazereel.vr.player.SpatialAudio.statusLabel()
+                else -> "空间音频已关"
+            }
+        )
     }
 
     /**

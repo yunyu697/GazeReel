@@ -436,6 +436,13 @@ class VrActivity : AppCompatActivity() {
             }
         }
 
+        // 2.5.1-alpha15：`spatial:<0|1>` —— 空间音频卡在设置首页最后一行，瞄不到。
+        // 走的是和卡片同一个 toggle 路径，日志里同时写「意愿」与「实际」。
+        tokens.firstOrNull { it.substringBefore(':', it) == "spatial" }?.let { token ->
+            val v = token.substringAfter(':', "")
+            coordinator.debugSetSpatial(v == "1" || v == "on" || v == "true")
+        }
+
 
         // 它不能像 span/curve 那样在 onCreate 里同步下发 —— 那时还没开片、
         // `currentTracks` 是空的，切过去只会得到「轨道未就绪」。

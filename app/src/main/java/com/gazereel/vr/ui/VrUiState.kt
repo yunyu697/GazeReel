@@ -79,6 +79,16 @@ data class VrSettings(
      * 关掉不影响触发键单击唤出控制台（`TriggerDispatcher` 那条近路仍然有效）。
      */
     val wakeZoneEnabled: Boolean = true,
+    /**
+     * 2.5.1-alpha15：**固定声场的空间音频**（visionOS 清单第 4 条）。
+     *
+     * 默认开：设备支持时戴上就该是「影院在正前方」，不该先去设置里找开关。
+     * 设备不支持（API < 33 / 模拟器 / 无支持的输出）时由 [com.gazereel.vr.player.SpatialAudio]
+     * 回读成 false，设置页直说「本机不支持」——「设了但没生效」不能靠用户自己发现。
+     *
+     * 只做固定声场：不做头追（纸盒无 6DoF），也不接管音轨与解码。
+     */
+    val spatialAudio: Boolean = SPATIAL_AUDIO_DEFAULT,
     // V2.44：原「抬头方向」开关整段删除。alpha39 起方向由官方 Cardboard SDK
     // 的 HeadTracker 姿态与 HeadSpace 的唯一转置约定保证，不是用户拨出来的。
     // alpha24–alpha30 四轮开关全是在错误坐标系里打补丁，越拨越坏，不再留字段。
@@ -327,6 +337,9 @@ data class VrSettings(
         const val ENVIRONMENT_DEFAULT = 0
 
         fun environmentLabel(index: Int): String = Environment.of(index).label
+
+        /** alpha15：空间音频默认开；不支持的系统由 SpatialAudio 回读为关。 */
+        const val SPATIAL_AUDIO_DEFAULT = true
 
         /** 95% 是「轻微推远」，越界只有 2.6%，clamp 后的边缘拉伸几乎看不见。 */
         val CONTENT_SCALE_STEPS = intArrayOf(95, 100, 105, 110, 115, 120)
