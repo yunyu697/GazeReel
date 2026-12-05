@@ -2,10 +2,12 @@
   "schemaVersion": 1,
   "skin": "visionos",
   "state": "pending-baseline",
-  "standard": "DPP-1.0 v1.6.5",
+  "standard": "DPP-1.0",
+  "standardVersionCheckedAt": "2026-12-05",
   "kit": "hig-visionos",
   "tokens": "design/visionos/tokens.json",
   "render": {},
+  "tier": "A",
   "structure": {
     "canvas": [1024, 512],
     "panel": [824, 488],

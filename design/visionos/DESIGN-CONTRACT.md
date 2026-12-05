@@ -117,6 +117,8 @@ DPP 不允许凭比例估，换算必须有两端实数：
 4. **门禁怎么办**——建议给自绘界面单独写一个「令牌断言」脚本（读 `tokens.json` 与 Kotlin 常量，比对数值），等 DPP 后续为自绘场景补一节再正式接 P6。在此之前本皮肤只能是 `pending-baseline`，不能宣称"已对齐"。
 5. **DPP 的平台枚举有缺口**——§5 的 `parity.config.json` 只允许 `tauri-webview / web / embedded-webui`，原生 OpenGL 自绘不属于任何一项。我上一版按 `android-opengl-vr` 写过一份，被 `validate.mjs` 判为非法平台，已删除，没有改规范去迁就项目。建议给 DPP 升一次 minor（新增 `native-canvas` 枚举 + §5 一句说明），在用户确认后再动共享仓库。在此之前本皮肤不产出 `parity.config.json`，只保留令牌、合同与偏离三件。
 
+> **2026-12-05 已解决**：DPP 升 1.8.0，§5 新增 `platform=native-canvas`（`selectors` 填组件名/绘制函数名，门禁走令牌断言，不验运行时像素）。本皮肤已产出 `design/parity.config.json`（state=`pending-baseline`，4 个 selector），`node tools/parity/validate.mjs design/parity.config.json` 返回 `OK gazereel config valid`。
+
 ## 9. A 档落地记录（2026-12-05）
 
 用户拍板先做 A 档：**字号维持 alpha11 现值，只换形状与材质**。本节记实现与实测，数值可与 `tokens.json → implementation` 对齐校验。

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "project": "gazereel",
+  "platform": "native-canvas",
+  "state": "pending-baseline",
+  "design": {
+    "dir": ".",
+    "viewport": [1024, 512],
+    "root": "canvas",
+    "files": {}
+  },
+  "app": {
+    "build": "./gradlew.bat --offline :app:assembleDebug",
+    "dist": "app/build/outputs/apk/debug",
+    "viewport": [2400, 1080],
+    "root": "VrUiLayer",
+    "url": "adb shell am start -n com.gazereel.vr/.ui.VrActivity"
+  },
+  "selectors": {
+    "window": { "design": "Examples/Window 1280x720 r46", "app": "VrUiLayer.panel" },
+    "listRow": { "design": "Lists/Row - Inset Regular 60", "app": "VrUiLayer.settingCard" },
+    "textButton": { "design": "Buttons/Button - Text and Symbol Regular 120x44", "app": "VrUiLayer.button" },
+    "iconButton": { "design": "Buttons/Button - Symbol Large 52", "app": "VrUiLayer.iconButton" }
+  },
+  "gate": {
+    "command": "python tools/check_visionos_tokens.py",
+    "script": "tools/check_visionos_tokens.py",
+    "geometryTolerancePx": 0,
+    "rowWidthTolerancePx": 0,
+    "skipHeight": [],
+    "colorComposite": "black"
+  },
+  "artifacts": {
+    "contract": "design/visionos/design-contract.json",
+    "deviations": "design/visionos/DEVIATIONS.md"
+  }
+}
