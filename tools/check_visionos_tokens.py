@@ -317,6 +317,13 @@ ok(layer_b.count("0x18FFFFFF") >= 2,
 ok("fill.color = 0x29FFFFFF" in layer_b,
    "底栏选中项没有淡白胶囊底")
 
+# 播放页必须有一个看得见的「回片库」入口。旧版把这件事只写在隐藏手势上
+# （长按触发键 → Back），而那条说明挂在已删除的板顶状态行里，用户看不到。
+ok('toolButton("tLib", "片库", toolCenters[5], Glyph.GRID, VrAction.Back)' in layer_b,
+   "播放页底栏没有可见的「片库」入口（回片库只剩隐藏手势）")
+ok('toolButton("tExit"' not in layer_b,
+   "播放页底栏还在放「退出整机」——会误触把 VR 关掉，退出应退回片库左栏")
+
 # 图标形态：SF Symbols 的圆头更粗，Lucide 默认 2px 在同尺寸下显细发灰。
 icons_src = text(ROOT / "app/src/main/java/com/gazereel/vr/render/Icons.kt")
 ok("strokePx: Float = 2.4f" in icons_src,

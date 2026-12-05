@@ -2016,23 +2016,34 @@ class VrUiLayer(
         )
         transportButton("next", "下一部", 776f, ty, Glyph.NEXT, VrAction.Next)
 
-        // 工具行：图标 21px + 标签 18px 竖排，命中区 90×62（6.1°×4.2°）。
+        // 工具行：图标 23px + 标签 17px 竖排，命中区 90×58。
         //
-        // 2.5.0-alpha2（控制台 B 版）：5 键 → **6 键**，按操作频次排：
-        // 音量 / 亮度 / 字幕轨 / 格式 / 设置 / 退出。
+        // 2.5.0-alpha2（控制台 B 版）：5 键 → **6 键**，按操作频次排。
         //
-        // 拿掉的「片库」「正前方」没有丢功能，它们本来就有**不瞄准**的入口：
-        // 长按触发键 = 回片库（TriggerDispatcher LONG_PRESS → Back），
-        // 双击触发键 = 重定正前方（doubleClickAction → RecenterNow）。
-        // 凝视按钮反而更差：为了点它，头必然转到下方，被记下的方向就偏了。
-        // 这条写在板顶状态行里，免得用户以为功能被删了。
-        val toolCenters = floatArrayOf(176f, 310.4f, 444.8f, 579.2f, 713.6f, 848f)
+        // 2.5.1（用户反馈「没有返回片库的入口 + 按钮标签不好看」）：
+        // ① 第 6 键从「退出」改成「片库」。旧注释写着「长按触发键 = 回片库」，
+        //    但那条说明原本挂在板顶状态行上，状态行早被删掉——于是「回片库」
+        //    只剩一条没人知道的隐藏手势，用户看到的就是**播放页没有出口**。
+        //    改用可见按钮：片库是播放页最高频的去处，退出整机则退回片库左栏
+        //    「退出」两步可达，且不会误触把 VR 关掉。
+        // ② 六项标签全部两字（「字幕轨」缩成「字幕」），等宽才排得齐。
+        // ③ 图标与标签的间距从 18px 收到 8px，标签加 0.4px 字距并把字色提亮
+        //    到 #E0E0E5：原来 17px 的 #C9C9C9 贴在图标下方，远看是一行糊灰点。
+        // ④ 「设置 | 片库」之间加一条 1px 竖分隔：前四项是调节与面板，最后一项
+        //    是导航，visionOS 用分隔线表达这种分组。
+        // 2.5.1：六项不再顶到面板两端。原来是 176…848，两端命中区正好压在
+        // 板缘（x0=132 / x1=892）上，胶囊底与 22px 圆角挤在一起——「片库」
+        // 看着像贴在角上。现在两端各留 56px，中心 188…836、间距 129.6。
+        val toolCenters = floatArrayOf(188f, 317.6f, 447.2f, 576.8f, 706.4f, 836f)
         toolButton("tVol", "音量", toolCenters[0], Glyph.SPEAKER, VrAction.Adjust("volume", 1))
         toolButton("tBri", "亮度", toolCenters[1], Glyph.SUN, VrAction.Adjust("brightness", 1))
-        toolButton("tSub", "字幕轨", toolCenters[2], Glyph.CC, VrAction.OpenSubtitleTracks)
+        toolButton("tSub", "字幕", toolCenters[2], Glyph.CC, VrAction.OpenSubtitleTracks)
         toolButton("tFmt", "格式", toolCenters[3], Glyph.FRAME, VrAction.OpenFormat)
         toolButton("tSet", "设置", toolCenters[4], Glyph.SLIDERS, VrAction.OpenSettings)
-        toolButton("tExit", "退出", toolCenters[5], Glyph.POWER, VrAction.Exit)
+        stroke.color = 0x1FFFFFFF
+        stroke.strokeWidth = 1f
+        canvas.drawLine(771.2f, 456f, 771.2f, 502f, stroke)
+        toolButton("tLib", "片库", toolCenters[5], Glyph.GRID, VrAction.Back)
     }
 
     /** 运输键：只有图标，命中区 80×80px（5.4°×5.4° @ 2.4m 面板）。 */
@@ -2065,18 +2076,28 @@ class VrUiLayer(
         action: VrAction,
         active: Boolean = false
     ) {
-        targets += GazeTarget(id, name, RectF(cx - 45f, 450f, cx + 45f, 508f), action)
+        // 2.5.1：整行上移 2px、胶囊底收进 4px（原 450..508 与板底 y1=508 平齐，
+        // 选中态的胶囊底会被板缘切掉一条）。
+        targets += GazeTarget(id, name, RectF(cx - 45f, 448f, cx + 45f, 504f), action)
         // 2.5.1：选中项加一块淡白胶囊底（白 16%）。visionOS 的 tab 选中永远有
         // 「容器变亮」这一步，只把图标文字改色在暗场里分不出「选中」和「亮图标」。
         if (active) {
             fill.color = 0x29FFFFFF
             canvas.drawRoundRect(
-                RectF(cx - 44f, 451f, cx + 44f, 507f), 14f, 14f, fill
+                RectF(cx - 44f, 449f, cx + 44f, 503f), 14f, 14f, fill
             )
         }
         val color = if (active) C_ACCENT else C_TEXT
-        glyph(kind, cx, 468f, 23f, color, 2.8f)
-        label(name, cx, 498f, VrTheme.META, if (active) C_ACCENT else C_MUTED, Paint.Align.CENTER)
+        // 2.5.1：图标上移 2px、标签下移 2px，中间空出 8px；标签不再是「糊灰点」。
+        glyph(kind, cx, 464f, 23f, color, 2.8f)
+        if (active) {
+            strongLabel(name, cx, 496f, VrTheme.META, C_TEXT, Paint.Align.CENTER)
+        } else {
+            label(
+                name, cx, 496f, VrTheme.META, 0xFFE0E0E5.toInt(),
+                Paint.Align.CENTER, tracking = 0.4f
+            )
+        }
     }
 
     /** 字幕画在控制台上方，不与 300px 起的面板重叠；半透明底保证亮画面下可读。 */
@@ -2962,12 +2983,17 @@ class VrUiLayer(
         y: Float,
         size: Float,
         color: Int,
-        align: Paint.Align = Paint.Align.LEFT
+        align: Paint.Align = Paint.Align.LEFT,
+        tracking: Float = 0f
     ) {
         small.textSize = size
         small.color = color
         small.textAlign = align
+        // 2.5.1：字距。汉字默认是「紧挨着」的字面框，同一行里 2px 的图标旁边
+        // 一行 17px 的字会显得挤成一团；0.4px 的字距在 1/4 缩放下正好让笔画分开。
+        small.letterSpacing = tracking
         canvas.drawText(value, x, y, small)
+        small.letterSpacing = 0f
         small.textAlign = Paint.Align.CENTER
         small.color = C_MUTED
     }
