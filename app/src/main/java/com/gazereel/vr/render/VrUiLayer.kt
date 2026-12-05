@@ -33,6 +33,7 @@ import com.gazereel.vr.ui.VrSettings
 import com.gazereel.vr.ui.VrUiState
 import kotlin.math.PI
 import kotlin.math.asin
+import kotlin.math.atan
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
@@ -509,6 +510,20 @@ class VrUiLayer(
         // 不依赖上一帧残留的矩阵（Canvas 的 matrix 跨帧保留，漏重置就会越缩越小）。
         canvas.setMatrix(null)
         canvas.scale(TEX_SCALE.toFloat(), TEX_SCALE.toFloat())
+        // 背板取样要用逻辑尺寸（1024×512）而不是画布位图宽高（2048×1024），否则
+        // 面板位置换算出来的比例会差一倍，玻璃后面又是一片错位。
+        VisionShape.canvasW = W.toFloat()
+        VisionShape.canvasH = H.toFloat()
+        // UI 平面恒在 2 m（ProjectionMesh.uiQuad 的 `2f * f`），物理宽高来自 panelSpec。
+        // 每像素张角 = 2·atan(半宽 / 2m) / 画布像素。这个数变了（切 uiScale 档位）玻璃
+        // 后面的取景范围就得跟着变，所以每帧重算，不能写成常量。
+        val spec = panelSpec(state)
+        VisionShape.degPerPxU =
+            (Math.toDegrees(2.0 * atan((spec.width * 0.5f / 2f).toDouble())).toFloat() / W)
+        VisionShape.degPerPxV =
+            (Math.toDegrees(2.0 * atan((spec.height * 0.5f / 2f).toDouble())).toFloat() / H)
+        // VR180 片源 = 180° 半球；360 或 220/270 档取它自己的张角，鱼眼取 180 兜底。
+        VisionShape.videoFovDeg = state.format.fov.degrees?.toFloat() ?: 180f
         targets.clear()
         activeGazeTargetId = gazeTargetId
         // 2.5.0-alpha2：字幕样式要在 `drawSubtitle` 里读当前设置，而那里只拿到一行文本，

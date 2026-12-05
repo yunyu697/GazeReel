@@ -30,12 +30,20 @@ class GlassBackdrop {
 
     companion object {
         /**
-         * 抓帧尺寸。96×48 时面板后面仍认得出「那是网格线」——5 点平均抹得掉噪声，
-         * 抹不掉几十像素宽的大结构。降到 48×24，单个 texel 覆盖面积翻四倍，5 点平均
-         * 才真的变成色雾；读回字节数也从 18KB 降到 4.6KB，软件 GL 上更安全。
+         * 抓帧尺寸。192×96 是「整幅抓 + 每个面板自己裁」这个架构下的最低可用值。
+         *
+         * 控制台只占画布 74%×52%，换算到 180° 画面上是 45.9°×17.5°。96×48 时这块
+         * 只分到 **24×5 个 texel** —— 放大到 760×268，一个 texel 铺 32×54 像素，
+         * 5 点平均之后连「这里有根网格线」都认不出，透出来的就是一层均匀灰雾。
+         * 用户的原话是「怪怪的」，实测放大图确认问题不在位置（网格走向已经连续），
+         * 就在信息量被抽干。
+         *
+         * 192×96 让面板拿到 49×9 texel，读回 73KB。软件 GL 上 30 帧一次是 ANR 阈值
+         * 附近，所以 [INTERVAL_SOFT] 同步放宽到 40 帧，摊到每帧 1.8KB —— 比当年
+         * 8 帧 × 18KB（= 2.25KB/帧）那次事故还低，且那次炸的是读回频率不是体积。
          */
-        const val W = 48
-        const val H = 24
+        const val W = 192
+        const val H = 96
 
         /**
          * 抓取间隔（帧）。两档，`setup()` 时按 `GL_RENDERER` 选：
@@ -47,10 +55,20 @@ class GlassBackdrop {
          *   触发 ANR（`Input dispatching timed out`）；30 帧是这台模拟器上验过的安全值。
          */
         const val INTERVAL_GPU = 10
-        const val INTERVAL_SOFT = 30
+        const val INTERVAL_SOFT = 40
 
-        /** 取视频画面的中心比例。UI 面板约占视野中心 50°×28°，对应 180° 半球的中段。 */
-        private const val CROP = 0.42f
+        /**
+         * 取视频画面的比例。**必须是 1.0**。
+         *
+         * 原来这里是 0.42，只抓画面正中的 42%，理由是「面板约占视野中心 50°×28°」。
+         * 那个假设只在「面板正好在视野中央」时成立；实际控制台在画布 y 240..508
+         * （H=512 的下半部），卡片、按钮又各在各的位置。于是面板里透出来的是画面
+         * **中央**的内容，而面板本身在下方 —— 内容整体错位。纯色/渐变的测试片上
+         * 看不出来，换成网格片立刻穿帮（用户原话「半透明区域的画面和视频画面对不上」）。
+         *
+         * 现在抓整幅，由 [VisionShape.drawGlass] 按每个面板自己的 rect 去裁切。
+         */
+        private const val CROP = 1.0f
     }
 
     private var fbo = 0
@@ -156,13 +174,18 @@ class GlassBackdrop {
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, videoTex)
         GLES20.glUniform1i(prog.uniform("uVideo"), 0)
         GLES20.glUniform4f(prog.uniform("uWindow"), u0, v0, u1, v1)
-        // 十字 5 点采样的步长：窗口的 45%。48×24 上这一步只多 4 次纹理取，
-        // 把它从「网格线还看得出是线」压成「只剩大块明暗」—— 双线性放大只解决锯齿，
-        // 不解决「背后东西还认得出是什么」。22% 在这一步仍能看出格子的走向，
-        // 45% 才彻底丢掉结构；模糊半径是玻璃像不像的主旋钮，透光率只是配平。
-        // 步长可真机热调（GlassTune），release 包恒为 45%。
-        val step = GlassTune.step ?: 0.45f
-        GLES20.glUniform2f(prog.uniform("uStep"), (u1 - u0) * step, (v1 - v0) * step)
+        // 十字 5 点采样的步长：整幅的 **2%**（≈3.6°）。
+        //
+        // 这一条和分辨率是绑在一起的。96×48 那版必须给到 6%（10.8°），因为 5 个点
+        // 之间要跨过十几个 texel 才看得出「糊」；现在 192×96 的 texel 只有 0.94°，
+        // 6% 就是跨 12 个 texel、总跨度 21.6°，比控制台的高度（17.5°）还大 ——
+        // 5 点平均直接退化成整块均值，网格又变成一片雾。
+        // 2% = 3.8 texel 间距、总跨度 7.2°，是「贴着一层磨砂玻璃」该有的半径。
+        // 步长可真机热调（GlassTune），release 包恒为 2%。
+        val step = GlassTune.step ?: 0.02f
+        // v 方向乘 2：缩略图是 192×96，1 个 texel 在 v 上等于 2 个 texel 的屏幕距离，
+        // 不补偿的话上下模糊半径只有左右的一半，十字会变成扁的。
+        GLES20.glUniform2f(prog.uniform("uStep"), step, step * 2f)
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vertices)
         val posLoc = prog.attrib("aPos")

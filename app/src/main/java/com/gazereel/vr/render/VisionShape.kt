@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import kotlin.math.min
@@ -38,6 +39,30 @@ object VisionShape {
 
     /** 整面提亮色（白 4%）。参数化会让调用点多出三个用不上的开关，固定成常量。 */
     private const val LIFT = 0x10FFFFFF
+
+    /**
+     * UI 画布的**逻辑**尺寸。不能用 `canvas.width`：主画布是 2048×1024 的位图，
+     * `render()` 里统一 `canvas.scale(2f)` 之后逻辑坐标才是 1024×512，而
+     * `Canvas.getWidth()` 返回的是位图宽（2048），拿它去除 rect.left 会差一倍。
+     * 由 [VrUiLayer.render] 每次开画前写一次。
+     */
+    var canvasW = 1024f
+    var canvasH = 512f
+
+    /**
+     * UI 画布每像素占多少度。由 [VrUiLayer.render] 按 `panelSpec` 的物理尺寸算：
+     * 平面恒在 2 m（`ProjectionMesh.uiQuad` 的 `2f * f`），宽 2.4 m 时张角
+     * ≈ 61.9°，除以 1024 px 得 0.0604°/px；高 1.2 m 时 ≈ 33.4°，除以 512 得 0.0652°/px。
+     *
+     * 这两个系数是「玻璃后面那块」能不能对上的关键。不换算就直接拿
+     * 「面板在画布上的比例」当 UV（alpha3 之前的做法），等于把 62° 的画面
+     * 当成 180° 用，取到的区域大 3 倍、位置整体偏下 50°，网格片上一眼就穿帮。
+     */
+    var degPerPxU = 0.0604f
+    var degPerPxV = 0.0652f
+
+    /** 视频投影的水平/垂直张角（度）。180° 半球是默认，`fisheye` 由渲染层改写。 */
+    var videoFovDeg = 180f
 
     private data class Key(val w: Int, val h: Int, val r: Int)
 
@@ -136,13 +161,37 @@ object VisionShape {
 
         // 2) 背板：玻璃后面的世界。先画它，再把半透明的面压上去 —— 顺序反了
         //    就变成「在一块不透明的板上贴了张小图」。
+        //
+        //    2.5.1-alpha4：**按面板自己的位置裁切**，且用「角度」而不是「画布比例」换算。
+        //    缩略图是整幅抓的；面板在 2 m 处张 62°×33°，而视频是 180° 半球，
+        //    两者差 3 倍，直接把画布比例当 UV 会取到一块大 3 倍、且整体偏下的区域。
         if (backdrop != null) {
-            canvas.save()
-            canvas.translate(rect.left, rect.top)
-            canvas.clipPath(p)
-            backdropPaint.alpha = 255
-            canvas.drawBitmap(backdrop, null, RectF(0f, 0f, w, h), backdropPaint)
-            canvas.restore()
+            val bw = backdrop.width
+            val bh = backdrop.height
+            // 面板四边 → 偏离视线中心的张角 → 视频 UV。
+            // u: 0.5 + θ/fov（equirect 水平）；bitmap 是左上原点，所以 v 用 0.5 − θ/fov。
+            val cu = degPerPxU / videoFovDeg
+            val cv = degPerPxV / videoFovDeg
+            val cxu = canvasW * 0.5f
+            val cyu = canvasH * 0.5f
+            val u0 = 0.5f + (rect.left - cxu) * cu
+            val u1 = 0.5f + (rect.right - cxu) * cu
+            val v0 = 0.5f - (rect.top - cyu) * cv
+            val v1 = 0.5f - (rect.bottom - cyu) * cv
+            val src = Rect(
+                (u0 * bw).roundToInt().coerceIn(0, bw - 1),
+                (v0 * bh).roundToInt().coerceIn(0, bh - 1),
+                (u1 * bw).roundToInt().coerceIn(1, bw),
+                (v1 * bh).roundToInt().coerceIn(1, bh)
+            )
+            if (src.right > src.left && src.bottom > src.top) {
+                canvas.save()
+                canvas.translate(rect.left, rect.top)
+                canvas.clipPath(p)
+                backdropPaint.alpha = 255
+                canvas.drawBitmap(backdrop, src, RectF(0f, 0f, w, h), backdropPaint)
+                canvas.restore()
+            }
         }
 
         // 3) 面

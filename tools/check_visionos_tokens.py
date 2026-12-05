@@ -184,14 +184,18 @@ if BD_LIB.exists():
     ok(bd.count("texture2D(uVideo") == 5,
        f"背板模糊核不是 5 点（实际 {bd.count('texture2D(uVideo')} 次采样）")
     ok("glReadPixels" in bd, "背板没有读回像素")
-    # 步长 <0.18 时背后的网格仍认得出是线（0.12 实测），等于没模糊；
-    # 0.22 在 48×24 上仍能看出蓝条走向，0.45 才丢结构 —— 所以定稿门禁是 ≥0.40。
-    # 步长自 2026-12-05 起可真机热调（GlassTune），所以断言的是「回落定稿值」。
+    # 步长的判据是**角跨度**，不是裸的 uv 数。192×96 上 0.02 = 跨 3.8 texel、总跨度 3.6°，
+    # 才是「贴着一层磨砂玻璃」的半径；0.06 在 96×48 上勉强能用（10.8°），
+    # 搬到 192×96 就变成跨 12 texel / 总跨 21.6°——比控制台的高度（17.5°）还大，
+    # 5 点平均退化成整块均值，网格又糊成一片雾（2026-12-05 实拍）。
+    # 所以门禁卡「采样点间距落在 2°–8°」，与分辨率解耦。
     step = re.search(r"GlassTune\.step \?: ([\d.]+)f", bd)
-    ok(step is not None and float(step.group(1)) >= 0.40,
-       "背板模糊步长不足 0.40，背后结构还认得出（0.45 才是定稿）")
-    ok(BD.get("blur") and "0.45" in BD.get("blur"),
-       "令牌 blur 没跟到 step 0.45")
+    step_v = float(step.group(1)) if step else 0.0
+    span_deg = step_v * 180.0
+    ok(2.0 <= span_deg <= 8.0,
+       f"背板模糊跨度 {span_deg:.1f}° 不在 2–8°（<2° 等于没模糊，>8° 退化成整块均值）")
+    ok(BD.get("blur") and f"{step_v:g}" in BD.get("blur"),
+       f"令牌 blur 没跟到 step {step_v:g}")
     ok("GlassTune.veil ?: VrTheme.PANEL_VEIL"
        in text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt"),
        "面板 veil 没有走 GlassTune 热调回落")
@@ -220,14 +224,24 @@ if BD_LIB.exists():
         hit = re.search(rf"const val {name} = (0x[0-9A-Fa-f]+)", theme_src)
         ok(hit is not None and tok and int(hit.group(1), 16) == int(tok, 16),
            f"VrTheme.{name} 与令牌 {key}={tok} 不一致")
-    # 48×24 以下再降就是纯色块；96×48 以上背后的大结构又认得出（2026-12-05 实测）
-    ok(BD.get("w") == 48 and BD.get("h") == 24,
-       f"抓帧尺寸应为 48×24，令牌是 {BD.get('w')}×{BD.get('h')}")
+    # 抓帧是**整幅**抓、每面板自己裁，所以尺寸下限由「一块面板能分到多少 texel」决定：
+    # 面板在 180° 画面上是 46°×17.5°，160×80 给到 41×8，是「背后还认得出网格走向」的底线。
+    ok(BD.get("w") >= 160 and BD.get("h") >= 80,
+       f"抓帧尺寸 {BD.get('w')}×{BD.get('h')} 太小，面板背后只剩匀色雾（下限 160×80）")
+    ok(BD.get("w") == BD.get("h") * 2,
+       "抓帧宽高比不是 2:1（等距柱状半幅的宽是高的两倍）")
 
 if SHAPE.exists():
     shp2 = text(SHAPE)
     ok("backdrop: Bitmap? = null" in shp2, "VisionShape.drawGlass 没有 backdrop 参数")
     ok("canvas.drawBitmap(backdrop" in shp2, "drawGlass 没有把背板画进面板")
+    # 裁切必须走「角度 → 视频 UV」，不能回到「画布比例」。差 3 倍，网格片上一眼穿帮
+    # （用户原话「半透明区域的画面和视频画面对不上」，2026-12-05）。
+    ok("degPerPxU" in shp2 and "videoFovDeg" in shp2,
+       "drawGlass 没按角度换算背板取样区（退化回画布比例，会差 3 倍）")
+    ok("0.5f + (rect.left - cxu) * cu" in shp2.replace("\n", " ")
+       or "0.5f + (rect.left - cxu) * cu" in shp2,
+       "drawGlass 的 u 没有绕视线中心换算")
     lift = IMPL.get("glass", {}).get("lift", "")
     hit = re.search(r"private const val LIFT = (0x[0-9A-Fa-f]+)", shp2)
     ok(hit is not None and lift and int(hit.group(1), 16) == int(lift, 16) if lift else False,
