@@ -178,6 +178,10 @@ if BD_LIB.exists():
     ok(bd.count("texture2D(uVideo") == 5,
        f"背板模糊核不是 5 点（实际 {bd.count('texture2D(uVideo')} 次采样）")
     ok("glReadPixels" in bd, "背板没有读回像素")
+    # 步长 <0.18 时背后的网格仍认得出是线（0.12 实测），等于没模糊
+    step = re.search(r"uStep\"\), \(u1 - u0\) \* ([\d.]+)f", bd)
+    ok(step is not None and float(step.group(1)) >= 0.18,
+       "背板模糊步长不足 0.18，背后内容还认得出是线")
 
 if SHAPE.exists():
     shp2 = text(SHAPE)

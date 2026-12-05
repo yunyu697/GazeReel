@@ -158,21 +158,21 @@ DPP 不允许凭比例估，换算必须有两端实数：
 
 第一版结论是「本层 UI 是独立 `Bitmap`，拿不到视频帧，真背景模糊做不到」，于是把透光压到 3%（`0xF7202025`）。这个结论错在只看了 UI 这一层：**GL 侧有视频纹理**。
 
-现在每 30 帧把左眼纹理中心 42% 降采样到 96×48、十字 5 点平均后 `glReadPixels` 读回成 `Bitmap`，UI 侧在面板圆角路径里放大绘制，再叠 86% 的面色（`0xDC202025`）。96×48 放大到 800×270 本身就是一次强双线性模糊，5 点核再把「网格线还看得出是线」压成「一片色雾」。面板从此透出的是被模糊过的背景，不再有穿堂条纹。
+现在每 30 帧把左眼纹理中心 42% 降采样到 96×48、十字 5 点平均后 `glReadPixels` 读回成 `Bitmap`，UI 侧在面板圆角路径里放大绘制，再叠 84% 的面色（`0xD4202025`）。96×48 放大到 800×270 本身就是一次强双线性模糊，5 点核（步长 22%）再把「网格线还看得出是线」压成「一片色雾」。面板从此透出的是被模糊过的背景，不再有穿堂条纹。
 
 **但读回是同步的**：`glReadPixels` 会 flush 管线。模拟器是 SwiftShader 软件 GL，8 帧一次实测把帧率压到个位数并触发 ANR（`Input dispatching timed out`），改为 30 帧一次后恢复正常。真机 GPU 上可以再调密，但「玻璃后面的色块」不需要高帧率。
 
 ### 10.3 材质实现
 
 `VisionShape.drawGlass(canvas, rect, radius, veil, ambientTop, innerBottom, rimTop, rimBottom, shadow, shadowDy, backdrop)`：
-外投影（`BlurMaskFilter(radius*2+10)`，下偏 12）→ **背板**（clip 后 `drawBitmap` 放大）→ 面 `veil` → clip 内**整面提亮** `LIFT`（白 4%，玻璃永远比背后亮一档）→ 顶部环境光（高 72%）→ 底部内阴影（`min(20, h*0.14)`）→ 顶部 2.5px 迎光带 → 边缘分上下两半各 1.1px。
+外投影（`BlurMaskFilter(radius*2+10)`，下偏 12）→ **背板**（clip 后 `drawBitmap` 放大）→ 面 `veil` → clip 内**整面提亮** `LIFT`（白 6%，玻璃永远比背后亮一档）→ 顶部环境光（高 72%）→ 底部内阴影（`min(20, h*0.14)`）→ 顶部 2.5px 迎光带 → 边缘分上下两半各 1.1px。
 
 `VisionShape.drawMatte(...)`：内容层哑光，无高光边、无投影，只做顶部 10px 提亮 + 底部 10px 压暗。
 
 | 令牌 | 值 | 用途 |
 | --- | --- | --- |
-| `PANEL_VEIL` | `0xDC202025` | 控制台 / 设置面板底（14% 透到背板） |
-| `LIFT` | `0x0AFFFFFF` | 整面提亮，所有玻璃共用 |
+| `PANEL_VEIL` | `0xD4202025` | 控制台 / 设置面板底（16% 透到背板） |
+| `LIFT` | `0x10FFFFFF` | 整面提亮（白 6%），所有玻璃共用 |
 | `CARD_FACE` | `0xFF28282D` | 内容卡片面 |
 | `GLASS_TOP` / `GLASS_BOTTOM` | `0x14FFFFFF` / `0x42000000` | 面内上下渐变 |
 | `RIM_TOP` / `RIM_BOTTOM` | `0x66FFFFFF` / `0x4D000000` | 上亮下暗边缘 |

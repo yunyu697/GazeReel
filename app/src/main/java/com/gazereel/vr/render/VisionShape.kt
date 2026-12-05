@@ -37,7 +37,7 @@ object VisionShape {
     private const val CTRL = 0.42f
 
     /** 整面提亮色（白 4%）。参数化会让调用点多出三个用不上的开关，固定成常量。 */
-    private const val LIFT = 0x0AFFFFFF
+    private const val LIFT = 0x10FFFFFF
 
     private data class Key(val w: Int, val h: Int, val r: Int)
 

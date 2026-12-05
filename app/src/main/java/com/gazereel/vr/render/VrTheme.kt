@@ -142,7 +142,7 @@ object VrTheme {
      * [GlassBackdrop] 那张 96×48 缩略图放大后的结果，不是原始画面 —— 直接透原始
      * 画面时 alpha13% 就会出现格子线穿堂的脏条纹）、**面上有从顶到底的明暗**。
      */
-    const val PANEL_VEIL = 0xDC202025.toInt()
+    const val PANEL_VEIL = 0xD4202025.toInt()
     /** 设置卡片的哑光面，比面板再亮一档。 */
     const val CARD_FACE = 0xFF28282D.toInt()
     /** 上半圈反光（白 40%）。暗场玻璃靠这一圈才立得住。 */
