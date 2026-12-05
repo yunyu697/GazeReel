@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import com.gazereel.vr.core.ClipRequest
 import com.gazereel.vr.core.InputChannel
 import com.gazereel.vr.core.MediaRef
+import com.gazereel.vr.core.Projection
 import com.gazereel.vr.core.SourceType
 import com.gazereel.vr.core.TriggerBinding
 import com.gazereel.vr.core.Optics
@@ -926,6 +927,8 @@ class VrCoordinator(
             // 2.5.0-alpha2：条上凝视落档（绝对位置）。也和 SeekAt 一样，
             // 未经 resolve 就到这里说明输入通道漏接线，宁可不动。
             is VrAction.SetAdjust -> setAdjustGaze(action.key, action.fraction)
+            // 2.5.1-alpha8：设置卡点一下 → 直接出调节轨道，不等一级一级点。
+            is VrAction.OpenAdjust -> openAdjustTrack(action.key)
             // 2.5.0-alpha2：AdjustAt 同样只该在 resolve 之后变成 SetAdjust。
             VrAction.AdjustAt -> RunLog.append(
                 "ui", "AdjustAt 未经 resolve 到达 coordinator，本次落档已忽略"
@@ -1536,6 +1539,15 @@ class VrCoordinator(
      */
     private fun setAdjustGaze(key: String, fraction: Float) {
         if (key.isEmpty()) return
+        // 2.5.1-alpha8：档位型项（银幕宽度 / 画面缩放 / 鱼眼 / 界面大小 / 步长）
+        // 按**序号**落档。它们的档位不均匀（80,85,…,110,125,…,250），按数值比例
+        // 换算会让「凝视条中段」落到 160% 这种不是用户指的地方。
+        VrSettings.indexedSteps(key)?.let { steps ->
+            commitIndexed(key, steps[VrSettings.indexAt(steps, fraction)])
+            openAdjustTrack(key)
+            keepConsoleAlive()
+            return
+        }
         val percent = Math.round(fraction.coerceIn(0f, 1f) * 100f)
         when (key) {
             "volume" -> setVolumeLevel(VrSettings.stepOf(VrSettings.VOLUME_STEPS, percent))
@@ -1543,6 +1555,105 @@ class VrCoordinator(
             else -> return
         }
         keepConsoleAlive()
+    }
+
+    /**
+     * 2.5.1-alpha8：打开一个档位项的调节轨道。
+     *
+     * 与音量 / 亮度**同一块 HUD、同一套落档机制**（`showAdjust` + `SetAdjust`），
+     * 不另造一套手势：用户已经会「凝视条直接改」，这里只是把档位表换成 14 档。
+     * 这是对「银幕宽度只能一级一级点」的回答——从 100% 到 250% 原来要 6 次凝视点击，
+     * 现在一次凝视落位。
+     */
+    private fun openAdjustTrack(key: String) {
+        val steps = VrSettings.indexedSteps(key) ?: return
+        val value = indexedValueOf(key, settings.current) ?: return
+        showAdjust(
+            next = settings.current,
+            key = key,
+            label = indexedLabel(key),
+            detail = VrSettings.indexedValueLabel(key, value),
+            steps = steps.size,
+            fraction = VrSettings.indexFraction(steps, value),
+            hint = indexedHint(key)
+        )
+    }
+
+    private fun indexedValueOf(key: String, s: VrSettings): Int? = when (key) {
+        "screenWidth" -> s.screenWidthPercent
+        "contentZoom" -> s.contentScalePercent
+        "fisheyeFov" -> s.fisheyeFovDeg
+        "fisheyeCircle" -> s.fisheyeCirclePercent
+        "uiScale" -> s.uiScalePercent
+        "seekStep" -> s.seekStepSeconds
+        else -> null
+    }
+
+    private fun indexedLabel(key: String): String = when (key) {
+        "screenWidth" -> "银幕宽度 · 2D"
+        "contentZoom" -> "画面缩放 · 球面"
+        "fisheyeFov" -> "鱼眼张角"
+        "fisheyeCircle" -> "鱼眼画面圆"
+        "uiScale" -> "界面大小"
+        "seekStep" -> "快退/快进步长"
+        else -> key
+    }
+
+    /**
+     * 提示语必须说清「改了会不会有画面变化」。
+     *
+     * 这三族参数各自只进一条渲染分支：银幕宽度只进 PLANE_2D，画面缩放只进球面，
+     * 鱼眼两项只进鱼眼。在别的片型底下拖这条，画面一个像素都不动——
+     * 与其让人反复拖、最后归因成「坏了」，不如在条下面直接写明白。
+     */
+    private fun indexedHint(key: String): String {
+        val projection = uiState.format.projection
+        return when (key) {
+            "screenWidth", "contentZoom" -> {
+                val applies = if (key == "screenWidth") projection == Projection.PLANE_2D
+                else projection != Projection.PLANE_2D
+                when {
+                    applies -> "凝视轨道直接落档 · 松眼即生效"
+                    key == "screenWidth" -> "凝视轨道直接落档 · 当前不是 2D 片，改了只对 2D 片生效"
+                    else -> "凝视轨道直接落档 · 当前是 2D 片，这几项不影响它"
+                }
+            }
+            "fisheyeFov", "fisheyeCircle" ->
+                if (projection == Projection.FISHEYE) "凝视轨道直接落档 · 松眼即生效"
+                else "凝视轨道直接落档 · 当前不是鱼眼片，改了不生效"
+            else -> "凝视轨道直接落档 · 松眼即生效"
+        }
+    }
+
+    /** 把一个档位值写进设置（含各 key 自己的附带语义），不动浮层计时。 */
+    private fun commitIndexed(key: String, value: Int) {
+        val cur = settings.current
+        val wasFull = cur.fisheyeFullFrame
+        val next = when (key) {
+            "screenWidth" -> cur.copy(screenWidthPercent = value)
+            "contentZoom" -> cur.copy(contentScalePercent = value)
+            "fisheyeFov" -> cur.copy(fisheyeFovDeg = value)
+            // 19:2x：全画幅下画面圆不参与几何。来拨它 = 「我要圆那种形态」。
+            "fisheyeCircle" -> cur.copy(fisheyeCirclePercent = value, fisheyeFullFrame = false)
+            "uiScale" -> cur.copy(uiScalePercent = value)
+            "seekStep" -> cur.copy(seekStepSeconds = value)
+            else -> return
+        }
+        uiState = uiState.copy(settings = settings.update { next })
+        RunLog.append(
+            "ui",
+            "${indexedLabel(key)} → ${VrSettings.indexedValueLabel(key, value)}" +
+                if (key == "fisheyeCircle" && wasFull) " · 已退出全画幅" else ""
+        )
+    }
+
+    /** ± 一格：档位型项循环换档（到头绕回），并刷新轨道位置与读数。 */
+    private fun cycleIndexed(key: String, delta: Int) {
+        val steps = VrSettings.indexedSteps(key) ?: return
+        val cur = settings.current
+        val idx = VrSettings.stepOf(steps, indexedValueOf(key, cur) ?: return)
+        commitIndexed(key, steps[(idx + delta + steps.size) % steps.size])
+        openAdjustTrack(key)
     }
 
     /**
@@ -1637,65 +1748,14 @@ class VrCoordinator(
                 }
                 uiState = uiState.copy(settings = settings.update { next })
             }
-            // 18:2x：两个新档位。循环而不是钳位 —— 到头按不动会让人以为按钮坏了。
-            // 不弹 showAdjust 浮层：设置页本身就显示当前值，浮层会盖住列表。
-            "screenWidth" -> {
-                val steps = VrSettings.SCREEN_WIDTH_STEPS
-                val idx = VrSettings.stepOf(steps, settings.current.screenWidthPercent)
-                val value = steps[(idx + delta + steps.size) % steps.size]
-                val next = settings.update { it.copy(screenWidthPercent = value) }
-                uiState = uiState.copy(settings = next)
-                RunLog.append("ui", "银幕宽度 → ${VrSettings.screenWidthLabel(value)}")
-            }
-            "contentZoom" -> {
-                val steps = VrSettings.CONTENT_SCALE_STEPS
-                val idx = VrSettings.stepOf(steps, settings.current.contentScalePercent)
-                val value = steps[(idx + delta + steps.size) % steps.size]
-                val next = settings.update { it.copy(contentScalePercent = value) }
-                uiState = uiState.copy(settings = next)
-                RunLog.append("ui", "画面缩放 → ${value}%")
-            }
-            "fisheyeFov" -> {
-                val steps = VrSettings.FISHEYE_FOV_STEPS
-                val idx = VrSettings.stepOf(steps, settings.current.fisheyeFovDeg)
-                val value = steps[(idx + delta + steps.size) % steps.size]
-                val next = settings.update { it.copy(fisheyeFovDeg = value) }
-                uiState = uiState.copy(settings = next)
-                RunLog.append("ui", "鱼眼张角 → ${VrSettings.fisheyeFovLabel(value)}")
-            }
-            "fisheyeCircle" -> {
-                val steps = VrSettings.FISHEYE_CIRCLE_STEPS
-                val idx = VrSettings.stepOf(steps, settings.current.fisheyeCirclePercent)
-                val value = steps[(idx + delta + steps.size) % steps.size]
-                // 19:2x：全画幅下画面圆不参与几何。用户来拨它，意思是「我要圆那种形态」——
-                // 直接跟着退回圆形，比让他先去找开关、再回来拨两下更省事，页面也写了这句。
-                val wasFull = settings.current.fisheyeFullFrame
-                val next = settings.update {
-                    it.copy(fisheyeCirclePercent = value, fisheyeFullFrame = false)
-                }
-                uiState = uiState.copy(settings = next)
-                RunLog.append(
-                    "ui",
-                    "鱼眼画面圆 → ${VrSettings.fisheyeCircleLabel(value)}" +
-                        if (wasFull) " · 已退出全画幅" else ""
-                )
-            }
+            // 2.5.1-alpha8：这四个档位项改走 cycleIndexed —— 循环换档，并且**刷新那块轨道**。
+            // 旧注释写「不弹 showAdjust 浮层，浮层会盖住列表」；现在浮层就是从这一格
+            // 打开的（OpenAdjust），用户点哪儿就浮在哪儿，不遮挡别的东西。
+            "screenWidth", "contentZoom", "fisheyeFov", "fisheyeCircle" -> cycleIndexed(key, delta)
             // V2.5：这三项原来只有手机端能改。既然两端写同一份存储，
             // 戴镜后也应该能改，否则「改一下步长」得摘头回手机。
-            "uiScale" -> {
-                val steps = VrSettings.UI_SCALE_STEPS
-                val idx = VrSettings.stepOf(steps, settings.current.uiScalePercent)
-                val value = steps[(idx + delta + steps.size) % steps.size]
-                uiState = uiState.copy(settings = settings.update { it.copy(uiScalePercent = value) })
-                RunLog.append("ui", "界面大小 → ${VrSettings.uiScaleLabel(value)}")
-            }
-            "seekStep" -> {
-                val steps = VrSettings.SEEK_STEP_CHOICES
-                val idx = VrSettings.stepOf(steps, settings.current.seekStepSeconds)
-                val value = steps[(idx + delta + steps.size) % steps.size]
-                uiState = uiState.copy(settings = settings.update { it.copy(seekStepSeconds = value) })
-                RunLog.append("ui", "快退/快进步长 → ${VrSettings.seekStepLabel(value)}")
-            }
+            // alpha8：界面大小与步长也是档位项，同为一次凝视落档。
+            "uiScale", "seekStep" -> cycleIndexed(key, delta)
             "alignCount" -> {
                 val next = settings.update {
                     it.copy(

@@ -146,6 +146,9 @@ class VrActivity : AppCompatActivity() {
      */
     private var longPressFired = false
 
+    /** 2.5.1-alpha8：实体 ENTER / DPAD_CENTER 是否还按着（长按计时挂在同一个 runnable 上）。 */
+    private var enterDown = false
+
     /**
      * alpha11：挂起中的单击。
      *
@@ -367,8 +370,15 @@ class VrActivity : AppCompatActivity() {
             android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
         if (!debuggable) return
         val spec = runCatching { intent?.getStringExtra(DEBUG_OVERLAY) }.getOrNull() ?: return
-        if (!spec.startsWith("settings")) return
-        val page = spec.substringAfter(':', "0").toIntOrNull() ?: 0
+        // 两种直达：`settings:<page>`（设置某页）与 `adjust:<key>`（某个档位的调节轨道）。
+        // 后者是 alpha8 新加的：调节卡的入口是设置页里的一格，而模拟器准星钉在画面正中、
+        // 瞄不到左下角那一格 —— 没有这条通道，轨道落档就只能靠真机验，等于零覆盖。
+        // 注意 `substringBefore(':', fallback)`：不带冒号时返回的是 fallback 而不是原串，
+        // 早先写成 fallback="settings" 就把 "longpress" 硬判成了设置页（实拍才发现）。
+        val kind = spec.substringBefore(':', spec)
+        if (kind != "settings" && kind != "adjust" && kind != "longpress") return
+        val arg = spec.substringAfter(':', if (kind == "settings") "0" else "")
+        val page = arg.toIntOrNull() ?: 0
         // 不能在 onCreate 里同步开：`openExternal` 跑在协程里，落地时把 overlay 重置成
         // NONE（VrCoordinator 1071），起播前还会再清一次（1271）。实测两种固定延时都被吃掉：
         // 同步开 → 2 秒后被覆盖；延时 7 秒开 → 那一次正好落在 startPlayback 之前，0.9 秒后又被清。
@@ -378,7 +388,33 @@ class VrActivity : AppCompatActivity() {
             override fun run() {
                 tries++
                 val st = coordinator.uiState
-                if (st.screen == VrScreen.PLAYER && !st.buffering) {
+                // 调节轨道要多等几拍：起播瞬间播放器会自己把控制台弹出来（auto_fade），
+                // 那一刻开轨道会被 CONSOLE 盖掉 —— 实测第 3 次探测（约 4.5 秒）正好撞上。
+                val needFrames = if (kind == "adjust") tries >= 8 else true
+                if (st.screen == VrScreen.PLAYER && !st.buffering && needFrames) {
+                    if (kind == "longpress") {
+                        // 纸盒触控片的长按在模拟器里注入不了（input tap 进不到 onTouchEvent），
+                        // `input keyevent --longpress` 也只是带个 flag、按住时长不到 600ms。
+                        // 所以这里直接走「先进片库 → 再发一个 LONG_PRESS 触发事件」，
+                        // 把 TriggerDispatcher 那条分支真正跑一遍，仍然可回归。
+                        coordinator.handle(VrAction.Back, InputChannel.SYSTEM)
+                        handler.postDelayed({
+                            injectTrigger(TriggerKind.LONG_PRESS)
+                            RunLog.append(
+                                this@VrActivity, "debug",
+                                "长按注入（片库页 · ${tries} 次探测后）"
+                            )
+                        }, 900L)
+                        return
+                    }
+                    if (kind == "adjust") {
+                        coordinator.handle(VrAction.OpenAdjust(arg), InputChannel.SYSTEM)
+                        RunLog.append(
+                            this@VrActivity, "debug",
+                            "浮层直达 adjust:$arg（出帧后第 $tries 次探测）"
+                        )
+                        return
+                    }
                     coordinator.handle(VrAction.OpenSettings, InputChannel.SYSTEM)
                     if (page != 0) {
                         coordinator.handle(VrAction.SettingsPage(page), InputChannel.SYSTEM)
@@ -835,13 +871,42 @@ class VrActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER -> {
                 // alpha11：实体键与触控片走同一套消歧，否则同一块纸盒上
                 // 「触控双击能重定、实体键双击却先后执行两次单击」。
-                handleTap(); true
+                //
+                // 2.5.1-alpha8：实体键也支持**长按**。片库页长按 = 回到播放
+                // （零瞄准回程，见 TriggerDispatcher），纸盒触控片本来就有长按，
+                // 蓝牙遥控 / 外接键盘此前只有单击，等于这条回程对它们不存在。
+                // 复用同一个 `longPress`，冷却与日志都与其他通道一致。
+                if (event.repeatCount == 0 && !enterDown) {
+                    enterDown = true
+                    longPressFired = false
+                    handler.postDelayed(longPress, TriggerDispatcher.LONG_PRESS_MS)
+                }
+                true
             }
             KeyEvent.KEYCODE_BACK -> {
                 // 统一走 onBackPressed()，硬件键与手势导航不再有两条行为。
                 onBackPressed(); true
             }
             else -> super.onKeyDown(keyCode, event)
+        }
+    }
+
+    /**
+     * 2.5.1-alpha8：实体键松开。
+     *
+     * 与触控片的 ACTION_UP 同一套语义：长按已经成立就不再补一次单击，
+     * 否则「按住 600ms 再松手」会一次按压出两个动作。
+     */
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        return when (keyCode) {
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER -> {
+                handler.removeCallbacks(longPress)
+                if (enterDown && !longPressFired) handleTap()
+                enterDown = false
+                longPressFired = false
+                true
+            }
+            else -> super.onKeyUp(keyCode, event)
         }
     }
 

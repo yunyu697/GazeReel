@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 LAYER = ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt"
 COORD = ROOT / "app/src/main/java/com/gazereel/vr/ui/VrCoordinator.kt"
 STATE = ROOT / "app/src/main/java/com/gazereel/vr/ui/VrUiState.kt"
+TRIG = ROOT / "app/src/main/java/com/gazereel/vr/input/TriggerDispatcher.kt"
 
 ok_count = 0
 fails = []
@@ -103,6 +104,21 @@ if lib:
        "空库分支没有「回到播放」按钮（只靠右栏小卡，空库时整列都没了）")
 ok('"resumePlay"' in layer, "右栏卡的 id 不再是 resumePlay（门禁按这个 id 认）")
 
+# 「回到播放」大按钮不能压在准星原点上：凝视 1.2 秒就自动确认，
+# 按钮盖住画布正中 = 一进片库就被弹回播放，左栏右栏根本来不及看。
+# 这条是实拍抓到的（alpha8），不是设计洁癖：alpha5 把按钮放在正中时，
+# `adb` 一进片库 2.2 秒就被自动 resumePlayback 顶回去。
+rb = re.search(
+    r'id = "resumeBig"[\s\S]{0,400}?RectF\(\s*([\d.]+)f?\s*,\s*([\d.]+)f?\s*,\s*([\d.]+)f?\s*,\s*([\d.]+)f?\s*\)',
+    strip_comments(layer),
+)
+ok(rb is not None, "找不到 resumeBig 的矩形（门禁按 RectF 解析）")
+if rb:
+    l, t, r, b = (float(x) for x in rb.groups())
+    cx, cy = 1024.0 / 2, 512.0 / 2
+    ok(not (l <= cx <= r and t <= cy <= b),
+       f"「回到播放」大按钮压住了准星原点（{cx:.0f},{cy:.0f}）：进片库 1.2 秒会被自动弹回播放")
+
 # --- 3. 播放页：可见的「片库」键 ------------------------------------------
 ok('toolButton("tLib"' in layer and "VrAction.Back" in layer,
    "播放页没有「片库」键（回片库只剩隐藏手势）")
@@ -129,7 +145,22 @@ for fn, label in (
     b = body_of(layer, fn)
     ok(b is not None, f"找不到 {fn}")
     if b:
-        ok("VrAction.CloseOverlay" in b, f"{label}没有可见的关闭/返回按钮（只剩返回键 = 没有出口）")
+        holder = b
+        # 2.5.1-alpha8：设置页脚搬进 settingsFooter()（四页签 + 完成）。
+        # 关闭入口与页签在同一个函数里，所以这里要把那段一起算作「设置浮层的出口」；
+        # 同时逐页断言都调用了它 —— 少调一页，那一页就既没有页签也没有出口。
+        if label == "设置浮层":
+            footer = body_of(layer, "private fun settingsFooter(")
+            ok(footer is not None, "找不到 settingsFooter()（设置的四页签与关闭入口都在这里）")
+            if footer:
+                ok("VrAction.CloseOverlay" in footer,
+                   "设置页脚没有「完成」按钮（四页签之外没有可见出口）")
+                for p in range(4):
+                    ok(f"settingsFooter({p})" in b,
+                       f"设置第 {p} 页没有调用 settingsFooter()（该页没有页签、也没有出口）")
+                holder = b + footer
+        ok("VrAction.CloseOverlay" in holder,
+           f"{label}没有可见的关闭/返回按钮（只剩返回键 = 没有出口）")
 
 # --- 6. 每个屏都有离开它的动作 -------------------------------------------
 screens = re.search(r"enum class VrScreen\s*\{([^}]*)\}", state)
@@ -145,6 +176,33 @@ if screens:
     ):
         ok(needle in layer, why)
         ok(name in names, f"VrScreen 里没有 {name}")
+
+# --- 7. 零瞄准回程：片库页长按 = 回到播放 --------------------------------
+# alpha5 的出口是「空库中栏那颗大按钮」，仍然要求**瞄得中**；纸盒里磁力计漂几度、
+# 头带歪一点就压不到。长按是唯一不需要看屏幕的表达，必须存在且带齐三个前提，
+# 少一个都会在某种形态下误抢用户绑定（片库空着、有浮层、没有当前片）。
+trig = strip_comments(TRIG.read_text(encoding="utf-8"))
+lp = body_of(trig, "fun onTrigger(")
+ok(lp is not None, "找不到 TriggerDispatcher.onTrigger()")
+if lp:
+    ok("TriggerKind.LONG_PRESS" in lp and "VrAction.ResumePlayback" in lp,
+       "片库页长按没有映射到 ResumePlayback（零瞄准回程缺失）")
+    ok("VrScreen.LIBRARY" in lp, "长按回播放没有限定在片库页（会在播放页抢掉用户绑定）")
+    ok("VrOverlay.NONE" in lp, "长按回播放没有排除浮层（设置/格式浮层开着时会被长按穿透）")
+    ok("currentItem()" in lp,
+       "长按回播放没有判 currentItem()（片库空着时会发出「回到播放」，等于空动作）")
+
+# --- 8. 档位型设置项必须一次凝视落档 -------------------------------------
+# 「银幕宽度只能一级一级点」是实拍里最费时间的操作：100% → 250% 要凝视点 6 次。
+# 判据钉两件事：六项都改走 OpenAdjust（不是 Adjust 逐级），且轨道按序号落档。
+for key in ("screenWidth", "contentZoom", "fisheyeFov", "fisheyeCircle", "uiScale", "seekStep"):
+    ok(f'VrAction.OpenAdjust("{key}")' in layer,
+       f"设置项 {key} 没有改走 OpenAdjust（仍是一级一级点）")
+    ok(f'VrAction.Adjust("{key}", 1)' not in layer,
+       f"设置项 {key} 还留着逐级 +1 的卡（点一次只走一档）")
+ok("VrSettings.indexedSteps" in coord,
+   "setAdjustGaze/调节卡没有共用 VrSettings.indexedSteps（轨道与落档会各写一套）")
+ok("indexedSteps" in layer, "调节卡的轨道没有按序号画（不均匀档位会让位置与档位对不上）")
 
 print("== 导航可达性门禁 ==")
 if fails:

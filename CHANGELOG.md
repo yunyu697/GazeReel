@@ -87,6 +87,40 @@
 - 实测：同一档位 250% 下，180° 半球 SBS 片第一格写「仅 2D 生效」，2D 平面 Mono 片写「250% 暗场」。
 - 契约 §16.7、台账 DT-272。
 
+### alpha8 — 2026-12-05
+
+用户三条诉求：片库页要有一条**不用瞄准**的回程、设置分页要**一层**、档位要**一次落位**。
+
+- **片库页长按触发键 = 回到播放**（`TriggerDispatcher`）：长按在片库页有页面级语义，
+  优先于用户绑定；四个前提缺一不可（`LIBRARY` / 无浮层 / `currentItem() != null` / 非 CLICK）。
+  ENTER / DPAD_CENTER 也补了长按（`VrActivity.onKeyDown` 起 600ms 定时器 + `onKeyUp` 收尾），
+  遥控与键盘不再是「这条回程对它们不存在」。
+- **设置四页压成一层**：页脚拆成 `settingsFooter(page)`，`设置 / 画面 / 界面 / 按键` 四页签
+  加一颗 `完成`（五格等分 784），任意页直跳，不再 `0 → 1 → 0 → 2` 往返。
+  第 0 页「瞳距 · 边看边调」搬到 `cell(0,4,345,H_ROW)` 独占整行，**不再白填充**
+  —— 白只留给「当前页签」，一屏两个白块等于主次不分（实拍发现）。
+- **档位改「一凝视落档」**：新增 `VrAction.OpenAdjust(key)`；`VrUiState` 加
+  `indexedSteps / indexFraction / indexAt / indexedValueLabel`，银幕宽度、画面缩放、
+  鱼眼视角、鱼眼圆、界面大小、快进步长六项点一下开轨道，凝视哪里落哪档，
+  不再「100% → 250% 点 6 下」。轨道按**序号**等分而不是按数值比例 ——
+  档位不均匀（80…110 步长 5，125…250 步长 12–25），按比例画会让填充位置与落档对不上。
+- **实拍抓到两个真缺陷（都不是本轮新写的 UI，而是旧布局在新语义下暴露）**：
+  ① 片库中栏「回到播放」大按钮原来正中压住准星原点（画布 512,256 落在 `214..330`），
+  凝视 1.2 秒自动确认 → **一进片库就被弹回播放**；整块下移到 `330..442`，原点在上方 4.2°。
+  ② 设置第 2 页截图整页转了 90° —— 不是 UI bug，是模拟器 `ROTATION_90`
+  （`dumpsys window` 的 `mDisplayRotation`），修法是 `settings put system user_rotation 0`。
+- 门禁：`check_navigation.py` 30 → **57**（设置页脚四页都要调 `settingsFooter`、页脚里必须有
+  `完成`、长按回播放四前提、六项档位必须 `OpenAdjust` 且不能残留逐级 `Adjust`、
+  `resumeBig` 不得压准星原点）；`check_format_and_view.py` 182（`SettingsPage(1)` 字面量
+  换成 `settingsFooter(1)`）。反向验证：删 `VrOverlay.NONE` → 报 1 条；把一项改回 `Adjust`
+  → 报 2 条；把 `resumeBig` 挪回 214..330 → 报 1 条；全部还原后 57/57、182/182。
+- debug 通道扩到三种：`settings:<page>` / `adjust:<key>` / `longpress`（先进片库再注入
+  `LONG_PRESS`），仍然只认 debuggable 包。`substringBefore(':', "settings")` 在不含冒号时
+  返回 fallback 而非原串，把 `longpress` 硬判成了设置页 —— 改成 `substringBefore(':', spec)`。
+- 实测：140% 档轨道填充 8/13（61.5%）；250% 填满；片库停 4 秒不再被弹回；
+  长按日志链 `LIBRARY/NONE → 长按 → 回到播放 → PLAYER/NONE`；设置四页页签逐页实拍。
+- 契约 §17、台账 DT-273 / DT-274 / DT-275。
+
 ---
 
 ## 2.5.0 · 主题 / 手势分开关 / 双端设置（进行中）

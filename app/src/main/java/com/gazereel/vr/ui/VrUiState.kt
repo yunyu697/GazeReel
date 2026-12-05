@@ -332,6 +332,48 @@ data class VrSettings(
         fun volumeStep(volume: Int): Int = stepOf(VOLUME_STEPS, volume)
         fun brightnessStep(brightness: Int): Int = stepOf(BRIGHTNESS_STEPS, brightness)
 
+        // ── 2.5.1-alpha8：档位型项走「凝视轨道直接落档」 ────────────────
+        /**
+         * 哪些设置项有自己的档位表、且走等距轨道。
+         *
+         * 与音量 / 亮度的区别：这两项的档位是 0/11/…/100 与 10…100，都是均匀铺满的
+         * 百分比，轨道位置 = 数值/100 就对了。而银幕宽度是 80,85,…,110,125,…,250，
+         * **不均匀**；若仍按数值画，250% 会顶到条最右、125% 却挤在 40%，凝视时
+         * 「看到的位置」与「落到的档」就对不上。
+         *
+         * 所以这几项一律按**序号**等分：14 档就是轨道上 14 个等距点。
+         * 渲染侧与协调器共用这一张表，不各写一份。
+         */
+        fun indexedSteps(key: String): IntArray? = when (key) {
+            "screenWidth" -> SCREEN_WIDTH_STEPS
+            "contentZoom" -> CONTENT_SCALE_STEPS
+            "fisheyeFov" -> FISHEYE_FOV_STEPS
+            "fisheyeCircle" -> FISHEYE_CIRCLE_STEPS
+            "uiScale" -> UI_SCALE_STEPS
+            "seekStep" -> SEEK_STEP_CHOICES
+            else -> null
+        }
+
+        /** 档位 → 轨道位置（按序号，0..1）。单档表返回 0。 */
+        fun indexFraction(steps: IntArray, value: Int): Float =
+            if (steps.size <= 1) 0f else stepOf(steps, value).toFloat() / (steps.size - 1)
+
+        /** 轨道位置 → 档位序号（按序号，四舍五入）。 */
+        fun indexAt(steps: IntArray, fraction: Float): Int =
+            if (steps.size <= 1) 0
+            else Math.round(fraction.coerceIn(0f, 1f) * (steps.size - 1)).coerceIn(0, steps.size - 1)
+
+        /** 档位表里当前值的展示文案——设置卡与调节卡共用，避免两处写法漂移。 */
+        fun indexedValueLabel(key: String, value: Int): String = when (key) {
+            "screenWidth" -> screenWidthLabel(value)
+            "contentZoom" -> contentScaleLabel(value)
+            "fisheyeFov" -> fisheyeFovLabel(value)
+            "fisheyeCircle" -> fisheyeCircleLabel(value)
+            "uiScale" -> uiScaleLabel(value)
+            "seekStep" -> seekStepLabel(value)
+            else -> "$value"
+        }
+
         /** 亮度档文案：直接写百分比，3 档那套「暗/标准/亮」在 10 档里已经说不清。 */
         fun brightnessLabel(level: Int): String = "${BRIGHTNESS_STEPS[level]}%"
 

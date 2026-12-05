@@ -9,6 +9,8 @@ import com.gazereel.vr.core.VrAction
 import com.gazereel.vr.core.VrHeadsetProvider
 import com.gazereel.vr.data.RunLog
 import com.gazereel.vr.render.VrUiLayer
+import com.gazereel.vr.ui.VrOverlay
+import com.gazereel.vr.ui.VrScreen
 import com.gazereel.vr.ui.VrUiState
 
 /**
@@ -101,6 +103,25 @@ class TriggerDispatcher(
             TriggerKind.CLICK -> settings.current.clickBinding
             TriggerKind.DOUBLE_CLICK -> settings.current.doubleBinding
             TriggerKind.LONG_PRESS -> settings.current.longBinding
+        }
+
+        // 2.5.1-alpha8：片库页长按 = 回到正在看的那一部（零瞄准回程）。
+        //
+        // alpha5 给的出口是空库中栏那颗「回到播放」大按钮 —— 但它仍然要求**瞄得中**。
+        // 纸盒里磁力计漂几度、头带歪一点，准星就可能压不到；这时按返回只会看到
+        // 「再按一次退出 VR」，越按越危险。用户的原话是「入口有了，又没有返回的入口」。
+        //
+        // 长按是唯一不需要看屏幕的表达方式，且与短按是两种 TriggerKind，不抢义：
+        // 短按仍按原样（片库首页 = 退出上膛），退出 VR 这条路一点没变窄。
+        // 只认「片库 + 没浮层 + 真有在放的片」；片库空着或无当前片时仍走用户绑定。
+        if (event.kind == TriggerKind.LONG_PRESS &&
+            before.screen == VrScreen.LIBRARY &&
+            before.overlay == VrOverlay.NONE &&
+            before.currentItem() != null
+        ) {
+            RunLog.append("ui", "长按 → 回到播放（片库页零瞄准回程）")
+            dispatcher.dispatch(VrAction.ResumePlayback, InputChannel.TRIGGER)
+            return
         }
 
         // 准星落在某个按钮上时，单击永远是「点这个按钮」。

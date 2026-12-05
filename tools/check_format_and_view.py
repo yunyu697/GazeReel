@@ -109,7 +109,9 @@ ck("默认 100%（旧安装与现值都不改变观感）",
    "SCREEN_WIDTH_DEFAULT = 100" in state and "CONTENT_SCALE_DEFAULT = 100" in state)
 ck("设置页第 2 页存在且不压第一页字号",
    "state.settingsPage == 1" in txt["layer"] and
-   'VrAction.SettingsPage(1)' in txt["layer"] and
+   # alpha8：页签页脚统一成 settingsFooter(page)，旧断言钉的 SettingsPage(1)
+   # 字面量随之消失 —— 改钉「第 2 页真的挂了页脚」，这才是它原本要保证的事。
+   "settingsFooter(1)" in txt["layer"] and
    "62f * 1.4" not in txt["layer"])
 ck("设置页/两个新数值都进 uiSignature",
    all(x in rend for x in ("state.settingsPage", "state.settings.screenWidthPercent",

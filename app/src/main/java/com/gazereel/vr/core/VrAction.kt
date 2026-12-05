@@ -57,6 +57,19 @@ sealed class VrAction {
     /** 绝对落档：fraction 是本帧轨道位置（0..1），换算成档位由协调器负责。 */
     data class SetAdjust(val key: String, val fraction: Float) : VrAction()
 
+    /**
+     * 2.5.1-alpha8：档位型设置项**点一下就出调节轨道**，不再一级一级点。
+     *
+     * 原来「银幕宽度 · 2D」这类格子每点一次走一档：从 100% 到 250% 要凝视点 6 下，
+     * 每次都要重新瞄那一格。真机戴上后这个代价远大于桌面点按钮——用户的原话是
+     * 「在 VR 模式下做这些操作是非常费时间的」。
+     *
+     * 现在点开与音量/亮度同形的调节卡：一条轨道按档位等分，准星压到哪一格就是哪一档，
+     * 一次凝视落位；± 仍留在卡里做精调。档位不均匀的项（银幕宽度的 80…250）
+     * 按**序号**等分，不按数值比例，否则「看到的填充」和「落到的档」对不上。
+     */
+    data class OpenAdjust(val key: String) : VrAction()
+
     /** 18:2x：设置浮层两页切换（第 2 页放银幕宽度 / 内容缩放）。 */
     data class SettingsPage(val page: Int) : VrAction()
 

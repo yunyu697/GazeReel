@@ -893,23 +893,46 @@ class VrUiLayer(
         // 档位预览必须**看着条**才出现：平时数字位显示当前值，准星压上来就换成
         // 「预 7 / 10」，并在准星下方画一条竖线，让「松眼会落到哪」一眼可见。
         // 台阶数由 `feedback.steps` 决定：瞳距是连续值（steps == 0），不注册目标。
-        val stepValues = when (feedback.key) {
+        //
+        // 2.5.1-alpha8：两类台阶。音量 / 亮度是**均匀百分比**档，轨道位置 = 数值/100；
+        // 银幕宽度 / 画面缩放 / 鱼眼 / 界面大小 / 步长是**不均匀**档（80,85,…,250），
+        // 必须按序号等分，否则「凝视条中段」会落到 160% 这种不是用户指的地方。
+        val percentSteps = when (feedback.key) {
             "volume" -> VrSettings.VOLUME_STEPS
             "brightness" -> VrSettings.BRIGHTNESS_STEPS
             else -> null
         }
-        val previewLevel = if (stepValues != null && activeGazeTargetId == "adjTrack") {
-            gazeCursor?.x?.let { x ->
-                val f = ((x - track.left) / track.width()).coerceIn(0f, 1f)
-                VrSettings.stepOf(stepValues, Math.round(f * 100f))
-            }
+        val indexedSteps = VrSettings.indexedSteps(feedback.key)
+        val stepped = percentSteps != null || indexedSteps != null
+        val trackFraction = if (stepped && activeGazeTargetId == "adjTrack") {
+            gazeCursor?.x?.let { x -> ((x - track.left) / track.width()).coerceIn(0f, 1f) }
         } else {
             null
+        }
+        val previewLevel = if (trackFraction != null && percentSteps != null) {
+            VrSettings.stepOf(percentSteps, Math.round(trackFraction * 100f))
+        } else {
+            null
+        }
+        val previewIndex = if (trackFraction != null && indexedSteps != null) {
+            VrSettings.indexAt(indexedSteps, trackFraction)
+        } else {
+            null
+        }
+        val previewX = when {
+            indexedSteps != null && previewIndex != null ->
+                if (indexedSteps.size <= 1) track.left
+                else track.left + track.width() * previewIndex / (indexedSteps.size - 1)
+            percentSteps != null && previewLevel != null ->
+                track.left + track.width() * percentSteps[previewLevel] / 100f
+            else -> null
         }
 
         label(feedback.label, card.left + 26f, 374f, VrTheme.TITLE, C_TEXT)
         label(
             when {
+                previewIndex != null && indexedSteps != null ->
+                    "预 ${VrSettings.indexedValueLabel(feedback.key, indexedSteps[previewIndex])}"
                 previewLevel == null -> feedback.detail
                 feedback.key == "volume" -> "预 ${VrSettings.levelLabel(previewLevel)}"
                 else -> "预 ${VrSettings.brightnessLabel(previewLevel)}"
@@ -941,7 +964,7 @@ class VrUiLayer(
             canvas.drawCircle(
                 track.left + filled.coerceIn(0f, track.width()), track.centerY(), 9f, fill
             )
-        } else if (stepValues != null) {
+        } else if (stepped) {
             // 台阶型：整条一个目标，动作 AdjustAt；具体档位在确认那一刻由
             // resolveAction() 按真实凝视 x 换算（与填充条同一条映射）。
             // 命中区上下各收 12px 死区之外的 32：条本身 26 高，压准不难，
@@ -955,11 +978,10 @@ class VrUiLayer(
                 RectF(track.left, 372f, track.right, 418f),
                 VrAction.AdjustAt
             )
-            if (previewLevel != null) {
-                val x = track.left + track.width() * stepValues[previewLevel] / 100f
+            if (previewX != null) {
                 stroke.color = C_TEXT
                 stroke.strokeWidth = 2.5f
-                canvas.drawLine(x, 368f, x, 422f, stroke)
+                canvas.drawLine(previewX, 368f, previewX, 422f, stroke)
             }
         }
         // 不画「段条小点」：离屏对照图里它与提示挤成一行，静音时四个全灭还像坏了；
@@ -1078,21 +1100,26 @@ class VrUiLayer(
                 // 2.5.1-alpha5：空库 + 有正在放的片子，是「从片库回播放」唯一会被
                 // 用户撞上的场景（播外部链接的那一部）。右栏那张 144×150 的卡在这里
                 // 太容易被当成装饰，所以中栏直接放一个高亮大按钮，一眼就是出口。
+                // 2.5.1-alpha8 实拍抓到的坑：这个按钮原来正中压在准星原点上
+                // （画布 512,256 落在 214..330 里）。凝视 1.2 秒自动确认，于是
+                // 「进片库」变成「1.2 秒后被弹回播放」——片库根本没法用，左右栏
+                // 还没看到就先被送回播放页。所以它必须**离开准星原点**：整块下移到
+                // 330..442，原点在上方 4.2°，抬头看片名不会误触，低头看它才是要回去。
                 centerText("片库是空的", 150f, VrTheme.ITEM, C_TEXT)
                 small.textSize = VrTheme.BODY
                 centerText(
                     "正在播放：${ellipsize(cur.title, 420f, small)}",
-                    188f, VrTheme.BODY, C_MUTED
+                    186f, VrTheme.BODY, C_MUTED
                 )
+                centerText("凝视左栏「退出」回配置页 · 「换片库」添加同一 Wi-Fi 下的设备", 286f, VrTheme.META, C_DIM)
                 button(
                     id = "resumeBig",
                     label = "回到播放",
-                    rect = RectF(262f, 214f, 742f, 330f),
+                    rect = RectF(262f, 330f, 742f, 442f),
                     action = VrAction.ResumePlayback,
                     highlighted = true,
-                    sub = "接着原来那一帧"
+                    sub = "接着原来那一帧 · 片库页长按触发键也能回来"
                 )
-                centerText("凝视左栏「退出」回配置页 · 「换片库」添加同一 Wi-Fi 下的设备", 392f, VrTheme.META, C_DIM)
             } else {
                 centerText("片库是空的", 226f, VrTheme.ITEM, C_TEXT)
                 centerText("凝视左栏「退出」回配置页，点「手机里的视频」加入片库", 268f, VrTheme.BODY, C_MUTED)
@@ -2382,13 +2409,13 @@ class VrUiLayer(
             settingCard(
                 "setUi0",
                 CardSpec("界面大小", VrSettings.uiScaleLabel(s.uiScalePercent), null,
-                    VrAction.Adjust("uiScale", 1)),
+                    VrAction.OpenAdjust("uiScale")),
                 UiGrid.cell(0, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
             )
             settingCard(
                 "setUi1",
                 CardSpec("快退/快进步长", VrSettings.seekStepLabel(s.seekStepSeconds), null,
-                    VrAction.Adjust("seekStep", 1)),
+                    VrAction.OpenAdjust("seekStep")),
                 UiGrid.cell(2, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
             )
             settingCard(
@@ -2436,9 +2463,8 @@ class VrUiLayer(
             centerText("强调色跟着主题走；面板、卡片与文字保持哑光中性面", 366f, VrTheme.TINY)
             centerText("界面大小 / 步长 / 倒计时与手机端设置是同一份值，改哪边都生效", 390f, VrTheme.TINY)
 
-            val f = UiGrid.footer(2, 2)
-            button("setUiBack", "← 返回设置", f[0], VrAction.SettingsPage(0))
-            button("setUiDone", "完成", f[1], VrAction.CloseOverlay)
+            // alpha8：页脚统一为四页签 + 完成，任意页可直跳。
+            settingsFooter(2)
             return
         }
 
@@ -2484,10 +2510,14 @@ class VrUiLayer(
                 VrTheme.META, C_MUTED)
             centerText("默认：单击切换控制台 · 双击重定中心 · 长按返回", 300f,
                 VrTheme.META, C_TEXT)
+            // alpha8：长按在片库页有页面级语义（回到播放），这类「覆盖用户绑定」的规则
+            // 必须写在用户看得见的地方 —— alpha2 的教训就是规则只活在注释里，
+            // 注释被删掉之后没人知道有这个手势。
+            centerText("片库页长按固定＝回到播放（页面语义优先于上面的绑定）", 332f,
+                VrTheme.META, C_MUTED)
 
-            val f = UiGrid.footer(2, 2)
-            button("setBindBack", "← 返回设置", f[0], VrAction.SettingsPage(0))
-            button("setBindDone", "完成", f[1], VrAction.CloseOverlay)
+            // alpha8：页脚统一为四页签 + 完成，任意页可直跳。
+            settingsFooter(3)
             return
         }
 
@@ -2506,20 +2536,21 @@ class VrUiLayer(
                     if (widthApplies) VrSettings.screenWidthLabel(s.screenWidthPercent)
                     else "仅 2D 生效",
                     null,
-                    VrAction.Adjust("screenWidth", 1)
+                    // alpha8：点一下直接开轨道，凝视落档；不再一级一级点 6 下。
+                    VrAction.OpenAdjust("screenWidth")
                 ),
                 UiGrid.cell(0, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
             )
             settingCard(
                 "setView1",
                 CardSpec("画面缩放 · 球面", VrSettings.contentScaleLabel(s.contentScalePercent), null,
-                    VrAction.Adjust("contentZoom", 1)),
+                    VrAction.OpenAdjust("contentZoom")),
                 UiGrid.cell(2, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
             )
             settingCard(
                 "setFishFov",
                 CardSpec("鱼眼张角", "${s.fisheyeFovDeg}°", null,
-                    VrAction.Adjust("fisheyeFov", 1)),
+                    VrAction.OpenAdjust("fisheyeFov")),
                 UiGrid.cell(0, 2, 125f, UiGrid.H_ROW)
             )
             // 19:2x：全画幅时画面圆不起作用，这里直接写「不计」而不是继续显示一个假数字。
@@ -2528,7 +2559,7 @@ class VrUiLayer(
                 CardSpec(
                     "鱼眼画面圆",
                     if (s.fisheyeFullFrame) "不计" else "${s.fisheyeCirclePercent}%",
-                    null, VrAction.Adjust("fisheyeCircle", 1)
+                    null, VrAction.OpenAdjust("fisheyeCircle")
                 ),
                 UiGrid.cell(2, 2, 125f, UiGrid.H_ROW)
             )
@@ -2577,10 +2608,16 @@ class VrUiLayer(
                 },
                 346f, VrTheme.TINY
             )
-            // 第 2 页不提供「直接关闭」：必须回第 1 页退出，settingsPage 自然归零。
-            val f = UiGrid.footer(2, 2)
-            button("setViewBack", "← 返回设置", f[0], VrAction.SettingsPage(0))
-            button("clearMem", "清除格式记忆", f[1], VrAction.ClearFormatMemory)
+            // 第 2 页原来只提供「← 返回设置」：必须回第 1 页才能再进别的页。
+            // alpha8：页脚统一成四页签 + 完成，任意页都能一眼跳到另一页（见 settingsFooter）。
+            // 「清除格式记忆」搬到正文最后一行 —— 它是这一页独有的动作，
+            // 混进页签行会让人以为每页都有。
+            button(
+                "clearMem", "清除格式记忆",
+                UiGrid.centered(2, 372f, 44f),
+                VrAction.ClearFormatMemory
+            )
+            settingsFooter(1)
             return
         }
 
@@ -2622,13 +2659,48 @@ class VrUiLayer(
             )
         }
 
-        // V2.5：四个等宽按钮正好铺满 784（4×184 + 3×16），
-        // 比「返回 + 一个两栏长条 + 两个窄条」更好扫读。
-        val f = UiGrid.footer(1, 1, 1, 1)
-        button("setBack", "关闭", f[0], VrAction.CloseOverlay)
-        button("ipdTune", "瞳距边调", f[1], VrAction.StartIpdTuning, highlighted = true)
-        button("setViewEnter", "画面 →", f[2], VrAction.SettingsPage(1))
-        button("setUiEnter", "手势 →", f[3], VrAction.SettingsPage(2))
+        // 2.5.1-alpha8：8 格占满 4 行到下沿 303，空出来的 345–434 原来是留白。
+        // 「瞳距 · 边看边调」从页脚搬到这里独占整行（784 宽）：它是这一页唯一的
+        // 「边看边改」动作，比挤在 1/4 格里好瞄，也给页脚腾出四个页签的位置。
+        // alpha8 收尾：这里原来也是白填充，和页脚「当前页签」的白撞在一起，
+        // 一屏两个同等强度的白块 = 主次不分。白留给页签（它回答「我在哪」），
+        // 这颗动作按钮改用普通卡面 + 描边，靠整行宽度和不带副标题来区分。
+        button(
+            "ipdTune", "瞳距 · 边看边调", UiGrid.cell(0, 4, 345f, UiGrid.H_ROW),
+            VrAction.StartIpdTuning
+        )
+        // alpha8：页脚统一为四页签 + 完成。原来这里是「关闭 / 瞳距边调 / 画面 / 手势」，
+        // 去别的页得先回来再进，两层；现在四页在同一行，点一下就到。
+        settingsFooter(0)
+    }
+
+    /**
+     * 2.5.1-alpha8：设置四个页签 + 完成，占据原来每页的页脚行（434…490）。
+     *
+     * 用户的原话是「设置做层级太难操作了」。结构上是 0 → 1 → 0 → 2 的往返：
+     * 每一项都要先回首页才能换页，而 VR 里每次转身/凝视都是成本。
+     * 页签把四页压成同一层——**当前页高亮**，其它三页一眼可见可点。
+     *
+     * 五格等分 784（5×144 + 4×16），最后一格是「完成」，闭合出口一点没少。
+     */
+    private fun settingsFooter(page: Int) {
+        val labels = arrayOf("设置", "画面", "界面", "按键")
+        val w = 144f
+        for (i in labels.indices) {
+            val left = UiGrid.CONTENT_L + i * (w + UiGrid.GUTTER)
+            button(
+                "setTab$i", labels[i],
+                RectF(left, UiGrid.BUTTON_Y, left + w, UiGrid.BUTTON_B),
+                VrAction.SettingsPage(i),
+                highlighted = page == i
+            )
+        }
+        val left = UiGrid.CONTENT_L + labels.size * (w + UiGrid.GUTTER)
+        button(
+            "setTabDone", "完成",
+            RectF(left, UiGrid.BUTTON_Y, left + w, UiGrid.BUTTON_B),
+            VrAction.CloseOverlay
+        )
     }
 
     private data class CardSpec(
