@@ -381,12 +381,17 @@ class VrActivity : AppCompatActivity() {
             val kind = token.substringBefore(':', token)
             // `span:<70|90|110|130>` 与 `curve:<on|off>` 是截图取证通道。
             // 这两项在设置第 2 页左上角，模拟器准星钉在正中、瞄不到。
-            if (kind == "span" || kind == "curve") {
+            if (kind == "span" || kind == "curve" || kind == "speed") {
                 val v = token.substringAfter(':', "")
                 if (kind == "span") {
                     val deg = v.toIntOrNull()?.takeIf { it in VrSettings.SCREEN_SPAN_STEPS }
                         ?: continue
                     coordinator.debugSetScreen(spanDeg = deg)
+                } else if (kind == "speed") {
+                    // 2.5.1-alpha11：倍速卡同样在模拟器上瞄不到，开一条取证通道。
+                    val idx = v.toIntOrNull()?.takeIf { it in VrSettings.SPEED_STEPS.indices }
+                        ?: continue
+                    coordinator.debugSetSpeed(idx)
                 } else {
                     coordinator.debugSetScreen(curved = v == "on" || v == "1" || v == "true")
                 }
@@ -400,10 +405,34 @@ class VrActivity : AppCompatActivity() {
                 "浮层直达 $spec（幕 ${s.screenSpanDeg}° " + (if (s.screenCurved) "曲面）" else "平面）")
             )
         }
+        // 2.5.1-alpha11：`aud:<n>` 要等轨道表真的到齐再切。
+        // 它不能像 span/curve 那样在 onCreate 里同步下发 —— 那时还没开片、
+        // `currentTracks` 是空的，切过去只会得到「轨道未就绪」。
+        tokens.firstOrNull { it.substringBefore(':', it) == "aud" }?.let { token ->
+            val want = token.substringAfter(':', "").toIntOrNull()
+            if (want != null) {
+                var audioTries = 0
+                val pick = object : Runnable {
+                    override fun run() {
+                        audioTries++
+                        if (coordinator.uiState.audioTracks.size > want) {
+                            coordinator.debugSelectAudio(want)
+                            RunLog.append(
+                                this@VrActivity, "debug",
+                                "音轨取证 aud:$want（第 $audioTries 次探测，共 ${coordinator.uiState.audioTracks.size} 组）"
+                            )
+                            return
+                        }
+                        if (audioTries < 60) handler.postDelayed(this, 500L)
+                    }
+                }
+                handler.postDelayed(pick, 1_500L)
+            }
+        }
         // 剩下的 `settings:<page>` / `adjust:<key>` / `longpress` 一次只会有一条，取第一条。
         val one = tokens.firstOrNull {
             val k = it.substringBefore(':', it)
-            k == "settings" || k == "adjust" || k == "longpress"
+            k == "settings" || k == "adjust" || k == "longpress" || k == "confirm"
         } ?: return
         val kind = one.substringBefore(':', one)
         val arg = one.substringAfter(':', if (kind == "settings") "0" else "")
@@ -421,6 +450,19 @@ class VrActivity : AppCompatActivity() {
                 // 那一刻开轨道会被 CONSOLE 盖掉 —— 实测第 3 次探测（约 4.5 秒）正好撞上。
                 val needFrames = if (kind == "adjust") tries >= 8 else true
                 if (st.screen == VrScreen.PLAYER && !st.buffering && needFrames) {
+                    if (kind == "confirm") {
+                        // 2.5.1-alpha11：新片的格式确认卡。探测要 5–6 秒才把 pendingOpen 摆好，
+                        // 所以这里每半秒试一次、直到真的按掉；按不掉（不是新片 / 已在播）也写一行。
+                        if (coordinator.debugConfirmFormat()) {
+                            RunLog.append(
+                                this@VrActivity, "debug",
+                                "格式确认卡已采用建议（出帧后第 $tries 次探测）"
+                            )
+                            return
+                        }
+                        if (tries < 60) handler.postDelayed(this, 500L)
+                        return
+                    }
                     if (kind == "longpress") {
                         // 纸盒触控片的长按在模拟器里注入不了（input tap 进不到 onTouchEvent），
                         // `input keyevent --longpress` 也只是带个 flag、按住时长不到 600ms。

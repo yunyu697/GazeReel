@@ -100,7 +100,11 @@ class SettingsRepository(context: Context) {
             .coerceIn(0, VrSettings.SUBTITLE_POS_LABELS.lastIndex),
         // 2.5.0-alpha8：字幕延迟。旧安装没有这一项即 0；写坏的值夹回 ±5s 并对齐 0.5s 档，
         // 免得出现「+1.37s」这种界面上根本调不出来的值。
-        subtitleDelayMs = VrSettings.clampSubtitleDelay(prefs.getInt("subtitle_delay_ms", 0))
+        subtitleDelayMs = VrSettings.clampSubtitleDelay(prefs.getInt("subtitle_delay_ms", 0)),
+        // 2.5.1-alpha11：倍速档号。存的是序号不是倍率，读到越界值（写坏过 / 以后删档）
+        // 一律夹回合法范围 —— 让「界面显示的档」与「播放器拿到的倍率」永远同一份。
+        speedIndex = prefs.getInt("playback_speed_index", VrSettings.SPEED_DEFAULT_INDEX)
+            .coerceIn(0, VrSettings.SPEED_STEPS.lastIndex)
     )
 
     /** 旧版总闸；只用于升级时的三开关继承值。 */
@@ -176,6 +180,7 @@ class SettingsRepository(context: Context) {
             .putInt("subtitle_bg", next.subtitleBgIndex)
             .putInt("subtitle_pos", next.subtitlePosIndex)
             .putInt("subtitle_delay_ms", next.subtitleDelayMs)
+            .putInt("playback_speed_index", next.speedIndex)
             .apply()
         return next
     }

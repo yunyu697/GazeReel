@@ -220,6 +220,45 @@ class VrCoordinator(
         RunLog.append("ui", "主题 → ${ThemeStore.labelOf(next)}")
     }
 
+    /**
+     * 2.5.1-alpha11：倍速轮换一档，落到设置（跨会话记住）并立刻下给播放器。
+     *
+     * 为什么先写设置再下播放器：写设置是**意图**，下播放器是**执行**。
+     * 反过来（先下再写失败）会变成「这一部是 1.5×、下次打开又回 1×」，
+     * 用户会以为是倍速不生效。
+     */
+    private fun cycleSpeed() {
+        val size = VrSettings.SPEED_STEPS.size
+        val next = (settings.current.speedIndex + 1) % size
+        val label = VrSettings.speedLabel(next)
+        val saved = settings.update { it.copy(speedIndex = next) }
+        uiState = uiState.copy(settings = saved)
+        player.setSpeed(VrSettings.speedOf(next))
+        RunLog.append("play", "倍速 → $label（档 $next/$size）")
+        showMessage("倍速 $label")
+    }
+
+    /**
+     * 2.5.1-alpha11：音轨切到下一组；只有一组时只提示、不动播放器。
+     *
+     * 不重开片源、不 seek：`TrackSelectionOverride` 本身就是无缝切轨，
+     * 重开会把播放位置与字幕进度全打乱。
+     */
+    private fun cycleAudioTrack() {
+        val tracks = uiState.audioTracks
+        if (tracks.size < 2) {
+            val why = if (tracks.isEmpty()) "这部片没有音轨" else "这部片只有 1 条音轨"
+            RunLog.append("play", "音轨切换 · $why")
+            showMessage(why)
+            return
+        }
+        val next = (uiState.audioTrackIndex + 1) % tracks.size
+        // 序号先落，等播放器 emit 回来再对齐：中间这半秒界面不会跳到 0。
+        uiState = uiState.copy(audioTrackIndex = next)
+        player.selectAudioTrack(next)
+        showMessage("音轨 ${next + 1}/${tracks.size} · ${tracks[next]}")
+    }
+
     private companion object {
         /**
          * 2.5.0-alpha6 本地播放器：外部「打开视频」进来的临时片，sourceId 固定 0。
@@ -809,6 +848,9 @@ class VrCoordinator(
                 "ui", "SeekAt 未经 resolve 到达 coordinator，本次跳转已忽略"
             )
             is VrAction.SeekBy -> player.seekBy(action.seconds)
+            // 2.5.1-alpha11：倍速与音轨。两者都即时生效，不需要重开片源。
+            VrAction.CycleSpeed -> cycleSpeed()
+            VrAction.CycleAudioTrack -> cycleAudioTrack()
             is VrAction.SetFormat -> applyFormat(action.format)
             VrAction.OpenFormat -> uiState = uiState.copy(overlay = VrOverlay.FORMAT)
             // V2.5：设置现在有三页。打开/关闭都归零，否则在第 3 页点「完成」后
@@ -1216,6 +1258,9 @@ class VrCoordinator(
             // 不再出现「app 存 75 / 系统是 0」这种两套数值打架的情况。
             player.setVolume(100)
             syncVolumeFromSystem()
+            // 2.5.1-alpha11：倍速是播放器级参数，`release()` 之后就丢了；
+            // 每次起播前按设置重新下一次，保证「上次设的 1.5×」这次也算数。
+            player.setSpeed(VrSettings.speedOf(settings.current.speedIndex))
             player.open(item, ref, resume)
         }
         // 字幕走独立低优先级任务：同名字幕不存在时的网络超时不能拖慢起播。
@@ -1986,6 +2031,51 @@ class VrCoordinator(
     }
 
     /**
+     * 2.5.1-alpha11：调试通道 —— 替用户按掉「格式确认卡」。
+     *
+     * 新片第一次打开必然停在这张卡上（这是设计），而模拟器的准星钉在画面正中、
+     * `input tap` 又进不来，于是任何**新的**测试片都卡在确认卡前、连播放都不开始。
+     * 这里走的是和卡片「就用这个」完全相同的一条路（[applyFormat] + 建议格式），
+     * 不是另开一条绕过确认的旁路，所以拍到的就是用户按下之后的状态。
+     */
+    fun debugConfirmFormat(): Boolean {
+        if (uiState.overlay != VrOverlay.FORMAT || pendingOpen == null) return false
+        val format = uiState.suggestedFormat
+        applyFormat(format)
+        RunLog.append("debug", "格式卡 → 采用建议 ${format.label}")
+        return true
+    }
+
+    /**
+     * 2.5.1-alpha11：调试通道 —— 直接落倍速档。
+     *
+     * 与 [debugSetScreen] 同一条理由：模拟器的准星钉在画面正中，设置页那张
+     * 「播放倍速」卡瞄不到，没有这条通道就只能靠真机验 = 零覆盖。
+     * 只在 debuggable 包里由 `gazereel.debug.overlay` 调。
+     */
+    fun debugSetSpeed(index: Int) {
+        val i = index.coerceIn(0, VrSettings.SPEED_STEPS.lastIndex)
+        val next = settings.update { it.copy(speedIndex = i) }
+        uiState = uiState.copy(settings = next)
+        player.setSpeed(VrSettings.speedOf(i))
+        RunLog.append("debug", "倍速 → ${VrSettings.speedLabel(i)}（档 $i）")
+    }
+
+    /**
+     * 2.5.1-alpha11：调试通道 —— 直接指定音轨组。
+     *
+     * 和 [debugSetSpeed] 同一条理由：音轨卡在模拟器上瞄不到，而「切轨」正是
+     * 这一次最容易切静音的环节（override 指错组 = 一条都不选），必须能实测。
+     */
+    fun debugSelectAudio(index: Int) {
+        player.selectAudioTrack(index)
+        RunLog.append(
+            "debug",
+            "音轨 → 组 $index（共 ${uiState.audioTracks.size}：${uiState.audioTracks}）"
+        )
+    }
+
+    /**
      * alpha11：设置页「触发键手势」三行，点一下切到下一个候选。
      *
      * 候选表由 [TriggerBinding.choices] 给：长按多两个破坏性动作，单击 / 双击没有。
@@ -2033,7 +2123,10 @@ class VrCoordinator(
             messageUntilMs = if (error != null) 0L else uiState.messageUntilMs,
             // 2.1.0：错误卡第二行跟第一行走同一条「有错才覆盖、否则保留」的规则，
             // 否则下一帧的 emitState(null) 会把建议抹掉，只剩一句没有出路的结论。
-            errorHint = if (error != null) state.errorHint else uiState.errorHint
+            errorHint = if (error != null) state.errorHint else uiState.errorHint,
+            // 2.5.1-alpha11：音轨表与当前组。播放器是唯一真相源，界面只读。
+            audioTracks = state.audioTracks,
+            audioTrackIndex = state.audioTrackIndex
         )
         // V2.39：第一次真的播起来时问一次方向。放在这里而不是进 VR 时，
         // 是因为「抬头看到什么」必须有画面才能判断。

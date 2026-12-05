@@ -2723,6 +2723,10 @@ class VrUiLayer(
         //    设置这里只管长什么样 —— 两条路各管一件事，不重复。
         //
         // 8 格 = 2 列 × 4 行（每格 2 栏 384×56），末行下沿 303，按钮行仍在 434。
+        // 2.5.1-alpha11：倍速与音轨进这一页，8 格变 10 格 = 5 行，末行下沿 364；
+        // 「瞳距 · 边看边调」顺次下移到 372（高 48），仍在正文区里（≤425）。
+        // 两格新项排在最后一行而不是塞进中间：前面 6 格的相对位置不动，
+        // 肌肉记忆还管用；音轨按片变、倍速跨片留，都属于「开片前后顺手拨一下」。
         val cards = listOf(
             CardSpec(
                 "字幕样式", VrSettings.subtitleStyleLabel(s), null, VrAction.OpenSubtitleStyle
@@ -2733,7 +2737,13 @@ class VrUiLayer(
             CardSpec("虚拟光标", null, s.cursorEnabled, VrAction.ToggleOption("cursor")),
             CardSpec("唤出热区", null, s.wakeZoneEnabled, VrAction.ToggleOption("wakeZone")),
             CardSpec("瞳距 IPD", VrSettings.ipdLabel(s.ipdHalfMm), null, VrAction.Adjust("ipd", 1)),
-            CardSpec("凝视时长", "${s.gazeDurationMs} ms", null, VrAction.Adjust("gaze", 1))
+            CardSpec("凝视时长", "${s.gazeDurationMs} ms", null, VrAction.Adjust("gaze", 1)),
+            CardSpec("播放倍速", VrSettings.speedLabel(s.speedIndex), null, VrAction.CycleSpeed),
+            CardSpec(
+                "音轨",
+                VrSettings.audioTrackLabel(state.audioTracks, state.audioTrackIndex),
+                null, VrAction.CycleAudioTrack
+            )
         )
         // 2.5.0-alpha2：8 格 = 4 行 × 2 列，每格 2 栏（384×56），行距 5；
         // 末行下沿 303（原来 11 格要 6 行到 425）。空出来的 345–434 正好是带 2，
@@ -2750,13 +2760,15 @@ class VrUiLayer(
         }
 
         // 2.5.1-alpha8：8 格占满 4 行到下沿 303，空出来的 345–434 原来是留白。
+        // 2.5.1-alpha11：10 格到 364，这颗按钮顺次下移到 372（高 48，下沿 420，
+        // 仍压在按钮行 434 之上）；高度收 8px 是为了不与页签行贴边。
         // 「瞳距 · 边看边调」从页脚搬到这里独占整行（784 宽）：它是这一页唯一的
         // 「边看边改」动作，比挤在 1/4 格里好瞄，也给页脚腾出四个页签的位置。
         // alpha8 收尾：这里原来也是白填充，和页脚「当前页签」的白撞在一起，
         // 一屏两个同等强度的白块 = 主次不分。白留给页签（它回答「我在哪」），
         // 这颗动作按钮改用普通卡面 + 描边，靠整行宽度和不带副标题来区分。
         button(
-            "ipdTune", "瞳距 · 边看边调", UiGrid.cell(0, 4, 345f, UiGrid.H_ROW),
+            "ipdTune", "瞳距 · 边看边调", UiGrid.cell(0, 4, 372f, 48f),
             VrAction.StartIpdTuning
         )
         // alpha8：页脚统一为四页签 + 完成。原来这里是「关闭 / 瞳距边调 / 画面 / 手势」，

@@ -11,6 +11,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -271,6 +272,27 @@ class PlayerController(
                         trackOf(format)?.let { lastVideoTrack = it }
                     }
                 }
+                // 2.5.1-alpha11：音频组数只在轨道变化时才知道。读名字放这里，
+                // 顺带把越界的选择序号夹回来 —— 换片后组数可能变少，
+                // 留着一个指向已不存在的组，整片会变成静音且看不出来。
+                val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.length > 0 }
+                audioLabels = audio.mapIndexed { i, g -> audioLabelOf(g, i) }
+                if (audioIndex > audioLabels.lastIndex) audioIndex = 0
+                // 挂起的选择：轨道表到了才补收，超过组数（片子换过）就丢掉。
+                pendingAudioSelect?.let { want ->
+                    pendingAudioSelect = null
+                    val groups = tracks.groups.filter {
+                        it.type == C.TRACK_TYPE_AUDIO && it.length > 0
+                    }
+                    if (want in groups.indices) applyAudioSelection(groups, want)
+                }
+                // 音轨是「这一部到底有几条」的唯一证据：没有这一行，
+                // 设置卡上的「—」到底是没音轨还是没读到轨，谁也说不清。
+                RunLog.append(
+                    appContext, "play",
+                    "音轨 ${audioLabels.size} 组 ${audioLabels.ifEmpty { listOf("（无）") }}"
+                )
+                emitState()
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -319,6 +341,60 @@ class PlayerController(
      * 是同一个对象，这里只是抢先留档。
      */
     private var lastVideoTrack: VideoTrack? = null
+
+    /**
+     * 2.5.1-alpha11：音轨表与当前选中的组序号。
+     *
+     * 缓存而不是每帧读 `currentTracks`：`onTracksChanged` 是它唯一的变动源，
+     * 而 `emitState` 每 500ms 一枪 —— 每枪都去遍历 + 拼字符串是白烧电。
+     * 序号只在自己这层维护：ExoPlayer 没有「当前音轨是第几组」的直接读数，
+     * 而我们的选择方式就是「覆盖到第 i 组」，两者天然一致。
+     */
+    private var audioLabels: List<String> = emptyList()
+    private var audioIndex: Int = 0
+
+    /** 轨道表还没到时挂起的音轨选择（见 [selectAudioTrack]）。 */
+    private var pendingAudioSelect: Int? = null
+
+    /** 当前音轨组（`C.TRACK_TYPE_AUDIO` 且至少有一条轨）。只在主线程调。 */
+    private fun audioGroups(): List<Tracks.Group> =
+        runCatching {
+            player.currentTracks.groups.filter {
+                it.type == C.TRACK_TYPE_AUDIO && it.length > 0
+            }
+        }.getOrElse { emptyList() }
+
+    /** 组序号 → 给人看的名字：先认 `label`，再认语言，最后只能编号。 */
+    private fun audioLabelOf(group: Tracks.Group, index: Int): String {
+        val format = runCatching { group.getTrackFormat(0) }.getOrNull()
+        val label = format?.label?.takeIf { it.isNotBlank() }
+        if (label != null) return label
+        val lang = format?.language?.takeIf { it.isNotBlank() && it != "und" }
+        if (lang != null) return languageLabel(lang)
+        return "音轨 ${index + 1}"
+    }
+
+    /**
+     * 语言码 → 中文名。
+     *
+     * Media3 会把容器里的 ISO 639-2（`chi` / `eng`）规整成 639-1（`zh` / `en`），
+     * 而设置卡只有一格宽 —— 直接把 `zh` 印在脸上，用户还得先知道那是中文码。
+     * 认不出来的码原样大写（`PL`、`QAA` 这种），比硬翻成「未知」更有信息量。
+     */
+    private fun languageLabel(code: String): String = when (code.lowercase().substringBefore('-')) {
+        "zh", "chi", "zho", "cmn" -> "中文"
+        "yue" -> "粤语"
+        "en", "eng" -> "英语"
+        "ja", "jpn" -> "日语"
+        "ko", "kor" -> "韩语"
+        "fr", "fra", "fre" -> "法语"
+        "de", "deu", "ger" -> "德语"
+        "es", "spa" -> "西班牙语"
+        "ru", "rus" -> "俄语"
+        "pt", "por" -> "葡语"
+        "it", "ita" -> "意语"
+        else -> code.uppercase()
+    }
 
     private fun trackOf(format: Format): VideoTrack? {
         if (format.width <= 0 || format.height <= 0) return null
@@ -423,6 +499,9 @@ class PlayerController(
             loggedFirstFrame = false
             // 换片时清掉上一部的轨道留档，否则「打不开的那部」会拿上一部的格式去诊断。
             lastVideoTrack = null
+            // 同上：音轨表属于上一部，清空后等新片的 onTracksChanged 再填。
+            audioLabels = emptyList()
+            pendingAudioSelect = null
             RunLog.append(
                 appContext, "play",
                 "open ${ref.type} ${item.title.take(60)} " +
@@ -433,6 +512,13 @@ class PlayerController(
             val mediaSource = ProgressiveMediaSource.Factory(dataSourceFactory)
                 .createMediaSource(MediaItem.Builder().setUri(uri).build())
             player.stop()
+            // 2.5.1-alpha11：换片必须把音轨选择清干净。override 指向的是**上一部**的
+            // TrackGroup，留着它新片会「自动选轨」而我们的序号还停在上次的第 2 组 ——
+            // 设置卡上写着「2/2 · 粤语」，耳朵里却是第 1 条。宁可从 0 重来。
+            audioIndex = 0
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                .build()
             player.setMediaSource(mediaSource)
             player.prepare()
             if (startPositionMs > 0L) player.seekTo(startPositionMs)
@@ -491,6 +577,52 @@ class PlayerController(
         onMain { player.volume = percent.coerceIn(0, 100) / 100f }
     }
 
+    /**
+     * 2.5.1-alpha11：播放倍速。
+     *
+     * `PlaybackParameters` 挂在**播放器**上而不是片源上，所以换片不用重下一次；
+     * 但 `release()` 之后就没了，重进 VR 要由协调器按设置再下一次（见表盘逻辑）。
+     * 音调不校正（`pitch = 1`）：媒体3 的 `PlaybackParameters(speed)` 默认就是
+     * 保音高由 `SonicAudioProcessor` 处理，这里不额外动它。
+     */
+    fun setSpeed(speed: Float) {
+        onMain { player.setPlaybackSpeed(speed.coerceIn(0.25f, 4f)) }
+    }
+
+    /**
+     * 2.5.1-alpha11：切到第 [index] 组音轨。
+     *
+     * 用 `TrackSelectionOverride` 指名道姓选某一组：ExoPlayer 默认按语言偏好 +
+     * 组顺序自动选，而用户点「音轨」要的是**确定的那一条**（国配 / 原声 / 评论轨），
+     * 交给默认策略会「点了没变化」。`clearOverridesOfType` 先清掉上一次的覆盖，
+     * 否则多次切会堆一堆 override，优先级顺序一变就跳到别的轨上。
+     */
+    fun selectAudioTrack(index: Int) {
+        onMain {
+            val groups = audioGroups()
+            // 轨道表还没到（刚开片那一两秒）就先记下意图，等 onTracksChanged 补收。
+            // 否则用户手快、或调试通道在起播瞬间发指令，会被静默吞掉、看着像按钮坏了。
+            if (groups.isEmpty()) {
+                pendingAudioSelect = index
+                RunLog.append(appContext, "play", "音轨 → 组 $index（轨道未就绪，挂起）")
+                return@onMain
+            }
+            applyAudioSelection(groups, index.coerceIn(0, groups.lastIndex))
+        }
+    }
+
+    /** 真正下 override。调用方保证 [groups] 非空且 [i] 已在范围内。 */
+    private fun applyAudioSelection(groups: List<Tracks.Group>, i: Int) {
+        val next = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .addOverride(TrackSelectionOverride(groups[i].mediaTrackGroup, 0))
+            .build()
+        player.trackSelectionParameters = next
+        audioIndex = i
+        RunLog.append(appContext, "play", "音轨 → ${audioLabels.getOrElse(i) { "组 $i" }}")
+        emitState()
+    }
+
     val positionMs: Long get() = player.currentPosition.coerceAtLeast(0L)
     val durationMs: Long get() = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
     val mediaId: Long get() = currentItem?.id ?: 0L
@@ -537,7 +669,9 @@ class PlayerController(
                 error = error,
                 // 2.1.0：错误卡第二行。只在报错那一次带值，其余帧为 null ——
                 // 消费端（VrCoordinator）沿用「有错就保留」的口径，见那边的注释。
-                errorHint = hint
+                errorHint = hint,
+                audioTracks = audioLabels,
+                audioTrackIndex = audioIndex
             )
         )
     }

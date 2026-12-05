@@ -43,6 +43,29 @@ sealed class VrAction {
         override val priority = 3
         override val isPlaybackRelated = true
     }
+
+    /**
+     * 2.5.1-alpha11：播放倍速走一档一步。
+     *
+     * 不做轨道：倍速只有 5 档、且是「拨到位就一直用」的性子，进设置页凝视一次
+     * 切一档已经够；真要连续调，用户本来就是试听而不是看数值。
+     * 档位表在 [com.gazereel.vr.ui.VrSettings.SPEED_STEPS]，与渲染侧共用一份。
+     */
+    object CycleSpeed : VrAction() {
+        override val priority = 2
+        override val isPlaybackRelated = true
+    }
+
+    /**
+     * 2.5.1-alpha11：音轨切到下一组（`TrackSelectionOverride`）。
+     *
+     * 按「轮换」而不是列表，是因为轨的数量是**片源**给的、开片前不知道，
+     * 设置卡上也没法预先排出版式。只有 1 条时协调器直接给一句提示，不动播放器。
+     */
+    object CycleAudioTrack : VrAction() {
+        override val priority = 2
+        override val isPlaybackRelated = true
+    }
     data class Adjust(val key: String, val delta: Int) : VrAction()
 
     /**

@@ -200,7 +200,17 @@ data class VrSettings(
      *
      * 步长 500ms、上限 ±5s：小于 0.5s 的差异人耳也分不清，超过 5s 基本是拿错了字幕文件。
      */
-    val subtitleDelayMs: Int = 0
+    val subtitleDelayMs: Int = 0,
+
+    /**
+     * 2.5.1-alpha11：**播放倍速**的档号（不是倍率）。
+     *
+     * 存档号而不是 `Float`：0.75 / 1.0 / 1.25 / 1.5 / 2.0 都是有限小数没错，但
+     * 存档是会写坏的（浮点序列化、以后加档），存 "1.25" 读到 1.2499999 就永远
+     * 匹配不上任何档。档号是整数，越界了就夹回合法范围，坏值不会变成一份
+     * 「界面上显示 1.25×、播放器按 1.2499 走」的两套真相。
+     */
+    val speedIndex: Int = SPEED_DEFAULT_INDEX
 ) {
     /** 米制毫米，供渲染层每帧读取；不另存，避免两套数值打架。 */
     val ipdMm: Float get() = ipdHalfMm / 2f
@@ -323,6 +333,43 @@ data class VrSettings(
         fun fisheyeCircleLabel(percent: Int): String = "$percent%"
         fun seekStepLabel(seconds: Int): String =
             if (seconds < 60) "$seconds 秒" else "${seconds / 60} 分钟"
+
+        // ── 2.5.1-alpha11：播放倍速 ─────────────────────────────────
+        /**
+         * 倍速档。**1.0 必须在表里**，否则「回到正常速度」得绕一圈才落得回来；
+         * 上限定在 2.0、下限 0.75：再往上音画都开始糊，再往下自拍视频的呼吸声
+         * 会被拉得不像人声。
+         */
+        val SPEED_STEPS = floatArrayOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+        const val SPEED_DEFAULT_INDEX = 1
+
+        fun speedOf(index: Int): Float = SPEED_STEPS[index.coerceIn(0, SPEED_STEPS.lastIndex)]
+
+        /** `1×` / `0.75×` / `1.25×`：整数倍不带小数点，其余按需要保留两位。 */
+        fun speedLabel(index: Int): String {
+            val v = speedOf(index)
+            val text = if (v == v.toInt().toFloat()) {
+                v.toInt().toString()
+            } else {
+                String.format(Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
+            }
+            return "$text×"
+        }
+
+        /**
+         * 音轨卡上的常显文案。
+         *
+         * 「—」而不是「0 条」：没开片和没音轨在戴镜时是同一件事——点一下会得到
+         * 同一句提示，把两种空态写成两个词只会让人多想。
+         */
+        fun audioTrackLabel(tracks: List<String>, index: Int): String = when {
+            tracks.isEmpty() -> "—"
+            tracks.size == 1 -> "1 条"
+            else -> {
+                val i = index.coerceIn(0, tracks.lastIndex)
+                "${i + 1}/${tracks.size} · ${tracks[i]}"
+            }
+        }
 
         fun alignSeconds(ms: Long): Long = (ms / 1_000L).coerceIn(ALIGN_MIN_MS / 1000, ALIGN_MAX_MS / 1000)
 
@@ -641,6 +688,16 @@ data class VrUiState(
      * 不在这里做任何强制。
      */
     val allFilesAccess: Boolean = true,
+
+    /**
+     * 2.5.1-alpha11：这一部片源真实带的音轨组（`C.TRACK_TYPE_AUDIO`），顺序即 ExoPlayer 的组顺序。
+     *
+     * 空表有两个意思：还没开始播、或者这片压根没有音轨。UI 两者都画「—」，
+     * 因为戴镜的人不关心是哪种，点下去都会得到同一句「这一部只有 1 条音轨」。
+     */
+    val audioTracks: List<String> = emptyList(),
+    /** 当前选中的音轨组序号；越界时消费端按 0 处理，不在这里夹。 */
+    val audioTrackIndex: Int = 0,
 
     /**
      * 2.5.0-alpha9：用户手挑的那条字幕的文件名，null 表示当前没有手选字幕。

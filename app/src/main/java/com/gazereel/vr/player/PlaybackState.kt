@@ -40,5 +40,15 @@ data class PlaybackState(
      * 解码能力不足 → 「换 4096×2176 以内 / 用 H.265 重压」，网络 → 检查共享，
      * 文件损坏 → 换片源。为 null 时卡片退回原来那句通用建议。
      */
-    val errorHint: String? = null
+    val errorHint: String? = null,
+
+    /**
+     * 2.5.1-alpha11：本片刻到的音轨组（名称列表，顺序即 ExoPlayer 的组顺序）。
+     *
+     * 为什么放在**状态**里而不是让 UI 回调播放器：`VrUiLayer` 跑在 GL 线程上，
+     * 而 `currentTracks` 只能在创建播放器的主线程读。状态是唯一的跨线程通道，
+     * 音轨表也只能跟着它走。
+     */
+    val audioTracks: List<String> = emptyList(),
+    val audioTrackIndex: Int = 0
 )
