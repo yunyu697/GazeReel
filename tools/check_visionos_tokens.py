@@ -195,14 +195,17 @@ if BD_LIB.exists():
     ok("GlassTune.veil ?: VrTheme.PANEL_VEIL"
        in text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt"),
        "面板 veil 没有走 GlassTune 热调回落")
-    # 浮层（提示胶囊 / 失败卡 / 拒绝卡）：接了背板就必须透得出来，否则模糊白算。
-    # 旧值 0xF5 是 4% 透光，等于把背板挡死；0xE8 = 13%，比面板实一倍。
+    # 浮层（提示胶囊 / 失败卡 / 拒绝卡 / 「戴稳了？」/ 亮度 HUD / 定正前方 / 姿态确认 / 缓冲 / 片尾）。
+    # 教训：按 `drawGlass` 的调用点去数浮层，永远数不到「压根没走玻璃」的那些 ——
+    # 「戴稳了？」那屏当时就是这么漏的，而它是进 VR 看到的第一眼。
+    # 现在九处全部玻璃化：胶囊 3 处、卡片 6 处；任何一处退回纯色板都算失败。
     layer_src = text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt")
-    ok(layer_src.count("VrTheme.floatVeil(VrTheme.PILL_VEIL)") >= 1
+    ok(layer_src.count("VrTheme.floatVeil(VrTheme.PILL_VEIL)") >= 7
        and layer_src.count("VrTheme.floatVeil(VrTheme.CARD_VEIL)") >= 2,
-       "浮层底没有全部走 VrTheme.floatVeil（胶囊 1 处 / 卡片 2 处）")
-    ok("0xF5161A20" not in layer_src and "0xF5181113" not in layer_src,
-       "浮层还留着 0xF5 硬编码（4% 透光，背板白接）")
+       "浮层底没有全部走 VrTheme.floatVeil（冷调 7 处 / 暖调 2 处）")
+    for dead in ("0xF5161A20", "0xF5181113", "0xF016161A", "0xF216161A",
+                 "0xD9101013", "0xE6161A20"):
+        ok(dead not in layer_src, f"浮层还留着 {dead} 纯色板（背板白接）")
     tune_src = text(ROOT / "app/src/main/java/com/gazereel/vr/render/GlassTune.kt")
     ok("KEY_FLOAT" in tune_src and "floatAlpha" in tune_src,
        "GlassTune 没有浮层不透明度通道")

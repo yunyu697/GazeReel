@@ -639,11 +639,17 @@ class VrUiLayer(
         canvas.drawRect(RectF(0f, 0f, W.toFloat(), H.toFloat()), fill)
 
         val card = RectF(212f, 140f, 812f, 380f)
-        fill.color = 0xF016161A.toInt()
-        canvas.drawRoundRect(card, 26f, 26f, fill)
-        stroke.color = C_ACCENT
-        stroke.strokeWidth = 3f
-        canvas.drawRoundRect(card, 26f, 26f, stroke)
+        // 2026-12-05：这屏是「进 VR 看到的第一眼」，却一直是纯色板 + 3px 硬黄边 ——
+        // 正是当初被点名「山寨感」的那个画法。它当时没被算进「三处浮层」，
+        // 因为那次是按 drawGlass 的调用点去数的，而它压根没走玻璃，自然数不到。
+        VisionShape.drawGlass(
+            canvas, card, VrTheme.R_PANEL,
+            VrTheme.floatVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+            (C_ACCENT and 0x00FFFFFF) or 0xAA000000.toInt(),
+            (C_ACCENT and 0x00FFFFFF) or 0x4D000000,
+            0xA6000000.toInt(),
+            backdrop = backdrop
+        )
 
         heading("戴稳了？", 212f)
         label(
@@ -840,11 +846,16 @@ class VrUiLayer(
         val card = UiGrid.centered(3, 340f, 168f)
         val layer = canvas.saveLayerAlpha(card, alpha)
 
-        fill.color = 0xF216161A.toInt()
-        canvas.drawRoundRect(card, 22f, 22f, fill)
-        stroke.color = C_ACCENT
-        stroke.strokeWidth = 2.5f
-        canvas.drawRoundRect(card, 22f, 22f, stroke)
+        // 2026-12-05：临时 HUD 在 visionOS 里就是最典型的一块玻璃 —— 它压在画面上、
+        // 用户还要透过它判断亮暗，纯色板等于把画蒙住一块。
+        VisionShape.drawGlass(
+            canvas, card, 22f,
+            VrTheme.floatVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+            (C_ACCENT and 0x00FFFFFF) or 0xAA000000.toInt(),
+            (C_ACCENT and 0x00FFFFFF) or 0x4D000000,
+            0xA6000000.toInt(),
+            backdrop = backdrop
+        )
 
         // 连续轨道：`fraction` 是唯一的长度依据，0 → 没有填充。
         val track = RectF(card.left + 26f, 382f, card.right - 26f, 408f)
@@ -1344,11 +1355,15 @@ class VrUiLayer(
      */
     private fun drawAlignCountdown(cd: AlignCountdown) {
         val card = RectF(332f, 124f, 692f, 490f)
-        fill.color = 0xD9101013.toInt()
-        canvas.drawRoundRect(card, 24f, 24f, fill)
-        stroke.color = C_BORDER
-        stroke.strokeWidth = 2f
-        canvas.drawRoundRect(card, 24f, 24f, stroke)
+        // 2026-12-05：打断层也不再是「纯色板 + 2px 灰边」。这张卡只有 360×366，
+        // 边缘露出的一圈直角比压暗更难看，所以它需要的是「自己立得住」的玻璃。
+        VisionShape.drawGlass(
+            canvas, card, VrTheme.R_PANEL,
+            VrTheme.floatVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+            VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM,
+            0xA6000000.toInt(),
+            backdrop = backdrop
+        )
 
         centerText("把现在的方向定为正前方", 172f, VrTheme.ITEM, C_TEXT)
 
@@ -1416,11 +1431,14 @@ class VrUiLayer(
     private fun drawPosturePrompt(state: VrUiState) {
         // 19:0x：按栅格取 4 栏（784），两个按钮各 2 栏、缝隙固定 16。
         val card = RectF(UiGrid.CONTENT_L, 92f, UiGrid.CONTENT_R, 420f)
-        fill.color = 0xF0101013.toInt()
-        canvas.drawRoundRect(card, VrTheme.R_PANEL, VrTheme.R_PANEL, fill)
-        stroke.color = C_ACCENT
-        stroke.strokeWidth = 2.5f
-        canvas.drawRoundRect(card, VrTheme.R_PANEL, VrTheme.R_PANEL, stroke)
+        VisionShape.drawGlass(
+            canvas, card, VrTheme.R_PANEL,
+            VrTheme.floatVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+            (C_ACCENT and 0x00FFFFFF) or 0xAA000000.toInt(),
+            (C_ACCENT and 0x00FFFFFF) or 0x4D000000,
+            0xA6000000.toInt(),
+            backdrop = backdrop
+        )
 
         heading("正前方挪到这里？", 158f)
 
@@ -1743,11 +1761,16 @@ class VrUiLayer(
         }
 
         val pill = RectF(392f, 292f, 632f, 340f)
-        fill.color = 0xE6161A20.toInt()
-        canvas.drawRoundRect(pill, 24f, 24f, fill)
-        stroke.color = C_ACCENT and 0x00FFFFFF or 0x66000000
-        stroke.strokeWidth = 1.5f
-        canvas.drawRoundRect(pill, 24f, 24f, stroke)
+        // 2026-12-05：与提示胶囊同一套玻璃。缓冲提示是「等」的时候唯一在动的东西，
+        // 它压在画面上，纯色板会把正在缓冲的画面盖掉一块。
+        VisionShape.drawGlass(
+            canvas, pill, 24f,
+            VrTheme.floatVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+            (C_ACCENT and 0x00FFFFFF) or 0x99000000.toInt(),
+            (C_ACCENT and 0x00FFFFFF) or 0x4D000000,
+            0x99000000.toInt(),
+            backdrop = backdrop
+        )
 
         text.textSize = VrTheme.BODY
         text.color = C_TEXT
@@ -1805,13 +1828,15 @@ class VrUiLayer(
         text.textSize = VrTheme.BODY
         val half = text.measureText(txt) / 2f
         val pill = RectF(W / 2f - half - 30f, 406f, W / 2f + half + 30f, 458f)
-        // 与缓冲提示同一套材质：暗底 + 1.5px 描边。描边用中性灰而不是强调色 ——
+        // 与缓冲提示同一套玻璃，描边用中性色而不是强调色 ——
         // 强调色在这里会被读成「有事情正在发生」，而片尾恰恰是「已经结束了」。
-        fill.color = 0xE6161A20.toInt()
-        canvas.drawRoundRect(pill, 26f, 26f, fill)
-        stroke.color = 0xFF303036.toInt()
-        stroke.strokeWidth = 1.5f
-        canvas.drawRoundRect(pill, 26f, 26f, stroke)
+        VisionShape.drawGlass(
+            canvas, pill, 26f,
+            VrTheme.floatVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+            VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM,
+            0x99000000.toInt(),
+            backdrop = backdrop
+        )
 
         text.color = C_TEXT
         text.textAlign = Paint.Align.CENTER
