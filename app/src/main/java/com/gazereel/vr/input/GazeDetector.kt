@@ -3,6 +3,7 @@ package com.gazereel.vr.input
 import android.os.SystemClock
 import com.gazereel.vr.core.ActionDispatcher
 import com.gazereel.vr.core.InputChannel
+import com.gazereel.vr.core.VrAction
 import com.gazereel.vr.core.VrHeadsetProvider
 import com.gazereel.vr.render.VrUiLayer
 import com.gazereel.vr.ui.VrUiState
@@ -117,6 +118,24 @@ class GazeDetector(
     private var wasArmed = false
 
     /**
+     * 2.5.1-alpha12：按住不放的连续推进（visionOS 26 Look to Scroll 的纸盒版）。
+     *
+     * 只对 [GazeTarget.repeatable] 的目标生效；视线离开、换屏、翻到边界都会立刻停。
+     */
+    private val repeat = GazeRepeat()
+
+    /**
+     * 取证用：把准星钉在画布上的某个点。
+     *
+     * 无头模拟器上准星是「头姿算出来的」，`adb input tap` 进不了凝视通道，
+     * 于是「按住翻页」「停留判定」这类功能在自动化里完全没有覆盖。
+     * 这里给一个点，[update] 就用它代替头姿落点 —— 其余判定（上膛、静默、离开、
+     * 节拍）全部走生产同一条路，不伪造状态。
+     */
+    @Volatile
+    var debugPoint: android.graphics.PointF? = null
+
+    /**
      * 17:2x：唤醒区专用的「必须先离开」闸门。
      *
      * 原来的死循环：控制台显示期间唤醒目标不注册，于是 [mustLeave] 会把它当成
@@ -145,12 +164,13 @@ class GazeDetector(
         mustLeaveSince = 0L
         mustClear = false
         wakeMustLeave = false
+        repeat.cancel()
     }
 
     fun update(now: Long = SystemClock.elapsedRealtime()) {
         val state = stateProvider()
         val rotation = headset.headRotation()
-        val point = uiLayer.gazePoint(rotation, state)
+        val point = debugPoint ?: uiLayer.gazePoint(rotation, state)
         // V2.14：这里原来会在落点抖动超过 8px 时调 touch()，把头动当成「操作」。
         // 手机塞在纸盒里一直在抖，于是控制台的 8 秒静默永远数不完，一直挡在画面上。
         // 「操作」只算触发键、实体键与识别到的手势，头动不算。
@@ -171,6 +191,7 @@ class GazeDetector(
             currentId = null
             progress = 0f
             wasArmed = false
+            repeat.cancel()
             return
         }
 
@@ -210,11 +231,49 @@ class GazeDetector(
             // 浮层里目标 id 全是新的，按 id 判「离开」必然失效，改成「先看一次空白」。
             mustClear = postureUp
             lastHit = target?.id
+            // 2.5.1-alpha12：换屏（含翻页本身）要断掉连续推进，否则「翻到下一页」
+            // 会被记成「还在同一目标上」，节拍毫不停顿地连翻三页。
+            repeat.cancel()
             return
         }
         if (now < armedAt) {
             currentId = null
             progress = 0f
+            return
+        }
+
+        // 2.5.1-alpha12：调试通道把准星**钉死**在一点（`gaze:x;y`）。
+        // 「先移开再回来」「先看一次空白」两道闸门的前提都是视线会动，
+        // 钉住的视线永远满足不了它们，于是一次也确认不了 —— 实拍时表现为
+        // 日志只有「准星钉在 (x, y)」，之后再无任何 seek / 翻页。
+        // 钉住本身就是显式意图，这里直接放行；只影响 debugPoint 非空的那条路，
+        // 真实头姿（debugPoint == null）完全不受影响。
+        if (debugPoint != null) {
+            mustLeave = null
+            mustLeaveSince = 0L
+            mustClear = false
+        }
+
+        // 2.5.1-alpha12：按住不放的连续推进（见 [GazeRepeat]）。
+        // 必须放在「离开 / 先看空白」两道闸门之前：推进期间用户本来就一直压着同一目标，
+        // 那两道闸门在这里只会把节拍切断。真正的收手由 stillOn 一条路负责 ——
+        // 视线离开、目标消失、动作到了边界（末页）三种情况共用同一个出口。
+        repeat.activeId?.let { id ->
+            val t = target
+            val stillOn = t != null && t.id == id && canRepeat(t.action, state)
+            if (repeat.due(stillOn, now)) {
+                dispatcher.dispatch(
+                    uiLayer.resolveAction(t!!.action, rotation, state),
+                    InputChannel.GAZE,
+                    gazeCompleted = true,
+                    // 节拍 800ms 比分发层的 900ms 凝视冷却短，必须走节拍专用口子，
+                    // 否则每一枪都被静默丢掉 —— 见 [ActionDispatcher.dispatch]。
+                    repeatTick = true
+                )
+            }
+            // 进度环在推进期间保持满格：用户能一眼看出「还在走」，而不是以为没按上。
+            currentId = t?.id
+            progress = if (stillOn) 1f else 0f
             return
         }
         // V2.19：浮层刚出现时，视线本来就压在按钮上。必须先看过一次空白处。
@@ -281,13 +340,37 @@ class GazeDetector(
                 gazeCompleted = true
             )
             // V2.46 / P0：同一次停留只算一次。想再按，必须把视线移开再回来。
-            mustLeave = target.id
-            mustLeaveSince = 0L
+            // 2.5.1-alpha12：可重复的动作例外 —— 改成「按住继续」，由 [GazeRepeat]
+            // 按节拍推进，视线离开即停。`mustLeave` 反而要清空，否则第一拍就会被
+            // 「还压在同一目标上」判成未离开、节拍永远起不来。
+            if (target.repeatable && canRepeat(target.action, state)) {
+                repeat.begin(target.id, now)
+                mustLeave = null
+                mustLeaveSince = 0L
+            } else {
+                mustLeave = target.id
+                mustLeaveSince = 0L
+            }
             // 17:2x：唤醒区更严 —— 必须等控制台收起并且视线离开，见 wakeMustLeave。
             if (hitWake) wakeMustLeave = true
             currentId = null
             progress = 0f
             startedAt = now
         }
+    }
+
+    /**
+     * 这个动作此刻还允许继续推进吗。
+     *
+     * 翻页到末页 / 首页必须停下 —— 否则 [VrAction.PageFlip] 会在边界上每 800ms
+     * 弹一次「已经是最后一页」，用户看到的是提示刷屏、而不是「按不动了」。
+     */
+    private fun canRepeat(action: VrAction, state: VrUiState): Boolean = when (action) {
+        is VrAction.PageFlip -> {
+            val next = state.page + action.delta
+            next in 0 until state.pageCount
+        }
+        is VrAction.SeekBy -> true
+        else -> false
     }
 }

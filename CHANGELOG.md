@@ -229,6 +229,45 @@
   `state=READY` 继续播到 `ENDED`（没静音、没崩）；`speed:3` → `倍速 → 1.5×`，界面显示 `1.5×`。
 - 门禁全绿（`check_ui_grid` / `check_format_and_view` 187 / `check_navigation` 65）。
 
+### alpha12 — 2026-12-05
+
+**新：凝视按住 → 连续推进（visionOS 26 Look to Scroll 的纸盒版）**
+
+上一轮盘了 visionOS 26 的五项可搬功能，排期是 alpha12 = 凝视滚动 + 画面自适应。
+动手后把「画面自适应」拆到 alpha13：它要改 `ProjectionMesh → SceneRoom.ceilingFor →
+VrRenderer 重建判定 → 设置页天花文案 → 三个门禁脚本`整条几何链，和输入层混在一版
+出问题无法归因。本版只做输入侧。
+
+- **`input/GazeRepeat.kt`（新，纯类，可 JVM 单测）**：`settleMs = 350`（确认那一帧到
+  第一枪的空档，防「一次凝视打两枪」）、`cadenceMs = 800`；`begin / due / cancel`，
+  `due(stillOn, now)` 的 `stillOn` 为假即 `cancel` —— 视线离开、目标消失、翻到边界
+  共用同一个出口，不再叠「必须离开再回来」那套时间窗。
+- **只给幂等且方向明确的动作开重复**：`GazeTarget` 增 `repeatable`（默认 false），
+  只有片库 `libPrev/libNext` 与播放页 `rew/fwd` 标记；打开片、切开关一律一次性，
+  多停两秒不会连点两次。
+- **`GazeDetector` 接入**：重复分支放在「1 秒静默」之后、「离开 / 先看空白」两道闸门
+  之前（推进期间用户本来就一直压着同一目标）；上膛、换屏（含翻页本身）、目标消失
+  三处 `cancel()`；`canRepeat` 用 `page + delta in 0 until pageCount` 挡边界，否则末页
+  会每 800ms 弹一次「已经是最后一页」。
+- **分发层开一条节拍口子**：`ActionDispatcher.dispatch(..., repeatTick = true)` 跳过
+  300ms 去重与 900ms 凝视冷却。**这是实拍撞出来的**——节拍 800ms 比冷却短，走普通
+  路径时第一枪之后全被静默丢掉，日志里只剩一条 `SeekBy`，从界面上看就是「按住没反应」。
+- **调试取证通道扩两项**：`gaze:x;y`（`gaze:off` 交回头姿）把准星钉在画布某点，
+  `arm:1` 等价按一下触发键。另加一条：`debugPoint` 非空时跳过 `mustLeave / mustClear`
+  —— 钉死的视线永远满足不了「先移开再回来」，不绕过去这条链路一次都确认不了。
+- **快进/快退补日志**：`ui SeekBy <n>s via <通道>`。原来一条不记，连续推进是不是真按
+  节拍在走只能靠缓冲抖动猜。
+- **实测（emulator-5554，`arm:1` + `gaze:380;400` 钉在「后退」上）**：
+  `SeekBy -60s via GAZE` 连击，间隔 439 / 812 / 818 / 857 / 792 ms；片尾
+  `onEnded → autoPlayNext` 换屏当帧即停。
+- **单测**：`GazeRepeatTest` 6 条（静默期不触发 / 按节拍触发 / 离开即停且不复活 /
+  末页停 / 重开重置节拍 / cancel 后不触发），6/6 通过。
+- 未做：推进速度不可调（设置第 0 页 10 卡已满，无位置加档）；片库仍是 9 格分页，
+  Look to Scroll 在这里是「按节拍连续翻页」而不是滚动容器。
+- 门禁 8 项全绿（`check_ui_grid` / `check_format_and_view` 187 / `check_navigation` 65 /
+  `check_theme` 207 / `check_visionos_tokens` / `check_cinema_geometry` / `check_wake_zone` /
+  `check_structure`）。
+
 ---
 
 ## 2.5.0 · 主题 / 手势分开关 / 双端设置（进行中）

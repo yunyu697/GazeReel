@@ -1086,9 +1086,9 @@ class VrUiLayer(
         // 原文案写「摇头翻页」，但全工程没有任何摇头手势（`PageFlip` 只有按钮一个
         // 触发源），戴镜时会让人真的去摇——改成指向底栏两个按钮。
         val sub = when {
-            stack != null -> "${stack.items.size} 部 · 凝视一格即播放 · 底栏翻页"
+            stack != null -> "${stack.items.size} 部 · 凝视一格即播放 · 底栏翻页（凝视不放连着翻）"
             state.showingStacks -> "${state.items.size} 部 · 凝视集合进入"
-            else -> "${state.items.size} 部 · 凝视一格即播放 · 底栏翻页"
+            else -> "${state.items.size} 部 · 凝视一格即播放 · 底栏翻页（凝视不放连着翻）"
         }
         label(sub, COL_M + 24f, 92f, VrTheme.META, C_DIM)
 
@@ -1364,7 +1364,8 @@ class VrUiLayer(
         enabled: Boolean
     ) {
         val rect = RectF(left, top, left + 170f, top + 48f)
-        if (enabled) targets += GazeTarget(id, text, RectF(rect), action)
+        // 2.5.1-alpha12：翻页是「按住不放连续推进」的两个入口（见 GazeRepeat）。
+        if (enabled) targets += GazeTarget(id, text, RectF(rect), action, repeatable = true)
         val hovered = enabled && activeGazeTargetId == id
         val ink = if (enabled) C_TEXT else C_DIM
         fill.color = if (hovered) C_PANEL_HI else if (enabled) C_POSTER else C_PANEL
@@ -2076,7 +2077,7 @@ class VrUiLayer(
         transportButton("prev", "上一部", 248f, ty, Glyph.PREV, VrAction.Previous)
         transportButton(
             "rew", "后退 ${VrSettings.seekStepLabel(step)}", 380f, ty,
-            Glyph.SEEK_BACK, VrAction.SeekBy(-step)
+            Glyph.SEEK_BACK, VrAction.SeekBy(-step), repeatable = true
         )
         // 播放键是整条控制台唯一的强调色块：位置固定、形状固定，不用找。
         // 19:2x：键形跟**意图**（`wantPlay`）走，不跟 `isPlaying` 走。
@@ -2095,7 +2096,7 @@ class VrUiLayer(
         )
         transportButton(
             "fwd", "前进 ${VrSettings.seekStepLabel(step)}", 644f, ty,
-            Glyph.SEEK_FORWARD, VrAction.SeekBy(step)
+            Glyph.SEEK_FORWARD, VrAction.SeekBy(step), repeatable = true
         )
         transportButton("next", "下一部", 776f, ty, Glyph.NEXT, VrAction.Next)
 
@@ -2136,9 +2137,12 @@ class VrUiLayer(
         cx: Float,
         cy: Float,
         kind: Glyph,
-        action: VrAction
+        action: VrAction,
+        repeatable: Boolean = false
     ) {
-        targets += GazeTarget(id, name, RectF(cx - 40f, cy - 40f, cx + 40f, cy + 40f), action)
+        targets += GazeTarget(
+            id, name, RectF(cx - 40f, cy - 40f, cx + 40f, cy + 40f), action, repeatable
+        )
         glyph(kind, cx, cy, 32f, C_TEXT, 3.2f)
     }
 

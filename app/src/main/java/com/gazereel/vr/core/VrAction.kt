@@ -361,5 +361,12 @@ data class GazeTarget(
     val id: String,
     val label: String,
     val rect: RectF,
-    val action: VrAction
+    val action: VrAction,
+    /**
+     * 2.5.1-alpha12：这个目标支持「按住不放连续推进」（见 `GazeRepeat`）。
+     *
+     * 只给**幂等且方向明确**的动作：翻页、快进快退。
+     * 「打开一部片」「切开关」绝不能标 —— 多停两秒就会连开两部 / 反复开关。
+     */
+    val repeatable: Boolean = false
 )

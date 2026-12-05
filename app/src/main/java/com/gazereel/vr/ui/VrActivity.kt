@@ -405,7 +405,29 @@ class VrActivity : AppCompatActivity() {
                 "浮层直达 $spec（幕 ${s.screenSpanDeg}° " + (if (s.screenCurved) "曲面）" else "平面）")
             )
         }
-        // 2.5.1-alpha11：`aud:<n>` 要等轨道表真的到齐再切。
+        // 2.5.1-alpha12：`gaze:x;y` 把准星钉在画布某点，`arm:1` 等价于按一下触发键。
+        // 这两项是为了让「凝视停留 / 按住连续翻页」在无头模拟器上真的有覆盖 ——
+        // 准星本来由头姿算，`adb input tap` 进不了凝视通道，这条链路此前是零覆盖。
+        // 值里用 `;` 分隔 x 与 y：overlay 的逗号已经是「多项」的分隔符。
+        tokens.firstOrNull { it.substringBefore(':', it) == "gaze" }?.let { token ->
+            val v = token.substringAfter(':', "")
+            if (v == "off") {
+                gaze.debugPoint = null
+                RunLog.append(this, "debug", "准星落点交回头姿")
+            } else {
+                val xs = v.substringBefore(';').trim()
+                val ys = v.substringAfter(';', "").trim()
+                val x = xs.toFloatOrNull()
+                val y = ys.toFloatOrNull()
+                if (x != null && y != null) {
+                    gaze.debugPoint = android.graphics.PointF(x, y)
+                    RunLog.append(this, "debug", "准星钉在 ($xs, $ys)")
+                }
+            }
+        }
+        if (tokens.any { it == "arm:1" || it == "arm" }) coordinator.debugArmGaze()
+
+
         // 它不能像 span/curve 那样在 onCreate 里同步下发 —— 那时还没开片、
         // `currentTracks` 是空的，切过去只会得到「轨道未就绪」。
         tokens.firstOrNull { it.substringBefore(':', it) == "aud" }?.let { token ->

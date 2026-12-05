@@ -804,6 +804,10 @@ class VrCoordinator(
                 RunLog.append("ui", "${action.javaClass.simpleName} via $channel")
             is VrAction.PageFlip ->
                 RunLog.append("ui", "PageFlip ${action.delta} via $channel")
+            // 2.5.1-alpha12：快进/快退本来一条日志都不留，连续推进是不是真在按节拍
+            // 触发、触发的到底是 5s 还是 10s，实拍时完全无从判断（只能看缓冲抖动猜）。
+            is VrAction.SeekBy ->
+                RunLog.append("ui", "SeekBy ${action.seconds}s via $channel")
             is VrAction.OpenMedia ->
                 RunLog.append("ui", "OpenMedia ${action.mediaId} via $channel")
             else -> Unit
@@ -2059,6 +2063,19 @@ class VrCoordinator(
         uiState = uiState.copy(settings = next)
         player.setSpeed(VrSettings.speedOf(i))
         RunLog.append("debug", "倍速 → ${VrSettings.speedLabel(i)}（档 $i）")
+    }
+
+    /**
+     * 2.5.1-alpha12：调试通道 —— 直接上膛（等价于在纸盒里按一下触发键）。
+     *
+     * 为什么需要：凝视的一切（停留确认、按住连续推进）都以 [VrUiState.gazeArmed]
+     * 为前提，而无头模拟器既按不到触发键、也没有稳定的头姿，于是这条链路
+     * 在自动化里从来是「零覆盖」。配合 `gazereel.debug.overlay` 的 `gaze:x;y`
+     * 把准星钉到某个按钮上，才算真的把「按住翻页」跑起来过。
+     */
+    fun debugArmGaze() {
+        uiState = uiState.copy(gazeArmed = true, consoleVisible = true)
+        RunLog.append("debug", "凝视上膛（调试通道）")
     }
 
     /**
