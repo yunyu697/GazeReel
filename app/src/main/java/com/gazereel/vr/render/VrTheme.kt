@@ -115,11 +115,31 @@ object VrTheme {
     /** 17：角标 / 时间码。 */
     const val TINY = 15f
 
+    // ── 玻璃材质（visionOS 26 皮肤）──────────────────────────────────
+    /**
+     * 分层玻璃。visionOS 的窗口面在 kit 里不是一个颜色，而是
+     * `white .07 + gray .15` 的合成；我们面板必须不透明（视频会透上来，
+     * 见 [Panel] 的注释），所以这里只取**分层效果**、不取半透明：
+     * 顶部一道向下渐隐的白、底部一道极淡的黑，做出薄片的厚度感。
+     *
+     * 数值出处：`D:\DesignKits\hig\visionOS 26 (Community).fig` →
+     * `Materials/Views` 的 top/bottom 分层，按 `white .07 / .15` 的强度折算。
+     */
+    const val GLASS_TOP = 0x16FFFFFF       // 白 8.6%
+    const val GLASS_BOTTOM = 0x26000000    // 黑 15%
+    /** 卡片在面板上的一层提亮（kit 里卡片比窗口面亮一档）。 */
+    const val CARD_LIFT = 0x0FFFFFFF       // 白 5.9%
+
     // ── 圆角 ────────────────────────────────────────────────────────
-    /** 面板 11（1600 基准）→ 我们的画布按同密度取 11。 */
-    const val R_PANEL = 12f
-    const val R_CARD = 8f
-    const val R_BUTTON = 8f
+    /**
+     * visionOS 对照：标准窗口 1280×720pt 用 r=46pt（3.6% 宽 / 6.4% 高），
+     * 我们的面板 824×488px 按宽折算约 29.6px。A 档先取 16 —— 面板内边距
+     * 只有 20px（CONTENT_L 120 减面板左 100），圆角超过内边距会切到页脚按钮，
+     * 待布局按 visionOS 重排后再逼近 29.6。
+     */
+    const val R_PANEL = 16f
+    const val R_CARD = 12f
+    const val R_BUTTON = 12f
     const val R_PILL = 99f
 
     // ── 动效（毫秒，来自 AnimationClip / 代码常量）──────────────────

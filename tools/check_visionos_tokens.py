@@ -67,6 +67,63 @@ for name, mat in data["materials"].items():
         ok(layer == "radial-gradient" or bool(LAYER.match(layer)),
            f"materials.{name} 层格式异常：{layer}")
 
+# --- A5 A 档形状：VrTheme 圆角必须等于 implementation.radius（改一处就要同步一处）
+IMPL = data.get("implementation", {})
+RADIUS_RX = {
+    "panelPx": r"const val R_PANEL = ([\d.]+)f",
+    "cardPx": r"const val R_CARD = ([\d.]+)f",
+    "buttonPx": r"const val R_BUTTON = ([\d.]+)f",
+}
+for key, pattern in RADIUS_RX.items():
+    hit = re.search(pattern, text(THEME))
+    want = IMPL.get("radius", {}).get(key)
+    if hit is None or want is None:
+        ok(False, f"implementation.radius.{key} 与 VrTheme 读不到")
+        continue
+    ok(abs(float(hit.group(1)) - float(want)) < 0.01,
+       f"VrTheme.{key} = {hit.group(1)} 与令牌 {want} 不一致")
+
+# --- A6 A 档玻璃分层：三个十六进制常量必须与令牌逐位相同
+GLASS_RX = {
+    "top": r"const val GLASS_TOP = (0x[0-9A-Fa-f]+)",
+    "bottom": r"const val GLASS_BOTTOM = (0x[0-9A-Fa-f]+)",
+    "cardLift": r"const val CARD_LIFT = (0x[0-9A-Fa-f]+)",
+}
+for key, pattern in GLASS_RX.items():
+    hit = re.search(pattern, text(THEME))
+    want = IMPL.get("glass", {}).get(key)
+    if hit is None or want is None:
+        ok(False, f"implementation.glass.{key} 与 VrTheme 读不到")
+        continue
+    ok(int(hit.group(1), 16) == int(want, 16),
+       f"VrTheme.{key} = {hit.group(1)} 与令牌 {want} 不一致")
+
+# --- A7 形状库存在，且三个组件确实走 VisionShape，没有回退到正圆弧
+SHAPE = ROOT / IMPL.get("shapeLib", "")
+ok(SHAPE.exists(), "VisionShape.kt 不存在")
+if SHAPE.exists():
+    shp = text(SHAPE)
+    for key, pattern in (("extend", r"const val EXTEND = ([\d.]+)f"),
+                         ("ctrl", r"const val CTRL = ([\d.]+)f")):
+        hit = re.search(pattern, shp)
+        want = IMPL.get("shapeApprox", {}).get(key)
+        ok(hit is not None and want is not None and abs(float(hit.group(1)) - float(want)) < 0.001,
+           f"VisionShape.{key} 与令牌 {want} 不一致")
+    layer = text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt")
+    # 只禁止「同一 rect + 同一圆角」回退到正圆弧；开关这类药丸形仍可用 drawRoundRect。
+    RADIUS_OF = {"panel": "R_PANEL", "settingCard": "R_CARD", "button": "R_BUTTON"}
+    for fn in ("panel", "settingCard", "button"):
+        body = re.search(
+            rf"private fun {fn}\((?:.|\n)*?\n    \}}\n", layer
+        )
+        ok(body is not None, f"VrUiLayer.{fn}() 未找到")
+        if body:
+            src = body.group(0)
+            ok("VisionShape.draw" in src,
+               f"VrUiLayer.{fn}() 没有走 VisionShape")
+            ok(f"drawRoundRect(rect, VrTheme.{RADIUS_OF[fn]}" not in src,
+               f"VrUiLayer.{fn}() 仍用正圆弧画卡片本体")
+
 # --- B 与实现比对（只报告）
 def grab(path, pattern, label):
     if not path.exists():

@@ -2479,7 +2479,15 @@ class VrUiLayer(
     private fun settingCard(id: String, card: CardSpec, rect: RectF) {
         targets += GazeTarget(id, card.title, RectF(rect), card.action)
         fill.color = C_PANEL_HI
-        canvas.drawRoundRect(rect, VrTheme.R_CARD, VrTheme.R_CARD, fill)
+        VisionShape.draw(canvas, rect, VrTheme.R_CARD, fill)
+        // visionOS 皮肤（A 档）：卡片比窗口面亮一档，靠一层顶部提亮 + 极淡亮边
+        // 表达「可点」，而不是靠 8px 圆弧和描边。
+        VisionShape.drawGlassEdge(
+            canvas, rect, VrTheme.R_CARD, VrTheme.CARD_LIFT, 0x00000000, 10f
+        )
+        stroke.color = 0x14FFFFFF
+        stroke.strokeWidth = 1f
+        VisionShape.draw(canvas, rect, VrTheme.R_CARD, stroke)
         // 15:0x：16px → 21px。18:5x 卡片高从 68 压到 56（11 格要 6 行），
         // 21px 仍居中，上下各留 17px，不贴边；56px ≈ 3.8°，高于凝视命中下限。
         label(card.title, rect.left + UiGrid.PAD, rect.centerY() + 8f, VrTheme.BODY, C_TEXT)
@@ -2509,11 +2517,16 @@ class VrUiLayer(
     private fun panel(rect: RectF) {
         // V2.50：面板改成不透明实底。半透明 `0xEE` 在视频上会透出画面，
         // 亮场景里文字对比度掉到看不清；SourceVR 的面板是纯 #19191A。
+        // visionOS 皮肤（A 档）：形状换连续曲率，面仍是实底，只叠一层
+        // 顶亮底沉的分层玻璃，保留放映室基调的同时有薄片厚度。
         fill.color = C_PANEL
-        canvas.drawRoundRect(rect, VrTheme.R_PANEL, VrTheme.R_PANEL, fill)
+        VisionShape.draw(canvas, rect, VrTheme.R_PANEL, fill)
+        VisionShape.drawGlassEdge(
+            canvas, rect, VrTheme.R_PANEL, VrTheme.GLASS_TOP, VrTheme.GLASS_BOTTOM
+        )
         stroke.color = C_BORDER
         stroke.strokeWidth = 1.5f
-        canvas.drawRoundRect(rect, VrTheme.R_PANEL, VrTheme.R_PANEL, stroke)
+        VisionShape.draw(canvas, rect, VrTheme.R_PANEL, stroke)
     }
 
     private fun button(
@@ -2526,10 +2539,15 @@ class VrUiLayer(
     ) {
         targets += GazeTarget(id, label, RectF(rect), action)
         fill.color = if (highlighted) C_PANEL_HI else C_PANEL
-        canvas.drawRoundRect(rect, VrTheme.R_BUTTON, VrTheme.R_BUTTON, fill)
+        VisionShape.draw(canvas, rect, VrTheme.R_BUTTON, fill)
+        // visionOS 皮肤（A 档）：未高亮按钮几乎无边框，只留 1.2px 极淡亮边定边界；
+        // 高亮态收细到 2.5px 强调色，靠「一道亮线」而不是「一圈粗框」表达选中。
+        VisionShape.drawGlassEdge(
+            canvas, rect, VrTheme.R_BUTTON, VrTheme.CARD_LIFT, VrTheme.GLASS_BOTTOM, 12f
+        )
         stroke.color = if (highlighted) C_ACCENT else C_BORDER
-        stroke.strokeWidth = if (highlighted) 3f else 2f
-        canvas.drawRoundRect(rect, VrTheme.R_BUTTON, VrTheme.R_BUTTON, stroke)
+        stroke.strokeWidth = if (highlighted) 2.5f else 1.2f
+        VisionShape.draw(canvas, rect, VrTheme.R_BUTTON, stroke)
         // V2.5：格式确认屏改三列后按钮只有 248px 宽，长标签按可用宽度等比缩字，
         // 绘制完立刻复位，避免共用 Paint 影响后续按钮与标题。
         // 15:0x：25px → 28px（约 1.9°）。下限也从 17px 提到 20px ——

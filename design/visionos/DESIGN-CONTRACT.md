@@ -71,7 +71,7 @@ DPP 不允许凭比例估，换算必须有两端实数：
 
 | 项 | kit 值 | 落地方式 |
 | --- | --- | --- |
-| 圆角曲率 | `cornerSmoothing 0.6` | Canvas 只有 `drawRoundRect`（正圆弧）。要近似连续曲率需 `Path` + 三次贝塞尔，圆角段控制点约 0.55×r。**不做这一步，观感仍像 Android 卡片** |
+| 圆角曲率 | `cornerSmoothing 0.6` | 已落地：`render/VisionShape.kt`，每角一段三次贝塞尔，切点外扩 1.28×r、控制点取 0.42×切点距（实测见 §9） |
 | 窗口面 | `rgba(255,255,255,0.07)` + `rgba(94,94,94,0.15)` | 两层实色叠底。当前 `VrTheme` 是单层不透明 `#19191A`，换成分层才有"通透"感 |
 | 工具栏 | `rgba(128,128,128,0.30)`，高 68pt→43.8px，全圆 | 控制台条改成药丸，槽位 63.7px，按钮 28.3px |
 | 控件玻璃 | `white 0.06` + `gray 0.18` | 按钮默认态 |
@@ -116,3 +116,25 @@ DPP 不允许凭比例估，换算必须有两端实数：
 3. **强调色怎么处理**——建议保留 `ThemeStore`，不改系统蓝。kit 的蓝 `rgba(10,132,255)` 只是参照；照搬会让三套主题失去意义。
 4. **门禁怎么办**——建议给自绘界面单独写一个「令牌断言」脚本（读 `tokens.json` 与 Kotlin 常量，比对数值），等 DPP 后续为自绘场景补一节再正式接 P6。在此之前本皮肤只能是 `pending-baseline`，不能宣称"已对齐"。
 5. **DPP 的平台枚举有缺口**——§5 的 `parity.config.json` 只允许 `tauri-webview / web / embedded-webui`，原生 OpenGL 自绘不属于任何一项。我上一版按 `android-opengl-vr` 写过一份，被 `validate.mjs` 判为非法平台，已删除，没有改规范去迁就项目。建议给 DPP 升一次 minor（新增 `native-canvas` 枚举 + §5 一句说明），在用户确认后再动共享仓库。在此之前本皮肤不产出 `parity.config.json`，只保留令牌、合同与偏离三件。
+
+## 9. A 档落地记录（2026-12-05）
+
+用户拍板先做 A 档：**字号维持 alpha11 现值，只换形状与材质**。本节记实现与实测，数值可与 `tokens.json → implementation` 对齐校验。
+
+| 项 | 实现 | 落点 |
+| --- | --- | --- |
+| 连续曲率 | 切点 1.28×r / 控制点 0.42×切点距，Path 按「尺寸+圆角」缓存后 translate 绘制 | `render/VisionShape.kt` |
+| 面板 | 不透明底 + 顶亮（`0x16FFFFFF`，16px 渐隐）+ 底沉（`0x26000000`）+ 1.5px 边 | `VrUiLayer.panel()` |
+| 设置行 | 卡片底 + 顶部提亮 `0x0FFFFFFF`（10px）+ 1px `0x14FFFFFF` 亮边 | `VrUiLayer.settingCard()` |
+| 按钮 | 同上分层；未高亮边 1.2px，高亮 2.5px 强调色 | `VrUiLayer.button()` |
+| 圆角 | 面板 16 / 卡片 12 / 按钮 12（规范值 29.6 的 54%，原因见 DEVIATIONS） | `VrTheme.R_PANEL / R_CARD / R_BUTTON` |
+
+实测证据（模拟器 2400×1080，双眼渲染，`input keyevent 66` 驱动）：
+
+1. 片库页与左侧页签：圆角与层级已换，页签呈连续曲率药丸。
+2. 播放页控制台：面板角从 12px 正圆弧变为连续曲率，边缘可见顶部提亮。
+3. 设置第 2 页（用 `UiSnapshot` 真实绘制代码导出，1024×5138 长图中的设置段）：卡片圆角、提亮、亮边全部生效。
+
+**A 档暴露的问题（未修，属布局层）**：行高 56 + 行缝 5 + 圆角 12 时，相邻行圆角几乎相接，整组看起来是「一串独立药丸」。kit 的分组列表是「首尾圆角、中间无圆角、行间无缝」。修它要动栅格与分组边界，列入 B 档。
+
+验收口径：`python tools/check_visionos_tokens.py` 现 142 项断言（新增 A5 圆角一致、A6 玻璃分层一致、A7 三组件必须走 VisionShape 且不得用正圆弧画本体），全绿；`check_ui_grid.py`、`check_theme.py`（203 项）同时全绿。
