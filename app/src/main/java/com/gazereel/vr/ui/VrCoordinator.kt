@@ -376,8 +376,20 @@ class VrCoordinator(
      * alpha35 / 02：**还没上膛**时不再每帧写视线——「戴稳了？」改成头锁定层
      * （VrRenderer 用相机空间渲染），与姿态零耦合，从而消除「闪」。
      */
-    fun updatePosture(rotation: FloatArray, nowMs: Long) {
-        // alpha35 / 02：「戴稳了？」改为头锁定层后，不再需要每帧把视线写进状态。
+    /**
+     * 2.5.1-alpha13：把解码器报出的片源像素尺寸写进状态，供**幕面画幅**使用。
+     *
+     * 与渲染线程各自的 `renderer.setVideoSize` 并行、不互相依赖：渲染器要它分配帧纹理，
+     * 状态要它算幕宽高；两边读的是同一枪回调，数值天然一致。
+     * 只在真的变了才 copy —— 这条回调偶有重复上报，无谓地换 state 会让 UI 签名抖动。
+     */
+    fun noteVideoSize(w: Int, h: Int) {
+        if (w <= 0 || h <= 0) return
+        if (uiState.videoWidth == w && uiState.videoHeight == h) return
+        uiState = uiState.copy(videoWidth = w, videoHeight = h)
+    }
+
+    fun updatePosture(rotation: FloatArray, nowMs: Long) {        // alpha35 / 02：「戴稳了？」改为头锁定层后，不再需要每帧把视线写进状态。
         if (!uiState.gazeArmed) return
         val cd = uiState.alignCountdown ?: return
         val dt = (nowMs - alignLastAtMs).coerceIn(0L, 200L)

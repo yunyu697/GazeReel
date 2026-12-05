@@ -67,20 +67,23 @@ object SceneRoom {
      * 建造与界面共用这一处 —— 设置页第 2 页的「影厅 · 保留（天花 3.6 m）」直接读它。
      * 早先 UI 与建造各推一遍，改一边就分叉，属于同一种错误的两份抄写。
      */
-    fun ceilingFor(spanDeg: Int): Float {
-        val sy = ProjectionMesh.screenCenterY(spanDeg, curved = false)
-        val top = sy + ProjectionMesh.screenHeight(spanDeg) / 2f
+    fun ceilingFor(spanDeg: Int, aspect: Float = ProjectionMesh.BOX_ASPECT): Float {
+        val sy = ProjectionMesh.screenCenterY(spanDeg, curved = false, aspect = aspect)
+        val top = sy + ProjectionMesh.screenSize(spanDeg, aspect).height / 2f
         return maxOf(CEIL_Y, top + FRAME_W + VALANCE_MIN)
     }
 
-    fun build(screenSpanDeg: Int = 70): SceneGeometry {
+    fun build(screenSpanDeg: Int = 70, aspect: Float = ProjectionMesh.BOX_ASPECT): SceneGeometry {
         val out = ArrayList<Float>(1024)
-        val screenHalfW = ProjectionMesh.screenWidth(screenSpanDeg) / 2f
-        val screenHalfH = ProjectionMesh.screenHeight(screenSpanDeg) / 2f
+        // alpha13：洞口按**真实画幅**开，不按 16:9 上限框 —— 竖屏片源在框里内接成一块竖幕，
+        // 洞口若仍按框宽开，幕两侧会各留一条黑墙缝，「幕挂在墙上」立刻变成「幕浮在洞里」。
+        val screen = ProjectionMesh.screenSize(screenSpanDeg, aspect)
+        val screenHalfW = screen.width / 2f
+        val screenHalfH = screen.height / 2f
 
         // 2.5.1-alpha10：前墙洞口、幕框与天花全部由**张角**现算。
         // 幕中心由「地板 + 半高 + 墙裙」推导（见 ProjectionMesh.screenCenterY）。
-        val sy = ProjectionMesh.screenCenterY(screenSpanDeg, curved = false)
+        val sy = ProjectionMesh.screenCenterY(screenSpanDeg, curved = false, aspect = aspect)
         val oB = sy - screenHalfH
         val oT = sy + screenHalfH
 
@@ -93,7 +96,7 @@ object SceneRoom {
          * 所以厅跟着幕长：天花 = max(2.9, 幕框顶 + 0.30)。70° 时是 3.62 米，
          * 幕头（valance）仍有 0.30 米可封 —— 这正是「银幕吊起来」的那段垂直距离。
          */
-        val ceil = ceilingFor(screenSpanDeg)
+        val ceil = ceilingFor(screenSpanDeg, aspect)
 
         /**
          * 一个四边形。四点按逆时针给（从法线那一侧看），拆两个三角形。
@@ -242,7 +245,8 @@ class SceneRenderer {
 
     private var program: GlProgram? = null
     private var geometry: SceneGeometry? = null
-    private var geometryWidth: Int = -1
+    /** 缓存键：张角 × 画幅千分位。两者任一变了，洞口、幕框与天花都得重建。 */
+    private var geometryKey: Int = Int.MIN_VALUE
 
     /** 编译失败就不要再每帧重试 —— 每帧编译一次会把主循环拖垮。 */
     @Volatile
@@ -252,10 +256,15 @@ class SceneRenderer {
      * @param screenLuma 当前画面亮度（0..1），房间的间接光跟着它走。
      *   影院里最直观的一条：画面亮，整个厅也跟着亮。
      */
-    fun draw(mvp: FloatArray, screenLuma: Float, screenSpanDeg: Int = 70) {
+    fun draw(
+        mvp: FloatArray,
+        screenLuma: Float,
+        screenSpanDeg: Int = 70,
+        aspect: Float = ProjectionMesh.BOX_ASPECT
+    ) {
         if (disabled) return
         val p = ensureProgram() ?: return
-        val g = ensureGeometry(screenSpanDeg) ?: return
+        val g = ensureGeometry(screenSpanDeg, aspect) ?: return
 
         // 只有这一层要前后关系：从角落看时地面、前墙、幕框会互相遮挡。
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -311,13 +320,15 @@ class SceneRenderer {
         }
     }
 
-    /** 张角变了只重建几何，不重编译着色器。 */
-    private fun ensureGeometry(screenSpanDeg: Int): SceneGeometry? {
-        geometry?.takeIf { geometryWidth == screenSpanDeg }?.let { return it }
+    /** 张角或画幅变了只重建几何，不重编译着色器。 */
+    private fun ensureGeometry(screenSpanDeg: Int, aspect: Float): SceneGeometry? {
+        val aspectPermille = (aspect * 1000f).toInt()
+        val key = screenSpanDeg * 100_000 + aspectPermille
+        geometry?.takeIf { geometryKey == key }?.let { return it }
         return runCatching {
-            SceneRoom.build(screenSpanDeg).also {
+            SceneRoom.build(screenSpanDeg, aspect).also {
                 geometry = it
-                geometryWidth = screenSpanDeg
+                geometryKey = key
             }
         }.getOrElse {
             disabled = true
@@ -330,7 +341,7 @@ class SceneRenderer {
     fun release() {
         program = null
         geometry = null
-        geometryWidth = -1
+        geometryKey = Int.MIN_VALUE
         disabled = false
     }
 }

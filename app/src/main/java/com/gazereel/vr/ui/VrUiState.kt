@@ -639,6 +639,17 @@ data class VrUiState(
      * 控制台标题空着、进度条停在满格。统一走 [currentItem]，不要再各自写一遍查找。
      */
     val externalItem: MediaItemEntity? = null,
+    /**
+     * 2.5.1-alpha13：**解码器实际报出的片源像素尺寸**（整幅，未按 SBS/TAB 拆）。
+     *
+     * 为什么不能只信条目里的 `item.width/height`：外部打开的片子不进片库，条目是
+     * 临时造的、宽高为 0；老条目也可能是入库时没读到尺寸。而画幅自适应要拿它去算
+     * 幕面宽高 —— 拿 1.0 当兜底的结果就是「竖屏片仍显示成一块 16:9 的横幕，两侧黑边」，
+     * 正是这一版要消灭的东西。`PlayerController.onVideoSizeChanged` 一枪一枪报的是
+     * 解码器真解码出来的尺寸（已按容器旋转角摆正），是这条链上唯一的地面真值。
+     */
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0,
     val format: VrFormat = VrFormat.DEFAULT,
     val suggestedFormat: VrFormat = VrFormat.DEFAULT,
     /**
@@ -769,9 +780,15 @@ data class VrUiState(
      * 宁可对正方形片源少做，也不能把规范片源改坏。
      */
     fun eyeAspect(): Float {
-        val item = currentItem() ?: return 1f
-        var w = item.width
-        var h = item.height
+        // alpha13：优先用解码器报出的真实尺寸（外部打开的片子只能靠它）；
+        // 条目里的宽高只作兜底 —— 同一部片两处都有时，以解码器为准。
+        var w = videoWidth
+        var h = videoHeight
+        if (w <= 0 || h <= 0) {
+            val item = currentItem() ?: return 1f
+            w = item.width
+            h = item.height
+        }
         if (w <= 0 || h <= 0) return 1f
         when (format.layout) {
             StereoLayout.SBS -> w /= 2

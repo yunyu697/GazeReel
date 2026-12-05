@@ -273,7 +273,10 @@ class VrRenderer(
             lastFisheyeFullFrame != fisheyeFullFrame) {
             videoGeometry = mesh.build(
                 state.format.projection, fovDeg, screenSpanDeg, screenCurved,
-                fisheyeFov, fisheyeCircle, fisheyeAspect, fisheyeFullFrame
+                fisheyeFov, fisheyeCircle, fisheyeAspect, fisheyeFullFrame,
+                // alpha13：同一个「该眼区域宽高比」既是鱼眼的圆度补偿，也是 2D 幕的画幅。
+                // 复用而不是再算一遍 —— 两处各算一份迟早会分叉（幕对上了、圆被拉扁）。
+                videoAspect = fisheyeAspect
             )
             lastProjection = state.format.projection
             lastLayout = state.format.layout
@@ -289,11 +292,32 @@ class VrRenderer(
             // 如果是 (0.5, 0.5)，说明每眼取半幅根本没生效，视点就落在两幅的接缝上。
             val left = state.format.eyeTextureRegion(Eye.LEFT)
             val right = state.format.eyeTextureRegion(Eye.RIGHT)
+            // alpha13：把**真实幕面**写进日志 —— 「自适应到底生效没有」不能靠看图猜，
+            // 竖屏应当量到一块窄幕（宽 < 高）、实张角小于档位；16:9 应与 alpha12 逐位相同。
+            //
+            // **全景片没有幕**：180/360/220/270 是绕眼的内翻球面、鱼眼是反畸变圆盘，
+            // 它们不吃「幕张角」。这里原来不分投影一律印「幕 X×Y m」，180° 片会印出
+            // 一块并不存在的幕 —— 日志里出现假数字比不印更糟，所以非 2D 一律显式写明。
+            val screenSize = if (screenCurved) ProjectionMesh.curvedSize(screenSpanDeg, fisheyeAspect)
+                             else ProjectionMesh.screenSize(screenSpanDeg, fisheyeAspect)
+            val actualSpan = if (screenCurved) {
+                // 弧面的「宽」是弧长，张角 = 弧长 / 半径；平面幕才有 tan 关系。
+                (Math.toDegrees((screenSize.width / ProjectionMesh.SCREEN_DISTANCE).toDouble())).toFloat()
+            } else {
+                ProjectionMesh.spanOfScreen(screenSpanDeg, fisheyeAspect)
+            }
+            val screenText = if (state.format.projection == Projection.PLANE_2D) {
+                "幕 ${"%.2f".format(screenSize.width)}×${"%.2f".format(screenSize.height)} m " +
+                    "实张角 ${"%.1f".format(actualSpan)}° " +
+                    (if (screenCurved) "曲面" else "平面") + " "
+            } else {
+                "无幕面（${state.format.projection.name} 铺在球面/圆盘上，档位不参与） "
+            }
             RunLog.append(
                 "gl",
                 "几何 ${state.format.projection}/${state.format.layout}/${state.format.fov.name} " +
                     "跨度 ${fovDeg ?: 0}° 幕张角 ${screenSpanDeg}° " +
-                    (if (screenCurved) "曲面" else "平面") + " " +
+                    screenText +
                     "鱼眼 ${fisheyeFov}°/圆 ${fisheyeCircle}%/眼画幅 " +
                     "${"%.2f".format(fisheyeAspect)}/" +
                     (if (fisheyeFullFrame) "全画幅" else "圆形") + " " +
@@ -429,7 +453,7 @@ class VrRenderer(
                 )
             ) {
                 val screenLuma = (state.settings.brightness / 70f).coerceIn(0.14f, 1.30f)
-                scene.draw(mvp, screenLuma, settings.current.screenSpanDeg)
+                scene.draw(mvp, screenLuma, settings.current.screenSpanDeg, state.eyeAspect())
             }
 
             // 2.3.0：只在帧纹理就绪时画视频。纹理没分配（尺寸未到 / 分配失败）时不画 ——

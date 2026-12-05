@@ -696,9 +696,12 @@ class VrActivity : AppCompatActivity() {
         // 先补一次「已经报过的那一枪」—— onVideoSizeChanged 一次播放只来一次，
         // 而它很可能发生在 bind 之前（setSurface 在 onGlReady 里，往往更晚，但不保证）。
         player.onVideoSize = { w, h ->
+            // alpha13：状态也要这一枪 —— 幕面画幅由它算（渲染器那份只用于分配帧纹理）。
+            runCatching { coordinator.noteVideoSize(w, h) }
             runCatching { glView.queueEvent { renderer.setVideoSize(w, h) } }
         }
         player.lastVideoSize?.let { (w, h) ->
+            runCatching { coordinator.noteVideoSize(w, h) }
             runCatching { glView.queueEvent { renderer.setVideoSize(w, h) } }
         }
         // alpha35：屏幕空间中心线叠在 GL 之上。GL 画面先加、中心线后加，

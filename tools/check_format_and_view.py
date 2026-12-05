@@ -31,6 +31,7 @@ FILES = {
     "state": SRC / "ui/VrUiState.kt",
     "repo": SRC / "input/SettingsRepository.kt",
     "coordinator": SRC / "ui/VrCoordinator.kt",
+    "activity": SRC / "ui/VrActivity.kt",
     "snapshot": SRC / "ui/UiSnapshot.kt",
     "setup": SRC / "ui/SetupActivity.kt",
     "dlgsettings": ROOT / "app/src/main/res/layout/dialog_settings.xml",
@@ -96,15 +97,15 @@ ck("格式页 4 列 × 3 行、走栅格且不压按钮",
 # ── 二、静态：银幕档位（alpha10 换成等效横张角）不会重现「立在地上」──
 room, state, repo = txt["room"], txt["state"], txt["repo"]
 ck("中心高度由地板+半高+墙裙推导，不再写死",
-   "ROOM_FLOOR_Y + screenHeight(spanDeg) / 2f + SCREEN_SKIRT" in mesh and
-   "screenCenterY(screenSpanDeg, curved = false)" in room)
+   "ROOM_FLOOR_Y + screenSize(spanDeg, aspect).height / 2f + SCREEN_SKIRT" in mesh and
+   "screenCenterY(screenSpanDeg, curved = false, aspect = aspect)" in room)
 ck("SceneRoom.build 接张角并现算半宽半高",
-   "fun build(screenSpanDeg: Int = 70)" in room and
-   "ProjectionMesh.screenWidth(screenSpanDeg)" in room)
+   "fun build(screenSpanDeg: Int = 70, aspect: Float = ProjectionMesh.BOX_ASPECT)" in room and
+   "ProjectionMesh.screenSize(screenSpanDeg, aspect)" in room)
 ck("场景几何按张角缓存失效",
-   "geometryWidth == screenSpanDeg" in room and "geometryWidth = -1" in room)
+   "geometryKey == key" in room and "geometryKey = Int.MIN_VALUE" in room)
 ck("scene.draw 把张角传进去",
-   "scene.draw(mvp, screenLuma, settings.current.screenSpanDeg)" in rend)
+   "scene.draw(mvp, screenLuma, settings.current.screenSpanDeg, state.eyeAspect())" in rend)
 ck("新设置有持久化 key（张角 + 幕面）",
    '"screen_span_deg"' in repo and '"screen_curved"' in repo and
    '"content_scale_percent"' in repo)
@@ -246,7 +247,7 @@ ck("最高档 130° 越过单眼有效视场（≥90°）", max(spans) >= 90, f"
 
 # ── 曲面弧：圆心在眼 ────────────────────────────────────────────────────
 ck("曲面幕是独立网格（弧，不是把平面掰弯）",
-   "private fun arc(spanDeg: Int, radius: Float = SCREEN_DISTANCE)" in mesh and
+   "private fun arc(spanDeg: Int, videoAspect: Float = BOX_ASPECT, radius: Float = SCREEN_DISTANCE)" in mesh and
    "radius * sin(phi(i))" in mesh)
 ck("曲面幕的 v 方向与平面幕同向（底 0 顶 1，防倒像）",
    "emit(i, -halfH, 0f)" in mesh and "emit(i, halfH, 1f)" in mesh)
@@ -260,8 +261,12 @@ for span_deg in spans:
        all(abs(d - DIST) < 1e-9 for d in dists), f"min {min(dists):.4f} max {max(dists):.4f}")
     ck(f"{span_deg}° 曲面边缘正好落在 ±{span_deg / 2:.0f}°",
        abs(edge_deg - span_deg / 2) < 1e-6, f"{edge_deg:.3f}°")
-    ck(f"{span_deg}° 曲面高 = 弧长 × 9/16（16:9 恒定）",
-       abs(DIST * math.radians(span_deg) * 9 / 16 - (DIST * math.radians(span_deg) * 9 / 16)) < 1e-12)
+    # alpha13：这句原来写的是恒等式（`x - x < 1e-12`，永远成立，等于没测）。
+    # 改成真的钉源头：弧长与框高只有 ProjectionMesh 一处推导，curvedSize 负责按画幅内接。
+    ck(f"{span_deg}° 曲面上限框：弧长 = d·θ、框高 = 弧长 × 9/16（唯一源头）",
+       "fun curvedHeight(spanDeg: Int): Float = arcLength(spanDeg) * 9f / 16f" in mesh and
+       "fun curvedSize(spanDeg: Int, aspect: Float): ScreenSize" in mesh,
+       f"弧长 {DIST * math.radians(span_deg):.2f} m")
 ck("旧百分比迁移到最近一档（含 100% → 70°、140% → 90°、250% → 130°）",
    "fun spanOfLegacyPercent(percent: Int): Int" in mesh and
    "return if (deg <= 62f) 70 else if (deg <= 86f) 90 else if (deg <= 104f) 110 else 130" in mesh)
@@ -282,14 +287,14 @@ ck("幕面格：平面 / 曲面二态，走 ToggleOption",
    '"幕面"' in _width_card and 'VrAction.ToggleOption("screenCurve")' in _width_card)
 ck("尺寸换算卡：只读（enabled = false）且数字来自 ProjectionMesh",
    'VrSettings.screenCurveLabel(s.screenCurved)' in _width_card and
-   "ProjectionMesh.arcLength(s.screenSpanDeg)" in _width_card and
+   "ProjectionMesh.curvedSize(s.screenSpanDeg, aspect)" in _width_card and
    "enabled = false" in _width_card)
 # 曲面量弧长、平面量宽 —— 两态下「幕面 7.85 m」不是同一根线段，标题必须跟着换。
 ck("尺寸卡标题随幕面变（弧长 × 高 / 宽 × 高）",
    '"弧长 × 高 · 5 m"' in _width_card and '"宽 × 高 · 5 m"' in _width_card)
 # 第四行把「厅还在不在」直接给出来：换档与厅消失是同一件事的两面。
 ck("影厅状态卡：结论 + 天花取自 SceneRoom.ceilingFor（不另推一遍）",
-   '"setView0d"' in _width_card and "SceneRoom.ceilingFor(s.screenSpanDeg)" in _width_card
+   '"setView0d"' in _width_card and "SceneRoom.ceilingFor(s.screenSpanDeg, aspect)" in _width_card
    and '!s.screenCurved && s.screenSpanDeg <= VrSettings.ROOM_MAX_SPAN_DEG' in _width_card)
 ck("球面缩放格：由 sphereZoomApplies 门控（2D / 鱼眼都不出现）",
    "val sphereZoomApplies = !widthApplies && !fishActive" in _layer
@@ -676,6 +681,59 @@ ck("全画幅：顶点半径恒 10 m",
        for a in (1.0, 2.0) for px in (-a, 0.0, a) for py in (-1.0, 0.0, 1.0)))
 ck("全画幅：角上角度正好是 FOV/2（200° 片源的角 = 100°）",
    abs(_m.degrees(_m.acos(-full_frame_vert(2.0, 1.0, 2.0)[2] / 10.0)) - 100.0) < 1e-9)
+
+# ── 2.5.1-alpha13：幕面按真实画幅在 16:9 上限框内内接 ─────────────────────
+# 这一节的目的是把「竖屏会不会把幕顶穿厅顶」这件事**算一遍**钉住，而不是靠注释保证。
+# 公式必须与 ProjectionMesh.screenSize / SceneRoom.ceilingFor 完全同构。
+DIST = 5.0
+FLOOR_Y = -1.25
+SKIRT = 0.35125
+VALANCE = 0.30
+FRAME_W = 0.28
+CEIL_MIN = 2.9
+
+
+def _box(span_deg):
+    w = 2 * DIST * _m.tan(_m.radians(span_deg / 2))
+    return w, w * 9 / 16
+
+
+def _fit(span_deg, aspect):
+    box_w, box_h = _box(span_deg)
+    a = min(max(aspect, 0.25), 4.0)
+    return (box_h * a, box_h) if a <= 16 / 9 else (box_w, box_w / a)
+
+
+def _ceil(span_deg, aspect):
+    w, h = _fit(span_deg, aspect)
+    center = FLOOR_Y + h / 2 + SKIRT
+    return max(CEIL_MIN, center + h / 2 + FRAME_W + VALANCE)
+
+
+ck("内接：16:9 逐位等于上限框（既有片源零回归）",
+   all(abs(_fit(s, 16 / 9)[0] - _box(s)[0]) < 1e-9 and
+       abs(_fit(s, 16 / 9)[1] - _box(s)[1]) < 1e-9 for s in spans))
+ck("内接：竖屏 9:16 高不变、宽 = 高 × 画幅（只收窄）",
+   abs(_fit(70, 9 / 16)[1] - _box(70)[1]) < 1e-9 and
+   abs(_fit(70, 9 / 16)[0] - _box(70)[1] * 9 / 16) < 1e-9,
+   f"{_fit(70, 9 / 16)[0]:.2f} × {_fit(70, 9 / 16)[1]:.2f} m")
+ck("内接：超宽 21:9 宽不变、高 = 宽 / 画幅（只变矮）",
+   abs(_fit(70, 21 / 9)[0] - _box(70)[0]) < 1e-9 and
+   abs(_fit(70, 21 / 9)[1] - _box(70)[0] * 9 / 21) < 1e-9)
+ck("内接：竖屏幕顶不穿 70° 档天花板（旧「宽固定」会算到 12.4 m 高）",
+   all(_ceil(70, 9 / 16) <= 3.63 and 70 * 9 / 16 > 0 for _ in (0,)),
+   f"天花 {_ceil(70, 9 / 16):.2f} m")
+ck("内接：两侧都不超出上限框（宽 ≤ 框宽、高 ≤ 框高）",
+   all(_fit(s, a)[0] <= _box(s)[0] + 1e-6 and _fit(s, a)[1] <= _box(s)[1] + 1e-6
+       for s in spans for a in (0.25, 9 / 16, 3 / 4, 1.0, 16 / 9, 21 / 9, 4.0)))
+ck("内接：极端画幅被钳住，不会退化成一条线",
+   _fit(70, 0.001)[0] > 0.5 and _fit(70, 1000)[1] > 0.5,
+   f"{_fit(70, 0.001)[0]:.2f} m / {_fit(70, 1000)[1]:.2f} m")
+ck("内接：画幅标签 9:16 / 16:9 认得出，且脏数据也不崩",
+   "9f / 16f to \"9:16\"" in mesh and "16f / 9f to \"16:9\"" in mesh and
+   "MIN_ASPECT = 0.25f" in mesh and "MAX_ASPECT = 4f" in mesh)
+ck("画幅来自解码器（外部打开的片子条目宽高为 0）",
+   "var w = videoWidth" in state and "coordinator.noteVideoSize(w, h)" in txt["activity"])
 
 # ── 汇总 ────────────────────────────────────────────────────────────────
 print("\n── 判定 ──")

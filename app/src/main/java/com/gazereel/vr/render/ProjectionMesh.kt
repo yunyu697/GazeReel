@@ -48,17 +48,19 @@ class ProjectionMesh {
         fisheyeFovDeg: Int = 200,
         fisheyeCirclePercent: Int = 100,
         fisheyeAspect: Float = 1f,
-        fisheyeFullFrame: Boolean = false
+        fisheyeFullFrame: Boolean = false,
+        videoAspect: Float = BOX_ASPECT
     ): Geometry {
         if (projection == Projection.PLANE_2D) {
             return if (screenCurved) {
-                arc(screenSpanDeg)
+                arc(screenSpanDeg, videoAspect)
             } else {
+                val size = screenSize(screenSpanDeg, videoAspect)
                 plane(
                     distance = SCREEN_DISTANCE,
-                    width = screenWidth(screenSpanDeg),
-                    height = screenHeight(screenSpanDeg),
-                    centerY = screenCenterY(screenSpanDeg, curved = false),
+                    width = size.width,
+                    height = size.height,
+                    centerY = screenCenterY(screenSpanDeg, curved = false, aspect = videoAspect),
                     flipV = true
                 )
             }
@@ -99,6 +101,72 @@ class ProjectionMesh {
 
         fun screenHeight(spanDeg: Int): Float = screenWidth(spanDeg) * 9f / 16f
 
+        /**
+         * 2.5.1-alpha13：**画幅自适应的唯一入口**。
+         *
+         * 上面 [screenWidth] / [screenHeight] 从此只表示「该档位的 16:9 上限框」
+         * （宽由张角定死、高 = 宽 × 9/16）。真实幕面是**画面在上限框里内接**：
+         *
+         * - 竖屏（aspect < 16:9）：高顶到框高，宽 = 高 × aspect —— 幕变窄，成一块竖幕；
+         * - 横屏（aspect > 16:9）：宽顶到框宽，高 = 宽 / aspect —— 幕变矮，仍是全档张角；
+         * - 16:9：与 alpha12 逐位相同（框即幕），既有片源零回归。
+         *
+         * 为什么不能「宽固定、高按 aspect 反解」：9:16 在 70° 档（宽 7.00 m）会算出
+         * 12.4 m 高，而厅的天花只有 3.62 m —— 幕会直接穿出房顶。也不能「等面积」：
+         * 竖屏 27.6 m² 反解成 3.94 宽 × 7.00 高，同样装不进厅。只有内接这一条
+         * 在几何上成立：竖屏只动宽度，超宽只动高度，两者都不去碰厅的净高。
+         *
+         * 弧面幕同一套规则，只是把「框宽」换成弧长（见 [arcLength] / [curvedHeight]）。
+         */
+        fun screenSize(spanDeg: Int, aspect: Float): ScreenSize {
+            val a = aspect.coerceIn(MIN_ASPECT, MAX_ASPECT)
+            val boxW = screenWidth(spanDeg)
+            val boxH = screenHeight(spanDeg)
+            return if (a <= BOX_ASPECT) ScreenSize(boxH * a, boxH) else ScreenSize(boxW, boxW / a)
+        }
+
+        /** 幕的宽 × 高（米）。 */
+        data class ScreenSize(val width: Float, val height: Float)
+
+        /** 16:9，档位上限框的画幅。也是「没拿到片源尺寸」时的回退值。 */
+        const val BOX_ASPECT = 16f / 9f
+
+        /**
+         * 内接允许的画幅范围。守住两端只为防脏数据（`0×0`、扫描写坏的巨大宽高比）
+         * 把幕算成一条线或一根针 —— 幕一旦退化，凝视落点与幕框都跟着崩。
+         * 1:4 到 4:1 已覆盖竖屏短视频、竖屏竖构图与超宽银幕，再极端就不是「幕」了。
+         */
+        private const val MIN_ASPECT = 0.25f
+        private const val MAX_ASPECT = 4f
+
+        /** 该画幅下幕的**张角**（顺时针为正）——竖屏时小于档位，超宽时等于档位。 */
+        fun spanOfScreen(spanDeg: Int, aspect: Float): Float {
+            val w = screenSize(spanDeg, aspect).width
+            return (2.0 * Math.toDegrees(kotlin.math.atan((w / 2f / SCREEN_DISTANCE).toDouble()))).toFloat()
+        }
+
+        /**
+         * 弧面幕的「宽」是**弧长**，所以内接规则要把框宽换成弧长：[curvedHeight] 是框高。
+         * 竖屏时收的是弧长（= 张角），不是高度 —— 与 [screenSize] 同一套取舍，见那里的注释。
+         */
+        fun curvedSize(spanDeg: Int, aspect: Float): ScreenSize {
+            val a = aspect.coerceIn(MIN_ASPECT, MAX_ASPECT)
+            val boxArc = arcLength(spanDeg)
+            val boxH = curvedHeight(spanDeg)
+            return if (a <= BOX_ASPECT) ScreenSize(boxH * a, boxH) else ScreenSize(boxArc, boxArc / a)
+        }
+
+        /** 画幅的人话标签，给设置页与日志共用（「9:16」比「0.56」有意义）。 */
+        fun aspectLabel(aspect: Float): String {
+            val a = aspect.coerceIn(MIN_ASPECT, MAX_ASPECT)
+            val known = listOf(
+                1f to "1:1", 9f / 16f to "9:16", 3f / 4f to "3:4", 4f / 3f to "4:3",
+                16f / 9f to "16:9", 21f / 9f to "21:9", 2.35f to "2.35:1", 2.39f to "2.39:1"
+            )
+            known.firstOrNull { kotlin.math.abs(it.first - a) / it.first < 0.015f }?.let { return it.second }
+            return if (a < 1f) "1:%.2f".format(1f / a) else "%.2f:1".format(a)
+        }
+
         /** 曲面幕的**弧长**（半径 = 眼距，半张角 = θ/2）。平面幕请用 [screenWidth]。 */
         fun arcLength(spanDeg: Int): Float =
             (SCREEN_DISTANCE * Math.toRadians(spanDeg.toDouble())).toFloat()
@@ -130,9 +198,9 @@ class ProjectionMesh {
          * 否则 130° 平面幕的高是 12 米，中心会被推到 6 米、得仰头 50° 才看中心。
          */
         private const val SCREEN_SKIRT = 0.35125f
-        fun screenCenterY(spanDeg: Int, curved: Boolean): Float =
+        fun screenCenterY(spanDeg: Int, curved: Boolean, aspect: Float = BOX_ASPECT): Float =
             if (isImmersive(spanDeg, curved)) 0f
-            else ROOM_FLOOR_Y + screenHeight(spanDeg) / 2f + SCREEN_SKIRT
+            else ROOM_FLOOR_Y + screenSize(spanDeg, aspect).height / 2f + SCREEN_SKIRT
 
         /** 旧百分比档位 → 新张角档（升级迁移用）。按**等效横张角**取最近的一档。 */
         fun spanOfLegacyPercent(percent: Int): Int {
@@ -426,10 +494,17 @@ class ProjectionMesh {
      * 64 段：110° 时每段 1.72°，弦与弧的矢高差 0.11 mm，肉眼与像素都看不出来；
      * 再多段只是把顶点数翻倍，不会让画面更圆。
      */
-    private fun arc(spanDeg: Int, radius: Float = SCREEN_DISTANCE): Geometry {
+    private fun arc(spanDeg: Int, videoAspect: Float = BOX_ASPECT, radius: Float = SCREEN_DISTANCE): Geometry {
         val cols = 64
-        val halfSpan = Math.toRadians(spanDeg.toDouble()) / 2.0
-        val halfH = curvedHeight(spanDeg) / 2f
+        // alpha13：弧面幕同样按画幅内接，框宽 = 弧长、框高 = 弧长 × 9/16。
+        // **竖屏收的是半张角，不是高度** —— 弧面的「宽」就是弧长，减小弧长只能靠减张角；
+        // 若反过来把高度拉到 10 米，观者抬头 45° 才看到顶边，那已经不是「幕」了。
+        // 于是竖屏：高不变、弧长 = 高 × aspect、档位张角按比例收窄；超宽：弧长不变、高变矮。
+        val a = videoAspect.coerceIn(MIN_ASPECT, MAX_ASPECT)
+        val screenSize = curvedSize(spanDeg, a)
+        val arcL = screenSize.width
+        val halfSpan = (arcL / radius) / 2.0
+        val halfH = screenSize.height / 2f
         val out = mutableListOf<Float>()
 
         fun phi(i: Int) = -halfSpan + 2 * halfSpan * i / cols

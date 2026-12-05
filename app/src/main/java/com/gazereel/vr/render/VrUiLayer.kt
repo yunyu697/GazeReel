@@ -2572,15 +2572,22 @@ class VrUiLayer(
                 //
                 // 标题必须跟着幕面变：曲面量的是「弧长」，平面量的是「宽」，
                 // 同一个「幕面 7.85 m」在两态下不是同一根线段，写同一个词等于骗人。
-                val w = if (s.screenCurved) ProjectionMesh.arcLength(s.screenSpanDeg)
-                        else ProjectionMesh.screenWidth(s.screenSpanDeg)
-                val h = if (s.screenCurved) ProjectionMesh.curvedHeight(s.screenSpanDeg)
-                        else ProjectionMesh.screenHeight(s.screenSpanDeg)
+                //
+                // alpha13：**数值要跟着当前片子的画幅走**，并且顺带把画幅写出来 ——
+                // 竖屏片进来时这块幕会真的变窄，用户看到的「2.22 × 3.94 m · 9:16」
+                // 就是他在画面里量到的那块幕，而不是一句与实际无关的 16:9 规格。
+                val aspect = state.eyeAspect()
+                val screenSize = if (s.screenCurved) ProjectionMesh.curvedSize(s.screenSpanDeg, aspect)
+                                 else ProjectionMesh.screenSize(s.screenSpanDeg, aspect)
                 settingCard(
                     "setView0c",
                     CardSpec(
                         if (s.screenCurved) "弧长 × 高 · 5 m" else "宽 × 高 · 5 m",
-                        String.format(Locale.US, "%.2f × %.2f m", w, h),
+                        String.format(
+                            Locale.US, "%.2f × %.2f m · %s",
+                            screenSize.width, screenSize.height,
+                            ProjectionMesh.aspectLabel(aspect)
+                        ),
                         null,
                         VrAction.Back,
                         enabled = false
@@ -2596,7 +2603,7 @@ class VrUiLayer(
                     CardSpec(
                         "影厅",
                         if (hallKept) String.format(
-                            Locale.US, "保留 · 天花 %.1f m", SceneRoom.ceilingFor(s.screenSpanDeg)
+                            Locale.US, "保留 · 天花 %.1f m", SceneRoom.ceilingFor(s.screenSpanDeg, aspect)
                         ) else "已收起 · 幕落在纯黑里",
                         null,
                         VrAction.Back,
@@ -2683,7 +2690,9 @@ class VrUiLayer(
             if (!fishActive) {
                 centerText(
                     if (widthApplies)
-                        "张角 = 画面左右边缘各偏多少度；5 米固定、16:9 不变，档越大幕越大"
+                        // alpha13：这句原来是「16:9 不变」，画幅自适应之后就是错的了 ——
+                        // 16:9 现在只是**上限框**，竖屏片会在框内收窄成一块竖幕。
+                        "张角 = 画面左右边缘各偏多少度；5 米固定，幕按片子画幅内接（竖屏收窄、超宽变矮）"
                     else
                         "当前 ${state.format.label} · 只剩画面缩放；银幕张角只对 2D 片生效，鱼眼四项只对鱼眼片生效，都已隐藏",
                     320f, VrTheme.META, C_MUTED
