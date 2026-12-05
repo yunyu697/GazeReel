@@ -97,6 +97,13 @@ class VrRenderer(
     private var lastFovDegrees: Int? = null
     private var lastScreenSpanDeg: Int = -1
     private var lastScreenCurved: Boolean = false
+    /** 2.5.1-alpha14：环境变了要留一条日志（几何在 `SceneRenderer` 里自己重建）。 */
+    private var lastEnvironment: Int = -1
+    /**
+     * 环境压暗的缓动量：0 = 全亮（暂停 / 开控制台），1 = 压到 40%（播放中）。
+     * 每帧按固定比例逼近目标，约 0.3 秒完成；不按 dt 算，慢机上只会更缓、不会跳。
+     */
+    private var dimMix: Float = 0f
     private var lastFisheyeFov: Int = -1
     private var lastFisheyeCircle: Int = -1
     private var lastFisheyeAspectPermille: Int = -1
@@ -331,8 +338,7 @@ class VrRenderer(
             )
         }
 
-        val (gazeId, gazeProgress) = gazeProvider()
-        // V2.14：光标画在真实视线落点上，由这里算好交给绘制层——
+        val (gazeId, gazeProgress) = gazeProvider()        // V2.14：光标画在真实视线落点上，由这里算好交给绘制层——
         // 绘制层拿不到头部姿态，而准星钉在画布正中正是「定位不准」的根源。
         val cursor = uiLayer.gazePoint(headset.headRotation(), state)
         // V2.31：UI 是 1024×512 的 ARGB_8888，全量 render + texSubImage2D 每帧要
@@ -410,6 +416,24 @@ class VrRenderer(
             lastWakeStep = -1
         }
 
+        // 2.5.1-alpha14：环境变体 + 播放时压暗。
+        //
+        // 压暗的判据只有「播放中」一条：暂停、拖进度、开控制台都会回到 1.0 —— 那些时刻
+        // 用户是在看厅，不是在看电影。0.40 是用户给的数（压暗到 40%），缓动只是让
+        // 起播/暂停那一下不闪，不改变稳态值。
+        val env = Environment.of(settings.current.environment)
+        if (env.ordinal != lastEnvironment) {
+            lastEnvironment = env.ordinal
+            RunLog.append(
+                "gl",
+                "环境 → " + SceneRoom.describe(
+                    env, settings.current.screenSpanDeg, state.eyeAspect()
+                )
+            )
+        }
+        dimMix += ((if (state.playing) 1f else 0f) - dimMix) * 0.12f
+        val envDim = 1f - 0.60f * dimMix
+
         for (eye in listOf(Eye.LEFT, Eye.RIGHT)) {
             val viewport = targets.viewportOf(eye)
             GLES20.glViewport(viewport[0], viewport[1], viewport[2], viewport[3])
@@ -453,7 +477,10 @@ class VrRenderer(
                 )
             ) {
                 val screenLuma = (state.settings.brightness / 70f).coerceIn(0.14f, 1.30f)
-                scene.draw(mvp, screenLuma, settings.current.screenSpanDeg, state.eyeAspect())
+                scene.draw(
+                    mvp, screenLuma, settings.current.screenSpanDeg, state.eyeAspect(),
+                    env = env, dim = envDim
+                )
             }
 
             // 2.3.0：只在帧纹理就绪时画视频。纹理没分配（尺寸未到 / 分配失败）时不画 ——
@@ -588,6 +615,8 @@ class VrRenderer(
         h = 31 * h + state.settingsPage
         h = 31 * h + state.settings.screenSpanDeg
         h = 31 * h + (if (state.settings.screenCurved) 1 else 0)
+        // 2.5.1-alpha14：环境卡上的名字要跟着换，不进签名就会「点了、画面变了、字没变」。
+        h = 31 * h + state.settings.environment
         h = 31 * h + state.settings.contentScalePercent
         // 19:0x：鱼眼张角与画面圆也会画在第 2 页卡片上（还有预设高亮），
         // 不进签名就会「点了 + 图像不动、数字要等退出重进才变」。

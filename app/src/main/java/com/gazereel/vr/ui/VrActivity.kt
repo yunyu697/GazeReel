@@ -427,6 +427,15 @@ class VrActivity : AppCompatActivity() {
         }
         if (tokens.any { it == "arm:1" || it == "arm" }) coordinator.debugArmGaze()
 
+        // 2.5.1-alpha14：`env:<0|1|2>` 同 span/curve 一样是取证通道 ——
+        // 环境卡在设置第 2 页，模拟器瞄不到。序号与 Environment.entries 同序。
+        tokens.firstOrNull { it.substringBefore(':', it) == "env" }?.let { token ->
+            token.substringAfter(':', "").toIntOrNull()?.let { idx ->
+                coordinator.debugSetEnvironment(idx)
+                RunLog.append(this, "debug", "环境取证 env:$idx")
+            }
+        }
+
 
         // 它不能像 span/curve 那样在 onCreate 里同步下发 —— 那时还没开片、
         // `currentTracks` 是空的，切过去只会得到「轨道未就绪」。

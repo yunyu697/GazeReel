@@ -2603,13 +2603,35 @@ class VrUiLayer(
                     CardSpec(
                         "影厅",
                         if (hallKept) String.format(
-                            Locale.US, "保留 · 天花 %.1f m", SceneRoom.ceilingFor(s.screenSpanDeg, aspect)
-                        ) else "已收起 · 幕落在纯黑里",
+                            Locale.US, "保留 · %.1f m", SceneRoom.ceilingFor(s.screenSpanDeg, aspect)
+                        ) else "已收起",
                         null,
                         VrAction.Back,
                         enabled = false
                     ),
-                    UiGrid.cell(0, 4, 186f, UiGrid.H_ROW)
+                    // alpha14：与「环境」并排 —— 这两张回答的是同一个问题
+                    //（「你现在到底坐在哪儿」），并排读最省一次转头；
+                    // 半宽也把画布正中 (512, 256) 让开，准星不会落在任何一张上。
+                    UiGrid.cell(0, 2, 186f, UiGrid.H_ROW)
+                )
+                // 2.5.1-alpha14：环境 —— 「在哪儿看」的第三件事（前两件是多大、平还是曲）。
+                // 厅收起时这一项没有任何画面可改，所以显示结论并禁用，而不是留一张能点、
+                // 点了却没反应的卡（alpha13 的「不适用就不出现」口径在这一页不适用：
+                // 它和上面三张是同一组参数，抽掉会让第 2 页在暗场下只剩一行字）。
+                //
+                // **位置不能压画布正中**：准星静止时钉在 (512, 256)，整行四栏的卡会被
+                // 一眼瞪到就直接切档（实测 15:50:36 一开设置页就把环境从「天台」切回「影院」）。
+                // 所以它只占左半两栏（x 20~404），把正中让开。
+                settingCard(
+                    "setView0e",
+                    CardSpec(
+                        "环境",
+                        if (hallKept) VrSettings.environmentLabel(s.environment) else "随暗场收起",
+                        null,
+                        VrAction.ToggleOption("environment"),
+                        enabled = hallKept
+                    ),
+                    UiGrid.cell(2, 2, 186f, UiGrid.H_ROW)
                 )
             }
             if (sphereZoomApplies) {
@@ -2704,7 +2726,7 @@ class VrUiLayer(
                         s.screenSpanDeg > VrSettings.ROOM_MAX_SPAN_DEG ->
                             "平面幕超过 70° 装不进厅（幕框会穿天花），厅与幕框一并收掉，幕落在纯黑里"
                         else ->
-                            "平面：幕挂在厅里；70° 是最后一档，再大幕框就穿天花板"
+                            "平面：幕挂在厅里；70° 是最后一档，再大幕框就穿天花板；播放时环境压到 40%"
                     }
                     else
                         "100% 为原取景；球面片缩小时画面边缘会一起收进来",

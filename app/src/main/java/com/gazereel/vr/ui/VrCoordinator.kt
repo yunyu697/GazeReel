@@ -2008,6 +2008,10 @@ class VrCoordinator(
                 // 2.5.1-alpha10：幕面只有两态（平面 / 曲面），曲率不是独立旋钮 ——
                 // 曲面幕的圆心固定在眼，曲率由张角唯一决定（见 ProjectionMesh.arc）。
                 "screenCurve" -> current.copy(screenCurved = !current.screenCurved)
+                // 2.5.1-alpha14：环境三态按序号循环。不是布尔，所以走取模而不是取反。
+                "environment" -> current.copy(
+                    environment = (current.environment + 1) % com.gazereel.vr.render.Environment.entries.size
+                )
                 // V2.5：三个手势动作分别开关，不再共用一个总闸。
                 "shakePage" -> current.copy(shakePage = !current.shakePage)
                 "nodPlay" -> current.copy(nodPlay = !current.nodPlay)
@@ -2022,6 +2026,9 @@ class VrCoordinator(
                 "幕面 → ${VrSettings.screenCurveLabel(next.screenCurved)}" +
                     (if (next.screenCurved) "（暗场 · 不画厅）" else " · 张角 ${next.screenSpanDeg}°")
             )
+        }
+        if (key == "environment") {
+            RunLog.append("gl", "环境 → ${VrSettings.environmentLabel(next.environment)}")
         }
     }
 
@@ -2044,6 +2051,20 @@ class VrCoordinator(
             "debug",
             "幕面 → 张角 ${next.screenSpanDeg}° ${VrSettings.screenCurveLabel(next.screenCurved)}"
         )
+    }
+
+    /**
+     * 2.5.1-alpha14：调试通道 —— 直接落环境档。
+     *
+     * 和 [debugSetScreen] 同一个理由：环境卡在设置第 2 页，模拟器的准星钉在画面正中，
+     * 三档环境否则只能靠真机验。这里走的是与卡片完全相同的 `settings.update` 路径。
+     */
+    fun debugSetEnvironment(index: Int) {
+        val next = settings.update { cur ->
+            cur.copy(environment = index.coerceIn(0, com.gazereel.vr.render.Environment.entries.lastIndex))
+        }
+        uiState = uiState.copy(settings = next)
+        RunLog.append("debug", "环境 → ${VrSettings.environmentLabel(next.environment)}")
     }
 
     /**

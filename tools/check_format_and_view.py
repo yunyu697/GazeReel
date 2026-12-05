@@ -100,12 +100,15 @@ ck("中心高度由地板+半高+墙裙推导，不再写死",
    "ROOM_FLOOR_Y + screenSize(spanDeg, aspect).height / 2f + SCREEN_SKIRT" in mesh and
    "screenCenterY(screenSpanDeg, curved = false, aspect = aspect)" in room)
 ck("SceneRoom.build 接张角并现算半宽半高",
-   "fun build(screenSpanDeg: Int = 70, aspect: Float = ProjectionMesh.BOX_ASPECT)" in room and
+   "fun build(" in room and "screenSpanDeg: Int = 70" in room and
+   "env: Environment = Environment.CINEMA" in room and
    "ProjectionMesh.screenSize(screenSpanDeg, aspect)" in room)
 ck("场景几何按张角缓存失效",
    "geometryKey == key" in room and "geometryKey = Int.MIN_VALUE" in room)
-ck("scene.draw 把张角传进去",
-   "scene.draw(mvp, screenLuma, settings.current.screenSpanDeg, state.eyeAspect())" in rend)
+ck("scene.draw 把张角 / 环境 / 压暗传进去",
+   "scene.draw(" in rend and
+   "settings.current.screenSpanDeg, state.eyeAspect()" in rend and
+   "env = env, dim = envDim" in rend)
 ck("新设置有持久化 key（张角 + 幕面）",
    '"screen_span_deg"' in repo and '"screen_curved"' in repo and
    '"content_scale_percent"' in repo)
@@ -734,6 +737,38 @@ ck("内接：画幅标签 9:16 / 16:9 认得出，且脏数据也不崩",
    "MIN_ASPECT = 0.25f" in mesh and "MAX_ASPECT = 4f" in mesh)
 ck("画幅来自解码器（外部打开的片子条目宽高为 0）",
    "var w = videoWidth" in state and "coordinator.noteVideoSize(w, h)" in txt["activity"])
+
+# ── 2.5.1-alpha14：环境变体（影院 / 暗室 / 夜露天台）+ 播放压暗 ───────────
+# 三档必须真的**接在不同的几何**上。只断言「有三张卡」是不够的：
+# 卡片能点、名字能换，而几何仍是同一间屋子时，用户看到的只有「亮度没变」。
+ck("环境三档齐全且各有建造分支",
+   all(f"{name}(\"" in room for name in ("CINEMA", "DARK_ROOM", "ROOFTOP")) and
+   "buildCinema(" in room and "buildDarkRoom(" in room and "buildRooftop(" in room)
+_dark = room[room.index("private fun buildDarkRoom"):room.index("private fun buildRooftop")]
+_roof = room[room.index("private fun buildRooftop"):room.index("fun describe(")]
+ck("暗室真的减到「只剩幕」：没有幕框/侧幕/幕头（丝绒材质一次都不出现）",
+   "MAT_VELVET" not in _dark and "MAT_FELT" in _dark and "MAT_CARPET" in _dark)
+ck("天台真的在室外：无天花、有夜空与城市、有女儿墙",
+   "MAT_CEIL" not in _roof and "MAT_SKY" in _roof and "MAT_CITY" in _roof and
+   "MAT_CONCRETE" in _roof and "PARAPET_H" in _roof)
+ck("夜空半径大于城市半径（否则城市被穹顶挡住）",
+   "SKY_R = 60f" in room and "CITY_R = 46f" in room)
+ck("天台不给前方立女儿墙（1.15 m 会挡掉幕的下半截）",
+   # 朝前的面（法线 +z）只允许出现在钢架上。若前方有墙，这里必然出现
+   # `front, MAT_CONCRETE` 或 `front, MAT_WALL` —— 数「朝前的墙」比数坐标可靠，
+   # 因为左右女儿墙本来就要从 FRONT_Z 拉到 BACK_Z。
+   "front, MAT_STEEL" in _roof and
+   "front, MAT_CONCRETE" not in _roof and "front, MAT_WALL" not in _roof)
+ck("环境参与几何缓存键（换档必须重建）",
+   "* 10 + env.ordinal" in room and "env.ordinal" in room)
+ck("播放压暗到 40%，且判据只有「播放中」",
+   "1f - 0.60f * dimMix" in rend and "(if (state.playing) 1f else 0f)" in rend and
+   "uniform float uDim;" in gl)
+ck("环境有持久化 key，越界夹回合法档",
+   '"environment_index"' in repo and "coerceIn(0" in repo)
+ck("设置第 2 页有环境卡，点击循环三档",
+   '"setView0e"' in txt["layer"] and 'VrAction.ToggleOption("environment")' in txt["layer"] and
+   "Environment.entries.size" in txt["coordinator"])
 
 # ── 汇总 ────────────────────────────────────────────────────────────────
 print("\n── 判定 ──")

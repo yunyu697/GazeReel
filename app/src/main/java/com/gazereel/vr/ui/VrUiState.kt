@@ -7,6 +7,7 @@ import com.gazereel.vr.core.VrFormat
 import com.gazereel.vr.data.db.MediaItemEntity
 import com.gazereel.vr.data.db.PlayProgressEntity
 import com.gazereel.vr.player.SubtitleCue
+import com.gazereel.vr.render.Environment
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -137,6 +138,18 @@ data class VrSettings(
      * - 曲面：厅整组收掉，画面绕着眼球铺开，边缘不再被透视拉长。
      */
     val screenCurved: Boolean = SCREEN_CURVE_DEFAULT,
+
+    /**
+     * 2.5.1-alpha14：**环境变体**（0 影院 / 1 暗室 / 2 夜露天台）。
+     *
+     * 存序号不存名字：名字给界面看（[Environment.label]，唯一真相源在渲染层），
+     * 序号给渲染层选几何。读到越界值一律夹回合法序号 —— 以后删掉一档时，
+     * 旧安装里那个已经不存在的序号不能把预览变成黑屏。
+     *
+     * 只对「厅还在」的 2D 平面幕生效：曲面幕与 >70° 平面幕按 alpha10 的决定
+     * 整组收掉，环境跟着一起收，这一项在那种状态下不画。
+     */
+    val environment: Int = ENVIRONMENT_DEFAULT,
 
     /**
      * 18:2x：**球面内容缩放**（%，数字变焦）。只对 180/220/270/360 生效，
@@ -309,6 +322,11 @@ data class VrSettings(
         const val SCREEN_SPAN_DEFAULT = 90
         /** 曲面默认开：用户采纳的方向就是曲面幕，装上即见，不必先去设置里找。 */
         const val SCREEN_CURVE_DEFAULT = true
+
+        /** alpha14：环境默认影院（与 alpha13 逐位一致，升级不改变任何人的观感）。 */
+        const val ENVIRONMENT_DEFAULT = 0
+
+        fun environmentLabel(index: Int): String = Environment.of(index).label
 
         /** 95% 是「轻微推远」，越界只有 2.6%，clamp 后的边缘拉伸几乎看不见。 */
         val CONTENT_SCALE_STEPS = intArrayOf(95, 100, 105, 110, 115, 120)

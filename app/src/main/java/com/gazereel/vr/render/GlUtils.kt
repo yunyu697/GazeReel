@@ -174,6 +174,8 @@ object Shaders {
 
         uniform vec3 uLightDir;
         uniform float uLuma;
+        /** alpha14：播放时的环境压暗系数（1.0 不压，0.40 压暗）。 */
+        uniform float uDim;
 
         out vec4 fragColor;
 
@@ -256,11 +258,82 @@ object Shaders {
                 float n2 = fbm(vec2(vWorld.x * 0.5, vWorld.z * 0.5));
                 albedo = vec3(0.040, 0.040, 0.044) * (0.9 + 0.2 * n2);
                 rough = 0.97;
-            } else {
+            } else if (vMat < 3.5) {
                 // 幕框丝绒：深红，绒面起伏；掠射时有一点点高光，正是丝绒的特征
                 float nap = fbm(vec2(vWorld.x * 12.0, vWorld.y * 12.0));
                 albedo = mix(vec3(0.085, 0.016, 0.020), vec3(0.150, 0.030, 0.036), nap);
                 rough = 0.78;
+            } else if (vMat < 6.5) {
+                // ── alpha14：暗室（4 墙毡 / 5 地毯）与天台湿地面（6） ──────────
+                // 暗室的设计意图是「除幕以外几乎没有东西」：墙与地都在近黑区间，
+                // 只留一点粗糙起伏，靠幕的反射把轮廓勾出来。
+                if (vMat < 4.5) {
+                    float felt = fbm(vec2(vWorld.x * 3.0 + vWorld.z * 3.0, vWorld.y * 4.0));
+                    // alpha14 实测修正：第一版给 0.026，叠上 0.40 的播放压暗后整间房
+                    // 直接掉进纯黑（0.007 线性 ≈ 2/255），与曲面幕的暗场分不出来。
+                    // 抬到 0.055 —— 静止时约 13/255，是一间「关灯的屋」，仍不是灰墙。
+                    albedo = vec3(0.055, 0.056, 0.060) * (0.82 + 0.36 * felt);
+                    rough = 0.97;
+                } else if (vMat < 5.5) {
+                    float pile = vnoise(vec2(vWorld.x * 40.0, vWorld.z * 40.0));
+                    albedo = vec3(0.040, 0.038, 0.042) * (0.86 + 0.28 * pile);
+                    rough = 0.99;
+                } else {
+                    // 湿混凝土：比干混凝土暗一档，粗糙度压到 0.34 —— 夜里的水膜
+                    // 会把天空与城市灯反成一片很淡的光，这是天台「有室外感」的关键。
+                    float pool = fbm(vec2(vWorld.x * 0.45, vWorld.z * 0.45));
+                    float grain = vnoise(vec2(vWorld.x * 18.0, vWorld.z * 18.0));
+                    albedo = vec3(0.075, 0.077, 0.085) * (0.80 + 0.30 * grain) * (0.85 + 0.30 * pool);
+                    rough = mix(0.62, 0.26, smoothstep(0.35, 0.75, pool));
+                }
+            } else if (vMat < 7.5) {
+                // ── 夜空：不参与光照，直接给色 ─────────────────────────────
+                // 按视线方向的高度做三段渐变（天顶近黑 / 中段深蓝 / 地平线带城市光晕），
+                // 再叠一层稀疏星点。星点用方向格 hash，转头时会跟着动，不是贴在屏幕上。
+                vec3 dir = normalize(vWorld);
+                float h = clamp(dir.y, -1.0, 1.0);
+                vec3 zenith = vec3(0.006, 0.008, 0.016);
+                vec3 mid = vec3(0.016, 0.022, 0.042);
+                vec3 horizon = vec3(0.085, 0.062, 0.058);
+                vec3 sky = mix(horizon, mid, smoothstep(-0.02, 0.28, h));
+                sky = mix(sky, zenith, smoothstep(0.22, 0.85, h));
+                // 星：只在 h > 0.12，格 220×220，四分之三的格为空
+                vec2 sp = vec2(atan(dir.z, dir.x) * 220.0, h * 220.0);
+                vec2 cell = floor(sp);
+                float pick = hash21(cell);
+                vec2 f = fract(sp);
+                float star = 0.0;
+                if (pick > 0.74) {
+                    vec2 c = vec2(hash21(cell + 3.1), hash21(cell + 7.7)) * 0.7 + 0.15;
+                    float d = length(f - c);
+                    star = smoothstep(0.16, 0.0, d) * (0.35 + 0.65 * hash21(cell + 11.3));
+                }
+                vec3 col = sky + vec3(0.85, 0.88, 1.0) * star * smoothstep(0.12, 0.35, h) * 0.55;
+                fragColor = vec4(col * uDim, 1.0);
+                return;
+            } else if (vMat < 8.5) {
+                // ── 城市剪影：深色体块 + 稀疏暖窗 ──────────────────────────
+                // 窗格按世界坐标量化到 1.4m × 1.1m，hash 决定亮不亮；
+                // 只让一部分亮，整片才不会变成圣诞树。
+                vec2 w = vec2(atan(vWorld.z, vWorld.x) * 34.0, vWorld.y * 1.6);
+                vec2 wc = floor(w);
+                vec2 wf = fract(w);
+                float lit = step(0.72, hash21(wc));
+                float inside = step(0.22, wf.x) * step(wf.x, 0.78) * step(0.34, wf.y) * step(wf.y, 0.86);
+                vec3 base = vec3(0.010, 0.012, 0.020);
+                vec3 win = vec3(0.62, 0.40, 0.18) * (0.5 + 0.5 * hash21(wc + 5.0));
+                fragColor = vec4((base + win * lit * inside * 0.55) * uDim, 1.0);
+                return;
+            } else if (vMat < 9.5) {
+                // 女儿墙：干混凝土，粗糙，比湿地面亮一点点
+                float n3 = fbm(vec2(vWorld.x * 1.2 + vWorld.z * 1.2, vWorld.y * 1.2));
+                albedo = vec3(0.055, 0.055, 0.058) * (0.82 + 0.34 * n3);
+                rough = 0.88;
+            } else {
+                // 深色钢：幕架与立柱，金属感来自低 albedo + 低粗糙度
+                albedo = vec3(0.030, 0.031, 0.034);
+                rough = 0.38;
+                metal = 0.55;
             }
 
             float NoL = max(dot(N, L), 0.0);
@@ -292,7 +365,8 @@ object Shaders {
             float atten = 1.0 / (1.0 + 0.012 * dist * dist);
 
             vec3 color = (direct + bounce) * atten + ambient;
-            fragColor = vec4(color, 1.0);
+            // alpha14：播放时把整个环境压暗（0.40），让幕自己发光；暂停/开控制台回到 1.0。
+            fragColor = vec4(color * uDim, 1.0);
         }
     """.trimIndent()
 }
