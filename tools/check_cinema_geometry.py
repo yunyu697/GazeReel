@@ -8,6 +8,15 @@
 这类错误看不出、也测不出（编译通过、着色器链接通过），只能量。
 所以每次改 SCREEN_* / FLOOR_Y / FRAME_* / CEIL_Y 都要先跑这个脚本。
 
+2.5.1-alpha10：档位从「宽度百分比」换成「等效横张角」。这里跟着改了三件事：
+
+1. 逐档量的是**张角**，尺寸由 2·d·tan(θ/2) 现算，没有第二个真相源；
+2. 70° 是唯一装得进厅的档，但它的幕框顶 3.323 m **高过原来的固定天花 2.9 m** ——
+   所以天花必须由幕推导（幕框顶 + VALANCE_MIN）。这一条是本轮几何改动的核心，
+   量不出来就会重演「洞比天花开得还高」；
+3. 90/110/130 在 2.9 m 的厅里必然穿顶 —— 这是「必须暗场」的几何依据，
+   不是审美选择，脚本要把这个数字打出来。
+
 用法：python tools/check_cinema_geometry.py
 """
 
@@ -19,6 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MESH = ROOT / "app/src/main/java/com/gazereel/vr/render/ProjectionMesh.kt"
 ROOM = ROOT / "app/src/main/java/com/gazereel/vr/render/SceneRoom.kt"
+STATE = ROOT / "app/src/main/java/com/gazereel/vr/ui/VrUiState.kt"
 
 
 def consts(path: Path) -> dict:
@@ -48,94 +58,118 @@ def consts(path: Path) -> dict:
     return found
 
 
+def plane_w(dist: float, span_deg: float) -> float:
+    return 2 * dist * math.tan(math.radians(span_deg / 2))
+
+
 def main() -> int:
     m = consts(MESH)
     r = consts(ROOM)
 
     dist = m["SCREEN_DISTANCE"]
-    w = m["SCREEN_WIDTH"]
-    h = m["SCREEN_HEIGHT"]
-    cy = m["SCREEN_CENTER_Y"]
     floor = r["FLOOR_Y"]
-    ceil = r["CEIL_Y"]
-
-    half_h = h / 2
-    s_bot = cy - half_h
-    s_top = cy + half_h
-
+    ceil_floor = r["CEIL_Y"]
+    valance = r["VALANCE_MIN"]
     frame_w = r.get("FRAME_W", 0.28)
     frame_bot = r.get("FRAME_BOTTOM", 0.10)
     curtain = r.get("SIDE_CURTAIN_W", 0.0)
-    f_bot = s_bot - frame_bot
-    f_top = s_top + frame_w
+    half_w = r["HALF_W"]
+    room_max = int(re.search(r"ROOM_MAX_SPAN_DEG = (\d+)", MESH.read_text(encoding="utf-8")).group(1))
+    ui_max = int(re.search(r"ROOM_MAX_SPAN_DEG = (\d+)", STATE.read_text(encoding="utf-8")).group(1))
 
-    print("── 银幕 ──")
-    print(f"  距离 {dist:.2f} m · 尺寸 {w:.2f} × {h:.3f} m")
-    print(f"  世界 y：底 {s_bot:+.3f} / 顶 {s_top:+.3f} / 中心 {cy:+.3f}")
-    print(f"  地板 y = {floor:+.3f}  天花 y = {ceil:+.3f}")
-    print(f"  底边离地 {s_bot - floor:+.3f} m   （必须 > 0，否则幕陷进地里）")
-    print(f"  顶边距天花 {ceil - s_top:+.3f} m")
-
-    hfov = 2 * math.degrees(math.atan(w / 2 / dist))
-    vfov = 2 * math.degrees(math.atan(half_h / dist))
-    print(f"  张角 水平 {hfov:.1f}° / 垂直 {vfov:.1f}°")
-    print(f"  画面中心对视线：{math.degrees(math.atan(cy / dist)):+.1f}°（正 = 要抬头）")
-
-    print("── 前墙（按银幕开洞）──")
-    hole_below = s_bot - floor
-    hole_above = ceil - s_top
-    print(f"  洞下方墙高 {hole_below:+.3f} m  {'OK' if hole_below > 0.2 else 'FAIL（墙裙不存在或过窄）'}")
-    print(f"  洞上方墙高 {hole_above:+.3f} m  {'OK' if hole_above > 0 else 'FAIL（洞比天花开得还高）'}")
-
-    print("── 幕框 / 侧幕 / 幕头 ──")
-    print(f"  下幕框：{f_bot:+.3f} → {s_bot:+.3f}（高 {frame_bot:.2f}）", end="")
-    print(f"  离地 {f_bot - floor:+.3f} m  {'OK' if f_bot > floor else 'FAIL（下幕框埋进地板）'}")
-    print(f"  可见墙裙 = 幕下方露出的墙：{(f_bot - floor):+.3f} m  "
-          f"{'OK' if f_bot - floor > 0.15 else 'FAIL（墙裙被幕框吃掉，看着还是落地幕）'}")
-    print(f"  上幕框顶 {f_top:+.3f} m")
-    print(f"  侧幕：{curtain:.2f} m 宽，{floor:+.2f} → {f_top:+.2f}（落地）")
-    print(f"  幕头：{f_top:+.2f} → {ceil:+.2f}（高 {ceil - f_top:.2f}）  "
-          f"{'OK' if ceil > f_top else 'FAIL（幕头顶到天花下面还有缝）'}")
-
-    print("── 与 UI 面板的关系 ──")
-    # 播放页面板 pitch −13°，画布 512px 覆盖 ±16.7°，面板 2.4×1.2 m 放 2 m
-    pitch = -13.0
-    half_v = math.degrees(math.atan(0.6 / 2.0))
-    top_deg = pitch + half_v
-    bot_deg = pitch - half_v
-    print(f"  画布 y=0   → 视线 {top_deg:+.1f}°")
-    print(f"  画布 y=512 → 视线 {bot_deg:+.1f}°")
-    for y, name in ((22, "上唤醒锚点"), (488, "下唤醒锚点"), (240, "控制台上沿")):
-        deg = top_deg - (y / 512) * (top_deg - bot_deg)
-        on_screen = s_bot / dist  # 用角度比较
-        inside = math.degrees(math.atan(s_bot / dist)) <= deg <= math.degrees(math.atan(s_top / dist))
-        print(f"  {name} y={y:>3} → {deg:+.1f}°  {'压在银幕画面上' if inside else '在银幕之外（厅内）'}")
-
-    print("── 暗场档（25:1x）──")
-    # 影院段止于 ROOM_MAX_PERCENT：再大幕框就穿天花，此时不画厅、中心回到视线。
-    mesh_text = MESH.read_text(encoding="utf-8")
-    render_text = (ROOM.parent / "VrRenderer.kt").read_text(encoding="utf-8")
-    room_max = m.get("ROOM_MAX_PERCENT", 0)
-    center_ok = "if (isImmersive(percent)) 0f" in mesh_text
-    room_ok = "ProjectionMesh.isImmersive(settings.current.screenWidthPercent)" in render_text
-    print(f"  厅的物理上限 {room_max:.0f}%（幕框顶 {f_top:+.3f} / 天花 {ceil:.2f}）")
-    print("  isImmersive 让中心归零：" + ("OK" if center_ok else "FAIL（暗场档会仰头看中心）"))
-    print("  渲染层暗场档不画厅：" + ("OK" if room_ok else "FAIL（厅还在，只是幕变大）"))
+    spans = [int(x) for x in re.search(
+        r"SCREEN_SPAN_STEPS = intArrayOf\(([^)]+)\)", STATE.read_text(encoding="utf-8")
+    ).group(1).replace(" ", "").split(",")]
 
     ok = True
-    checks = [
-        ("银幕不穿地", s_bot > floor + 0.01),
-        ("洞下方有墙", hole_below > 0.2),
-        ("洞上方有墙", hole_above > 0.0),
-        ("下幕框不穿地", f_bot > floor),
-        ("墙裙可见（>0.15m）", f_bot - floor > 0.15),
-        ("幕头封到天花", ceil - f_top > 0.0),
-        ("侧幕已定义", curtain > 0.0),
-    ]
-    print("\n判定：")
-    for label, cond in checks:
-        print(f"  {label:<22} {'OK' if cond else 'FAIL'}")
-        ok &= cond
+
+    def ck(label: str, cond: bool, extra: str = "") -> None:
+        nonlocal ok
+        ok &= bool(cond)
+        print(f"  {label:<40} {'OK' if cond else 'FAIL'} {extra}")
+
+    print("── 常量 ──")
+    print(f"  观看距离 {dist:.2f} m · 厅 {half_w * 2:.1f} × ({floor:+.2f}…{ceil_floor:+.2f}) m")
+    print(f"  天花下限 {ceil_floor:.2f} m · 幕头最小 {valance:.2f} m · 幕框 {frame_w:.2f} / 下框 {frame_bot:.2f}")
+    print(f"  暗场上限 {room_max}°（UI {ui_max}°）· 档位 {spans}")
+    ck("UI 与几何的暗场阈值同一条", room_max == ui_max, f"{room_max} / {ui_max}")
+    ck("档位四档单调", spans == sorted(spans) and len(spans) == 4, str(spans))
+
+    halls = []
+    darks = []
+    print("\n── 逐档（张角 → 平面尺寸 / 曲面弧长）──")
+    for span in spans:
+        w = plane_w(dist, span)
+        h = w * 9 / 16
+        arc = dist * math.radians(span)
+        ch = arc * 9 / 16
+        cy = floor + h / 2 + m["SCREEN_SKIRT"]
+        s_bot, s_top = cy - h / 2, cy + h / 2
+        f_bot = s_bot - frame_bot
+        f_top = s_top + frame_w
+        vfov = 2 * math.degrees(math.atan(h / 2 / dist))
+        if span <= room_max:
+            halls.append(span)
+            ceil = max(ceil_floor, f_top + valance)
+            curtain_out = w / 2 + frame_w + curtain
+            print(f"  {span:>3}°  平面 {w:.2f}×{h:.2f}  竖 {vfov:4.1f}°  弧长 {arc:.2f}·高 {ch:.2f}")
+            print(f"        底 {s_bot:+.3f}（离地 {s_bot - floor:+.3f}）顶 {s_top:+.3f} "
+                  f"幕框顶 {f_top:+.3f} → 天花 {ceil:.3f} 侧幕外沿 {curtain_out:.2f}")
+            ck(f"{span}° 银幕不穿地", s_bot > floor + 0.01, f"{s_bot:+.3f}")
+            ck(f"{span}° 墙裙可见（>0.15m）", f_bot - floor > 0.15, f"{(f_bot - floor):+.3f}")
+            ck(f"{span}° 下幕框不穿地", f_bot > floor, f"{f_bot:+.3f}")
+            ck(f"{span}° 固定 {ceil_floor} m 天花装不下（故必须推导）", f_top > ceil_floor,
+               f"幕框顶 {f_top:.3f}")
+            ck(f"{span}° 推导后的天花封住幕头", ceil - f_top >= valance - 1e-9, f"幕头 {ceil - f_top:.3f}")
+            ck(f"{span}° 洞上方有墙", ceil - s_top > 0.0, f"{ceil - s_top:+.3f}")
+            ck(f"{span}° 侧幕不出厅", curtain_out < half_w, f"{curtain_out:.2f} / {half_w:.1f}")
+        else:
+            darks.append(span)
+            print(f"  {span:>3}°  平面 {w:.2f}×{h:.2f}  竖 {vfov:4.1f}°  "
+                  f"弧长 {arc:.2f}·高 {ch:.2f}  → 暗场")
+            ck(f"{span}° 在 {ceil_floor} m 厅里必然穿顶", f_top > ceil_floor, f"幕框顶 {f_top:.2f}")
+
+    print("\n── 判定 ──")
+    ck("有厅的档只有 70°", halls == [70], str(halls))
+    ck("90/110/130 全部暗场", darks == [90, 110, 130], str(darks))
+    # 幕头封到天花：幕头顶到天花的下限是 VALANCE_MIN，不能为负也不能是 0。
+    ck("幕头（valance）高度有下限", valance > 0.0)
+
+    print("\n── 曲面弧（圆心在眼）──")
+    for span in spans:
+        half = math.radians(span / 2)
+        pts = [(dist * math.sin(-half + 2 * half * i / 64),
+                -dist * math.cos(-half + 2 * half * i / 64)) for i in range(65)]
+        ds = [math.hypot(x, z) for x, z in pts]
+        edge = math.degrees(math.atan2(abs(pts[-1][0]), -pts[-1][1]))
+        ck(f"{span}° 弧上每点到眼 {dist:.1f} m", all(abs(d - dist) < 1e-9 for d in ds),
+           f"[{min(ds):.4f}, {max(ds):.4f}]")
+        ck(f"{span}° 边缘正好 ±{span / 2:.0f}°", abs(edge - span / 2) < 1e-6, f"{edge:.3f}°")
+
+    print("\n── 与 UI 面板的关系（70° 平面幕）──")
+    w = plane_w(dist, 70)
+    h = w * 9 / 16
+    cy = floor + h / 2 + m["SCREEN_SKIRT"]
+    s_bot, s_top = cy - h / 2, cy + h / 2
+    pitch = -13.0
+    half_v = math.degrees(math.atan(0.6 / 2.0))
+    top_deg, bot_deg = pitch + half_v, pitch - half_v
+    print(f"  画布 y=0 → {top_deg:+.1f}° · y=512 → {bot_deg:+.1f}°")
+    for y, name in ((22, "上唤醒锚点"), (488, "下唤醒锚点"), (240, "控制台上沿")):
+        deg = top_deg - (y / 512) * (top_deg - bot_deg)
+        inside = (math.degrees(math.atan(s_bot / dist)) <= deg
+                  <= math.degrees(math.atan(s_top / dist)))
+        print(f"  {name} y={y:>3} → {deg:+.1f}°  {'压在银幕画面上' if inside else '在银幕之外（厅内）'}")
+
+    print("\n── 暗场（alpha10：一条判据）──")
+    mesh_text = MESH.read_text(encoding="utf-8")
+    render_text = (ROOM.parent / "VrRenderer.kt").read_text(encoding="utf-8")
+    ck("判据是「曲面 或 张角过大」", "curved || spanDeg > ROOM_MAX_SPAN_DEG" in mesh_text)
+    ck("暗场时中心回视线", "if (isImmersive(spanDeg, curved)) 0f" in mesh_text)
+    ck("渲染层按判据不画厅",
+       "ProjectionMesh.isImmersive(" in render_text and "settings.current.screenCurved" in render_text)
+
+    print("\n判定：" + ("全部通过" if ok else "有 FAIL"))
     return 0 if ok else 1
 
 

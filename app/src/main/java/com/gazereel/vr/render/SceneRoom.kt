@@ -36,9 +36,12 @@ object SceneRoom {
     const val STRIDE_BYTES = STRIDE_FLOATS * 4
 
     // ── 房间尺度（与 ProjectionMesh 的银幕参数必须对齐）──────────────────
-    private const val HALF_W = 6.0f
+    const val HALF_W = 6.0f
     const val FLOOR_Y = -1.25f
+    /** 厅高的**下限**。真正的天花由幕推导（幕框顶 + [VALANCE_MIN]），见 build。 */
     private const val CEIL_Y = 2.9f
+    /** 幕头（valance）至少要有这么高，否则「银幕吊在天花上」这件事看不出来。 */
+    private const val VALANCE_MIN = 0.30f
     private const val BACK_Z = 12.0f
     /** 前墙略在银幕之后，避免与银幕共面打架。 */
     private const val FRONT_Z = -5.06f
@@ -58,10 +61,39 @@ object SceneRoom {
     private const val MAT_CEIL = 2f
     private const val MAT_VELVET = 3f
 
-    fun build(screenWidthPercent: Int = 100): SceneGeometry {
+    /**
+     * 这个档位的厅高：`max(2.9, 幕框顶 + 0.30)`。
+     *
+     * 建造与界面共用这一处 —— 设置页第 2 页的「影厅 · 保留（天花 3.6 m）」直接读它。
+     * 早先 UI 与建造各推一遍，改一边就分叉，属于同一种错误的两份抄写。
+     */
+    fun ceilingFor(spanDeg: Int): Float {
+        val sy = ProjectionMesh.screenCenterY(spanDeg, curved = false)
+        val top = sy + ProjectionMesh.screenHeight(spanDeg) / 2f
+        return maxOf(CEIL_Y, top + FRAME_W + VALANCE_MIN)
+    }
+
+    fun build(screenSpanDeg: Int = 70): SceneGeometry {
         val out = ArrayList<Float>(1024)
-        val screenHalfW = ProjectionMesh.screenWidth(screenWidthPercent) / 2f
-        val screenHalfH = ProjectionMesh.screenHeight(screenWidthPercent) / 2f
+        val screenHalfW = ProjectionMesh.screenWidth(screenSpanDeg) / 2f
+        val screenHalfH = ProjectionMesh.screenHeight(screenSpanDeg) / 2f
+
+        // 2.5.1-alpha10：前墙洞口、幕框与天花全部由**张角**现算。
+        // 幕中心由「地板 + 半高 + 墙裙」推导（见 ProjectionMesh.screenCenterY）。
+        val sy = ProjectionMesh.screenCenterY(screenSpanDeg, curved = false)
+        val oB = sy - screenHalfH
+        val oT = sy + screenHalfH
+
+        /**
+         * 天花高度随幕推导，**不再是常量 2.9**。
+         *
+         * 为什么必须推：档位换成张角后，70° 的 16:9 幕高 3.94 米，中心 1.071、顶边 3.043，
+         * 幕框顶 3.323 —— 固定 2.9 的天花会被幕框直接穿出去，前墙「洞上方」那块墙
+         * 的 y 范围会变成反向（洞比天花开得还高），等于那块墙不存在。
+         * 所以厅跟着幕长：天花 = max(2.9, 幕框顶 + 0.30)。70° 时是 3.62 米，
+         * 幕头（valance）仍有 0.30 米可封 —— 这正是「银幕吊起来」的那段垂直距离。
+         */
+        val ceil = ceilingFor(screenSpanDeg)
 
         /**
          * 一个四边形。四点按逆时针给（从法线那一侧看），拆两个三角形。
@@ -92,39 +124,35 @@ object SceneRoom {
             v(HALF_W, FLOOR_Y, BACK_Z), v(-HALF_W, FLOOR_Y, BACK_Z),
             up, MAT_FLOOR
         )
-        // 天花（法线朝下）。
+        // 天花（法线朝下）。高度由幕推导（见 build 开头），不是常量 2.9。
         quad(
-            v(-HALF_W, CEIL_Y, BACK_Z), v(HALF_W, CEIL_Y, BACK_Z),
-            v(HALF_W, CEIL_Y, FRONT_Z), v(-HALF_W, CEIL_Y, FRONT_Z),
+            v(-HALF_W, ceil, BACK_Z), v(HALF_W, ceil, BACK_Z),
+            v(HALF_W, ceil, FRONT_Z), v(-HALF_W, ceil, FRONT_Z),
             down, MAT_CEIL
         )
         // 后墙（法线朝 −z，朝向观众）。
         quad(
             v(HALF_W, FLOOR_Y, BACK_Z), v(-HALF_W, FLOOR_Y, BACK_Z),
-            v(-HALF_W, CEIL_Y, BACK_Z), v(HALF_W, CEIL_Y, BACK_Z),
+            v(-HALF_W, ceil, BACK_Z), v(HALF_W, ceil, BACK_Z),
             floatArrayOf(0f, 0f, -1f), MAT_WALL
         )
         // 左墙（法线朝 +x）。
         quad(
             v(-HALF_W, FLOOR_Y, FRONT_Z), v(-HALF_W, FLOOR_Y, BACK_Z),
-            v(-HALF_W, CEIL_Y, BACK_Z), v(-HALF_W, CEIL_Y, FRONT_Z),
+            v(-HALF_W, ceil, BACK_Z), v(-HALF_W, ceil, FRONT_Z),
             floatArrayOf(1f, 0f, 0f), MAT_WALL
         )
         // 右墙（法线朝 −x）。
         quad(
             v(HALF_W, FLOOR_Y, BACK_Z), v(HALF_W, FLOOR_Y, FRONT_Z),
-            v(HALF_W, CEIL_Y, FRONT_Z), v(HALF_W, CEIL_Y, BACK_Z),
+            v(HALF_W, ceil, FRONT_Z), v(HALF_W, ceil, BACK_Z),
             floatArrayOf(-1f, 0f, 0f), MAT_WALL
         )
 
         // 前墙：按银幕尺寸开洞，四块拼出一个矩形缺口。
-        // 中心高度随幕宽推导（地板 + 半高 + 墙裙）。写死 0.62 会让放大的幕
-        // 重新陷进地板 —— 17:2x 的「银幕立在地上」就是这么来的。
-        val sy = ProjectionMesh.screenCenterY(screenWidthPercent)
+        // 洞口尺寸与中心高度都在 build 开头按张角算好（oB / oT / sy）。
         val oL = -screenHalfW
         val oR = screenHalfW
-        val oB = sy - screenHalfH
-        val oT = sy + screenHalfH
         // 洞下方
         quad(
             v(-HALF_W, FLOOR_Y, FRONT_Z), v(HALF_W, FLOOR_Y, FRONT_Z),
@@ -134,7 +162,7 @@ object SceneRoom {
         // 洞上方
         quad(
             v(-HALF_W, oT, FRONT_Z), v(HALF_W, oT, FRONT_Z),
-            v(HALF_W, CEIL_Y, FRONT_Z), v(-HALF_W, CEIL_Y, FRONT_Z),
+            v(HALF_W, ceil, FRONT_Z), v(-HALF_W, ceil, FRONT_Z),
             front, MAT_WALL
         )
         // 洞左侧
@@ -196,7 +224,7 @@ object SceneRoom {
         // 宽度收到两侧幕帘外沿，正好把前墙洞口的上半段封死，不再露出一圈墙。
         quad(
             v(fL - SIDE_CURTAIN_W, fT, cz), v(fR + SIDE_CURTAIN_W, fT, cz),
-            v(fR + SIDE_CURTAIN_W, CEIL_Y, cz), v(fL - SIDE_CURTAIN_W, CEIL_Y, cz),
+            v(fR + SIDE_CURTAIN_W, ceil, cz), v(fL - SIDE_CURTAIN_W, ceil, cz),
             front, MAT_VELVET
         )
 
@@ -224,10 +252,10 @@ class SceneRenderer {
      * @param screenLuma 当前画面亮度（0..1），房间的间接光跟着它走。
      *   影院里最直观的一条：画面亮，整个厅也跟着亮。
      */
-    fun draw(mvp: FloatArray, screenLuma: Float, screenWidthPercent: Int = 100) {
+    fun draw(mvp: FloatArray, screenLuma: Float, screenSpanDeg: Int = 70) {
         if (disabled) return
         val p = ensureProgram() ?: return
-        val g = ensureGeometry(screenWidthPercent) ?: return
+        val g = ensureGeometry(screenSpanDeg) ?: return
 
         // 只有这一层要前后关系：从角落看时地面、前墙、幕框会互相遮挡。
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -283,13 +311,13 @@ class SceneRenderer {
         }
     }
 
-    /** 档位变了只重建几何，不重编译着色器。 */
-    private fun ensureGeometry(screenWidthPercent: Int): SceneGeometry? {
-        geometry?.takeIf { geometryWidth == screenWidthPercent }?.let { return it }
+    /** 张角变了只重建几何，不重编译着色器。 */
+    private fun ensureGeometry(screenSpanDeg: Int): SceneGeometry? {
+        geometry?.takeIf { geometryWidth == screenSpanDeg }?.let { return it }
         return runCatching {
-            SceneRoom.build(screenWidthPercent).also {
+            SceneRoom.build(screenSpanDeg).also {
                 geometry = it
-                geometryWidth = screenWidthPercent
+                geometryWidth = screenSpanDeg
             }
         }.getOrElse {
             disabled = true

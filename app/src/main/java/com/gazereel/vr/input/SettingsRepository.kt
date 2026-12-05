@@ -2,6 +2,7 @@ package com.gazereel.vr.input
 
 import android.content.Context
 import com.gazereel.vr.core.TriggerBinding
+import com.gazereel.vr.render.ProjectionMesh
 import com.gazereel.vr.ui.VrSettings
 
 /** 设置项内存态 + 轻量持久化；戴镜状态下的加减操作立即生效。 */
@@ -11,6 +12,19 @@ class SettingsRepository(context: Context) {
     @Volatile
     var current: VrSettings = load()
         private set
+
+    init {
+        // 迁移只跑一次，落地成新 key 再删旧 key。
+        // 只在 load() 里折算、不落地的话，每次启动都会重新推导一遍：
+        // prefs 里永远躺着 `screen_width_percent`，日志与实拍都没法证明「改完就存住了」。
+        if (prefs.contains("screen_width_percent")) {
+            prefs.edit()
+                .putInt("screen_span_deg", current.screenSpanDeg)
+                .putBoolean("screen_curved", current.screenCurved)
+                .remove("screen_width_percent")
+                .apply()
+        }
+    }
 
     private fun load(): VrSettings = VrSettings(
         gazeDurationMs = prefs.getLong("gaze_ms", 1_200L),
@@ -57,9 +71,12 @@ class SettingsRepository(context: Context) {
             .coerceIn(VrSettings.UI_SCALE_MIN, VrSettings.UI_SCALE_MAX),
         seekStepSeconds = prefs.getInt("seek_step_seconds", VrSettings.SEEK_STEP_DEFAULT)
             .takeIf { it in VrSettings.SEEK_STEP_CHOICES } ?: VrSettings.SEEK_STEP_DEFAULT,
-        // 18:2x：旧安装没有这两项，一律落回 100%；读到非档位值也落回默认。
-        screenWidthPercent = prefs.getInt("screen_width_percent", VrSettings.SCREEN_WIDTH_DEFAULT)
-            .takeIf { it in VrSettings.SCREEN_WIDTH_STEPS } ?: VrSettings.SCREEN_WIDTH_DEFAULT,
+        // 2.5.1-alpha10：档位从「宽度百分比」换成「等效横张角」，旧值必须迁移而不是丢弃。
+        // 迁移规则：先把旧的百分比换算成它当时的横张角，再取最近的一档（ProjectionMesh 算，
+        // 不在这里重写一份 atan）。曲面则按「旧值本来在不在暗场」继承 —— 旧暗场档（>110%）
+        // 的幕本来就贴着黑场，给他们曲面正好是同一个观感意图的升级；旧影院档保留厅。
+        screenSpanDeg = legacyScreenSpan(prefs),
+        screenCurved = legacyScreenCurved(prefs),
         contentScalePercent = prefs.getInt("content_scale_percent", VrSettings.CONTENT_SCALE_DEFAULT)
             .takeIf { it in VrSettings.CONTENT_SCALE_STEPS } ?: VrSettings.CONTENT_SCALE_DEFAULT,
         fisheyeFovDeg = prefs.getInt("fisheye_fov_deg", VrSettings.FISHEYE_FOV_DEFAULT)
@@ -88,6 +105,25 @@ class SettingsRepository(context: Context) {
 
     /** 旧版总闸；只用于升级时的三开关继承值。 */
     private fun legacyGestures(): Boolean = prefs.getBoolean("gestures", true)
+
+    /**
+     * 2.5.1-alpha10 迁移：老安装存的是 `screen_width_percent`（80~250）。
+     * 新值优先；没有新值但**有旧值**时按等效横张角折算到最近一档；
+     * 两者都没有（全新安装）就用默认 90°。
+     */
+    private fun legacyScreenSpan(p: android.content.SharedPreferences): Int {
+        p.getInt("screen_span_deg", -1).takeIf { it in VrSettings.SCREEN_SPAN_STEPS }?.let { return it }
+        if (!p.contains("screen_width_percent")) return VrSettings.SCREEN_SPAN_DEFAULT
+        val old = p.getInt("screen_width_percent", 100)
+        return ProjectionMesh.spanOfLegacyPercent(old)
+    }
+
+    /** 旧暗场档（>110%）继承「曲面」；旧影院档继承「平面」，保住厅。 */
+    private fun legacyScreenCurved(p: android.content.SharedPreferences): Boolean {
+        if (p.contains("screen_curved")) return p.getBoolean("screen_curved", VrSettings.SCREEN_CURVE_DEFAULT)
+        if (!p.contains("screen_width_percent")) return VrSettings.SCREEN_CURVE_DEFAULT
+        return p.getInt("screen_width_percent", 100) > 110
+    }
 
     private fun legacyIpdHalf(): Int {
         if (!prefs.contains("ipd_mm")) return VrSettings.IPD_DEFAULT_HALF
@@ -126,7 +162,10 @@ class SettingsRepository(context: Context) {
             .putString("trigger_long", next.longBinding.name)
             .putInt("ui_scale_percent", next.uiScalePercent)
             .putInt("seek_step_seconds", next.seekStepSeconds)
-            .putInt("screen_width_percent", next.screenWidthPercent)
+            .putInt("screen_span_deg", next.screenSpanDeg)
+            .putBoolean("screen_curved", next.screenCurved)
+            // 迁移完成后删掉旧 key：留着会被以后任何「读不到新值就回落」的代码误读。
+            .remove("screen_width_percent")
             .putInt("content_scale_percent", next.contentScalePercent)
             .putInt("fisheye_fov_deg", next.fisheyeFovDeg)
             .putInt("fisheye_circle_percent", next.fisheyeCirclePercent)

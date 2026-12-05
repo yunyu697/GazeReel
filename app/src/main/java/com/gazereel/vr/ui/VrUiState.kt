@@ -117,10 +117,26 @@ data class VrSettings(
     val seekStepSeconds: Int = SEEK_STEP_DEFAULT,
 
     /**
-     * 18:2x：**2D 银幕宽度**（%）。墙不动、只改幕宽，张角随之变化；
-     * 中心高度由 ProjectionMesh.screenCenterY() 按幕宽推导，各档墙裙恒定。
+     * 2.5.1-alpha10：**2D 银幕的等效横张角**（°）。
+     *
+     * alpha9 及以前这里是「宽度百分比」（80~250%），相对一块 5.4 米的基准幕。
+     * 用户指出这条路走不通：百分比既不描述画面在眼前占多大，也没法描述弧面 ——
+     * 而「继续加档」到 250% 只是把平面幕的透视拉伸推到 107°。
+     * 现在档位就是眼睛能量出来的角度（70 / 90 / 110 / 130），距离恒 5 米、16:9 恒定，
+     * 尺寸由 `ProjectionMesh` 现算；中心高度也由它按「地板 + 半高 + 墙裙」推导。
      */
-    val screenWidthPercent: Int = SCREEN_WIDTH_DEFAULT,
+    val screenSpanDeg: Int = SCREEN_SPAN_DEFAULT,
+
+    /**
+     * 2.5.1-alpha10：**幕面形态**（平面 / 曲面），只有一档曲率，不是连续滑杆。
+     *
+     * 曲率不是独立参数：曲面幕的圆心固定在眼睛（半径 = 观看距离），
+     * 所以「曲率」由张角唯一决定，用户只剩「要不要曲面」这一个决定。
+     * 两档对应两种意图，一般用户各取所需：
+     * - 平面（默认关）：幕挂在厅里，有幕框与侧幕，像坐在影院；
+     * - 曲面：厅整组收掉，画面绕着眼球铺开，边缘不再被透视拉长。
+     */
+    val screenCurved: Boolean = SCREEN_CURVE_DEFAULT,
 
     /**
      * 18:2x：**球面内容缩放**（%，数字变焦）。只对 180/220/270/360 生效，
@@ -262,31 +278,28 @@ data class VrSettings(
         val SEEK_STEP_CHOICES = intArrayOf(5, 10, 15, 30, 60, 120, 300)
         const val SEEK_STEP_DEFAULT = 60
 
-        // ── 18:2x：银幕宽度 / 内容缩放 ──────────────────────────────────
+        // ── 18:2x：银幕档位 / 内容缩放 ──────────────────────────────────
         /**
-         * 25:1x：档位从 80~110 扩到 80~250，分两段。
+         * 2.5.1-alpha10：档位 = **等效横张角**，四个档：70° / 90° / 110° / 130°。
          *
-         * 原来止于 110% 是**天花板**：幕框顶 = FLOOR_Y + H + SKIRT + FRAME_W，
-         * 110% 时 2.72 m，天花 2.9 m，再高就穿顶。但 110% 只有 61.4° 横张角，
-         * 而 Cardboard 的有效视场约 90° —— 边框永远落在视野边缘之内。
-         * 所以「看不到边框」不是把框做小能做到的，只能**把厅去掉**：
-         * 超过 [SCREEN_WIDTH_ROOM_MAX] 一律进暗场档（`ProjectionMesh.isImmersive`），
-         * 房间 / 幕框 / 幕帘全部不画，画面中心回到视线高度，四周是纯黑，
-         * 没有可被认成「框」的东西。
+         * 换掉百分比的两条理由（用户 2026-12-05 拍板）：
+         * 1. 百分比说不清画面多大。「140%」不是任何一个能量出来的量，而张角是；
+         * 2. 曲面幕没法用百分比定义 —— 弧面上「宽 140%」指弧长还是弦长？
+         *    张角给定后曲面幕只有一个正确答案（圆心在眼、半张角 = θ/2）。
          *
-         * 最高 250%：横张角 107°、竖 76°，已越过单眼有效视场；再往上只会
-         * 加重平面幕的边缘透视拉伸，收益是负的。必须与
-         * `ProjectionMesh.ROOM_MAX_PERCENT` 相等，`tools/check_format_and_view.py` 会核对。
+         * 四档的取舍：70° 是**厅能装下的最后一档**（幕框顶 3.32 m，天花按幕推到 3.62 m），
+         * 90° 是单眼有效视场的门（Cardboard 约 90°，到这一档才真正「看不到边框」），
+         * 110° 与 130° 只对曲面有意义 —— 平面幕在 130° 时边缘透视拉伸已经很硬。
+         *
+         * 必须与 `ProjectionMesh.ROOM_MAX_SPAN_DEG` 一致（70），两个门禁核对。
          */
-        const val SCREEN_WIDTH_ROOM_MAX = 110
-        // 前 7 档（80~110）有厅、有幕框、有幕帘；其后全是暗场档。
-        // 这里不要写行尾注释 —— 门禁用 `intArrayOf\(([^)]+)\)` 抓这段数字，
-        // 注释里的中文和逗号会被一起抓进去，逐个 int() 直接失败。
-        val SCREEN_WIDTH_STEPS = intArrayOf(
-            80, 85, 90, 95, 100, 105, 110,
-            125, 140, 160, 180, 200, 225, 250
-        )
-        const val SCREEN_WIDTH_DEFAULT = 100
+        const val ROOM_MAX_SPAN_DEG = 70
+        // 这里不要写行尾注释 —— 门禁用 `intArrayOf\(([^)]+)\)` 抓这段数字。
+        val SCREEN_SPAN_STEPS = intArrayOf(70, 90, 110, 130)
+        const val SCREEN_SPAN_DEFAULT = 90
+        /** 曲面默认开：用户采纳的方向就是曲面幕，装上即见，不必先去设置里找。 */
+        const val SCREEN_CURVE_DEFAULT = true
+
         /** 95% 是「轻微推远」，越界只有 2.6%，clamp 后的边缘拉伸几乎看不见。 */
         val CONTENT_SCALE_STEPS = intArrayOf(95, 100, 105, 110, 115, 120)
         const val CONTENT_SCALE_DEFAULT = 100
@@ -300,13 +313,11 @@ data class VrSettings(
         const val FISHEYE_CIRCLE_DEFAULT = 100
 
         fun uiScaleLabel(percent: Int): String = "$percent%"
-        // 只显示百分比：张角由 ProjectionMesh 的幕宽/距离算，这里再写一份 5.4/5.0
-        // 就成了第二个真相源；真要显示角度应由渲染层传进来。
-        //
-        // 25:1x：暗场档带后缀。跨过 110% 时厅会消失、画面整体下移（中心回到
-        // 视线高度），不标出来用户会以为是 bug。后缀只有 2 个字，半栏卡片放得下。
-        fun screenWidthLabel(percent: Int): String =
-            if (percent > SCREEN_WIDTH_ROOM_MAX) "$percent% 暗场" else "$percent%"
+        // 2.5.1-alpha10：档位直接写角度，不再写百分比 —— 框里那个数字就是用户
+        // 眼睛能量出来的量。暗场后缀不写在这里：暗场是「幕面 / 张角」共同的结果，
+        // 卡片下面那一行说明会讲清楚，标题里再塞两个字只会挤掉角度本身。
+        fun screenSpanLabel(spanDeg: Int): String = "$spanDeg°"
+        fun screenCurveLabel(curved: Boolean): String = if (curved) "曲面" else "平面"
         fun contentScaleLabel(percent: Int): String = "$percent%"
         fun fisheyeFovLabel(deg: Int): String = "$deg°"
         fun fisheyeCircleLabel(percent: Int): String = "$percent%"
@@ -345,7 +356,7 @@ data class VrSettings(
          * 渲染侧与协调器共用这一张表，不各写一份。
          */
         fun indexedSteps(key: String): IntArray? = when (key) {
-            "screenWidth" -> SCREEN_WIDTH_STEPS
+            "screenSpan" -> SCREEN_SPAN_STEPS
             "contentZoom" -> CONTENT_SCALE_STEPS
             "fisheyeFov" -> FISHEYE_FOV_STEPS
             "fisheyeCircle" -> FISHEYE_CIRCLE_STEPS
@@ -365,7 +376,7 @@ data class VrSettings(
 
         /** 档位表里当前值的展示文案——设置卡与调节卡共用，避免两处写法漂移。 */
         fun indexedValueLabel(key: String, value: Int): String = when (key) {
-            "screenWidth" -> screenWidthLabel(value)
+            "screenSpan" -> screenSpanLabel(value)
             "contentZoom" -> contentScaleLabel(value)
             "fisheyeFov" -> fisheyeFovLabel(value)
             "fisheyeCircle" -> fisheyeCircleLabel(value)

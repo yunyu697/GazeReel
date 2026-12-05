@@ -218,7 +218,7 @@ if bk:
 # --- 8. 档位型设置项必须一次凝视落档 -------------------------------------
 # 「银幕宽度只能一级一级点」是实拍里最费时间的操作：100% → 250% 要凝视点 6 次。
 # 判据钉两件事：六项都改走 OpenAdjust（不是 Adjust 逐级），且轨道按序号落档。
-for key in ("screenWidth", "contentZoom", "fisheyeFov", "fisheyeCircle", "uiScale", "seekStep"):
+for key in ("screenSpan", "contentZoom", "fisheyeFov", "fisheyeCircle", "uiScale", "seekStep"):
     ok(f'VrAction.OpenAdjust("{key}")' in layer,
        f"设置项 {key} 没有改走 OpenAdjust（仍是一级一级点）")
     ok(f'VrAction.Adjust("{key}", 1)' not in layer,

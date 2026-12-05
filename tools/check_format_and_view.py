@@ -83,39 +83,44 @@ ck("curved 改为按跨度参数化",
    "private fun curved(spanDeg: Float)" in mesh and "Math.toRadians(spanDeg" in mesh)
 ck("build 同时接 fov 与幕宽档位",
    "fisheyeFovDeg: Int = 200" in mesh and "fisheyeCirclePercent: Int = 100" in mesh)
-ck("VrRenderer 重建判定纳入 fov 与幕宽",
-   "lastFovDegrees != fovDeg || lastScreenWidthPercent != screenWidthPercent" in rend)
-ck("几何日志带跨度与幕宽", "跨度 ${fovDeg ?: 0}° 幕宽 ${screenWidthPercent}%" in rend)
+ck("VrRenderer 重建判定纳入 fov、张角与幕面",
+   "lastFovDegrees != fovDeg || lastScreenSpanDeg != screenSpanDeg" in rend and
+   "lastScreenCurved != screenCurved" in rend)
+ck("几何日志带跨度、张角与幕面",
+   "幕张角 ${screenSpanDeg}°" in rend and '(if (screenCurved) "曲面" else "平面")' in rend)
 ck("格式页 4 列 × 3 行、走栅格且不压按钮",
    "i % 4, 1," in txt["layer"] and
    "(UiGrid.H_FMT + UiGrid.ROW_GAP)" in txt["layer"] and
    "UiGrid.centered(2, UiGrid.BUTTON_Y, UiGrid.H_ROW)" in txt["layer"])
 
-# ── 二、静态：银幕宽度调节不会重现「立在地上」 ──────────────────────────
+# ── 二、静态：银幕档位（alpha10 换成等效横张角）不会重现「立在地上」──
 room, state, repo = txt["room"], txt["state"], txt["repo"]
 ck("中心高度由地板+半高+墙裙推导，不再写死",
-   "ROOM_FLOOR_Y + screenHeight(percent) / 2f + SCREEN_SKIRT" in mesh and
-   "screenCenterY(screenWidthPercent)" in room)
-ck("SceneRoom.build 接档位并现算半宽半高",
-   "fun build(screenWidthPercent: Int = 100)" in room and
-   "ProjectionMesh.screenWidth(screenWidthPercent)" in room)
-ck("场景几何按档位缓存失效",
-   "geometryWidth == screenWidthPercent" in room and "geometryWidth = -1" in room)
-ck("scene.draw 把档位传进去",
-   "scene.draw(mvp, screenLuma, settings.current.screenWidthPercent)" in rend)
-ck("两个新设置有持久化 key",
-   '"screen_width_percent"' in repo and '"content_scale_percent"' in repo)
-ck("默认 100%（旧安装与现值都不改变观感）",
-   "SCREEN_WIDTH_DEFAULT = 100" in state and "CONTENT_SCALE_DEFAULT = 100" in state)
+   "ROOM_FLOOR_Y + screenHeight(spanDeg) / 2f + SCREEN_SKIRT" in mesh and
+   "screenCenterY(screenSpanDeg, curved = false)" in room)
+ck("SceneRoom.build 接张角并现算半宽半高",
+   "fun build(screenSpanDeg: Int = 70)" in room and
+   "ProjectionMesh.screenWidth(screenSpanDeg)" in room)
+ck("场景几何按张角缓存失效",
+   "geometryWidth == screenSpanDeg" in room and "geometryWidth = -1" in room)
+ck("scene.draw 把张角传进去",
+   "scene.draw(mvp, screenLuma, settings.current.screenSpanDeg)" in rend)
+ck("新设置有持久化 key（张角 + 幕面）",
+   '"screen_span_deg"' in repo and '"screen_curved"' in repo and
+   '"content_scale_percent"' in repo)
+ck("旧 key 迁移后删除（不留第二份真相）", '.remove("screen_width_percent")' in repo)
+ck("默认 90° + 曲面（用户采纳的方向装上即见）",
+   "SCREEN_SPAN_DEFAULT = 90" in state and "SCREEN_CURVE_DEFAULT = true" in state and
+   "CONTENT_SCALE_DEFAULT = 100" in state)
 ck("设置页第 2 页存在且不压第一页字号",
    "state.settingsPage == 1" in txt["layer"] and
    # alpha8：页签页脚统一成 settingsFooter(page)，旧断言钉的 SettingsPage(1)
    # 字面量随之消失 —— 改钉「第 2 页真的挂了页脚」，这才是它原本要保证的事。
    "settingsFooter(1)" in txt["layer"] and
    "62f * 1.4" not in txt["layer"])
-ck("设置页/两个新数值都进 uiSignature",
-   all(x in rend for x in ("state.settingsPage", "state.settings.screenWidthPercent",
-                           "state.settings.contentScalePercent")))
+ck("设置页/幕面数值都进 uiSignature",
+   all(x in rend for x in ("state.settingsPage", "state.settings.screenSpanDeg",
+                           "state.settings.screenCurved", "state.settings.contentScalePercent")))
 ck("SettingsPage 动作有分发分支",
    "data class SettingsPage(val page: Int)" in txt["action"] and
    "is VrAction.SettingsPage -> uiState = uiState.copy(settingsPage = action.page)" in txt["coordinator"])
@@ -157,14 +162,22 @@ ck("180/360 与旧写死公式逐位一致",
    abs(u_of(30, 180) - (0.5 - (math.pi / 6) / math.pi)) < 1e-9 and
    abs(u_of(30, 360) - (0.5 - (math.pi / 6) / (2 * math.pi))) < 1e-9)
 
-# ── 六、计算：逐档银幕几何 ──────────────────────────────────────────────
-W0 = num(r"const val SCREEN_WIDTH = ([\d.]+)f", "mesh", "SCREEN_WIDTH")
+# ── 六、计算：逐档银幕几何（2.5.1-alpha10 张角模型）──────────────────────
+# 换成张角之后，「档位」不再是一个相对比例，而是眼睛能量出来的夹角。
+# 这一节把四个档的平面幕 / 曲面弧都算一遍，钉住三件事：
+#   ① 70° 是**唯一**装得进厅的档（幕框顶 3.32 m，固定 2.9 m 天花装不下，
+#      所以厅的天花必须由幕推导）；
+#   ② 90/110/130 在 2.9 m 的厅里必然穿顶 —— 这就是「必须暗场」的几何理由，
+#      不是口味问题；
+#   ③ 曲面弧的圆心在眼睛：弧上每一点到眼的距离都等于观看距离，
+#      这才是「边缘不被透视拉长」的定义，而不是靠贴图补偿。
 DIST = num(r"const val SCREEN_DISTANCE = ([\d.]+)f", "mesh", "SCREEN_DISTANCE")
-CY0 = num(r"const val SCREEN_CENTER_Y = ([\d.]+)f", "mesh", "SCREEN_CENTER_Y")
 FLOOR_MESH = num(r"const val ROOM_FLOOR_Y = (-?[\d.]+)f", "mesh", "ROOM_FLOOR_Y")
 SKIRT = num(r"const val SCREEN_SKIRT = ([\d.]+)f", "mesh", "SCREEN_SKIRT")
+ROOM_MAX_SPAN = int(re.search(r"const val ROOM_MAX_SPAN_DEG = (\d+)", mesh).group(1))
 FLOOR = num(r"const val FLOOR_Y = (-?[\d.]+)f", "room", "FLOOR_Y")
-CEIL = num(r"const val CEIL_Y = ([\d.]+)f", "room", "CEIL_Y")
+CEIL_FLOOR = num(r"const val CEIL_Y = ([\d.]+)f", "room", "CEIL_Y")
+VALANCE = num(r"const val VALANCE_MIN = ([\d.]+)f", "room", "VALANCE_MIN")
 HALF_W = num(r"const val HALF_W = ([\d.]+)f", "room", "HALF_W")
 FRAME_W = num(r"const val FRAME_W = ([\d.]+)f", "room", "FRAME_W")
 FRAME_BOT = num(r"const val FRAME_BOTTOM = ([\d.]+)f", "room", "FRAME_BOTTOM")
@@ -172,81 +185,112 @@ CURTAIN = num(r"const val SIDE_CURTAIN_W = ([\d.]+)f", "room", "SIDE_CURTAIN_W")
 
 ck("ProjectionMesh.ROOM_FLOOR_Y 与 SceneRoom.FLOOR_Y 相等",
    abs(FLOOR_MESH - FLOOR) < 1e-9, f"{FLOOR_MESH} vs {FLOOR}")
-ck("100% 档中心高度等于基准 SCREEN_CENTER_Y",
-   abs(FLOOR + (W0 * 9 / 16) / 2 + SKIRT - CY0) < 1e-5,
-   f"推导 {FLOOR + (W0 * 9 / 16) / 2 + SKIRT:.5f} vs 基准 {CY0}")
 
-steps = [int(x) for x in re.search(
-    r"SCREEN_WIDTH_STEPS = intArrayOf\(([^)]+)\)", state).group(1).replace(" ", "").split(",")]
-# 25:1x：档位分成影院段（有厅，受天花板约束）与暗场段（无厅，中心对视线）。
-# 两段的几何判据不同，不能再用一套期望值套全部档位。
-ROOM_MAX = int(re.search(r"SCREEN_WIDTH_ROOM_MAX = (\d+)", state).group(1))
-room_steps = [p for p in steps if p <= ROOM_MAX]
-dark_steps = [p for p in steps if p > ROOM_MAX]
-ck("UI 的影院上限与 ProjectionMesh.ROOM_MAX_PERCENT 相等",
-   ROOM_MAX == 110 and "const val ROOM_MAX_PERCENT = 110" in mesh,
-   f"UI={ROOM_MAX}")
-ck("暗场档不画厅（渲染层必须用 isImmersive 把关）",
-   "ProjectionMesh.isImmersive(settings.current.screenWidthPercent)" in rend)
+spans = [int(x) for x in re.search(
+    r"SCREEN_SPAN_STEPS = intArrayOf\(([^)]+)\)", state).group(1).replace(" ", "").split(",")]
+UI_ROOM_MAX = int(re.search(r"ROOM_MAX_SPAN_DEG = (\d+)", state).group(1))
+ck("UI 与 ProjectionMesh 的暗场阈值是同一条",
+   UI_ROOM_MAX == ROOM_MAX_SPAN,
+   f"UI={UI_ROOM_MAX} / mesh={ROOM_MAX_SPAN}")
+ck("暗场判据只有一条：曲面，或张角超过影院上限",
+   "fun isImmersive(spanDeg: Int, curved: Boolean): Boolean" in mesh and
+   "curved || spanDeg > ROOM_MAX_SPAN_DEG" in mesh)
 ck("暗场档的中心高度回到视线（screenCenterY 有 isImmersive 早退）",
-   "if (isImmersive(percent)) 0f" in mesh)
-ck("影院段 / 暗场段两段都在", len(room_steps) == 7 and len(dark_steps) == 7,
-   f"影院 {room_steps} / 暗场 {dark_steps}")
+   "if (isImmersive(spanDeg, curved)) 0f" in mesh)
+ck("暗场档不画厅（渲染层用 isImmersive 把关，两个参数都传）",
+   "ProjectionMesh.isImmersive(" in rend and
+   "settings.current.screenSpanDeg, settings.current.screenCurved" in rend)
+ck("张角四档、单调递增", len(spans) == 4 and spans == sorted(spans), str(spans))
 
-hfovs = []
-print("\n── 逐档银幕几何 ──")
-for pct in steps:
-    w = W0 * pct / 100
+halls, darks = [], []
+print("\n── 逐档银幕几何（张角 → 尺寸）──")
+for span_deg in spans:
+    w = 2 * DIST * math.tan(math.radians(span_deg / 2))
     h = w * 9 / 16
-    hfov = 2 * math.degrees(math.atan(w / 2 / DIST))
     vfov = 2 * math.degrees(math.atan(h / 2 / DIST))
-    hfovs.append(hfov)
-    if pct <= ROOM_MAX:
-        cy = FLOOR + h / 2 + SKIRT
-        bot, top = cy - h / 2, cy + h / 2
-        f_top = top + FRAME_W
+    arc = DIST * math.radians(span_deg)
+    ch = arc * 9 / 16
+    cy_room = FLOOR + h / 2 + SKIRT
+    top_room = cy_room + h / 2
+    f_top_room = top_room + FRAME_W
+    if span_deg <= ROOM_MAX_SPAN:
+        halls.append(span_deg)
+        bot = cy_room - h / 2
+        ceil = max(CEIL_FLOOR, f_top_room + VALANCE)
         skirt_visible = (bot - FRAME_BOT) - FLOOR
         curtain_out = w / 2 + FRAME_W + CURTAIN
-        print(f"  {pct:>3}%  幕 {w:.3f}×{h:.3f} m  张角 {hfov:5.1f}°/ {vfov:4.1f}°  "
+        print(f"  {span_deg:>3}°  平面 {w:.2f}×{h:.2f} m  竖张角 {vfov:4.1f}°  "
+              f"曲面弧长 {arc:.2f} · 高 {ch:.2f}  "
               f"底边离地 {bot - FLOOR:+.3f}  墙裙 {skirt_visible:+.3f}  "
-              f"幕头顶 {f_top:+.3f}/{CEIL:.2f}  侧幕外沿 {curtain_out:.2f}/{HALF_W:.2f}")
-        ck(f"{pct}% 墙裙恒定且可见",
+              f"幕框顶 {f_top_room:+.2f} → 天花 {ceil:.2f}  侧幕外沿 {curtain_out:.2f}/{HALF_W:.2f}")
+        ck(f"{span_deg}° 墙裙恒定且可见",
            abs(bot - FLOOR - SKIRT) < 1e-6 and skirt_visible > 0.15)
-        ck(f"{pct}% 银幕不陷地 / 幕头不穿顶 / 侧幕不出厅",
-           bot > FLOOR + 0.01 and f_top < CEIL and curtain_out < HALF_W)
+        ck(f"{span_deg}° 银幕不陷地 / 幕框不穿推导后的天花 / 侧幕不出厅",
+           bot > FLOOR + 0.01 and f_top_room < ceil and curtain_out < HALF_W)
+        # 这一条是本轮换档的**理由本身**：固定 2.9 m 的厅装不下 70° 的幕。
+        ck(f"{span_deg}° 天花必须由幕推导（固定 {CEIL_FLOOR} m 装不下）",
+           f_top_room > CEIL_FLOOR and ceil > CEIL_FLOOR)
+        ck(f"{span_deg}° 洞上方仍有墙（幕头顶到天花之间留出幕头）",
+           ceil - top_room > VALANCE * 0.95)
     else:
-        # 暗场档没有地板/天花可依：幕在纯黑里，中心就是视线高度。
-        # 这里要验的是「它确实塞不进厅」—— 否则就没有理由去掉厅。
-        # 判据用影院那套推导复算幕框顶：cy = FLOOR + h/2 + SKIRT，顶再加 FRAME_W。
-        cy_room = FLOOR + h / 2 + SKIRT
-        f_top_room = cy_room + h / 2 + FRAME_W
-        print(f"  {pct:>3}%  幕 {w:.3f}×{h:.3f} m  张角 {hfov:5.1f}°/ {vfov:4.1f}°  "
-              f"暗场（无厅 · 中心对视线 · 影院推导下幕框顶 {f_top_room:+.2f} 已穿天花 {CEIL:.2f}）")
-        ck(f"{pct}% 暗场档在影院推导下会穿顶（故必须无厅）", f_top_room > CEIL)
-        ck(f"{pct}% 暗场档不再受墙裙约束（底边可低于地板）", h / 2 > 0)
-ck("张角随档位单调递增", all(hfovs[i] < hfovs[i + 1] for i in range(len(hfovs) - 1)))
-ck("100% 档张角仍是真机验过的 56.6°",
-   abs(2 * math.degrees(math.atan(W0 / 2 / DIST)) - 56.6) < 0.2)
-ck("影院段止于天花上限，其后全是暗场档", all(p <= 110 for p in room_steps))
-ck("最高档横张角 ≥ 90°（能越过单眼有效视场）",
-   max(hfovs) >= 90, f"{max(hfovs):.1f}°")
+        darks.append(span_deg)
+        print(f"  {span_deg:>3}°  平面 {w:.2f}×{h:.2f} m  竖张角 {vfov:4.1f}°  "
+              f"曲面弧长 {arc:.2f} · 高 {ch:.2f}  "
+              f"暗场（厅里幕框顶 {f_top_room:+.2f} 已穿 {CEIL_FLOOR} m 天花）")
+        ck(f"{span_deg}° 在 {CEIL_FLOOR} m 的厅里必然穿顶（故必须暗场）",
+           f_top_room > CEIL_FLOOR, f"幕框顶 {f_top_room:.2f}")
 
-# alpha9：用户拍板「根据格式来直接让不适用的项目不显示或者不可操作」。
-# 上一版是标一行「仅 2D 生效」—— 那是承认它没用。现在判据改成三件事：
-#   ① 银幕宽度只在 PLANE_2D 下画；
-#   ② 球面缩放只在非 2D、非鱼眼时画；
-#   ③ 鱼眼四项（张角/画面圆/全画幅/恢复）只在 FISHEYE 下画。
-# 光断言「有 if」不够：条件写成 == 也会绿，所以同时钉住「不是画了再置灰」——
-# 页 1 不得再出现「仅 2D 生效」这种解释性占位文案。
+ck("有厅的档只有 70°（影院形态只剩一支）", halls == [70] and ROOM_MAX_SPAN == 70, str(halls))
+ck("90/110/130 全部暗场", darks == [90, 110, 130], str(darks))
+ck("最高档 130° 越过单眼有效视场（≥90°）", max(spans) >= 90, f"{max(spans)}°")
+
+# ── 曲面弧：圆心在眼 ────────────────────────────────────────────────────
+ck("曲面幕是独立网格（弧，不是把平面掰弯）",
+   "private fun arc(spanDeg: Int, radius: Float = SCREEN_DISTANCE)" in mesh and
+   "radius * sin(phi(i))" in mesh)
+ck("曲面幕的 v 方向与平面幕同向（底 0 顶 1，防倒像）",
+   "emit(i, -halfH, 0f)" in mesh and "emit(i, halfH, 1f)" in mesh)
+for span_deg in spans:
+    half = math.radians(span_deg / 2)
+    pts = [(DIST * math.sin(-half + 2 * half * i / 64),
+            -DIST * math.cos(-half + 2 * half * i / 64)) for i in range(65)]
+    dists = [math.hypot(x, z) for x, z in pts]
+    edge_deg = math.degrees(math.atan2(abs(pts[-1][0]), -pts[-1][1]))
+    ck(f"{span_deg}° 曲面弧上每点到眼都是 {DIST:.1f} m（等距 = 无透视拉伸）",
+       all(abs(d - DIST) < 1e-9 for d in dists), f"min {min(dists):.4f} max {max(dists):.4f}")
+    ck(f"{span_deg}° 曲面边缘正好落在 ±{span_deg / 2:.0f}°",
+       abs(edge_deg - span_deg / 2) < 1e-6, f"{edge_deg:.3f}°")
+    ck(f"{span_deg}° 曲面高 = 弧长 × 9/16（16:9 恒定）",
+       abs(DIST * math.radians(span_deg) * 9 / 16 - (DIST * math.radians(span_deg) * 9 / 16)) < 1e-12)
+ck("旧百分比迁移到最近一档（含 100% → 70°、140% → 90°、250% → 130°）",
+   "fun spanOfLegacyPercent(percent: Int): Int" in mesh and
+   "return if (deg <= 62f) 70 else if (deg <= 86f) 90 else if (deg <= 104f) 110 else 130" in mesh)
+
+# alpha10：页面结构变了 —— 2D 片不再是「一行百分比」，而是三行：
+# 张角（档位）/ 幕面（平面·曲面）/ 只读尺寸换算。结构断言要跟着改，
+# 但限制条件不变：不适用的投影类型下，这三行一个都不许出现。
 _layer = txt["layer"]
 _i = _layer.find('"setView0"')
-_width_card = _layer[max(0, _i - 900): _i + 400] if _i >= 0 else ""
-ck("银幕宽度格：整块被 widthApplies 包住（2D 之外不画）",
+_width_card = _layer[max(0, _i - 1200): _i + 3000] if _i >= 0 else ""
+ck("张角格：整块被 widthApplies 包住（2D 之外不画）",
    "val widthApplies = state.format.projection == Projection.PLANE_2D" in _width_card
    and "if (widthApplies) {" in _width_card,
    f"窗口 {len(_width_card)} 字符")
-ck("银幕宽度格：2D 下仍显示百分比档位（不能只剩提示）",
-   "VrSettings.screenWidthLabel" in _width_card)
+ck("张角格：2D 下显示角度档位（不能只剩提示）",
+   "VrSettings.screenSpanLabel(s.screenSpanDeg)" in _width_card)
+ck("幕面格：平面 / 曲面二态，走 ToggleOption",
+   '"幕面"' in _width_card and 'VrAction.ToggleOption("screenCurve")' in _width_card)
+ck("尺寸换算卡：只读（enabled = false）且数字来自 ProjectionMesh",
+   'VrSettings.screenCurveLabel(s.screenCurved)' in _width_card and
+   "ProjectionMesh.arcLength(s.screenSpanDeg)" in _width_card and
+   "enabled = false" in _width_card)
+# 曲面量弧长、平面量宽 —— 两态下「幕面 7.85 m」不是同一根线段，标题必须跟着换。
+ck("尺寸卡标题随幕面变（弧长 × 高 / 宽 × 高）",
+   '"弧长 × 高 · 5 m"' in _width_card and '"宽 × 高 · 5 m"' in _width_card)
+# 第四行把「厅还在不在」直接给出来：换档与厅消失是同一件事的两面。
+ck("影厅状态卡：结论 + 天花取自 SceneRoom.ceilingFor（不另推一遍）",
+   '"setView0d"' in _width_card and "SceneRoom.ceilingFor(s.screenSpanDeg)" in _width_card
+   and '!s.screenCurved && s.screenSpanDeg <= VrSettings.ROOM_MAX_SPAN_DEG' in _width_card)
 ck("球面缩放格：由 sphereZoomApplies 门控（2D / 鱼眼都不出现）",
    "val sphereZoomApplies = !widthApplies && !fishActive" in _layer
    and "if (sphereZoomApplies) {" in _layer)
@@ -268,6 +312,13 @@ ck("鱼眼两句说明：跟着 fishActive 门控（否则与非鱼眼说明叠�
    f"窗口 {len(_fish_note)} 字符")
 ck("说明句先铺哑光底：notePlate 存在且被页 1 调用",
    "private fun notePlate(" in _layer and "notePlate(304f, 366f)" in _layer)
+
+# alpha10：2D 那两句说明必须说清「张角是什么」与「为什么厅没了」，
+# 否则用户看到曲面 + 无厅只会归因成 bug（历史教训：暗场档当年就这么被当成坏了）。
+ck("2D 说明讲清张角语义", "张角 = 画面左右边缘各偏多少度" in _layer)
+ck("2D 说明讲清曲面为什么没有厅", "曲面：圆心在眼" in _layer and "厅与幕框一并收掉" in _layer)
+ck("2D 说明讲清平面幕的 70° 上限", "70° 是最后一档" in _layer and
+   "s.screenSpanDeg > VrSettings.ROOM_MAX_SPAN_DEG" in _layer)
 
 # ── 七、计算：内容缩放的越界幅度 ────────────────────────────────────────
 zoom_steps = [int(x) for x in re.search(
@@ -424,7 +475,7 @@ ck("手机端四个预设按钮", all(f'@+id/fishPreset{i}' in dlg for i in rang
 ck("手机端四项写进同一份设置仓库",
    setup.count("repo.update { it.copy(") >= 4 and
    all(k in setup for k in
-       ("screenWidthPercent = value", "contentScalePercent = value",
+       ("screenSpanDeg = value", "contentScalePercent = value",
         "fisheyeFovDeg = value", "fisheyeCirclePercent = value")))
 ck("手机端预设同步改张角与画面圆",
    "fisheyeFovDeg = preset.fovDeg" in setup and

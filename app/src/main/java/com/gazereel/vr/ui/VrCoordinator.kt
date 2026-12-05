@@ -1632,7 +1632,7 @@ class VrCoordinator(
     }
 
     private fun indexedValueOf(key: String, s: VrSettings): Int? = when (key) {
-        "screenWidth" -> s.screenWidthPercent
+        "screenSpan" -> s.screenSpanDeg
         "contentZoom" -> s.contentScalePercent
         "fisheyeFov" -> s.fisheyeFovDeg
         "fisheyeCircle" -> s.fisheyeCirclePercent
@@ -1642,7 +1642,7 @@ class VrCoordinator(
     }
 
     private fun indexedLabel(key: String): String = when (key) {
-        "screenWidth" -> "银幕宽度 · 2D"
+        "screenSpan" -> "银幕张角 · 2D"
         "contentZoom" -> "画面缩放 · 球面"
         "fisheyeFov" -> "鱼眼张角"
         "fisheyeCircle" -> "鱼眼画面圆"
@@ -1661,12 +1661,12 @@ class VrCoordinator(
     private fun indexedHint(key: String): String {
         val projection = uiState.format.projection
         return when (key) {
-            "screenWidth", "contentZoom" -> {
-                val applies = if (key == "screenWidth") projection == Projection.PLANE_2D
+            "screenSpan", "contentZoom" -> {
+                val applies = if (key == "screenSpan") projection == Projection.PLANE_2D
                 else projection != Projection.PLANE_2D
                 when {
                     applies -> "凝视轨道直接落档 · 松眼即生效"
-                    key == "screenWidth" -> "凝视轨道直接落档 · 当前不是 2D 片，改了只对 2D 片生效"
+                    key == "screenSpan" -> "凝视轨道直接落档 · 当前不是 2D 片，改了只对 2D 片生效"
                     else -> "凝视轨道直接落档 · 当前是 2D 片，这几项不影响它"
                 }
             }
@@ -1682,7 +1682,7 @@ class VrCoordinator(
         val cur = settings.current
         val wasFull = cur.fisheyeFullFrame
         val next = when (key) {
-            "screenWidth" -> cur.copy(screenWidthPercent = value)
+            "screenSpan" -> cur.copy(screenSpanDeg = value)
             "contentZoom" -> cur.copy(contentScalePercent = value)
             "fisheyeFov" -> cur.copy(fisheyeFovDeg = value)
             // 19:2x：全画幅下画面圆不参与几何。来拨它 = 「我要圆那种形态」。
@@ -1944,6 +1944,9 @@ class VrCoordinator(
                 "wakeZone" -> current.copy(wakeZoneEnabled = !current.wakeZoneEnabled)
                 // 19:2x：全画幅是模式开关（换一只网格），不是叠加在画面圆上的旋钮。
                 "fisheyeFullFrame" -> current.copy(fisheyeFullFrame = !current.fisheyeFullFrame)
+                // 2.5.1-alpha10：幕面只有两态（平面 / 曲面），曲率不是独立旋钮 ——
+                // 曲面幕的圆心固定在眼，曲率由张角唯一决定（见 ProjectionMesh.arc）。
+                "screenCurve" -> current.copy(screenCurved = !current.screenCurved)
                 // V2.5：三个手势动作分别开关，不再共用一个总闸。
                 "shakePage" -> current.copy(shakePage = !current.shakePage)
                 "nodPlay" -> current.copy(nodPlay = !current.nodPlay)
@@ -1952,6 +1955,34 @@ class VrCoordinator(
             }
         }
         uiState = uiState.copy(settings = next)
+        if (key == "screenCurve") {
+            RunLog.append(
+                "gl",
+                "幕面 → ${VrSettings.screenCurveLabel(next.screenCurved)}" +
+                    (if (next.screenCurved) "（暗场 · 不画厅）" else " · 张角 ${next.screenSpanDeg}°")
+            )
+        }
+    }
+
+    /**
+     * 2.5.1-alpha10：调试通道 —— 直接切「张角 / 幕面」。
+     *
+     * 为什么需要：模拟器的准星钉在画面正中，`input tap` 也进不了 VR 的 onTouchEvent，
+     * 设置页第二页左上角那两格根本瞄不到。没有这条通道，曲面幕与四档张角就只能
+     * 靠真机验 = 零覆盖。只在 debuggable 包里由 `gazereel.debug.overlay` 调。
+     */
+    fun debugSetScreen(spanDeg: Int? = null, curved: Boolean? = null) {
+        val next = settings.update { cur ->
+            cur.copy(
+                screenSpanDeg = spanDeg ?: cur.screenSpanDeg,
+                screenCurved = curved ?: cur.screenCurved
+            )
+        }
+        uiState = uiState.copy(settings = next)
+        RunLog.append(
+            "debug",
+            "幕面 → 张角 ${next.screenSpanDeg}° ${VrSettings.screenCurveLabel(next.screenCurved)}"
+        )
     }
 
     /**

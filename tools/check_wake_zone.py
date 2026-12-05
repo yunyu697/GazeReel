@@ -71,11 +71,13 @@ def main() -> int:
     quad_w = grab(r"const val WAKE_QUAD_W = ([\d.]+)f", text, "WAKE_QUAD_W")
     quad_h = grab(r"const val WAKE_QUAD_H = ([\d.]+)f", text, "WAKE_QUAD_H")
 
-    # 影院的「当前正前方」= 银幕中心；centerY 必须和 Kotlin 的 screenCenterY(100) 同式。
+    # 影院的「当前正前方」= 银幕中心；centerY 必须和 Kotlin 的 screenCenterY(70°, 平面) 同式。
+    # 2.5.1-alpha10：幕尺寸不再有「5.4 m 基准」，而是由张角现算；有厅的档只有 70°。
     screen_d = grab(r"const val SCREEN_DISTANCE = ([\d.]+)f", mesh, "SCREEN_DISTANCE")
-    screen_w = grab(r"const val SCREEN_WIDTH = ([\d.]+)f", mesh, "SCREEN_WIDTH")
+    room_span = grab(r"const val ROOM_MAX_SPAN_DEG = (\d+)", mesh, "ROOM_MAX_SPAN_DEG", int)
     floor_y = grab(r"const val ROOM_FLOOR_Y = (-?[\d.]+)f", mesh, "ROOM_FLOOR_Y")
     skirt = grab(r"private const val SCREEN_SKIRT = ([\d.]+)f", mesh, "SCREEN_SKIRT")
+    screen_w = 2 * screen_d * math.tan(math.radians(room_span / 2))
     center_y = floor_y + (screen_w * 9 / 16) / 2 + skirt
     screen_deg = math.degrees(math.atan2(center_y, screen_d))
     axis = screen_deg
@@ -100,7 +102,7 @@ def main() -> int:
     axis_impl = bool(
         re.search(r"fun wakeAxisDeg\(state: VrUiState\): Float\s*=", text)
         and re.search(r"state\.format\.projection == Projection\.PLANE_2D", text)
-        and re.search(r"ProjectionMesh\.screenCenterY\(state\.settings\.screenWidthPercent\)", text)
+        and re.search(r"ProjectionMesh\.screenCenterY\(\s*state\.settings\.screenSpanDeg", text)
         and re.search(r"ProjectionMesh\.SCREEN_DISTANCE", text)
         and re.search(r"else WAKE_AXIS_DEG", text)
     )

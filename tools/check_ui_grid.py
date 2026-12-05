@@ -116,6 +116,51 @@ def main():
     ck("设置卡片走 settingCard()", "private fun settingCard(" in src)
     ck("按钮统一走 button()", "private fun button(" in src)
 
+    print("\n── 六、落格不出内容区 ──")
+    # 2026-12-05（alpha10）：上面五节都不看「某张卡落在第几栏」。把 0 栏写成 1 栏，
+    # 卡片右沿 984 > 内容区右界 904、压到面板外，五节全绿——反证时才发现。
+    # 这里只解算四参都能读成常量的调用（数字或 UiGrid.XXX），解不出的计入「跳过」不判失败，
+    # 但要报出来，免得以为全都被覆盖了。
+    resolved, skipped = [], []
+    for m in re.finditer(r"UiGrid\.cell\(", src):
+        i, depth, start = m.end(), 1, m.end()
+        while i < len(src) and depth:
+            depth += {"(": 1, ")": -1}.get(src[i], 0)
+            i += 1
+        part = src[start:i - 1]
+        args = [a.strip() for a in re.split(r",(?![^()]*\))", part)]
+
+        def num(tok):
+            tok = tok.strip()
+            if tok.startswith("UiGrid."):
+                tok = tok[len("UiGrid."):]
+            tok = tok.rstrip("f")
+            if tok in c:
+                return c[tok]
+            try:
+                return float(tok)
+            except ValueError:
+                return None
+
+        line = src[: m.start()].count("\n") + 1
+        if len(args) != 4:
+            skipped.append(f"{line}:{len(args)}参")
+            continue
+        vals = [num(a) for a in args]
+        if any(v is None for v in vals):
+            skipped.append(f"{line}:{args[0]}")
+            continue
+        col, cols, top, h = vals
+        left = c["CONTENT_L"] + col * c["COL_STEP"]
+        right = left + cols * c["COL_W"] + (cols - 1) * c["GUTTER"]
+        resolved.append((line, left, right, top, top + h))
+
+    bad = [(ln, r) for ln, l, r, t, b in resolved if r > c["CONTENT_R"] + 0.01 or l < c["CONTENT_L"] - 0.01]
+    ck("任何卡不越内容区左右界", not bad, "、".join(f"L{ln} 右沿 {r:g}" for ln, r in bad[:4]))
+
+    ck("落格解算覆盖 ≥ 一半", len(resolved) * 2 >= len(resolved) + len(skipped),
+       f"解出 {len(resolved)} / 跳过 {len(skipped)}：{'、'.join(skipped[:5])}")
+
     print("\n结论：" + ("全部通过" if ok else "存在 FAIL"))
     return 0 if ok else 1
 

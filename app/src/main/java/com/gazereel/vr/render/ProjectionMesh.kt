@@ -9,6 +9,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tan
 
 /** PRD 6.1：按投影模式选择内翻球面 / 半球 / 虚拟影院平面。 */
 class ProjectionMesh {
@@ -25,23 +26,42 @@ class ProjectionMesh {
      * （11-10 记的「FOV 是死的」）。现在球面跨度直接取 fov.degrees，
      * 180/220/270/360 共用同一套 u 映射；2D 银幕尺寸按档位现算。
      */
+    /**
+     * 2.5.1-alpha10：2D 银幕的**档位语义从「宽度百分比」换成「等效横张角」**。
+     *
+     * 为什么非换不可（用户 2026-12-05 拍板）：百分比是相对一块 5.4 米基准幕的比例，
+     * 用户看到「140%」既不知道画面多大、也不知道能盖住多少视野；而「张角」是眼睛
+     * 真的能量出来的量 —— 90° 就是左右边缘各偏 45°。曲面幕更是没法用百分比描述：
+     * 弧面上「宽 140%」指弧长还是弦长？
+     *
+     * 张角给定后，距离恒为 [SCREEN_DISTANCE]，16:9 恒定：
+     * - 平面幕：宽 = 2d·tan(θ/2)，高 = 宽 × 9/16；
+     * - 曲面幕：圆柱弧、**圆心就在眼睛**，弧半张角 = θ/2，弧长 = d·θ，
+     *   高 = 弧长 × 9/16。圆心在眼意味着幕上每一点到眼睛等距 —— 边缘不会被透视
+     *   拉长、也不会「中间鼓」，这是曲面幕唯一说得通的几何定义。
+     */
     fun build(
         projection: Projection,
         fovDegrees: Int?,
-        screenWidthPercent: Int = 100,
+        screenSpanDeg: Int = 90,
+        screenCurved: Boolean = false,
         fisheyeFovDeg: Int = 200,
         fisheyeCirclePercent: Int = 100,
         fisheyeAspect: Float = 1f,
         fisheyeFullFrame: Boolean = false
     ): Geometry {
         if (projection == Projection.PLANE_2D) {
-            return plane(
-                distance = SCREEN_DISTANCE,
-                width = screenWidth(screenWidthPercent),
-                height = screenHeight(screenWidthPercent),
-                centerY = screenCenterY(screenWidthPercent),
-                flipV = true
-            )
+            return if (screenCurved) {
+                arc(screenSpanDeg)
+            } else {
+                plane(
+                    distance = SCREEN_DISTANCE,
+                    width = screenWidth(screenSpanDeg),
+                    height = screenHeight(screenSpanDeg),
+                    centerY = screenCenterY(screenSpanDeg, curved = false),
+                    flipV = true
+                )
+            }
         }
         // 19:0x：鱼眼不是「等距柱状换一个张角」，而是另一套投影：网格是圆盘、
         // UV 由镜头投影反算。张角属于镜头（全局设置），不属于片子。
@@ -54,72 +74,73 @@ class ProjectionMesh {
     }
 
     companion object {
-        /** 银幕到眼睛的距离（米）。 */
+        /** 银幕到眼睛的距离（米）。张角与尺寸都从它推出来，全工程只认这一个距离。 */
         const val SCREEN_DISTANCE = 5.0f
-
-        /** 银幕宽度：5 米处的 16:9 幕，横向张角 2·atan(2.7/5) ≈ 56.6°。 */
-        const val SCREEN_WIDTH = 5.4f
-
-        /** 银幕高度 = 宽 × 9/16 = 3.0375。 */
-        const val SCREEN_HEIGHT = SCREEN_WIDTH * 9f / 16f
-
-        /**
-         * 银幕中心高度。
-         *
-         * 17:2x：原来是 `0f`（与眼睛齐平），这在几何上是错的 —— 银幕半高 1.519 米，
-         * 中心取 0 时底边落在 **−1.519**，而 `SceneRoom.FLOOR_Y` 是 **−1.25**，
-         * 也就是说**银幕下沿陷进地板 27 厘米**。前墙「洞口下方」那块墙的 y 范围
-         * 因此是 −1.25 → −1.519（反向），等于那块墙根本不存在。用户看到的就是
-         * 「银幕从地里长出来 / 立在地上」。
-         *
-         * 抬到 0.62 之后：底边 −0.899，离地 **0.35 米**，前墙有了一条真正的墙裙，
-         * 银幕是「挂在墙上」的。代价是画面中心比视线高 7.1°（atan(0.62/5)），
-         * 这是影院前排的量级，可接受；再高就会变成仰着脖子看两小时。
-         *
-         * 改这个值必须同步 `SceneRoom`（洞口、幕框按它算），否则墙会开错洞。
-         */
-        const val SCREEN_CENTER_Y = 0.62f
 
         /** 与 SceneRoom.FLOOR_Y 必须相等；tools/check_format_and_view.py 会核对。 */
         const val ROOM_FLOOR_Y = -1.25f
 
         /**
-         * 18:2x：银幕宽度档位（80~250%，默认 100）。
+         * 2.5.1-alpha10：**银幕档位 = 等效横张角**（°），与 `VrSettings.SCREEN_SPAN_STEPS`
+         * 必须逐位相同（门禁核对）。四个档的物理量（16:9、5 米）：
          *
-         * 影院段（≤ [ROOM_MAX_PERCENT]）：墙不动、只改幕宽，张角 2·atan(W/2d) 随之变化，
-         * 等效于「坐第几排」但不改厅进深。上限 110 是**天花约束**：幕头顶 =
-         * FLOOR_Y + H + SKIRT + FRAME_W，110% 时约 2.722 m < 天花 2.9 m；再放大幕头会穿顶。
+         * | 张角 | 平面宽 | 平面高 | 曲面弧长 | 曲面高 |
+         * |------|--------|--------|----------|--------|
+         * |  70° | 7.00 m | 3.94 m | 6.11 m   | 3.44 m |
+         * |  90° | 10.00m | 5.63 m | 7.85 m   | 4.42 m |
+         * | 110° | 14.28m | 8.03 m | 9.60 m   | 5.40 m |
+         * | 130° | 21.45m | 12.07m| 11.34 m  | 6.38 m |
          *
-         * 暗场段（> [ROOM_MAX_PERCENT]）：**不画厅**，幕在纯黑里、中心回到视线高度。
-         * 25:1x 加这一段的原因：影院档最大也只有 61.4° 横张角，而 Cardboard 有效视场
-         * 约 90°，边框永远在视野里；想「看不到边框」只能不给框，而不是把框做小。
+         * 只有 70° 装得进厅（幕框顶 3.32 m，天花按幕推导到 3.62 m），
+         * 更大的档位一律暗场 —— 见 [isImmersive]。
          */
-        fun screenWidth(percent: Int): Float = SCREEN_WIDTH * percent / 100f
-        fun screenHeight(percent: Int): Float = screenWidth(percent) * 9f / 16f
+        fun screenWidth(spanDeg: Int): Float =
+            (2.0 * SCREEN_DISTANCE * tan(Math.toRadians(spanDeg / 2.0))).toFloat()
+
+        fun screenHeight(spanDeg: Int): Float = screenWidth(spanDeg) * 9f / 16f
+
+        /** 曲面幕的**弧长**（半径 = 眼距，半张角 = θ/2）。平面幕请用 [screenWidth]。 */
+        fun arcLength(spanDeg: Int): Float =
+            (SCREEN_DISTANCE * Math.toRadians(spanDeg.toDouble())).toFloat()
+
+        fun curvedHeight(spanDeg: Int): Float = arcLength(spanDeg) * 9f / 16f
 
         /**
-         * 厅能容纳的最后一档。超过它就没有墙、没有幕框、没有幕帘。
-         * 必须与 `VrSettings.SCREEN_WIDTH_ROOM_MAX` 相等，两个门禁会核对。
+         * 厅能容纳的最后一档。**这是唯一的暗场判据**（alpha10 把两套阈值合成一套）：
+         *
+         * - 曲面幕一律暗场 —— 弧面幕本来就不该有「墙上的洞」，一块绕着眼球的幕
+         *   装进一个矩形洞口里只会露出两角的墙；用户拍板「曲面就把厅一起收掉」。
+         * - 平面幕超过 70° 也一律暗场 —— 70° 的 16:9 幕已经 7.0×3.94 m，
+         *   90° 是 10×5.6 m，幕框顶 5.15 m；再让厅跟着长到 5 米多高，「厅」就成了一句谎话。
+         *
+         * 必须与 `VrSettings.ROOM_MAX_SPAN_DEG` 相等（门禁核对）。
          */
-        const val ROOM_MAX_PERCENT = 110
+        const val ROOM_MAX_SPAN_DEG = 70
 
-        /** 暗场档：画面落在纯黑里，四周没有任何可被认成「框」的几何。 */
-        fun isImmersive(percent: Int): Boolean = percent > ROOM_MAX_PERCENT
+        /** 暗场：不画厅 / 幕框 / 幕帘，画面中心回到视线高度。 */
+        fun isImmersive(spanDeg: Int, curved: Boolean): Boolean =
+            curved || spanDeg > ROOM_MAX_SPAN_DEG
 
         /**
-         * 中心高度必须由「地板 + 半高 + 墙裙」推导，**不能写死**。
-         * 17:2x 那个「银幕立在地上」的 bug，根因就是写死 0.62 而半高会随幕宽变：
-         * 幕放到 120% 时半高 1.82，底边就落到 −1.20、几乎贴地。
-         * 推导后底边恒为 FLOOR_Y + SKIRT = −0.89875，墙裙恒定 0.35125 m，
-         * 各档都不会再陷进地板。100% 时正好等于基准 SCREEN_CENTER_Y = 0.62。
+         * 中心高度由「地板 + 半高 + 墙裙」推导，**不能写死**。
+         * 17:2x 那个「银幕立在地上」的 bug，根因就是写死 0.62 而半高会随幕宽变。
+         * 推导后底边恒为 FLOOR_Y + SKIRT = −0.89875，墙裙恒定 0.35125 m。
          *
-         * 25:1x：暗场档没有地板可依，那套推导失去意义 —— 画面中心直接回到
-         * 视线高度（0），否则 200% 时中心会被推到 2.14 m、要仰头 23° 才看中心。
+         * 暗场档没有地板可依，那套推导失去意义 —— 画面中心直接回到视线高度（0），
+         * 否则 130° 平面幕的高是 12 米，中心会被推到 6 米、得仰头 50° 才看中心。
          */
         private const val SCREEN_SKIRT = 0.35125f
-        fun screenCenterY(percent: Int): Float =
-            if (isImmersive(percent)) 0f
-            else ROOM_FLOOR_Y + screenHeight(percent) / 2f + SCREEN_SKIRT
+        fun screenCenterY(spanDeg: Int, curved: Boolean): Float =
+            if (isImmersive(spanDeg, curved)) 0f
+            else ROOM_FLOOR_Y + screenHeight(spanDeg) / 2f + SCREEN_SKIRT
+
+        /** 旧百分比档位 → 新张角档（升级迁移用）。按**等效横张角**取最近的一档。 */
+        fun spanOfLegacyPercent(percent: Int): Int {
+            val width = 5.4f * percent / 100f
+            val hfov = 2.0 * kotlin.math.atan((width / 2f / SCREEN_DISTANCE).toDouble())
+            val deg = Math.toDegrees(hfov).toFloat()
+            return if (deg <= 62f) 70 else if (deg <= 86f) 90 else if (deg <= 104f) 110 else 130
+        }
     }
 
     /**
@@ -387,6 +408,43 @@ class ProjectionMesh {
                 emit(phi0, t0); emit(phi1, t0); emit(phi0, t1)
                 emit(phi0, t1); emit(phi1, t0); emit(phi1, t1)
             }
+        }
+        return toGeometry(out)
+    }
+
+    /**
+     * 2.5.1-alpha10：**曲面幕**。
+     *
+     * 定义只有一条：**圆柱弧，圆心在眼睛**（半径 = [SCREEN_DISTANCE]，柱轴竖直）。
+     * 于是幕上每一点到眼睛距离相同 —— 「边缘被透视拉长」「中间鼓」这两种平面幕的
+     * 毛病在几何上就不存在，也不是靠贴图补偿糊过去的。
+     *
+     * 半张角 = 档位张角 / 2，所以档位说的是「左右边缘各偏多少度」，不是弧长。
+     * 高度取弧长的 9/16（16:9 恒定），竖直方向是直线 —— 圆柱面在竖直方向可展，
+     * 不需要加纵向分段。
+     *
+     * 64 段：110° 时每段 1.72°，弦与弧的矢高差 0.11 mm，肉眼与像素都看不出来；
+     * 再多段只是把顶点数翻倍，不会让画面更圆。
+     */
+    private fun arc(spanDeg: Int, radius: Float = SCREEN_DISTANCE): Geometry {
+        val cols = 64
+        val halfSpan = Math.toRadians(spanDeg.toDouble()) / 2.0
+        val halfH = curvedHeight(spanDeg) / 2f
+        val out = mutableListOf<Float>()
+
+        fun phi(i: Int) = -halfSpan + 2 * halfSpan * i / cols
+        fun emit(i: Int, y: Float, v: Float) {
+            out.add((radius * sin(phi(i))).toFloat())
+            out.add(y)
+            out.add((-radius * cos(phi(i))).toFloat())
+            out.add(i.toFloat() / cols)
+            out.add(v)
+        }
+
+        for (i in 0 until cols) {
+            // 底边 v=0、顶边 v=1，与 plane(flipV = true) 同向；绕序也与平面幕一致。
+            emit(i, -halfH, 0f); emit(i + 1, -halfH, 0f); emit(i, halfH, 1f)
+            emit(i, halfH, 1f); emit(i + 1, -halfH, 0f); emit(i + 1, halfH, 1f)
         }
         return toGeometry(out)
     }

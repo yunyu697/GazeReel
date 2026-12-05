@@ -31,6 +31,7 @@ import com.gazereel.vr.ui.VrOverlay
 import com.gazereel.vr.ui.VrScreen
 import com.gazereel.vr.ui.VrSettings
 import com.gazereel.vr.ui.VrUiState
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.asin
 import kotlin.math.atan
@@ -447,7 +448,8 @@ class VrUiLayer(
      * 量起，不是从参考系水平线量起（当时的带子中心是 ±78°；2026-11-19
      * 内收到 ±68°，口径不变）。
      * - `PLANE_2D`：银幕中心，仰角 = atan(screenCenterY / SCREEN_DISTANCE)，
-     *   幕宽档位会改 centerY，所以必须按 [VrSettings.screenWidthPercent] 现算。
+     *   张角档会改 centerY（70° 时 1.071 m，暗场时 0），所以必须按
+     *   [VrSettings.screenSpanDeg] 与 [VrSettings.screenCurved] 现算。
      * - 球面 / 180° / 鱼眼：内容以视线为中心，仍是基准 0°。
      *
      * 命中区与细线 quad 必须同时用这个函数的结果，否则「看到的线」和
@@ -457,7 +459,9 @@ class VrUiLayer(
         if (state.format.projection == Projection.PLANE_2D) {
             Math.toDegrees(
                 atan2(
-                    ProjectionMesh.screenCenterY(state.settings.screenWidthPercent).toDouble(),
+                    ProjectionMesh.screenCenterY(
+                        state.settings.screenSpanDeg, state.settings.screenCurved
+                    ).toDouble(),
                     ProjectionMesh.SCREEN_DISTANCE.toDouble()
                 )
             ).toFloat()
@@ -2535,16 +2539,66 @@ class VrUiLayer(
             val fishActive = state.format.projection == Projection.FISHEYE
             val sphereZoomApplies = !widthApplies && !fishActive
             if (widthApplies) {
+                // 2.5.1-alpha10：2D 片这里从「一个百分比」变成「张角 + 幕面」两件事。
+                // 张角决定多大，幕面决定「挂在厅里」还是「绕着脸铺开」；
+                // 第三行只读地把它们换算成米，避免用户对着一串角度猜画面尺寸。
                 settingCard(
                     "setView0",
                     CardSpec(
-                        "银幕宽度 · 2D",
-                        VrSettings.screenWidthLabel(s.screenWidthPercent),
+                        "银幕张角 · 2D",
+                        VrSettings.screenSpanLabel(s.screenSpanDeg),
                         null,
-                        // alpha8：点一下直接开轨道，凝视落档；不再一级一级点 6 下。
-                        VrAction.OpenAdjust("screenWidth")
+                        // alpha8：点一下直接开轨道，凝视落档；四档一次到位。
+                        VrAction.OpenAdjust("screenSpan")
                     ),
-                    UiGrid.cell(0, 4, UiGrid.BODY_TOP, UiGrid.H_ROW)
+                    UiGrid.cell(0, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
+                )
+                settingCard(
+                    "setView0b",
+                    CardSpec(
+                        "幕面",
+                        VrSettings.screenCurveLabel(s.screenCurved),
+                        null,
+                        VrAction.ToggleOption("screenCurve")
+                    ),
+                    UiGrid.cell(2, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
+                )
+                // 只读：把角度换算成米。数字全部来自 ProjectionMesh（唯一真相源），
+                // 这里只做格式化 —— 在 UI 里再推一遍几何就会变成第二份。
+                //
+                // 标题必须跟着幕面变：曲面量的是「弧长」，平面量的是「宽」，
+                // 同一个「幕面 7.85 m」在两态下不是同一根线段，写同一个词等于骗人。
+                val w = if (s.screenCurved) ProjectionMesh.arcLength(s.screenSpanDeg)
+                        else ProjectionMesh.screenWidth(s.screenSpanDeg)
+                val h = if (s.screenCurved) ProjectionMesh.curvedHeight(s.screenSpanDeg)
+                        else ProjectionMesh.screenHeight(s.screenSpanDeg)
+                settingCard(
+                    "setView0c",
+                    CardSpec(
+                        if (s.screenCurved) "弧长 × 高 · 5 m" else "宽 × 高 · 5 m",
+                        String.format(Locale.US, "%.2f × %.2f m", w, h),
+                        null,
+                        VrAction.Back,
+                        enabled = false
+                    ),
+                    UiGrid.cell(0, 4, 125f, UiGrid.H_ROW)
+                )
+                // 2.5.1-alpha10：第四行给出「厅还在不在」的结论。
+                // 这一页只剩三张卡，底下会空掉一大块；而「换档」与「厅消失」是同一件事的两面，
+                // 摆在同一屏里最直接 —— 不必先读下面两句说明再自己推。
+                val hallKept = !s.screenCurved && s.screenSpanDeg <= VrSettings.ROOM_MAX_SPAN_DEG
+                settingCard(
+                    "setView0d",
+                    CardSpec(
+                        "影厅",
+                        if (hallKept) String.format(
+                            Locale.US, "保留 · 天花 %.1f m", SceneRoom.ceilingFor(s.screenSpanDeg)
+                        ) else "已收起 · 幕落在纯黑里",
+                        null,
+                        VrAction.Back,
+                        enabled = false
+                    ),
+                    UiGrid.cell(0, 4, 186f, UiGrid.H_ROW)
                 )
             }
             if (sphereZoomApplies) {
@@ -2625,14 +2679,20 @@ class VrUiLayer(
             if (!fishActive) {
                 centerText(
                     if (widthApplies)
-                        "当前 2D 平面幕 · 只剩银幕宽度；球面缩放与鱼眼四项在 2D 下不存在，已隐藏"
+                        "张角 = 画面左右边缘各偏多少度；5 米固定、16:9 不变，档越大幕越大"
                     else
-                        "当前 ${state.format.label} · 只剩画面缩放；银幕宽度只对 2D 片生效，鱼眼四项只对鱼眼片生效，都已隐藏",
+                        "当前 ${state.format.label} · 只剩画面缩放；银幕张角只对 2D 片生效，鱼眼四项只对鱼眼片生效，都已隐藏",
                     320f, VrTheme.META, C_MUTED
                 )
                 centerText(
-                    if (widthApplies)
-                        "100% 为基准；超过 110% 进入暗场（不画厅与幕框），再往上只放大画面"
+                    if (widthApplies) when {
+                        s.screenCurved ->
+                            "曲面：圆心在眼，幕上每点到眼等距，边缘不被透视拉长；厅与幕框一并收掉"
+                        s.screenSpanDeg > VrSettings.ROOM_MAX_SPAN_DEG ->
+                            "平面幕超过 70° 装不进厅（幕框会穿天花），厅与幕框一并收掉，幕落在纯黑里"
+                        else ->
+                            "平面：幕挂在厅里；70° 是最后一档，再大幕框就穿天花板"
+                    }
                     else
                         "100% 为原取景；球面片缩小时画面边缘会一起收进来",
                     346f, VrTheme.TINY

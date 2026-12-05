@@ -95,7 +95,8 @@ class VrRenderer(
     private val scene = SceneRenderer()
     private var lastProjection: Projection? = null
     private var lastFovDegrees: Int? = null
-    private var lastScreenWidthPercent: Int = -1
+    private var lastScreenSpanDeg: Int = -1
+    private var lastScreenCurved: Boolean = false
     private var lastFisheyeFov: Int = -1
     private var lastFisheyeCircle: Int = -1
     private var lastFisheyeAspectPermille: Int = -1
@@ -254,7 +255,8 @@ class VrRenderer(
         // 18:2x：fov 与银幕宽度也参与几何重建。少了这两条，220/270 手选后
         // 网格仍是旧跨度、调幕宽后前墙洞口仍是旧尺寸 —— 参数「存了没生效」。
         val fovDeg = state.format.fov.degrees
-        val screenWidthPercent = settings.current.screenWidthPercent
+        val screenSpanDeg = settings.current.screenSpanDeg
+        val screenCurved = settings.current.screenCurved
         // 19:0x：鱼眼张角与画面圆也算几何输入 —— 它们改的是 UV 反算，不重建网格就不生效。
         val fisheyeFov = settings.current.fisheyeFovDeg
         val fisheyeCircle = settings.current.fisheyeCirclePercent
@@ -264,18 +266,20 @@ class VrRenderer(
         val aspectPermille = (fisheyeAspect * 1000f).roundToInt()
         val fisheyeFullFrame = settings.current.fisheyeFullFrame
         if (lastProjection != state.format.projection || lastLayout != state.format.layout ||
-            lastFovDegrees != fovDeg || lastScreenWidthPercent != screenWidthPercent ||
+            lastFovDegrees != fovDeg || lastScreenSpanDeg != screenSpanDeg ||
+            lastScreenCurved != screenCurved ||
             lastFisheyeFov != fisheyeFov || lastFisheyeCircle != fisheyeCircle ||
             lastFisheyeAspectPermille != aspectPermille ||
             lastFisheyeFullFrame != fisheyeFullFrame) {
             videoGeometry = mesh.build(
-                state.format.projection, fovDeg, screenWidthPercent,
+                state.format.projection, fovDeg, screenSpanDeg, screenCurved,
                 fisheyeFov, fisheyeCircle, fisheyeAspect, fisheyeFullFrame
             )
             lastProjection = state.format.projection
             lastLayout = state.format.layout
             lastFovDegrees = fovDeg
-            lastScreenWidthPercent = screenWidthPercent
+            lastScreenSpanDeg = screenSpanDeg
+            lastScreenCurved = screenCurved
             lastFisheyeFov = fisheyeFov
             lastFisheyeCircle = fisheyeCircle
             lastFisheyeAspectPermille = aspectPermille
@@ -288,7 +292,8 @@ class VrRenderer(
             RunLog.append(
                 "gl",
                 "几何 ${state.format.projection}/${state.format.layout}/${state.format.fov.name} " +
-                    "跨度 ${fovDeg ?: 0}° 幕宽 ${screenWidthPercent}% " +
+                    "跨度 ${fovDeg ?: 0}° 幕张角 ${screenSpanDeg}° " +
+                    (if (screenCurved) "曲面" else "平面") + " " +
                     "鱼眼 ${fisheyeFov}°/圆 ${fisheyeCircle}%/眼画幅 " +
                     "${"%.2f".format(fisheyeAspect)}/" +
                     (if (fisheyeFullFrame) "全画幅" else "圆形") + " " +
@@ -414,14 +419,17 @@ class VrRenderer(
             // `screenLuma` 用亮度设置当代理：画面调亮，厅里的间接光跟着亮，
             // 这是「坐在厅里看幕」和「贴脸看一块板」之间最容易察觉的差别。
             //
-            // 25:1x：暗场档（> ROOM_MAX_PERCENT）不画厅。厅是硬约束 —— 幕超过 110%
-            // 一定穿天花板，而用户要的恰恰是「看不到边框」，所以不是把框做小，
-            // 是把厅、幕框、幕帘整组抽掉，画面直接落在纯黑里。
+            // 2.5.1-alpha10：暗场只有**一个判据**（`ProjectionMesh.isImmersive`）——
+            // 曲面，或平面幕大于 70°。曲面幕圆心在眼、绕着脸铺开，本来就装不进
+            // 一个矩形洞口；平面幕到 90° 已是 10×5.6 米、幕框顶 5.15 米，再让厅跟着
+            // 长高就只是自欺。两种情形一律把厅、幕框、幕帘整组抽掉，画面落在纯黑里。
             if (state.format.projection == Projection.PLANE_2D &&
-                !ProjectionMesh.isImmersive(settings.current.screenWidthPercent)
+                !ProjectionMesh.isImmersive(
+                    settings.current.screenSpanDeg, settings.current.screenCurved
+                )
             ) {
                 val screenLuma = (state.settings.brightness / 70f).coerceIn(0.14f, 1.30f)
-                scene.draw(mvp, screenLuma, settings.current.screenWidthPercent)
+                scene.draw(mvp, screenLuma, settings.current.screenSpanDeg)
             }
 
             // 2.3.0：只在帧纹理就绪时画视频。纹理没分配（尺寸未到 / 分配失败）时不画 ——
@@ -554,7 +562,8 @@ class VrRenderer(
         h = 31 * h + state.overlay.ordinal
         // 18:2x：设置页第 2 页与两个新数值都必须进签名，否则改了值纹理不重绘。
         h = 31 * h + state.settingsPage
-        h = 31 * h + state.settings.screenWidthPercent
+        h = 31 * h + state.settings.screenSpanDeg
+        h = 31 * h + (if (state.settings.screenCurved) 1 else 0)
         h = 31 * h + state.settings.contentScalePercent
         // 19:0x：鱼眼张角与画面圆也会画在第 2 页卡片上（还有预设高亮），
         // 不进签名就会「点了 + 图像不动、数字要等退出重进才变」。

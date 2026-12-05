@@ -1635,13 +1635,13 @@ class SetupActivity : AppCompatActivity() {
         }
 
         bindStepper(
-            VrSettings.SCREEN_WIDTH_STEPS,
-            { repo.current.screenWidthPercent },
-            { VrSettings.screenWidthLabel(it) },
+            VrSettings.SCREEN_SPAN_STEPS,
+            { repo.current.screenSpanDeg },
+            { VrSettings.screenSpanLabel(it) },
             view.screenWidthValue, view.screenWidthMinus, view.screenWidthPlus
         ) { value ->
-            repo.update { it.copy(screenWidthPercent = value) }
-            RunLog.append("ui", "银幕宽度 → ${VrSettings.screenWidthLabel(value)}")
+            repo.update { it.copy(screenSpanDeg = value) }
+            RunLog.append("ui", "银幕张角 → ${VrSettings.screenSpanLabel(value)}")
         }
         bindStepper(
             VrSettings.CONTENT_SCALE_STEPS,

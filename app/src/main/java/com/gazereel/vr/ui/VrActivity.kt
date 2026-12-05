@@ -370,14 +370,43 @@ class VrActivity : AppCompatActivity() {
             android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
         if (!debuggable) return
         val spec = runCatching { intent?.getStringExtra(DEBUG_OVERLAY) }.getOrNull() ?: return
-        // 两种直达：`settings:<page>`（设置某页）与 `adjust:<key>`（某个档位的调节轨道）。
-        // 后者是 alpha8 新加的：调节卡的入口是设置页里的一格，而模拟器准星钉在画面正中、
-        // 瞄不到左下角那一格 —— 没有这条通道，轨道落档就只能靠真机验，等于零覆盖。
-        // 注意 `substringBefore(':', fallback)`：不带冒号时返回的是 fallback 而不是原串，
-        // 早先写成 fallback="settings" 就把 "longpress" 硬判成了设置页（实拍才发现）。
-        val kind = spec.substringBefore(':', spec)
-        if (kind != "settings" && kind != "adjust" && kind != "longpress") return
-        val arg = spec.substringAfter(':', if (kind == "settings") "0" else "")
+        // 2.5.1-alpha10：允许一次带多项，例如 `span:70,curve:off,settings:1` —— 每项各管一件事。
+        // 早先只认单项，「70° 平面」这种组合档根本拍不出来，只能拍出默认值。
+        // 分隔符同时认 `|` 和 `,`：`adb shell` 会把 `|` 当管道，反斜杠转义后又会把 `\|`
+        // 原样塞进 extra（实测 `span:70\|curve:off` 让 span 的值变成 "70\" 解析失败），
+        // 所以跨 shell 传参一律用逗号。
+        val tokens = spec.split('|', ',').map { it.trim() }.filter { it.isNotEmpty() }
+        var routed = false
+        for (token in tokens) {
+            val kind = token.substringBefore(':', token)
+            // `span:<70|90|110|130>` 与 `curve:<on|off>` 是截图取证通道。
+            // 这两项在设置第 2 页左上角，模拟器准星钉在正中、瞄不到。
+            if (kind == "span" || kind == "curve") {
+                val v = token.substringAfter(':', "")
+                if (kind == "span") {
+                    val deg = v.toIntOrNull()?.takeIf { it in VrSettings.SCREEN_SPAN_STEPS }
+                        ?: continue
+                    coordinator.debugSetScreen(spanDeg = deg)
+                } else {
+                    coordinator.debugSetScreen(curved = v == "on" || v == "1" || v == "true")
+                }
+                routed = true
+            }
+        }
+        if (routed) {
+            val s = coordinator.uiState.settings
+            RunLog.append(
+                this, "debug",
+                "浮层直达 $spec（幕 ${s.screenSpanDeg}° " + (if (s.screenCurved) "曲面）" else "平面）")
+            )
+        }
+        // 剩下的 `settings:<page>` / `adjust:<key>` / `longpress` 一次只会有一条，取第一条。
+        val one = tokens.firstOrNull {
+            val k = it.substringBefore(':', it)
+            k == "settings" || k == "adjust" || k == "longpress"
+        } ?: return
+        val kind = one.substringBefore(':', one)
+        val arg = one.substringAfter(':', if (kind == "settings") "0" else "")
         val page = arg.toIntOrNull() ?: 0
         // 不能在 onCreate 里同步开：`openExternal` 跑在协程里，落地时把 overlay 重置成
         // NONE（VrCoordinator 1071），起播前还会再清一次（1271）。实测两种固定延时都被吃掉：
