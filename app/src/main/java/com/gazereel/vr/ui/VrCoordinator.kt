@@ -1367,7 +1367,14 @@ class VrCoordinator(
      */
     private fun resumePlayback() {
         val state = uiState
-        if (state.currentMediaId == 0L) {
+        // 2.5.1-alpha5：判据必须是 currentItem()，不能是 currentMediaId。
+        //
+        // 外部打开的片子不进 items（`openExternal` 有据），它的实体 id 就是 **0**。
+        // 原来这里 `currentMediaId == 0L` 一挡，等于「凡是从外面打开的都回不去」：
+        // 用户在片库凝视「继续观看」，弹出来的是「还没有在放的片子」——
+        // 而播放器其实一直开着那一部，只是被 pause 了（DT-267）。
+        val cur = state.currentItem()
+        if (cur == null) {
             showMessage("还没有在放的片子")
             return
         }
@@ -1380,7 +1387,7 @@ class VrCoordinator(
             lastActivityMs = SystemClock.elapsedRealtime()
         )
         player.resume()
-        RunLog.append("ui", "回到播放：${state.currentTitle}")
+        RunLog.append("ui", "回到播放：${state.currentTitle.ifEmpty { cur.title }}")
     }
 
     /**

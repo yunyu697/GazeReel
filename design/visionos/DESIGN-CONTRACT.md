@@ -435,3 +435,76 @@ v = 0.5 − (rect.top / bottom − canvasH/2) × (degPerPxV / videoFovDeg)
 实拍 `output/_g3.png`（2400×1080，需 `Rotate90FlipNone` 转正）：控制台内两条竖网格线与外面同名线在边缘处连续，横向偏差 ≈1.2%（<7 源 px / 600 px 面板）。扭曲来自球面投影在 ±23° 处的边角拉伸，线性近似未补偿（tan23° = 0.42 vs 线性 0.40，差 5%）。
 
 **已知未解**：UI 是 `headLocked`（相机空间）、视频是世界锁定球面。当前一律按「视线中心 = 视频 UV 0.5」换算，**转头后玻璃后面的内容会错**，错量 = 转头角。模拟器无传感器，此项无法实拍验证，留到真机；若要彻底解决需按姿态做射线-球面求交。
+
+---
+
+## 15. 导航双向闭合（2026-12-05 · 2.5.1-alpha5）
+
+> 用户判词：「怎么又把老问题带回来了……现在入口有了，又没有从片库返回播放画面的入口；
+> 能不能不要出现这种逻辑上的问题。」
+> 这一节不是在记「补了哪个按钮」，而是在收掉**为什么同一类问题会重复出现**。
+
+### 15.1 两次抱怨，一个成因
+
+| 轮次 | 抱怨 | 当时的修法 | 修完之后 |
+|---|---|---|---|
+| alpha2 | 播放时没有回片库的入口 | 第 6 键 `tExit/退出` → `tLib/片库` | 进得去 |
+| alpha5 | 从片库回不到播放画面 | 片库右栏本来就有「继续观看」 | 出不来 |
+
+两次都**不是写错了一行**，而是「这条边没人负责」：门禁 236 条里，199 条看令牌、
+20 条看栅格、17 条看结构，**没有一条看「这一屏能不能走出去」**。补一个按钮
+只关掉当下这个洞，下一个洞照样会开。
+
+### 15.2 这一轮的洞在哪（两处，缺一不可）
+
+**洞一：空库分支把出口一起吞了。**
+`drawLibrary()` 里 `if (state.items.isEmpty()) { … return }` 直接返回，
+而 `drawResumeColumn(state)` 写在函数**末尾** —— 于是片库一空，右栏「继续观看」
+整块消失。而外部打开的片子（`openExternal`）**不进 `items`**，它的实体 id 就是 0，
+所以「播外部文件」时片库恒空：按「片库」= 把自己锁进一间没有门的空房间。
+
+**洞二：判据把外部片子判成「没在放」。**
+`resumePlayback()` 原本 `if (state.currentMediaId == 0L) { showMessage("还没有在放的片子"); return }`。
+外部片子的 id 正好是 **0**，于是按钮画出来了、按下去却弹「还没有在放的片子」。
+判据必须是 `currentItem()`（`items.firstOrNull { it.id == currentMediaId } ?: externalItem`），
+它认得 `externalItem` 这条路。
+
+### 15.3 落地
+
+- `drawResumeColumn(state)` 提到 `drawLibrary()` **最前**，任何 `return` 之前；末尾那次调用删除（避免重复注册同 id 的凝视目标）。
+- 空库且 `currentItem() != null` 时，中栏给高亮大按钮：
+  `button("resumeBig", "回到播放", RectF(262,214,742,330), VrAction.ResumePlayback, highlighted = true, sub = "接着原来那一帧")`，
+  上方两行「片库是空的 / 正在播放：<片名>」，下方 META 指左栏出口。
+- `resumePlayback()` 判据改 `currentItem()`，RunLog 用 `state.currentTitle.ifEmpty { cur.title }`。
+
+### 15.4 门禁：`tools/check_navigation.py`（30 条）
+
+不看语义，只看六类可静态判定的文本事实：
+
+1. `drawResumeColumn(state)` 必须在 `drawLibrary` 的**第一个 `return` 之前**，且只调一次；
+2. 片库必须同时有 `resumePlay`（右栏）与 `resumeBig`（空态）两个 `ResumePlayback`；
+3. 播放页必须有 `toolButton("tLib"…)`，且**不得**出现 `tExit`；
+4. `resumePlayback` 必须用 `currentItem()`，且**不得**出现 `currentMediaId == 0L`；
+5. 四个浮层（格式/设置/字幕轨/字幕样式）各自函数体内必须有 `CloseOverlay` 注册点；
+6. `LIBRARY` 必须有 `OpenMedia` 与 `ResumePlayback`，`PLAYER` 必须有 `Back`。
+
+**这条门禁自己被坑过一次**：第一版判定直接在原文上 `find("return")`，被「空库分支直接
+`return`」这句**注释**命中，代码明明是对的却报红。改为先剥注释再判定 —— 凡是用文本
+当判据的门禁，都要先剥注释和字符串。
+
+**反向验证**（不是「跑绿就算数」）：把 `drawResumeColumn(state)` 那行临时替换掉，
+门禁报 3 条 FAIL；还原后 30/30 绿。
+
+### 15.5 实测
+
+- `output/_l3a.png`：回片库后，中栏白底深字「回到播放 / 接着原来那一帧」，右栏「继续观看」卡显示 `test-18…` + 「刚看到 00:08」，顶部无「还没有在放的片子」横幅。
+- `output/_l3b.png`：按 ENTER 后回到播放页（蓝色网格 + 红圆点 + 「前 FRONT」），底部提示「播完了 · 按一下开控制台」——8 秒测试片已到尾部，属正常。
+
+### 15.6 仍未闭合的边（显式记账，不再当「没这回事」）
+
+| 边 | 现状 | 处置 |
+|---|---|---|
+| 播放页 → 退出 VR | 自 alpha2 起挪走，须「片库 → 左栏 `railExit`」两步 | 待用户表态是否需要直达 |
+| 片库（非空）→ 继续观看 | 只有右栏 META 17px 小卡 | 大按钮只在空库场景有；是否常驻待定 |
+| 设置/手势/字幕样式页 | 模拟器无输入通道，进不去 | 无实拍 |
+| 玻璃背板转头错位 | 14.6 未解 | 需真机 |

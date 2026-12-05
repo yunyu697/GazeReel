@@ -1034,6 +1034,14 @@ class VrUiLayer(
         val page = state.page.coerceIn(0, pageCount - 1)
         drawLibraryRail(state)
 
+        // 2.5.1-alpha5：右栏必须**最先**画，在一切 early return 之前。
+        //
+        // 它是「回到正在看的那一部」的唯一常驻入口。原来这行写在函数末尾，
+        // 而下面的空库分支直接 `return` —— 于是「片库是空的」时右栏整块消失。
+        // 外部打开的片子不进 [VrUiState.items]（见 `openExternal`），所以播它时
+        // 片库恒空：播放页按「片库」＝把自己锁在空片库，回不去（DT-267）。
+        drawResumeColumn(state)
+
         panel(RectF(COL_M, COL_T, COL_M + COL_MW, COL_B))
 
         val stack = state.currentStack
@@ -1065,9 +1073,31 @@ class VrUiLayer(
         )
 
         if (state.items.isEmpty()) {
-            centerText("片库是空的", 226f, VrTheme.ITEM, C_TEXT)
-            centerText("凝视左栏「退出」回配置页，点「手机里的视频」加入片库", 268f, VrTheme.BODY, C_MUTED)
-            centerText("或点「换片库」添加同一 Wi-Fi 下的设备", 300f, VrTheme.META, C_DIM)
+            val cur = state.currentItem()
+            if (cur != null) {
+                // 2.5.1-alpha5：空库 + 有正在放的片子，是「从片库回播放」唯一会被
+                // 用户撞上的场景（播外部链接的那一部）。右栏那张 144×150 的卡在这里
+                // 太容易被当成装饰，所以中栏直接放一个高亮大按钮，一眼就是出口。
+                centerText("片库是空的", 150f, VrTheme.ITEM, C_TEXT)
+                small.textSize = VrTheme.BODY
+                centerText(
+                    "正在播放：${ellipsize(cur.title, 420f, small)}",
+                    188f, VrTheme.BODY, C_MUTED
+                )
+                button(
+                    id = "resumeBig",
+                    label = "回到播放",
+                    rect = RectF(262f, 214f, 742f, 330f),
+                    action = VrAction.ResumePlayback,
+                    highlighted = true,
+                    sub = "接着原来那一帧"
+                )
+                centerText("凝视左栏「退出」回配置页 · 「换片库」添加同一 Wi-Fi 下的设备", 392f, VrTheme.META, C_DIM)
+            } else {
+                centerText("片库是空的", 226f, VrTheme.ITEM, C_TEXT)
+                centerText("凝视左栏「退出」回配置页，点「手机里的视频」加入片库", 268f, VrTheme.BODY, C_MUTED)
+                centerText("或点「换片库」添加同一 Wi-Fi 下的设备", 300f, VrTheme.META, C_DIM)
+            }
             return
         }
 
@@ -1130,8 +1160,6 @@ class VrUiLayer(
             ellipsize(midText, 176f, small), midX, 460f, VrTheme.META,
             if (state.message != null) C_ACCENT else C_MUTED, Paint.Align.CENTER
         )
-
-        drawResumeColumn(state)
     }
 
     /**

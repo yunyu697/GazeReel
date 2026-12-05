@@ -9,6 +9,52 @@
 
 ---
 
+## 2.5.1 · 向 visionOS 26 收敛（进行中）
+
+> 主题：把 VR 内界面从「看着像」推到「按规范取值」，并在实机使用中逐条收掉
+> 体验缺陷。每条的数值出处与实测证据在 `design/visionos/DESIGN-CONTRACT.md`。
+
+### alpha1 — 2026-12-05
+
+- 亮度分场景：新增 `PANEL_VEIL_LIT`，`isLitScene()` 按 `screen != PLAYER` 判定（契约 §12）。
+- 浮层跟着走：`sceneVeil(base)` 在亮场景每通道 +0x22，9 处调用点统一。
+- 选中的形：卡面叠白 9% + 1.5px 白描边，tab 胶囊 `0x29FFFFFF`；图标 `strokePx` 2.0 → 2.4。
+- 顺手修一处白底白字（1:1）回归。门禁 214 → 226。
+
+### alpha2 — 2026-12-05
+
+- 播放页第 6 键 `退出` → `片库`（`Glyph.GRID` / `VrAction.Back`），`toolCenters` 重排为 188…836，
+  新增 1px 竖分隔线；「字幕轨」→「字幕」。根因是「长按触发键 = 回片库」的说明与板顶状态行一起被删（见 DT-256）。
+- 退出仍可从片库左栏 `railExit` 两步可达。
+
+### alpha3 — 2026-12-05
+
+- 底栏标签按官方 kit 取值：`LABEL 19px / sans-serif-medium / 字距 0`（kit 实测 `fontSize=19`、`SF Pro/Medium`、`letterSpacing=0`），
+  图标 22 + gap 8 + 字身 19，单元 `440..504`、基线 495、胶囊 `441..503` r=16。
+- 推翻上一版凭空加的 0.4 字距与 17px Regular（见 DT-258）。门禁 226 → 233。
+
+### alpha4 — 2026-12-05
+
+- **控制台玻璃背板与视频画面对齐**（用户原话「半透明区域的画面和视频画面对不上」）。三层问题：抓帧只取画面正中 42%；
+  UI 平面 62° 却按 180° 球面的归一化坐标取样，尺子差 2.9 倍；96×48 缩略图上控制台只占 24×5 texel，模糊跨度 10.8° 比控制台自身还高。
+- 落地：抓整幅、抓帧 192×96、模糊跨度 3.6°（step 0.02）、软件 GL 节流 40 帧（每帧摊 1.8KB，低于当年 ANR 的 2.25KB/帧）；
+  `VisionShape` 新增 `degPerPxU / degPerPxV / videoFovDeg`，`drawGlass` 按面板自身角度算 UV。门禁 233 → 236。
+
+### alpha5 — 2026-12-05
+
+- **播放页 ↔ 片库 双向闭合**（用户原话「怎么又把老问题带回来了……能不能不要出现这种逻辑上的问题」）。
+  两处独立缺陷：① `drawLibrary()` 的 `items.isEmpty()` 分支 early `return`，把写在末尾的 `drawResumeColumn(state)` 一起吞掉，
+  而外部打开的片子不进 `items`，播它时片库恒空；② `resumePlayback()` 用 `currentMediaId == 0L` 判空，而外部片子的 id 正好是 0。
+- 落地：续播列提到 `drawLibrary()` 最前（一切 `return` 之前，末尾调用删除）；空库且有 `currentItem()` 时中栏给高亮大按钮
+  `resumeBig「回到播放 / 接着原来那一帧」`；`resumePlayback()` 判据改 `currentItem()`。
+- **新增 `tools/check_navigation.py`（30 条）**：把「每屏每条进入路径都有回程」变成静态门禁 —— 续播列位置、
+  两个 `ResumePlayback` 注册点、`tLib` 必须存在且 `tExit` 不得存在、`resumePlayback` 不得用 `currentMediaId == 0L`、
+  四个浮层各有 `CloseOverlay`、每个 `VrScreen` 都有离开动作。门禁自身先被注释骗过一次，改为先剥注释再判定；
+  反向验证（临时删掉续播调用）报 3 条 FAIL，还原后 30/30 绿。
+- 实拍：回片库有「回到播放」大按钮 + 右栏「继续观看」卡，按 ENTER 回到播放页。契约 §15、台账 DT-268。
+
+---
+
 ## 2.5.0 · 主题 / 手势分开关 / 双端设置（进行中）
 
 > 主题：把「戴镜前」这一层从写死的配色里解出来，让用户自己选；同时把手势从
