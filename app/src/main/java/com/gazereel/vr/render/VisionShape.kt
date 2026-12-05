@@ -1,6 +1,7 @@
 package com.gazereel.vr.render
 
 import android.graphics.BlurMaskFilter
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -34,6 +35,9 @@ object VisionShape {
 
     /** 控制点位置（相对切点距离）。0.42 让曲率连续、不出现肩部。 */
     private const val CTRL = 0.42f
+
+    /** 整面提亮色（白 4%）。参数化会让调用点多出三个用不上的开关，固定成常量。 */
+    private const val LIFT = 0x0AFFFFFF
 
     private data class Key(val w: Int, val h: Int, val r: Int)
 
@@ -83,6 +87,12 @@ object VisionShape {
     private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
+    /** 背板的放大绘制：双线性插值本身就是这一层唯一的「模糊」。 */
+    private val backdropPaint = Paint().apply {
+        isFilterBitmap = true
+        isAntiAlias = false
+    }
+
     /**
      * 控制层玻璃（面板、按钮）。
      *
@@ -92,6 +102,8 @@ object VisionShape {
      * @param rimTop 上半圈反光色，峰值不超过白 20%
      * @param rimBottom 下半圈背光色
      * @param shadow 外部投影色，0 表示不投影（贴在别的面板上的控件）
+     * @param backdrop 玻璃后面的世界（视频缩略图，见 [GlassBackdrop]）。为 null 时
+     *   这块玻璃就是「不透的」，只是面更实
      */
     fun drawGlass(
         canvas: Canvas,
@@ -103,7 +115,8 @@ object VisionShape {
         rimTop: Int,
         rimBottom: Int,
         shadow: Int,
-        shadowDy: Float = 12f
+        shadowDy: Float = 12f,
+        backdrop: Bitmap? = null
     ) {
         val w = rect.width()
         val h = rect.height()
@@ -121,7 +134,18 @@ object VisionShape {
             shade.maskFilter = null
         }
 
-        // 2) 面
+        // 2) 背板：玻璃后面的世界。先画它，再把半透明的面压上去 —— 顺序反了
+        //    就变成「在一块不透明的板上贴了张小图」。
+        if (backdrop != null) {
+            canvas.save()
+            canvas.translate(rect.left, rect.top)
+            canvas.clipPath(p)
+            backdropPaint.alpha = 255
+            canvas.drawBitmap(backdrop, null, RectF(0f, 0f, w, h), backdropPaint)
+            canvas.restore()
+        }
+
+        // 3) 面
         body.shader = null
         body.color = veil
         draw(canvas, rect, radius, body)
@@ -129,6 +153,12 @@ object VisionShape {
         canvas.save()
         canvas.translate(rect.left, rect.top)
         canvas.clipPath(p)
+
+        // 3) 整面提亮：玻璃永远比它背后的东西亮一档，这是「一层薄片浮在内容上」
+        //    的底气。没有这一层，暗场景下面板和黑背景是一块，只剩一圈边。
+        body.shader = null
+        body.color = LIFT
+        canvas.drawRect(0f, 0f, w, h, body)
 
         // 3) 顶部环境光衰减：占上半部，很弱，只让面「有光从上面来」
         val ambientH = h * 0.72f

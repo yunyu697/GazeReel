@@ -55,6 +55,7 @@ class VrRenderer(
     @Volatile private var glFailed = false
 
     private val mesh = ProjectionMesh()
+    private val backdrop = GlassBackdrop()
     private val stMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
     private val mvp = FloatArray(16)
     // alpha35 / 02：头锁定 UI 用「去掉姿态旋转」的 MVP；类字段复用，避免每帧分配。
@@ -144,6 +145,7 @@ class VrRenderer(
                 setOnFrameAvailableListener(this@VrRenderer)
             }
             videoSurface = Surface(surfaceTexture)
+            backdrop.setup()
             onGlReady?.invoke(videoSurface!!)
         } catch (t: Throwable) {
             failGl(t)
@@ -217,6 +219,15 @@ class VrRenderer(
     private fun drawFrame() {
         val state = stateProvider()
         val ipdMeters = settings.current.ipdMm / 1_000f
+
+        // 2026-12-05：玻璃背板。要在 UI 合成之前抓，本帧的 `render()` 才用得上；
+        // 内部自己按 8 帧节流，非播放态直接把背板置空（片库页不该透出上一部片子）。
+        if (state.screen == VrScreen.PLAYER && videoFrame.textureId != 0) {
+            backdrop.update(videoFrame.textureId, state.format)
+            uiLayer.backdrop = backdrop.bitmap
+        } else {
+            uiLayer.backdrop = null
+        }
 
         if (frameAvailable) {
             synchronized(frameLock) { frameAvailable = false }

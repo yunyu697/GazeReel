@@ -162,6 +162,38 @@ ok(PROG.get("trackIdle", "") in layer_p,
 ok(f"canvas.drawCircle(knobX, barY, {PROG.get('knobPx', 0) / 2:g}f, fill)" in layer_p,
    f"播放头直径与令牌 {PROG.get('knobPx')} 不一致")
 
+# --- A10 玻璃背板：抓帧尺寸/节流/模糊核与令牌一致，且玻璃真的把背板画进去
+BD = IMPL.get("backdrop", {})
+BD_LIB = ROOT / BD.get("src", "")
+ok(BD_LIB.exists(), "GlassBackdrop.kt 不存在")
+if BD_LIB.exists():
+    bd = text(BD_LIB)
+    ok(f"const val W = {BD.get('w')}" in bd, f"GlassBackdrop.W 与令牌 {BD.get('w')} 不一致")
+    ok(f"const val H = {BD.get('h')}" in bd, f"GlassBackdrop.H 与令牌 {BD.get('h')} 不一致")
+    ok(f"const val INTERVAL_FRAMES = {BD.get('intervalFrames')}" in bd,
+       f"抓帧节流与令牌 {BD.get('intervalFrames')} 不一致")
+    ok(f"private const val CROP = {BD.get('crop')}f" in bd,
+       f"取景比例与令牌 {BD.get('crop')} 不一致")
+    # 模糊必须是多点平均而不是单点采样，否则「玻璃后面」还是原始画面
+    ok(bd.count("texture2D(uVideo") == 5,
+       f"背板模糊核不是 5 点（实际 {bd.count('texture2D(uVideo')} 次采样）")
+    ok("glReadPixels" in bd, "背板没有读回像素")
+
+if SHAPE.exists():
+    shp2 = text(SHAPE)
+    ok("backdrop: Bitmap? = null" in shp2, "VisionShape.drawGlass 没有 backdrop 参数")
+    ok("canvas.drawBitmap(backdrop" in shp2, "drawGlass 没有把背板画进面板")
+    lift = IMPL.get("glass", {}).get("lift", "")
+    hit = re.search(r"private const val LIFT = (0x[0-9A-Fa-f]+)", shp2)
+    ok(hit is not None and lift and int(hit.group(1), 16) == int(lift, 16) if lift else False,
+       f"VisionShape.LIFT 与令牌 {lift} 不一致")
+
+layer_b = text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt")
+# 三处浮层 + 面板 + 控制台都要拿到背板，漏一处那块玻璃就退回「实底」
+ok(layer_b.count("backdrop = backdrop") >= 5,
+   f"只有 {layer_b.count('backdrop = backdrop')} 处玻璃接了背板，应至少 5 处")
+ok("var backdrop: Bitmap? = null" in layer_b, "VrUiLayer 没有 backdrop 入口")
+
 # --- B 与实现比对（只报告）
 def grab(path, pattern, label):
     if not path.exists():

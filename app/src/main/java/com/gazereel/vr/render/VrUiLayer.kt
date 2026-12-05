@@ -323,6 +323,15 @@ class VrUiLayer(
     private val bitmap =
         Bitmap.createBitmap(W * TEX_SCALE, H * TEX_SCALE, Bitmap.Config.ARGB_8888)
     private val canvas = Canvas(bitmap)
+
+    /**
+     * 玻璃背板：当前视频画面的极小缩略图（[GlassBackdrop] 每 8 帧抓一次）。
+     *
+     * 只在 GL 线程写、GL 线程读（`render()` 就在那条线程上），不需要同步。
+     * 为 null 时玻璃退化成「不透的实面」，面板本身仍然成立。
+     */
+    var backdrop: Bitmap? = null
+
     private val targets = mutableListOf<GazeTarget>()
 
     /**
@@ -678,11 +687,17 @@ class VrUiLayer(
         if (!persistent) {
             // 19:0x：条状提示按栅格取 3 栏（584），不再是 520 的孤立宽度。
             val pill = UiGrid.centered(3, 14f, UiGrid.H_ROW)
-            fill.color = 0xF2161A20.toInt()
-            canvas.drawRoundRect(pill, VrTheme.R_PANEL, VrTheme.R_PANEL, fill)
-            stroke.color = C_ACCENT
-            stroke.strokeWidth = 2f
-            canvas.drawRoundRect(pill, VrTheme.R_PANEL, VrTheme.R_PANEL, stroke)
+            // 2026-12-05：这三处浮层原来都是「纯色底 + 2~3px 硬描边」，
+            // 与控制台的新材质不在一个层次，切页时会明显露出来是拼的。
+            // 现在统一走玻璃：深底保留、描边拆成上亮下暗的两半，外投影压住背景。
+            VisionShape.drawGlass(
+                canvas, pill, VrTheme.R_PANEL,
+                0xF5161A20.toInt(), 0x1AFFFFFF, 0x33000000,
+                (C_ACCENT and 0x00FFFFFF) or 0x99000000.toInt(),
+                (C_ACCENT and 0x00FFFFFF) or 0x4D000000,
+                0x99000000.toInt(),
+                backdrop = backdrop
+            )
             label(
                 ellipsize(msg, pill.width() - 48f, small),
                 W / 2f, pill.centerY() + 9f, VrTheme.ITEM, C_TEXT, Paint.Align.CENTER
@@ -709,11 +724,14 @@ class VrUiLayer(
         }
         // 19:0x：失败卡按栅格取 3 栏（584），两个按钮各 1 栏、居中成一行。
         val card = UiGrid.centered(3, 148f, buttonTop + UiGrid.H_ROW + 16f - 148f)
-        fill.color = 0xF61A1214.toInt()
-        canvas.drawRoundRect(card, VrTheme.R_PANEL, VrTheme.R_PANEL, fill)
-        stroke.color = C_WARN
-        stroke.strokeWidth = 3f
-        canvas.drawRoundRect(card, VrTheme.R_PANEL, VrTheme.R_PANEL, stroke)
+        VisionShape.drawGlass(
+            canvas, card, VrTheme.R_PANEL,
+            0xF5181113.toInt(), 0x1AFF8A80, 0x33000000,
+            (C_WARN and 0x00FFFFFF) or 0xAA000000.toInt(),
+            (C_WARN and 0x00FFFFFF) or 0x4D000000,
+            0xA6000000.toInt(),
+            backdrop = backdrop
+        )
         heading("播放没成功", 208f)
         label(
             ellipsize(msg, card.width() - 72f, small),
@@ -762,11 +780,14 @@ class VrUiLayer(
         val buttonsTop = bodyTop + bodyLines.size * 24f + 12f + hintLines.size * 24f + 10f
         // 卡片先把位置算出来再画底：高度跟着折行数走，字多时卡跟着长高而不是压按钮。
         val card = UiGrid.centered(3, top, buttonsTop + UiGrid.H_ROW + 16f - top)
-        fill.color = 0xF61A1214.toInt()
-        canvas.drawRoundRect(card, VrTheme.R_PANEL, VrTheme.R_PANEL, fill)
-        stroke.color = C_WARN
-        stroke.strokeWidth = 3f
-        canvas.drawRoundRect(card, VrTheme.R_PANEL, VrTheme.R_PANEL, stroke)
+        VisionShape.drawGlass(
+            canvas, card, VrTheme.R_PANEL,
+            0xF5181113.toInt(), 0x1AFF8A80, 0x33000000,
+            (C_WARN and 0x00FFFFFF) or 0xAA000000.toInt(),
+            (C_WARN and 0x00FFFFFF) or 0x4D000000,
+            0xA6000000.toInt(),
+            backdrop = backdrop
+        )
         heading("这个片子看不了", 176f)
         label(refusal.title, W / 2f, 216f, VrTheme.ITEM, C_ACCENT, Paint.Align.CENTER)
         bodyLines.forEachIndexed { i, line ->
@@ -1841,31 +1862,30 @@ class VrUiLayer(
         VisionShape.drawGlass(
             canvas, consoleRect, 22f,
             VrTheme.PANEL_VEIL, VrTheme.GLASS_TOP, VrTheme.GLASS_BOTTOM,
-            VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM, VrTheme.PANEL_SHADOW
+            VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM, VrTheme.PANEL_SHADOW,
+            backdrop = backdrop
         )
 
+        // 2026-12-05：板顶那行「格式 · 步长」删掉了。它是规格信息，却挤在标题位、
+        // 8px 灰字，实机上读不出，只把面板顶压得很噪。格式与步长移到设置页的
+        // 「播放」分组（只读卡片），控制台从此只剩时间。
+        // 缓冲中不能跟着走：缓冲和卡死在 VR 里画面一样，必须当场可见 ——
+        // 并进时间行，用强调色，不再单独占一行。
+        val buffering = state.buffering
+        // 步长仍然要：板下那排「后退 / 前进」的无障碍名与动作都按它算。
         val step = state.settings.seekStepSeconds
-        // 格式与步长合成一行放在板顶。它仍然是「状态，不是控件」，但不再飘在
-        // 画布左上角 —— 那里在面板 −13° 的坐标系里正好是视野上方，会压住画面。
-        //
-        // 19:2x：缓冲中在这一行尾加「· 缓冲中」。不加这一句，缓冲和卡死的区别
-        // 在 VR 里看不出来（画面停住、键还是「播放」），用户只能去按触发键试。
-        val topLine = buildString {
-            append(state.format.label)
-            append(" · 快退/快进 ").append(VrSettings.seekStepLabel(step))
-            if (state.buffering) append(" · 缓冲中")
-            // 片尾不在顶行写任何东西：真正的提示是收起态那条 pill（drawTailHint）。
-            // 原来这里还有一句「· 已播完」，但控制台 4 秒就自动收起，用户极难在
-            // 「控制台开着 + 恰好在片尾」这一帧看到它；两处各写一句话，改文案时还要改两边。
-            // 现在片尾只有一处说法：pill。
-        }
-        label(topLine, x0 + 32f, 280f, VrTheme.META, if (state.buffering) C_ACCENT else C_DIM)
 
         val barL = x0 + 32f
         val barR = x1 - 32f
-        val barY = 340f
-        label(formatTime(state.positionMs), barL, 312f, VrTheme.BODY, C_MUTED)
-        label(formatTime(state.durationMs), barR, 312f, VrTheme.BODY, C_DIM, Paint.Align.RIGHT)
+        val barY = 322f
+        label(
+            formatTime(state.positionMs), barL, 292f, VrTheme.BODY,
+            if (buffering) C_ACCENT else C_MUTED
+        )
+        if (buffering) {
+            label("缓冲中", barL + 56f, 292f, VrTheme.META, C_ACCENT)
+        }
+        label(formatTime(state.durationMs), barR, 292f, VrTheme.BODY, C_DIM, Paint.Align.RIGHT)
 
         val played = if (state.durationMs > 0L) {
             (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
@@ -2406,7 +2426,7 @@ class VrUiLayer(
             val fishActive = state.format.projection == Projection.FISHEYE
             centerText(
                 when {
-                    !fishActive -> "当前片不是鱼眼 · 这几项改了不会有画面变化，换到鱼眼片才看得出来"
+                    !fishActive -> "当前 ${state.format.label} · 这几项只在鱼眼片生效"
                     s.fisheyeFullFrame -> "全画幅 · 四角也采样，画面圆不计（按 ± 会自动退回圆形）"
                     else -> "圆形 · 圆外不采样；圆没占满画幅时把画面圆调小"
                 },
@@ -2526,14 +2546,14 @@ class VrUiLayer(
     // ── 绘制辅助 ───────────────────────────────────────────────────────
     private fun panel(rect: RectF) {
         // V2.50：面板一度是不透明实底 0xEE/#19191A，怕亮场景里透出视频压对比度。
-        // visionOS 皮肤（2026-12-05 重做）：玻璃必须能透一点背景，否则怎么叠光都是贴纸。
-        // 定为 95% 深黑 —— 亮场景下白字对比仍 >12:1，暗场景里能看见背后画面在动，
-        // 边缘上亮下暗、底部内阴影、外面一层向下投影，四件事一起才成立。
-        // 不再画整周描边：同一条线颜色沿 y 渐变才是玻璃，一圈同色线是圆角卡片。
+        // visionOS 皮肤（2026-12-05 重做）：玻璃必须透出**被模糊过的**背景 ——
+        // 直接透原始画面会出现格子线穿堂（alpha13% 实测），有背板之后这个问题消失。
+        // 面仍留 86%：暗场景里能看见背后画面在动，亮场景下白字对比 >10:1。
         VisionShape.drawGlass(
             canvas, rect, VrTheme.R_PANEL,
             VrTheme.PANEL_VEIL, VrTheme.GLASS_TOP, VrTheme.GLASS_BOTTOM,
-            VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM, VrTheme.PANEL_SHADOW
+            VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM, VrTheme.PANEL_SHADOW,
+            backdrop = backdrop
         )
     }
 
@@ -2963,7 +2983,7 @@ class VrUiLayer(
         // 和其它按钮同一套玻璃：面板上再挖一块纯色 + 1px 灰边，是「山寨感」的
         // 另一个来源 —— 同层元素必须用同一套材质，否则一眼看出是拼的。
         VisionShape.drawGlass(
-            canvas, rect, 16f, VrTheme.CARD_FACE, 0x0EFFFFFF, 0x24000000,
+            canvas, rect, 16f, 0x14FFFFFF, 0x0AFFFFFF, 0x1A000000,
             VrTheme.BTN_RIM_TOP, VrTheme.BTN_RIM_BOTTOM, 0
         )
 
