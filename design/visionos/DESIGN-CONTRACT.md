@@ -160,7 +160,7 @@ DPP 不允许凭比例估，换算必须有两端实数：
 
 现在每 30 帧把左眼纹理中心 42% 降采样到 96×48、十字 5 点平均后 `glReadPixels` 读回成 `Bitmap`，UI 侧在面板圆角路径里放大绘制，再叠 84% 的面色（`0xD4202025`）。96×48 放大到 800×270 本身就是一次强双线性模糊，5 点核（步长 22%）再把「网格线还看得出是线」压成「一片色雾」。面板从此透出的是被模糊过的背景，不再有穿堂条纹。
 
-**但读回是同步的**：`glReadPixels` 会 flush 管线。模拟器是 SwiftShader 软件 GL，8 帧一次实测把帧率压到个位数并触发 ANR（`Input dispatching timed out`），改为 30 帧一次后恢复正常。真机 GPU 上可以再调密，但「玻璃后面的色块」不需要高帧率。
+**但读回是同步的**：`glReadPixels` 会 flush 管线。模拟器是 SwiftShader 软件 GL，8 帧一次实测把帧率压到个位数并触发 ANR（`Input dispatching timed out`）。现按 `GL_RENDERER` 分两档：命中 swiftshader / software / llvmpipe / softpipe 走 **30 帧**（模拟器约 1.5 秒一次），其余硬件 GL 走 **10 帧**（20fps 下 0.5 秒）。认不出来按软件处理 —— 慢一档只是背板更新迟，快一档是会 ANR 的。`adb logcat -s GlassBackdrop` 可确认实际档位。
 
 ### 10.3 材质实现
 
