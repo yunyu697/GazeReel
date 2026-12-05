@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "skin": "visionos",
+  "state": "pending-baseline",
+  "standard": "DPP-1.0 v1.6.5",
+  "kit": "hig-visionos",
+  "tokens": "design/visionos/tokens.json",
+  "render": {},
+  "structure": {
+    "canvas": [1024, 512],
+    "panel": [824, 488],
+    "bands": "沿用 UI_GRID.md §11.2 四条视带",
+    "layers": {
+      "content": "哑光，不透明",
+      "navigation": "分层玻璃（控制台条、工具栏按钮、浮层外壳）"
+    }
+  },
+  "note": "无定稿设计 HTML；render 段留空。待 A/B 档拍板并由设计稿实测后回填，才能从 pending-baseline 升到 active。"
+}
