@@ -195,6 +195,23 @@ if BD_LIB.exists():
     ok("GlassTune.veil ?: VrTheme.PANEL_VEIL"
        in text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt"),
        "面板 veil 没有走 GlassTune 热调回落")
+    # 浮层（提示胶囊 / 失败卡 / 拒绝卡）：接了背板就必须透得出来，否则模糊白算。
+    # 旧值 0xF5 是 4% 透光，等于把背板挡死；0xE8 = 13%，比面板实一倍。
+    layer_src = text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt")
+    ok(layer_src.count("VrTheme.floatVeil(VrTheme.PILL_VEIL)") >= 1
+       and layer_src.count("VrTheme.floatVeil(VrTheme.CARD_VEIL)") >= 2,
+       "浮层底没有全部走 VrTheme.floatVeil（胶囊 1 处 / 卡片 2 处）")
+    ok("0xF5161A20" not in layer_src and "0xF5181113" not in layer_src,
+       "浮层还留着 0xF5 硬编码（4% 透光，背板白接）")
+    tune_src = text(ROOT / "app/src/main/java/com/gazereel/vr/render/GlassTune.kt")
+    ok("KEY_FLOAT" in tune_src and "floatAlpha" in tune_src,
+       "GlassTune 没有浮层不透明度通道")
+    theme_src = text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrTheme.kt")
+    for name, key in (("PILL_VEIL", "floatPill"), ("CARD_VEIL", "floatCard")):
+        tok = IMPL.get("glass", {}).get(key, "")
+        hit = re.search(rf"const val {name} = (0x[0-9A-Fa-f]+)", theme_src)
+        ok(hit is not None and tok and int(hit.group(1), 16) == int(tok, 16),
+           f"VrTheme.{name} 与令牌 {key}={tok} 不一致")
     # 48×24 以下再降就是纯色块；96×48 以上背后的大结构又认得出（2026-12-05 实测）
     ok(BD.get("w") == 48 and BD.get("h") == 24,
        f"抓帧尺寸应为 48×24，令牌是 {BD.get('w')}×{BD.get('h')}")

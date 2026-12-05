@@ -692,7 +692,7 @@ class VrUiLayer(
             // 现在统一走玻璃：深底保留、描边拆成上亮下暗的两半，外投影压住背景。
             VisionShape.drawGlass(
                 canvas, pill, VrTheme.R_PANEL,
-                0xF5161A20.toInt(), 0x1AFFFFFF, 0x33000000,
+                VrTheme.floatVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
                 (C_ACCENT and 0x00FFFFFF) or 0x99000000.toInt(),
                 (C_ACCENT and 0x00FFFFFF) or 0x4D000000,
                 0x99000000.toInt(),
@@ -726,7 +726,7 @@ class VrUiLayer(
         val card = UiGrid.centered(3, 148f, buttonTop + UiGrid.H_ROW + 16f - 148f)
         VisionShape.drawGlass(
             canvas, card, VrTheme.R_PANEL,
-            0xF5181113.toInt(), 0x1AFF8A80, 0x33000000,
+            VrTheme.floatVeil(VrTheme.CARD_VEIL), 0x1AFF8A80, 0x33000000,
             (C_WARN and 0x00FFFFFF) or 0xAA000000.toInt(),
             (C_WARN and 0x00FFFFFF) or 0x4D000000,
             0xA6000000.toInt(),
@@ -782,7 +782,7 @@ class VrUiLayer(
         val card = UiGrid.centered(3, top, buttonsTop + UiGrid.H_ROW + 16f - top)
         VisionShape.drawGlass(
             canvas, card, VrTheme.R_PANEL,
-            0xF5181113.toInt(), 0x1AFF8A80, 0x33000000,
+            VrTheme.floatVeil(VrTheme.CARD_VEIL), 0x1AFF8A80, 0x33000000,
             (C_WARN and 0x00FFFFFF) or 0xAA000000.toInt(),
             (C_WARN and 0x00FFFFFF) or 0x4D000000,
             0xA6000000.toInt(),

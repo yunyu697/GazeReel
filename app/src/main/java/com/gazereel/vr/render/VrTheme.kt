@@ -149,6 +149,23 @@ object VrTheme {
      * `tools/tune_glass.sh` 在 ±0x08 / ±0.06 内微调。
      */
     const val PANEL_VEIL = 0xC0202025.toInt()
+
+    /**
+     * 浮层底：提示胶囊（冷调 `PILL_VEIL`）与失败 / 拒绝卡（暖调 `CARD_VEIL`）。
+     *
+     * 浮层面积小、又压在视线正中，透到背景就等于「白字浮在视频上」—— 可读性先崩，
+     * 玻璃感反而排在第二位。定稿 **13% 透光（0xE8）**，是面板 25% 的一半。
+     * 早先这两处写的是 0xF5（4% 透光），背板一直在算模糊、肉眼看不出，等于白接。
+     *
+     * 真机用 `tools/tune_glass.sh float E8` 只调不透明度，色相不动（三处色调本来就
+     * 不同，整体覆盖 ARGB 会把冷 / 暖一起抹平）。
+     */
+    const val PILL_VEIL = 0xE8161A20.toInt()
+    const val CARD_VEIL = 0xE8181113.toInt()
+
+    /** 浮层实际用的底：真机热调覆盖不透明度，色相保持不变。 */
+    fun floatVeil(base: Int): Int =
+        GlassTune.floatAlpha?.let { (it shl 24) or (base and 0x00FFFFFF) } ?: base
     /** 设置卡片的哑光面，比面板再亮一档。 */
     const val CARD_FACE = 0xFF28282D.toInt()
     /** 上半圈反光（白 40%）。暗场玻璃靠这一圈才立得住。 */
