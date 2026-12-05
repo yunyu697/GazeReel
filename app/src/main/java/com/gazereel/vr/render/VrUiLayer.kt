@@ -81,6 +81,8 @@ class VrUiLayer(
          * 琥珀是画面里本来就有的颜色，只在「现在该点这个」时出现，反而更跳。
          */
         private val C_ACCENT: Int get() = VrTheme.Accent
+        /** 高亮按钮副标题：白底上的二级文字，70% 的 OnAccent（约 7.5:1）。 */
+        private val SUB_ON_ACCENT: Int get() = 0xB31A1A1F.toInt()
         private val C_TEXT: Int get() = VrTheme.Ink
         private val C_MUTED: Int get() = VrTheme.Ink2
         private val C_POSTER: Int get() = VrTheme.SubPanel
@@ -644,7 +646,7 @@ class VrUiLayer(
         // 因为那次是按 drawGlass 的调用点去数的，而它压根没走玻璃，自然数不到。
         VisionShape.drawGlass(
             canvas, card, VrTheme.R_PANEL,
-            VrTheme.floatVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+            sceneVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
             (C_ACCENT and 0x00FFFFFF) or 0xAA000000.toInt(),
             (C_ACCENT and 0x00FFFFFF) or 0x4D000000,
             0xA6000000.toInt(),
@@ -698,7 +700,7 @@ class VrUiLayer(
             // 现在统一走玻璃：深底保留、描边拆成上亮下暗的两半，外投影压住背景。
             VisionShape.drawGlass(
                 canvas, pill, VrTheme.R_PANEL,
-                VrTheme.floatVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+                sceneVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
                 (C_ACCENT and 0x00FFFFFF) or 0x99000000.toInt(),
                 (C_ACCENT and 0x00FFFFFF) or 0x4D000000,
                 0x99000000.toInt(),
@@ -732,7 +734,7 @@ class VrUiLayer(
         val card = UiGrid.centered(3, 148f, buttonTop + UiGrid.H_ROW + 16f - 148f)
         VisionShape.drawGlass(
             canvas, card, VrTheme.R_PANEL,
-            VrTheme.floatVeil(VrTheme.CARD_VEIL), 0x1AFF8A80, 0x33000000,
+            sceneVeil(VrTheme.CARD_VEIL), 0x1AFF8A80, 0x33000000,
             (C_WARN and 0x00FFFFFF) or 0xAA000000.toInt(),
             (C_WARN and 0x00FFFFFF) or 0x4D000000,
             0xA6000000.toInt(),
@@ -788,7 +790,7 @@ class VrUiLayer(
         val card = UiGrid.centered(3, top, buttonsTop + UiGrid.H_ROW + 16f - top)
         VisionShape.drawGlass(
             canvas, card, VrTheme.R_PANEL,
-            VrTheme.floatVeil(VrTheme.CARD_VEIL), 0x1AFF8A80, 0x33000000,
+            sceneVeil(VrTheme.CARD_VEIL), 0x1AFF8A80, 0x33000000,
             (C_WARN and 0x00FFFFFF) or 0xAA000000.toInt(),
             (C_WARN and 0x00FFFFFF) or 0x4D000000,
             0xA6000000.toInt(),
@@ -850,7 +852,7 @@ class VrUiLayer(
         // 用户还要透过它判断亮暗，纯色板等于把画蒙住一块。
         VisionShape.drawGlass(
             canvas, card, 22f,
-            VrTheme.floatVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+            sceneVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
             (C_ACCENT and 0x00FFFFFF) or 0xAA000000.toInt(),
             (C_ACCENT and 0x00FFFFFF) or 0x4D000000,
             0xA6000000.toInt(),
@@ -1312,13 +1314,14 @@ class VrUiLayer(
         )
         fill.color = C_POSTER
         canvas.drawRoundRect(box, VrTheme.R_CARD, VrTheme.R_CARD, fill)
-        fill.color = C_ACCENT
-        canvas.drawRoundRect(
-            RectF(box.left + 6f, box.top + 10f, box.left + 11f, box.bottom - 10f),
-            3f, 3f, fill
-        )
-        stroke.color = if (hover) C_ACCENT else C_BORDER
-        stroke.strokeWidth = if (hover) 3f else 1.5f
+        // 2.5.1：悬停时整块面提亮（白 9%），删掉左侧 5px 强调竖条 —— 竖条是
+        // 列表控件的标记法，visionOS 的选中靠容器自身变亮。
+        if (hover) {
+            fill.color = 0x18FFFFFF
+            canvas.drawRoundRect(box, VrTheme.R_CARD, VrTheme.R_CARD, fill)
+        }
+        stroke.color = if (hover) 0xCCFFFFFF.toInt() else C_BORDER
+        stroke.strokeWidth = 1.5f
         canvas.drawRoundRect(box, 12f, 12f, stroke)
 
         strong.textSize = VrTheme.BODY
@@ -1359,7 +1362,7 @@ class VrUiLayer(
         // 边缘露出的一圈直角比压暗更难看，所以它需要的是「自己立得住」的玻璃。
         VisionShape.drawGlass(
             canvas, card, VrTheme.R_PANEL,
-            VrTheme.floatVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+            sceneVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
             VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM,
             0xA6000000.toInt(),
             backdrop = backdrop
@@ -1433,7 +1436,7 @@ class VrUiLayer(
         val card = RectF(UiGrid.CONTENT_L, 92f, UiGrid.CONTENT_R, 420f)
         VisionShape.drawGlass(
             canvas, card, VrTheme.R_PANEL,
-            VrTheme.floatVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+            sceneVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
             (C_ACCENT and 0x00FFFFFF) or 0xAA000000.toInt(),
             (C_ACCENT and 0x00FFFFFF) or 0x4D000000,
             0xA6000000.toInt(),
@@ -1541,13 +1544,15 @@ class VrUiLayer(
         )
         fill.color = C_POSTER
         canvas.drawRoundRect(rect, VrTheme.R_BUTTON, VrTheme.R_BUTTON, fill)
-        fill.color = if (selected) C_ACCENT else C_MUTED
-        canvas.drawRoundRect(
-            RectF(rect.left + 8f, rect.top + 12f, rect.left + 14f, rect.bottom - 12f),
-            3f, 3f, fill
-        )
-        stroke.color = if (selected) C_ACCENT else C_BORDER
-        stroke.strokeWidth = if (selected) 2.5f else 1.5f
+        // 2.5.1：选中的形换成 visionOS 读法 —— **整块面提亮**（白 9% 叠在卡面上），
+        // 不再在左侧画竖条。竖条是 Material/Windows 的选中习惯，visionOS 里
+        // 选中的容器自己是亮的，靠面不靠标记。描边保持 1.5px：加粗会让卡「胀」。
+        if (selected) {
+            fill.color = 0x18FFFFFF
+            canvas.drawRoundRect(rect, VrTheme.R_BUTTON, VrTheme.R_BUTTON, fill)
+        }
+        stroke.color = if (selected) 0xCCFFFFFF.toInt() else C_BORDER
+        stroke.strokeWidth = 1.5f
         canvas.drawRoundRect(rect, VrTheme.R_BUTTON, VrTheme.R_BUTTON, stroke)
 
         strong.textSize = VrTheme.ITEM
@@ -1765,7 +1770,7 @@ class VrUiLayer(
         // 它压在画面上，纯色板会把正在缓冲的画面盖掉一块。
         VisionShape.drawGlass(
             canvas, pill, 24f,
-            VrTheme.floatVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+            sceneVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
             (C_ACCENT and 0x00FFFFFF) or 0x99000000.toInt(),
             (C_ACCENT and 0x00FFFFFF) or 0x4D000000,
             0x99000000.toInt(),
@@ -1832,7 +1837,7 @@ class VrUiLayer(
         // 强调色在这里会被读成「有事情正在发生」，而片尾恰恰是「已经结束了」。
         VisionShape.drawGlass(
             canvas, pill, 26f,
-            VrTheme.floatVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+            sceneVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
             VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM,
             0x99000000.toInt(),
             backdrop = backdrop
@@ -2061,6 +2066,14 @@ class VrUiLayer(
         active: Boolean = false
     ) {
         targets += GazeTarget(id, name, RectF(cx - 45f, 450f, cx + 45f, 508f), action)
+        // 2.5.1：选中项加一块淡白胶囊底（白 16%）。visionOS 的 tab 选中永远有
+        // 「容器变亮」这一步，只把图标文字改色在暗场里分不出「选中」和「亮图标」。
+        if (active) {
+            fill.color = 0x29FFFFFF
+            canvas.drawRoundRect(
+                RectF(cx - 44f, 451f, cx + 44f, 507f), 14f, 14f, fill
+            )
+        }
         val color = if (active) C_ACCENT else C_TEXT
         glyph(kind, cx, 468f, 23f, color, 2.8f)
         label(name, cx, 498f, VrTheme.META, if (active) C_ACCENT else C_MUTED, Paint.Align.CENTER)
@@ -2576,13 +2589,35 @@ class VrUiLayer(
         // visionOS 皮肤（2026-12-05 重做）：玻璃必须透出**被模糊过的**背景 ——
         // 直接透原始画面会出现格子线穿堂（alpha13% 实测），有背板之后这个问题消失。
         // 面仍留 86%：暗场景里能看见背后画面在动，亮场景下白字对比 >10:1。
+        //
+        // 2.5.1：分场景。片库/设置没有视频垫底，透到的是纯黑，25% 透光的板等于
+        // 「不存在」；这两页用 PANEL_VEIL_LIT（#36363C）让板自己立起来。
+        val base = if (isLitScene()) VrTheme.PANEL_VEIL_LIT else VrTheme.PANEL_VEIL
         VisionShape.drawGlass(
             canvas, rect, VrTheme.R_PANEL,
-            GlassTune.veil ?: VrTheme.PANEL_VEIL,
+            GlassTune.veil ?: base,
             VrTheme.GLASS_TOP, VrTheme.GLASS_BOTTOM,
             VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM, VrTheme.PANEL_SHADOW,
             backdrop = backdrop
         )
+    }
+
+    /** 没有视频垫底的场景：板要自己发亮。播放页除外。 */
+    private fun isLitScene(): Boolean = currentState?.screen != VrScreen.PLAYER
+
+    /**
+     * 浮层底：热调仍可覆盖不透明度；亮场景把基色按比例抬一档。
+     *
+     * 不抬的后果：面板升到 #36363C、提示胶囊仍是 #161A20，卡片看起来像在板上
+     * 抠了个洞。抬的是 RGB 而不是换色相 —— 冷调（PILL）与暖调（CARD）各自保住。
+     */
+    private fun sceneVeil(base: Int): Int {
+        if (!isLitScene()) return VrTheme.floatVeil(base)
+        fun lift(c: Int) = (c + 0x22).coerceAtMost(0xFF)
+        val r = lift((base shr 16) and 0xFF)
+        val g = lift((base shr 8) and 0xFF)
+        val b = lift(base and 0xFF)
+        return VrTheme.floatVeil((base and 0xFF000000.toInt()) or (r shl 16) or (g shl 8) or b)
     }
 
     private fun button(
@@ -2597,9 +2632,13 @@ class VrUiLayer(
         // visionOS 皮肤（2026-12-05 重做）：未高亮是「上亮下暗」的玻璃小方，
         // 高亮时才披强调色，并在四周散一圈同色微光——靠光而不是靠描边表示焦点。
         if (highlighted) {
+            // 2.5.1：高亮 = visionOS primary button（白底 + 深字），不再是「披一层强调色」。
+            // 强调色改成白以后，C_ACCENT 填充 + 白字是 1:1，肉眼等于没字 —— 这是换色
+            // 带出来的回归，必须在同一刀里修掉：底用 AccentFill（F5F5F7，成片纯白在
+            // VR 里会过曝）、字用 OnAccent（#1A1A1F，17.3:1）。
             VisionShape.drawGlass(
                 canvas, rect, VrTheme.R_BUTTON,
-                C_ACCENT, 0x2EFFFFFF, 0x30000000,
+                VrTheme.AccentFill, 0x2EFFFFFF, 0x30000000,
                 0x73FFFFFF, 0x40000000, VrTheme.AccentCache, 0f
             )
         } else {
@@ -2614,7 +2653,8 @@ class VrUiLayer(
         // 15:0x：25px → 28px（约 1.9°）。下限也从 17px 提到 20px ——
         // 旧下限在 1.8m 面板上只有 0.8°，缩到下限等于放弃可读性。
         text.textSize = VrTheme.ITEM
-        text.color = C_TEXT
+        // 高亮底是白板，字必须翻成深色（#1A1A1F，17.3:1）；白底白字是 1:1 的死角。
+        text.color = if (highlighted) VrTheme.OnAccent else C_TEXT
         val labelLimit = rect.width() - UiGrid.PAD
         val labelWidth = text.measureText(label)
         if (labelWidth > labelLimit) {
@@ -2628,7 +2668,7 @@ class VrUiLayer(
         text.textSize = VrTheme.ITEM
         if (sub != null) {
             small.textSize = VrTheme.BODY
-            small.color = if (highlighted) C_ACCENT else C_MUTED
+            small.color = if (highlighted) SUB_ON_ACCENT else C_MUTED
             val subLimit = rect.width() - UiGrid.PAD
             val subWidth = small.measureText(sub)
             if (subWidth > subLimit) {

@@ -200,9 +200,14 @@ if BD_LIB.exists():
     # 「戴稳了？」那屏当时就是这么漏的，而它是进 VR 看到的第一眼。
     # 现在九处全部玻璃化：胶囊 3 处、卡片 6 处；任何一处退回纯色板都算失败。
     layer_src = text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt")
-    ok(layer_src.count("VrTheme.floatVeil(VrTheme.PILL_VEIL)") >= 7
-       and layer_src.count("VrTheme.floatVeil(VrTheme.CARD_VEIL)") >= 2,
-       "浮层底没有全部走 VrTheme.floatVeil（冷调 7 处 / 暖调 2 处）")
+    # 2.5.1 起浮层统一走 sceneVeil()（分场景提亮），热调仍下沉到 VrTheme.floatVeil。
+    # 两条都要在：调用点计数防漏、sceneVeil 内部必须调 floatVeil 防「分层把热调吃掉」。
+    ok(layer_src.count("sceneVeil(VrTheme.PILL_VEIL)") >= 7
+       and layer_src.count("sceneVeil(VrTheme.CARD_VEIL)") >= 2
+       and "VrTheme.floatVeil(" in layer_src,
+       "浮层底没有全部走 sceneVeil / 热调被分层吃掉（冷调 7 处 / 暖调 2 处）")
+    ok("PANEL_VEIL_LIT" in layer_src and "isLitScene()" in layer_src,
+       "面板没有按场景分亮度（片库/设置需要自己发亮）")
     for dead in ("0xF5161A20", "0xF5181113", "0xF016161A", "0xF216161A",
                  "0xD9101013", "0xE6161A20"):
         ok(dead not in layer_src, f"浮层还留着 {dead} 纯色板（背板白接）")
@@ -281,6 +286,43 @@ vx = re.search(r'Theme\.GazeReel\.Vision"(.*?)</style>', themes_xml, re.S)
 if vx:
     ok('<item name="gr_accent">#FFFFFFFF</item>' in vx.group(1),
        "主题里的 gr_accent 不是纯白")
+
+# --- A12 向 visionOS 收敛的三条：亮度分场景 / 选中的形 / 图标形态
+# 这三条来自用户判词「和 vision pro 的界面还是相差非常远」，一次做完。
+theme_src = text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrTheme.kt")
+ok("PANEL_VEIL_LIT = 0xC036363C" in theme_src,
+   "缺 PANEL_VEIL_LIT（片库/设置的面板底色 #36363C）")
+ok(re.search(r"val base = if \(isLitScene\(\)\) VrTheme\.PANEL_VEIL_LIT else VrTheme\.PANEL_VEIL", layer_b) is not None,
+   "panel() 没按场景选底色，片库仍是一块沉进黑底的板")
+
+# 亮场景的判定必须以播放页为界：播放页压着画面，必须退一档。
+ok(re.search(r"private fun isLitScene\(\): Boolean =\s*currentState\?\.screen != VrScreen\.PLAYER", layer_b) is not None,
+   "isLitScene() 不是「非播放页即亮场景」")
+
+# 高亮按钮的两个色：底 AccentFill、字 OnAccent。白底白字是 1:1 死角，
+# 这条断言就是防它回来。
+ok("VrTheme.AccentFill, 0x2EFFFFFF, 0x30000000," in layer_b,
+   "高亮按钮的底不是 AccentFill（白底白字回归）")
+ok("text.color = if (highlighted) VrTheme.OnAccent else C_TEXT" in layer_b,
+   "高亮按钮的字色没有翻成 OnAccent")
+ok(layer_src.count("SUB_ON_ACCENT") >= 2,
+   "高亮按钮副标题没有用白底上的深色")
+
+# 选中的形：不得再出现「卡左侧 5~6px 竖条」这种列表标记法。
+ok("box.left + 6f, box.top + 10f, box.left + 11f" not in layer_b
+   and "rect.left + 8f, rect.top + 12f, rect.left + 14f" not in layer_b,
+   "选中态还在画左侧强调竖条（visionOS 靠容器变亮，不靠标记）")
+ok(layer_b.count("0x18FFFFFF") >= 2,
+   "选中的卡面没有提亮（白 9% 叠面）")
+ok("fill.color = 0x29FFFFFF" in layer_b,
+   "底栏选中项没有淡白胶囊底")
+
+# 图标形态：SF Symbols 的圆头更粗，Lucide 默认 2px 在同尺寸下显细发灰。
+icons_src = text(ROOT / "app/src/main/java/com/gazereel/vr/render/Icons.kt")
+ok("strokePx: Float = 2.4f" in icons_src,
+   "图标默认线宽没提到 2.4（仍是 Lucide 的 2px，远看发灰）")
+ok("strokeCap = Paint.Cap.ROUND" in icons_src and "strokeJoin = Paint.Join.ROUND" in icons_src,
+   "图标不是圆头圆角（SF Symbols 的形态）")
 
 # --- B 与实现比对（只报告）
 def grab(path, pattern, label):

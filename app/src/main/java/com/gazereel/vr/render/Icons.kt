@@ -70,7 +70,10 @@ object Icons {
      * 以 ([cx],[cy]) 为中心画一个边长 [size] 的图标。
      *
      * @param strokePx 期望的**画布像素**线宽；内部换算回 24 单位空间，
-     *   所以传 2.4 就是「看起来 2.4px 粗」，与图标大小无关
+     *   所以传 2.4 就是「看起来 2.4px 粗」，与图标大小无关。
+     *   默认取 2.4 而不是 Lucide 原生的 2：同样圆头圆角，SF Symbols 的笔画
+     *   在光学上比 Lucide 重一档，并排时 2.0 显细、发灰（2026-12-05 实拍对比）。
+     *   23px 的图标行里 2.4 才立得住；再粗到 2.8 就糊成一团。
      * @param filled 实心（播放/暂停这类填充型图标）
      */
     fun draw(
@@ -80,7 +83,7 @@ object Icons {
         cy: Float,
         size: Float,
         color: Int,
-        strokePx: Float = 2f,
+        strokePx: Float = 2.4f,
         filled: Boolean = false
     ) {
         val p = path(name) ?: return
