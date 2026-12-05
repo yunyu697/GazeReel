@@ -64,11 +64,13 @@ TEX_LINE_DEG = LINE_PX / TEX_H * math.degrees(2 * math.atan((QUAD_H / 2) / 2.0))
 PITCH = -math.degrees(grab(r"CONSOLE_DROP_RAD = ([\d.]+)f", src, "DROP"))
 PANEL_H = grab(r"val h = ([\d.]+)f \* k", src, "面板高")
 
-# 影院银幕中心 = 认定的「当前正前方」；与 Kotlin 的 screenCenterY(100) 同式。
+# 影院银幕中心 = 认定的「当前正前方」；与 Kotlin 的 screenCenterY(span, curved=false) 同式。
+# alpha10 之后幕的尺寸由等效横张角现算：唯一还留着厅的档是 ROOM_MAX_SPAN_DEG（70°）平面。
 SC_D = grab(r"const val SCREEN_DISTANCE = ([\d.]+)f", mesh, "SCREEN_DISTANCE")
-SC_W = grab(r"const val SCREEN_WIDTH = ([\d.]+)f", mesh, "SCREEN_WIDTH")
+HALL_SPAN = grab(r"const val ROOM_MAX_SPAN_DEG = (\d+)", mesh, "ROOM_MAX_SPAN_DEG")
 FLOOR_Y = grab(r"const val ROOM_FLOOR_Y = (-?[\d.]+)f", mesh, "ROOM_FLOOR_Y")
 SKIRT = grab(r"private const val SCREEN_SKIRT = ([\d.]+)f", mesh, "SCREEN_SKIRT")
+SC_W = 2 * SC_D * math.tan(math.radians(HALL_SPAN) / 2)
 SC_H = SC_W * 9 / 16
 SC_CY = FLOOR_Y + SC_H / 2 + SKIRT
 SC_DEG = math.degrees(math.atan2(SC_CY, SC_D))
@@ -119,9 +121,11 @@ for deg in range(-90, 91, 15):
 y_sc = py(SC_DEG)
 for x in range(LX, LX + LW, 14):
     d.line([x, y_sc, x + 7, y_sc], fill=(150, 122, 74), width=2)
+same_axis = abs(SC_DEG - AXIS) < 0.05
 d.text((LX + 8, y_sc - 24),
-       f"影院银幕中心 {SC_DEG:+.1f}° = 当前正前方", font=font(12), fill=SCREEN,
-       anchor="la", stroke_width=3, stroke_fill=BG)
+       (f"对称轴 = 影院银幕中心 {SC_DEG:+.1f}°（当前正前方）" if same_axis
+        else f"影院银幕中心 {SC_DEG:+.1f}°"),
+       font=font(12), fill=SCREEN, anchor="la", stroke_width=3, stroke_fill=BG)
 
 # 基准水平线：球面/鱼眼的对称轴，影院里只作参照
 y_base = py(BASE_AXIS)
@@ -131,8 +135,9 @@ d.text((LX + 8, y_base + 8), f"基准水平线 {BASE_AXIS:+.0f}°（球面/鱼�
 
 y_axis = py(AXIS)
 d.line([LX, y_axis, LX + LW, y_axis], fill=(198, 210, 228), width=3)
-d.text((LX + LW - 8, y_axis - 26), f"对称轴：当前内容正前方 {AXIS:+.1f}°",
-       font=font(13), fill=(214, 224, 238), anchor="ra", stroke_width=3, stroke_fill=BG)
+if not same_axis:
+    d.text((LX + LW - 8, y_axis - 26), f"对称轴：当前内容正前方 {AXIS:+.1f}°",
+           font=font(13), fill=(214, 224, 238), anchor="ra", stroke_width=3, stroke_fill=BG)
 
 # 画布/银幕说明：放在画布带中部右侧，避开对称标注的 68° 文字
 d.text((LX + LW - 10, py((CANVAS_HI + CANVAS_LO) / 2)),
