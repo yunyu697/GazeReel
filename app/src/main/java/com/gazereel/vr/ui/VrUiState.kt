@@ -467,7 +467,11 @@ data class VrSettings(
         const val ROOM_MAX_SPAN_DEG = 70
         // 这里不要写行尾注释 —— 门禁用 `intArrayOf\(([^)]+)\)` 抓这段数字。
         val SCREEN_SPAN_STEPS = intArrayOf(70, 90, 110, 130)
-        const val SCREEN_SPAN_DEFAULT = 90
+        // 2.5.1-alpha21：默认档从 90° 收到 70°。
+    //
+    // 90° 时 4×3 的片库格最外侧两列已贴到视口边缘，要转头才能看全；
+    // 70° 格宽像素不变，但两眼融合更稳、边缘不用转头找。要回退只改这一个数。
+    const val SCREEN_SPAN_DEFAULT = 70
         /** 曲面默认开：用户采纳的方向就是曲面幕，装上即见，不必先去设置里找。 */
         const val SCREEN_CURVE_DEFAULT = true
 
@@ -972,8 +976,12 @@ data class VrUiState(
         }
         if (w <= 0 || h <= 0) return 1f
         when (format.layout) {
-            StereoLayout.SBS -> w /= 2
-            StereoLayout.TAB -> h /= 2
+            // 2.5.1-alpha20：正常 SBS 整幅至少 2.67:1（每眼 4:3）。整幅不到 2:1，说明
+            // 上报的**已经是单眼尺寸**，再除一次半会得到 8:9 的竖幕，16:9 内容被横向
+            // 压掉一半 —— 就是「2D SBS 宽度被压缩」。宁可少减一次，也别把幕算成竖的。
+            StereoLayout.SBS -> if (w.toFloat() / h >= 2f) w /= 2
+            // TAB 对称：正常整幅是竖的（每眼 16:9 → 整幅 16:18，h > w）。
+            StereoLayout.TAB -> if (h >= w) h /= 2
             StereoLayout.MONO -> Unit
         }
         if (w <= 0 || h <= 0) return 1f

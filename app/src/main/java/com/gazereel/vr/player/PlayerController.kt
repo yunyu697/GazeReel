@@ -308,8 +308,16 @@ class PlayerController(
                 // 2.3.0：帧纹理按真实尺寸分配。宽高任一为 0 时不要往下传 ——
                 // 那会让渲染端按 0 建纹理失败，比不报还糟。
                 if (videoSize.width > 0 && videoSize.height > 0) {
-                    lastVideoSize = videoSize.width to videoSize.height
-                    onVideoSize?.invoke(videoSize.width, videoSize.height)
+                    // 2.5.1-alpha20：**把像素宽高比折进宽度**。
+                    // VideoSize 报的是编码像素，非方形像素时真实显示宽度 = width × par。
+                    // 忽略它，anamorphic 片源（SBS 里很常见：每眼按 1920×1080 存、
+                    // 播放时横向拉成 2:1 宽）会按 16:9 去算幕，内容被横向压窄。
+                    // 折进来之后，帧纹理 / UV / 幕面画幅三处读的都是「显示尺寸」。
+                    val par = videoSize.pixelWidthHeightRatio
+                        .takeIf { it > 0f && it.isFinite() } ?: 1f
+                    val dispW = (videoSize.width * par).roundToInt()
+                    lastVideoSize = dispW to videoSize.height
+                    onVideoSize?.invoke(dispW, videoSize.height)
                 }
             }
         })

@@ -1784,6 +1784,12 @@ class VrUiLayer(
         val cabinets = state.cabinets.take(6)
         if (cabinets.isEmpty()) {
             centerText("还没有片源 · 请回到戴镜前配置添加共享", 250f, VrTheme.BODY, C_MUTED)
+            // 2.5.1-alpha21：空态原来直接 return，只剩右上电源钮（那是退出播放器）。
+            // 空库是死路 —— 戴着头显的人第一反应是找「回去」，不是找电源。
+            button(
+                "closeCabinetsEmpty", "← 回片库",
+                UiGrid.cell(0, 2, UiGrid.BUTTON_Y, UiGrid.H_ROW), VrAction.CloseCabinets
+            )
             return
         }
 
@@ -2128,7 +2134,12 @@ class VrUiLayer(
 
     private fun drawPlayer(state: VrUiState) {
         // 字幕独立于控制台淡出：戴镜时控制台消失，字幕仍需可读。
-        if (state.settings.subtitlesEnabled) {
+        // 2.5.1-alpha21：缓冲时不画字幕。
+        //
+        // 缓冲 pill（280×60 @ 画布 y 340）和字幕（y 300 居中）都压在画面中线附近，
+        // 原来两者各自独立画，缓冲一出现 pill 就盖在字幕上。缓冲态本来听不清也看不清，
+        // 字幕留着只是干扰 —— 直接让位给 pill。见 drawBufferingHint 的边界说明。
+        if (state.settings.subtitlesEnabled && !(state.buffering && state.wantPlay)) {
             // 2.5.0-alpha8：延迟在查表这一步生效 —— 偏移为正时拿更早的时刻去查，
             // 字幕就整体晚出现；cues 本身不动，来回调不会累积误差。
             val at = state.positionMs - state.settings.subtitleDelayMs
