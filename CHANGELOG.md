@@ -300,6 +300,25 @@ VrRenderer 重建判定 → 设置页天花文案 → 三个门禁脚本`整条�
 - 竖屏遮挡实测无需改：单眼 1200×1080，幕底 672、控制台玻璃首行 683，间隙 11 px。
 - 门禁 8 项全绿；四格证据 `gazereel-a15-spatial-audio.png`。
 
+### alpha19 — 2026-12-06
+
+**Examples 页当版式基准：分档控件改回 Segmented Control 的形**
+
+用户看完 alpha18 的筛选层，甩来 `visionOS 26 (Community).fig` 并问：「examples 有那么好的
+UI 示例，为什么不参考一下呢」。先认账：kit 读过了，但只当尺寸仓库用 —— `tokens.json` 里
+90% 的条目能指回节点，而 Examples 页 12 帧里有 11 帧从没进过设计判断。
+
+- **分档控件改形**（契约 §20）：alpha18 把三组档位画成四个独立圆角块 + 16px 缝，
+  kit 的对应物是 Segmented Control —— 一条整胶囊容器包住全部段、段间只有 4pt 缝、
+  选中段是容器内的白色 platter。换算 44→56 容器 / 36→44 段 / 4→6 内距 / 4→6 缝，
+  形照抄、尺寸按凝视放大。`filterRow` 不再逐档调 `button()`。
+- 修 `tokens.json` 一处抄错的数：`controls.segmented.segPx` 59.2 → **56.7**（88pt×0.64375，
+  59.2 是 92pt 的换算值，当时抄串了行）。
+- `tokens.json` 新增 `examples` 段：12 帧名单 + 逐节点实测值 + 三条骨架比例
+  （侧栏 25% 宽 / 导航条 12.8% 高 / inset 行 4.7% 宽），并列明我们尚未采纳的两条。
+- 门禁 `check_format_and_view.py` 244 → **248**（容器是唯一容器、几何同源、
+  examples 必须列满 12 帧、segmented 必须带四项尺寸）。
+
 ### alpha18 — 2026-12-06
 
 **片库检索：档位筛选 + 排序（不做文字输入），poster.jpg 优先**

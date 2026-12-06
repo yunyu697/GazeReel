@@ -1299,7 +1299,17 @@ class VrUiLayer(
         )
     }
 
-    /** 检索层的一组档位：组名在左，四块等宽档位在右，当前值披 primary 底。 */
+    /**
+     * 检索层的一组档位。**形照 visionOS 26 Segmented Control**，不是四个独立按钮。
+     *
+     * 取据：`visionOS 26 (Community).fig` › Segmented Controls 页 › 符号
+     * `Segments=4` = 372×44，段 `Button N` = 88×36，容器内距 4、段间缝 4；
+     * 选中段是**容器里的一块白色 platter**，不是给按钮自己换底色。
+     *
+     * 旧实现（alpha18）把四档画成四个独立圆角块、缝 16px，那是自定义按钮行，
+     * 不是 visionOS 的分段控件 —— 组里没有「容器」，选中态也只是换底色，缺少
+     * 「一段被选中」的空间关系。数值换算：44→容器 56、36→段 44、4→6px。
+     */
     private fun filterRow(
         caption: String,
         top: Float,
@@ -1311,10 +1321,47 @@ class VrUiLayer(
         // 组名压在档位块上方 18px、用 C_MUTED 而不是 C_DIM：选中档的白底会往外发光，
         // 8px 时那圈光正好糊在字脚上，字看起来像被压掉一半；C_DIM 又会让它和背景糊在一起。
         label(caption, UiGrid.CONTENT_L, top - 18f, VrTheme.META, C_MUTED)
-        val rects = UiGrid.row(0, 4, top, UiGrid.H_ROW, 4, 1)
-        labels.forEachIndexed { index, text ->
-            if (index >= rects.size) return@forEachIndexed
-            button("$idPrefix$index", text, rects[index], action(index), highlighted = index == selected)
+        val count = minOf(labels.size, 4)
+        if (count == 0) return
+        val pad = 6f
+        val gap = 6f
+        val box = RectF(UiGrid.CONTENT_L, top, UiGrid.CONTENT_R, top + UiGrid.H_ROW)
+        val trackR = box.height() / 2f
+        fill.color = 0x1AFFFFFF
+        canvas.drawRoundRect(box, trackR, trackR, fill)
+        stroke.color = 0x24FFFFFF
+        stroke.strokeWidth = 1.5f
+        canvas.drawRoundRect(box, trackR, trackR, stroke)
+
+        val segH = UiGrid.H_ROW - pad * 2f
+        val segW = (box.width() - pad * 2f - gap * (count - 1)) / count
+        val segR = segH / 2f
+        // 段内文字单独一支 Paint：label()/button() 共用的 text 会被这里改尺寸/颜色，
+        // 分组控件一多就会串味（上一组缩过字号，下一组跟着小）。
+        val segText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            textAlign = Paint.Align.CENTER
+            textSize = VrTheme.LABEL
+        }
+        labels.take(count).forEachIndexed { index, text ->
+            val left = box.left + pad + index * (segW + gap)
+            val seg = RectF(left, top + pad, left + segW, top + pad + segH)
+            val on = index == selected
+            if (on) {
+                fill.color = VrTheme.AccentFill
+                canvas.drawRoundRect(seg, segR, segR, fill)
+            }
+            targets += GazeTarget("$idPrefix$index", text, RectF(seg), action(index))
+            segText.color = if (on) VrTheme.OnAccent else C_TEXT
+            segText.textSize = VrTheme.LABEL
+            val wide = segText.measureText(text)
+            if (wide > seg.width() - 16f) {
+                segText.textSize = (VrTheme.LABEL * (seg.width() - 16f) / wide).coerceAtLeast(VrTheme.TINY)
+            }
+            canvas.drawText(
+                ellipsize(text, seg.width() - 16f, segText),
+                seg.centerX(), seg.centerY() + 7f, segText
+            )
         }
     }
 

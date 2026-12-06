@@ -931,6 +931,36 @@ ck("取证通道 act:filter / filter:<t>;<l>;<s>（模拟器没有头姿，格�
    "VrAction.SetFilterSort(it)" in _act18 and
    "is VrAction.SetFilterSort -> setLibrarySort(action.index)" in _ct18)
 
+# ── 2.5.1-alpha19：Examples 页当版式基准（分档控件改回分段控件的形）──────────
+# 这一节钉的是「形」，不是尺寸：alpha18 把三组档位画成四个独立圆角块，那不是
+# visionOS 的 Segmented Control —— kit 里它是一个容器 + 段间 4pt 缝 + 段内白色
+# platter。尺寸可以按凝视放大，容器这一层不能省，省了就退化成四个开关。
+import json as _json
+
+_tok19 = _json.loads((ROOT / "design/visionos/tokens.json").read_text(encoding="utf-8"))
+_fr19 = _tok19.get("examples", {}).get("frames", [])
+_seg19 = _tok19.get("controls", {}).get("segmented", {})
+_fi19 = _lay18.find("private fun filterRow(")
+_next19 = _lay18.find("private fun ", _fi19 + 10) if _fi19 >= 0 else -1
+_body19 = _lay18[_fi19: _next19] if 0 <= _fi19 < _next19 else ""
+
+ck("分档控件是一个容器：filterRow 不再逐档调用 button()（那是按钮行，不是分段控件）",
+   _fi19 >= 0 and re.search(r'button\(\s*"', _body19) is None and
+   "canvas.drawRoundRect(box, trackR, trackR, fill)" in _body19 and
+   "canvas.drawRoundRect(seg, segR, segR, fill)" in _body19)
+ck("容器与段几何同源：段宽由容器宽减内距与缝推出，选中段披 AccentFill + 深字",
+   "val segH = UiGrid.H_ROW - pad * 2f" in _body19 and
+   "val segW = (box.width() - pad * 2f - gap * (count - 1)) / count" in _body19 and
+   "pad = 6f" in _body19 and "gap = 6f" in _body19 and
+   "VrTheme.AccentFill" in _body19 and "VrTheme.OnAccent" in _body19)
+ck("tokens.json 的 examples 必须列满 12 帧（只登记宽度不算读过 examples）",
+   len(_fr19) == 12 and "Sidebar and Table" in _fr19 and "Home View" in _fr19 and
+   _tok19.get("examples", {}).get("ratios", {}).get("sidebarOfWidth") == 0.25)
+ck("controls.segmented 带容器/段/内距/缝四项，且段宽是 88pt 换算值（59.2 是抄错的数）",
+   _seg19.get("containerPt") == [464, 44] and _seg19.get("segmentPt") == [88, 36] and
+   _seg19.get("padPt") == 4 and _seg19.get("gapPt") == 4 and
+   abs(float(_seg19.get("segPx", 0)) - 56.7) < 0.01)
+
 # ── 汇总 ────────────────────────────────────────────────────────────────
 print("\n── 判定 ──")
 bad = 0
