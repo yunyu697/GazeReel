@@ -110,7 +110,12 @@ class SettingsRepository(context: Context) {
         // 2.5.1-alpha11：倍速档号。存的是序号不是倍率，读到越界值（写坏过 / 以后删档）
         // 一律夹回合法范围 —— 让「界面显示的档」与「播放器拿到的倍率」永远同一份。
         speedIndex = prefs.getInt("playback_speed_index", VrSettings.SPEED_DEFAULT_INDEX)
-            .coerceIn(0, VrSettings.SPEED_STEPS.lastIndex)
+            .coerceIn(0, VrSettings.SPEED_STEPS.lastIndex),
+        // 2.5.1-alpha18：片库排序档。**只有排序落盘**，时间/长度筛选不落盘
+        // （昨天筛「今天」，今天进 VR 会看到空片库）。越界值夹回合法档 ——
+        // 第 0 档必须仍是文件名升序，那是 alpha35 定的默认。
+        librarySortIndex = prefs.getInt("library_sort_index", VrSettings.LIBRARY_SORT_DEFAULT)
+            .coerceIn(0, VrSettings.SORT_LABELS.lastIndex)
     )
 
     /** 旧版总闸；只用于升级时的三开关继承值。 */
@@ -189,6 +194,7 @@ class SettingsRepository(context: Context) {
             .putInt("subtitle_pos", next.subtitlePosIndex)
             .putInt("subtitle_delay_ms", next.subtitleDelayMs)
             .putInt("playback_speed_index", next.speedIndex)
+            .putInt("library_sort_index", next.librarySortIndex)
             .apply()
         return next
     }

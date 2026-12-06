@@ -28,7 +28,12 @@ class LocalVideoScanner(private val context: Context) {
         val projection = arrayOf(
             MediaStore.Video.Media._ID,
             MediaStore.Video.Media.DISPLAY_NAME,
-            MediaStore.Video.Media.SIZE
+            MediaStore.Video.Media.SIZE,
+            // 2.5.1-alpha18：时长与修改时间。这两列 MediaStore 本来就有，各是一次投影的
+            // 附赠列（不多一次 IO）；不取它们，片库的「筛时间 / 筛长度 / 按时长排」
+            // 就全建在 0 上——那是装饰，不是功能。
+            MediaStore.Video.Media.DURATION,
+            MediaStore.Video.Media.DATE_MODIFIED
         )
         val selection = if (relativeDir.isBlank()) null
         else "${MediaStore.Video.Media.RELATIVE_PATH} LIKE ?"
@@ -46,13 +51,18 @@ class LocalVideoScanner(private val context: Context) {
                 val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
                 val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
                 val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
+                val durCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+                val modCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_MODIFIED)
                 while (cursor.moveToNext()) {
                     val name = cursor.getString(nameCol) ?: continue
                     val uri = ContentUris.withAppendedId(collection, cursor.getLong(idCol))
                     out += IndexEntry(
                         path = uri.toString(),
                         title = name.substringBeforeLast('.'),
-                        sizeBytes = cursor.getLong(sizeCol)
+                        sizeBytes = cursor.getLong(sizeCol),
+                        durationMs = cursor.getLong(durCol),
+                        // DATE_MODIFIED 是**秒**，实体里存毫秒。
+                        mtimeMs = cursor.getLong(modCol) * 1_000L
                     )
                 }
             }

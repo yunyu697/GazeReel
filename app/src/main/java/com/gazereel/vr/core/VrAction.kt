@@ -278,6 +278,25 @@ sealed class VrAction {
     object CloseOverlay : VrAction()
     object ShowConsole : VrAction()
 
+    // ── 2.5.1-alpha18：片库检索（筛选 + 排序）────────────────────────
+    /**
+     * 打开检索层。纸盒里没有键盘，所以「检索」= 三组档位，不是文字输入
+     * （取舍写在 `LibraryFilter` 的 KDoc 里）。
+     */
+    object OpenFilter : VrAction()
+
+    /** 时间桶：0 全部 / 1 今天 / 2 本周 / 3 本月。越界由协调器夹回。 */
+    data class SetFilterTime(val index: Int) : VrAction()
+
+    /** 长度桶：0 全部 / 1 短视频 / 2 中段 / 3 长片。 */
+    data class SetFilterLength(val index: Int) : VrAction()
+
+    /** 排序档：0 文件名 / 1 最近修改 / 2 时长最长。这一档**落盘**。 */
+    data class SetFilterSort(val index: Int) : VrAction()
+
+    /** 三个维度一起回默认（时间全部 · 长度全部 · 文件名排序）。 */
+    object ResetLibraryView : VrAction()
+
     /**
      * 2.5.0-alpha2：字幕拆成两条路，各开各的浮层。
      *

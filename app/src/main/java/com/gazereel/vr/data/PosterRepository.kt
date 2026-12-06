@@ -55,8 +55,18 @@ class PosterRepository(private val appContext: Context) {
         /**
          * 封面版本。改生成规则时必须进位——文件名带版本号，旧文件自动失效重生成。
          * 否则用户手机上那批「一个 V」的旧封面会一直留在库里。
+         *
+         * g3（2.5.1-alpha18）：候选从「同名图片」扩到 `<名>-poster.jpg` 与单条目录的
+         * `poster.jpg`。文件名的**选取规则**变了，旧封面必须作废重找，否则用户
+         * 永远看不到新找到的那张。
          */
-        private const val GENERATION = "g2"
+        private const val GENERATION = "g3"
+
+        /** 找封面时依次试的图片扩展名。 */
+        private val IMAGE_EXTS = arrayOf("jpg", "jpeg", "png", "webp")
+
+        /** 单条目录里认这三个文件名当封面（Jellyfin / Kodi / Infuse 的共同约定）。 */
+        private val FOLDER_POSTERS = arrayOf("poster.jpg", "folder.jpg", "cover.jpg")
 
         /**
          * 文件名里的来源标记：`r` = 真画面（抽帧或同名图片），`c` = 生成的兜底封面。
@@ -136,17 +146,54 @@ class PosterRepository(private val appContext: Context) {
         return "${item.sourceId}$mark%08x".format(item.path.hashCode()) + ".png"
     }
 
-    // ── 本地：同名图片 → 真实抽帧 ────────────────────────────────────────
+    // ── 本地：逐条命名的封面 → 同名图片 → 单条目录的 poster.jpg → 真实抽帧 ──
 
+    /**
+     * 2.5.1-alpha18：按 Jellyfin / Kodi 那套目录约定找封面。
+     *
+     * 优先级（先命中先返回）：
+     * 1. `<名字>-poster.jpg` / `<名字>.poster.jpg` —— 一个文件夹里多部片时唯一不歧义的写法；
+     * 2. `<名字>.jpg` 等同名图片 —— V2.19 起就在用的约定；
+     * 3. **该目录只有这一条视频时**的 `poster.jpg` / `folder.jpg` / `cover.jpg`；
+     * 4. 都不命中 → 调用方去抽帧。
+     *
+     * 第 3 条为什么要加「只有这一条视频」这个条件：相机目录（`DCIM/Camera`）里几十条
+     * `VID_*.mp4` 平铺着，目录级 `poster.jpg` 会变成**几十个格子同一张封面** ——
+     * 那正是 V2.19 修掉的「八个格子长一样等于没有格子」。而电影目录（一个文件夹一部片）
+     * 恰恰就是这条约定的主场，所以按「目录里同扩展名文件数 == 1」放行。
+     */
     private fun fetchLocalSiblingImage(path: String): Bitmap? {
         if (path.startsWith("content://")) return null
         val base = path.substringBeforeLast('.')
-        for (ext in listOf("jpg", "jpeg", "png", "webp")) {
-            val file = File("$base.$ext")
+        val slash = maxOf(base.lastIndexOf('/'), base.lastIndexOf('\\'))
+        val dir = if (slash >= 0) base.substring(0, slash + 1) else ""
+        val stem = base.substring(slash + 1)
+
+        for (ext in IMAGE_EXTS) {
+            for (name in arrayOf("$stem-poster.$ext", "$stem.poster.$ext", "$stem.$ext")) {
+                val file = File(dir + name)
+                if (!file.isFile) continue
+                BitmapFactory.decodeFile(file.absolutePath)?.let { return centerCrop(it) }
+            }
+        }
+
+        if (!isOnlyVideoInFolder(path)) return null
+        for (name in FOLDER_POSTERS) {
+            val file = File(dir + name)
             if (!file.isFile) continue
             BitmapFactory.decodeFile(file.absolutePath)?.let { return centerCrop(it) }
         }
         return null
+    }
+
+    /** 目录里同扩展名的文件是不是只有这一条；读不到目录时按「不是」处理（宁可不套目录封面）。 */
+    private fun isOnlyVideoInFolder(path: String): Boolean {
+        val file = File(path)
+        val parent = file.parentFile ?: return false
+        val ext = file.extension.lowercase()
+        if (ext.isEmpty()) return false
+        val siblings = runCatching { parent.listFiles() }.getOrNull() ?: return false
+        return siblings.count { it.isFile && it.extension.equals(ext, ignoreCase = true) } == 1
     }
 
     /**
@@ -191,9 +238,16 @@ class PosterRepository(private val appContext: Context) {
 
     private fun fetchNetworkPoster(url: String, credentials: SmbCredentials): Bitmap? {
         val client = LanHttpClient(credentials)
-        for (ext in listOf("jpg", "jpeg", "png", "webp")) {
-            val candidate = "${url.substringBefore('?').substringBefore('#')
-                .substringBeforeLast('.')}.$ext"
+        val base = url.substringBefore('?').substringBefore('#').substringBeforeLast('.')
+        // 2.5.1-alpha18：逐条命名的 `<名>-poster.jpg` 优先，其次同名图片。
+        // 不做目录级 poster.jpg：SMB / WebDAV 上「这个目录有几条视频」要额外列一次目录，
+        // 而列目录正是扫描阶段最贵的一步；按条命名已经能表达同一个意图。
+        val candidates = ArrayList<String>(IMAGE_EXTS.size * 2)
+        for (ext in IMAGE_EXTS) {
+            candidates += "$base-poster.$ext"
+            candidates += "$base.$ext"
+        }
+        for (candidate in candidates) {
             val response = runCatching { client.request("GET", candidate) }.getOrNull() ?: continue
             if (response.code !in 200..299 || response.body.isEmpty()) continue
             val bitmap = BitmapFactory.decodeByteArray(response.body, 0, response.body.size)

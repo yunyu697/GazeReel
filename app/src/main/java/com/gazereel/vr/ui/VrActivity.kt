@@ -458,6 +458,30 @@ class VrActivity : AppCompatActivity() {
         }
 
 
+        // 2.5.1-alpha18：片库检索层的取证通道。
+        //
+        // `act:filter` 把这一层打开（同样延后 6 秒 —— 冷启动首帧要 4–6 秒，
+        // 立刻下发的话拍到的还是「戴稳了？」）；
+        // `filter:<时间>;<长度>;<排序>` 直接把三档设好，用来拍「筛过的片库」与
+        // 「排序换过的一页」—— 模拟器没有头姿，格子瞄不到，只能走这条路。
+        if (tokens.any { it == "act:filter" }) {
+            handler.postDelayed({
+                coordinator.handle(VrAction.OpenFilter, InputChannel.SYSTEM)
+            }, 6_000L)
+        }
+        tokens.firstOrNull { it.substringBefore(':', it) == "filter" }?.let { token ->
+            val parts = token.substringAfter(':', "").split(';')
+            val time = parts.getOrNull(0)?.toIntOrNull()
+            val length = parts.getOrNull(1)?.toIntOrNull()
+            val sort = parts.getOrNull(2)?.toIntOrNull()
+            handler.postDelayed({
+                time?.let { coordinator.handle(VrAction.SetFilterTime(it), InputChannel.SYSTEM) }
+                length?.let { coordinator.handle(VrAction.SetFilterLength(it), InputChannel.SYSTEM) }
+                sort?.let { coordinator.handle(VrAction.SetFilterSort(it), InputChannel.SYSTEM) }
+            }, 5_000L)
+            RunLog.append(this, "debug", "检索取证 filter:$time / $length / $sort")
+        }
+
         // 它不能像 span/curve 那样在 onCreate 里同步下发 —— 那时还没开片、
         // `currentTracks` 是空的，切过去只会得到「轨道未就绪」。
         tokens.firstOrNull { it.substringBefore(':', it) == "aud" }?.let { token ->

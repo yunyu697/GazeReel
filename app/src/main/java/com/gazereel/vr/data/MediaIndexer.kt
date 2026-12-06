@@ -170,8 +170,13 @@ class MediaIndexer(
             if (!entry.path.startsWith("content://") && !hasVideoExtension(entry.path)) continue
             seen += entry.path
             val old = existing[entry.path]
-            // 增量判据：路径 + 大小；DLNA 等不提供大小的源每次都刷新标题。
-            if (old != null && entry.sizeBytes > 0L && old.sizeBytes == entry.sizeBytes) continue
+            // 增量判据：路径 + 大小 + 时长 + 修改时间；DLNA 等不提供大小的源每次都刷新标题。
+            // 2.5.1-alpha18：时长与 mtime 也进判据 —— 老库里这两列是 0（这一版才开始收），
+            // 只看 size 会让「大小没变」的旧条目永远停在 0，筛选与排序就永远对它们是假的。
+            if (old != null && entry.sizeBytes > 0L && old.sizeBytes == entry.sizeBytes &&
+                old.durationMs == entry.durationMs &&
+                (entry.mtimeMs <= 0L || old.mtime == entry.mtimeMs)
+            ) continue
             val detected = detector.detect(entry.title)
             // V2.5：扫描期拿不到真实宽高，低置信度的猜测不再固化进库，
             // 留给播放时按当前规则现场重判；只有高置信度的显式标记才写入。
@@ -186,7 +191,11 @@ class MediaIndexer(
                 detectedFormat = remembered,
                 posterPath = old?.posterPath ?: "",
                 sizeBytes = entry.sizeBytes,
-                mtime = System.currentTimeMillis()
+                // 2.5.1-alpha18：时长入库（SMB 拿不到就是 0 = 未知，筛选层必须放行），
+                // mtime 用文件自己的修改时间；拿不到才退回「现在」，否则「今天」会变成
+                // 「今天扫过的」——那和用户问的「今天拍的」是两件事。
+                durationMs = entry.durationMs,
+                mtime = if (entry.mtimeMs > 0L) entry.mtimeMs else System.currentTimeMillis()
             )
         }
 

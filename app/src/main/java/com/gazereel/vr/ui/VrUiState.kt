@@ -19,6 +19,9 @@ enum class VrOverlay {
     FORMAT,
     SETTINGS,
 
+    /** 2.5.1-alpha18：片库检索层（筛选 + 排序），从片库左栏进。 */
+    FILTER,
+
     /** 2.5.0-alpha2：控制台「字幕轨」——选哪一条。 */
     SUBTITLE_TRACK,
 
@@ -27,6 +30,130 @@ enum class VrOverlay {
 
     /** 是不是「字幕」这一层（两页共用一套返回语义，退出后回到原来的界面）。 */
     val isSubtitle: Boolean get() = this == SUBTITLE_TRACK || this == SUBTITLE_STYLE
+}
+
+/**
+ * 2.5.1-alpha18：片库检索 = **档位化筛选**，不是文字搜索。
+ *
+ * 纸盒里没有键盘，也没有指针：唯一输入是「看住一个目标 1.2 秒」。文字检索在凝视下
+ * 每输一个词要压 5–10 次，而片库里的名字本来就长这样 —— `VID_20260712_143022.mp4`、
+ * `GOPR0231.MP4` —— 首字母几乎全同，输了也筛不出东西。所以这里给的是用户真正
+ * 记得住的三件事：**什么时候拍的 / 多长 / 怎么排**。
+ *
+ * 时间与长度是**视图状态、不落盘**：昨天筛过「今天」，今天再进 VR 只会看到一个空片库，
+ * 而空片库在这个工程里已经踩过一次坑（DT-267：空库把人锁在里面）。排序是偏好、
+ * 落盘（[VrSettings.librarySortIndex]）——「我习惯最新在前」不该每次重选。
+ *
+ * 目标数说明：这一层 4 + 4 + 3 = 11 格 + 2 个底栏按钮，超过「单屏 ≤9」那条。
+ * 那条是给**控制台**定的（并列的 11 个动作，误触代价是跳错位置）；这一层是一张
+ * **表单**，三个维度各占一行、从上往下扫，每格 184×56px ≈ 11°×3.8°，没有「找」的成本。
+ * 不照搬 ≤9 是因为按 ≤9 砍维度，砍掉的恰好是用户唯一能用来找片子的东西。
+ */
+data class LibraryFilter(
+    /** 0 全部 / 1 今天 / 2 本周 / 3 本月。 */
+    val timeIndex: Int = 0,
+    /** 0 全部 / 1 短视频 / 2 中段 / 3 长片。 */
+    val lengthIndex: Int = 0
+) {
+    val isDefault: Boolean get() = timeIndex == 0 && lengthIndex == 0
+
+    /**
+     * 长度分界：60 秒以内图书馆的「短视频」、10 分钟以上「长片」。
+     *
+     * `ms <= 0` = **不知道多长**（SMB / WebDAV 不读文件头就不知道）。这种片子不进任何
+     * 具体长度档——「1–10 分钟」里混进一条片长未知的，看起来就是筛坏了；但它也不能
+     * 因此消失，所以只在「全部长度」里出现，并且 [unknownLengthCount] 让界面上把
+     * 「另 N 部片长未知」直接写出来。藏起来和假装知道，两个都不行。
+     */
+    private fun inLengthBucket(ms: Long): Boolean = when {
+        lengthIndex == 0 -> true
+        ms <= 0L -> false
+        lengthIndex == 1 -> ms < 60_000L
+        lengthIndex == 2 -> ms in 60_000L..600_000L
+        lengthIndex == 3 -> ms > 600_000L
+        else -> true
+    }
+
+    /** 片长未知的条数（筛选层要写在命中数旁边，否则用户以为筛丢了片子）。 */
+    fun unknownLengthCount(items: List<MediaItemEntity>): Int = items.count { it.durationMs <= 0L }
+
+    /**
+     * 时间桶按**本地日历**算，不是「now − 24h」。
+     * 「今天」在凌晨 1 点必须只剩 1 小时的内容，用滚动窗口会混进昨天的片子。
+     */
+    private fun timeFloor(nowMs: Long): Long {
+        val cal = java.util.Calendar.getInstance().apply {
+            timeInMillis = nowMs
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        return when (timeIndex) {
+            1 -> cal.timeInMillis
+            2 -> {
+                // 周一为一周之首（与国内日历一致）；Calendar 的 FIRST_DAY_OF_WEEK 依赖 Locale，
+                // 不能信，这里按「今天是周几」自己退。
+                val dow = (cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7   // 周一 = 0
+                cal.timeInMillis - dow * 86_400_000L
+            }
+            3 -> {
+                cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
+                cal.timeInMillis
+            }
+            else -> 0L
+        }
+    }
+
+    /** 筛选 + 排序一次做完。排序在**已筛过**的集合上做，页码才不会指向被筛掉的项。 */
+    fun applyTo(
+        items: List<MediaItemEntity>,
+        sortIndex: Int,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<MediaItemEntity> {
+        val floor = timeFloor(nowMs)
+        val filtered = if (isDefault) items else items.filter { item ->
+            // mtime <= 0 = 不知道什么时候的，同样不参与时间桶（理由同 [inLengthBucket]）。
+            inLengthBucket(item.durationMs) && (floor == 0L || item.mtime <= 0L || item.mtime >= floor)
+        }
+        // sortedByDescending 是稳定排序：键相同时保留传进来的文件名顺序 ——
+        // 那正是 alpha35 定的默认序，排序切换不该把「同一天拍的一批」打乱。
+        return when (sortIndex) {
+            1 -> filtered.sortedByDescending { it.mtime }
+            2 -> filtered.sortedByDescending { it.durationMs }
+            else -> filtered
+        }
+    }
+
+    /**
+     * 只数、不建表：检索层每帧都要显示「命中 n / 总数」，
+     * 走 [applyTo] 会每帧复制 + 排序一遍整库（几千条），而这一行只要一个数。
+     */
+    fun countIn(items: List<MediaItemEntity>, nowMs: Long = System.currentTimeMillis()): Int {
+        if (isDefault) return items.size
+        val floor = timeFloor(nowMs)
+        return items.count { item ->
+            inLengthBucket(item.durationMs) && (floor == 0L || item.mtime <= 0L || item.mtime >= floor)
+        }
+    }
+
+    fun timeLabel(): String = TIME_LABELS[timeIndex.coerceIn(0, TIME_LABELS.lastIndex)]
+    fun lengthLabel(): String = LENGTH_LABELS[lengthIndex.coerceIn(0, LENGTH_LABELS.lastIndex)]
+
+    /** 片库标题副行用的一句话；全默认时返回 null，副行就不提筛选。 */
+    fun summary(): String? {
+        if (isDefault) return null
+        val parts = buildList {
+            if (timeIndex != 0) add(timeLabel())
+            if (lengthIndex != 0) add(lengthLabel())
+        }
+        return parts.joinToString(" · ")
+    }
+
+    companion object {
+        val TIME_LABELS = arrayOf("全部时间", "今天", "本周", "本月")
+        val LENGTH_LABELS = arrayOf("全部长度", "短视频", "1–10 分钟", "长片")
+    }
 }
 
 /** 戴镜状态下可改的全部参数（PRD 4.4 设置浮层 / FR-12）。 */
@@ -233,7 +360,18 @@ data class VrSettings(
      * 匹配不上任何档。档号是整数，越界了就夹回合法范围，坏值不会变成一份
      * 「界面上显示 1.25×、播放器按 1.2499 走」的两套真相。
      */
-    val speedIndex: Int = SPEED_DEFAULT_INDEX
+    val speedIndex: Int = SPEED_DEFAULT_INDEX,
+
+    /**
+     * 2.5.1-alpha18：片库排序档号（落盘）。
+     *
+     * 0 = **文件名升序**，就是 alpha35 定的默认序，不能改：产品本体是相机/手机片段，
+     * 用户靠「文件名连不连得上」找东西，而 `VID_20260712_143022` 这个名字本身就带时序。
+     * 1 = 最近修改在前（刚拍的先看到）；2 = 时长最长在前（找正片，不找零碎片段）。
+     *
+     * 存档号不存枚举名：以后加档、删档都不会让旧安装读到一个不认识的字符串。
+     */
+    val librarySortIndex: Int = LIBRARY_SORT_DEFAULT
 ) {
     /** 米制毫米，供渲染层每帧读取；不另存，避免两套数值打架。 */
     val ipdMm: Float get() = ipdHalfMm / 2f
@@ -374,9 +512,7 @@ data class VrSettings(
         val SPEED_STEPS = floatArrayOf(0.75f, 1f, 1.25f, 1.5f, 2f)
         const val SPEED_DEFAULT_INDEX = 1
 
-        fun speedOf(index: Int): Float = SPEED_STEPS[index.coerceIn(0, SPEED_STEPS.lastIndex)]
-
-        /** `1×` / `0.75×` / `1.25×`：整数倍不带小数点，其余按需要保留两位。 */
+        fun speedOf(index: Int): Float = SPEED_STEPS[index.coerceIn(0, SPEED_STEPS.lastIndex)]        /** `1×` / `0.75×` / `1.25×`：整数倍不带小数点，其余按需要保留两位。 */
         fun speedLabel(index: Int): String {
             val v = speedOf(index)
             val text = if (v == v.toInt().toFloat()) {
@@ -386,6 +522,13 @@ data class VrSettings(
             }
             return "$text×"
         }
+
+        // ── 2.5.1-alpha18：片库排序 ────────────────────────────────────
+        /** 顺序即 [LibraryFilter.applyTo] 里的 sortIndex，第 0 档必须仍是文件名升序。 */
+        val SORT_LABELS = arrayOf("文件名", "最近修改", "时长最长")
+        const val LIBRARY_SORT_DEFAULT = 0
+
+        fun sortLabel(index: Int): String = SORT_LABELS[index.coerceIn(0, SORT_LABELS.lastIndex)]
 
         /**
          * 音轨卡上的常显文案。
@@ -608,6 +751,13 @@ data class VrUiState(
     /** 18:2x：设置浮层页码。第 1 页 11 格排满，两项新参数放第 2 页，不压字号。 */
     val settingsPage: Int = 0,
     val items: List<MediaItemEntity> = emptyList(),
+    /**
+     * 2.5.1-alpha18：片库检索的档位（时间 / 长度）。
+     *
+     * **不落盘**，理由见 [LibraryFilter]：昨天筛「今天」，今天进来就是空片库。
+     * 排序不在这里 —— 它是偏好，落在 [VrSettings.librarySortIndex]，避免两处各存一份。
+     */
+    val filter: LibraryFilter = LibraryFilter(),
     /**
      * 20:2x：片库「本机解不了」标记，key = `mediaKeyOf(item)`。
      *
@@ -833,11 +983,25 @@ data class VrUiState(
     /** 当前在看的这一叠；没进叠时为 null。 */
     val currentStack: MediaStack? get() = stacks.firstOrNull { it.key == activeStack }
 
-    /** 片库这一屏真正要显示的片子：进了叠就是那一叠，否则是全部。 */
-    val visibleItems: List<MediaItemEntity> get() = currentStack?.items ?: items
+    /** 片库这一屏真正要显示的片子：进了叠就是那一叠，否则是全部；再按 [filter] 筛与排。 */
+    val visibleItems: List<MediaItemEntity>
+        get() = filter.applyTo(currentStack?.items ?: items, settings.librarySortIndex)
 
-    /** 片库这一屏显示的是「一叠一叠」而不是片子。 */
-    val showingStacks: Boolean get() = stacks.isNotEmpty() && activeStack == null
+    /**
+     * 2.5.1-alpha18：这一屏「本该有几部」—— 副行要写「12 / 340 部」时用它。
+     * 只算筛选前的基数，不含排序。
+     */
+    val sourceItemCount: Int get() = (currentStack?.items ?: items).size
+
+    /**
+     * 片库这一屏显示的是「一叠一叠」而不是片子。
+     *
+     * 2.5.1-alpha18：筛选生效时**强制平铺**。集合是按日期/前缀聚起来的，
+     * 而筛「今天 + 短视频」的人是在找具体那一段，不是在看有哪些集合；
+     * 让集合层盖着筛选，用户会看到「筛了但格子没少」。
+     */
+    val showingStacks: Boolean
+        get() = stacks.isNotEmpty() && activeStack == null && filter.isDefault
 
     /** 这一屏要画多少个格子：成叠时是一叠一个。 */
     val cellCount: Int

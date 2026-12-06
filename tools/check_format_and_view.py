@@ -41,6 +41,7 @@ FILES = {
     "refusal": SRC / "core/Refusal.kt",
     "library": SRC / "data/LibraryRepository.kt",
     "entities": SRC / "data/db/Entities.kt",
+    "poster": SRC / "data/PosterRepository.kt",
     "readme": ROOT / "README.md",
 }
 txt = {k: v.read_text(encoding="utf-8") for k, v in FILES.items()}
@@ -870,6 +871,65 @@ ck("取证通道 act:sound 改验「停在本应用」，不再是「拉起声�
    '"act:sound"' in txt["activity"] and
    "VrAction.HintSoundNeedsPhone" in txt["activity"] and
    "VrAction.OpenSoundSettings" not in txt["activity"])
+
+# ── 2.5.1-alpha18：片库检索（档位筛选 + 排序）+ poster.jpg ──────────────────
+# 这一节钉的是**取舍**，不是功能：纸盒里没有键盘，检索只能是档位；筛选不许落盘
+# （昨天筛「今天」，今天进 VR 就是空片库）；排序的 0 档必须仍是文件名升序
+# （alpha35 定的默认，改了等于把整库顺序换掉，用户会以为片子乱了）。
+_lay18 = txt["layer"]
+_st18 = txt["state"]
+_ct18 = txt["coordinator"]
+_act18 = txt["activity"]
+_repo18 = txt["repo"]
+_pos18 = txt["poster"]
+ck("检索层是档位不是文字输入（层里没有 EditText / 输入法调用）",
+   "VrOverlay.FILTER -> drawFilter(state)" in _lay18 and
+   "private fun drawFilter(" in _lay18 and
+   "EditText" not in _lay18 and "InputMethodManager" not in _lay18 and
+   "showSoftInput" not in _lay18)
+ck("三组档位一行一组：时间 / 长度 / 排序，各读一套档位文案",
+   _lay18.count("filterRow(") >= 3 and
+   'filterRow(\n            "时间"' in _lay18 and '"长度"' in _lay18 and '"排序"' in _lay18 and
+   "LibraryFilter.TIME_LABELS" in _lay18 and "LibraryFilter.LENGTH_LABELS" in _lay18 and
+   "VrSettings.SORT_LABELS" in _lay18)
+ck("左栏加了第 5 行「筛选」：行高仍 70、只有间距收到 18（空间换可点性）",
+   '"railFilter", "筛选", Glyph.FILTER, VrAction.OpenFilter, 234f' in _lay18 and
+   "58f" in _lay18 and "146f" in _lay18 and "322f" in _lay18 and "410f" in _lay18)
+ck("筛选生效时左栏那一条变强调色（片子变少时能看出是自己筛的）",
+   "accent = !state.filter.isDefault" in _lay18 and
+   "private fun railItem(" in _lay18 and "accent: Boolean = false" in _lay18)
+ck("筛选不落盘、排序落盘（一个是一次性视图，一个是偏好）",
+   '"library_sort_index"' in _repo18 and "library_filters" not in _repo18 and
+   "library_time_index" not in _repo18 and
+   "val filter: LibraryFilter = LibraryFilter()" in _st18 and
+   "val librarySortIndex: Int = LIBRARY_SORT_DEFAULT" in _st18)
+ck("排序第 0 档仍是文件名升序（alpha35 的默认，不许被新档挤掉）",
+   'val SORT_LABELS = arrayOf("文件名"' in _st18 and
+   "const val LIBRARY_SORT_DEFAULT = 0" in _st18 and
+   "else -> filtered" in _st18)
+ck("筛选生效时强制平铺集合（否则「筛了但格子没少」）",
+   "stacks.isNotEmpty() && activeStack == null && filter.isDefault" in _st18)
+ck("片长未知的片子不进具体长度档，但命中数旁必须写出来（不许装作知道，也不许让它消失）",
+   "unknownLengthCount(" in _st18 and
+   ' · 另 $unknown 部片长未知' in _lay18 and
+   "lengthIndex == 0 -> true" in _st18 and "ms <= 0L -> false" in _st18)
+ck("空态只留两句、都让出准星横带（中性头姿的准星落在画布 y≈263，不是几何中心 288）",
+   '"这个筛选里没有片子", 190f' in _lay18 and
+   '"片库是空的", 180f' in _lay18 and
+   "换一档，或者清除筛选回到全部" not in _lay18)
+ck("筛空时给一句实话 + 唯一出口（不画空格子）",
+   '"这个筛选里没有片子"' in _lay18 and
+   "if (!state.showingStacks && state.visibleItems.isEmpty())" in _lay18 and
+   "VrAction.ResetLibraryView" in _lay18)
+ck("封面按 Jellyfin 约定找：<名>-poster → 同名 → 单条目录 poster（多片的目录不许套）",
+   '"$stem-poster.$ext"' in _pos18 and '"$stem.$ext"' in _pos18 and
+   '"poster.jpg", "folder.jpg", "cover.jpg"' in _pos18 and
+   "isOnlyVideoInFolder(" in _pos18 and
+   'GENERATION = "g3"' in _pos18)
+ck("取证通道 act:filter / filter:<t>;<l>;<s>（模拟器没有头姿，格子瞄不到）",
+   '"act:filter"' in _act18 and '"filter"' in _act18 and
+   "VrAction.SetFilterSort(it)" in _act18 and
+   "is VrAction.SetFilterSort -> setLibrarySort(action.index)" in _ct18)
 
 # ── 汇总 ────────────────────────────────────────────────────────────────
 print("\n── 判定 ──")

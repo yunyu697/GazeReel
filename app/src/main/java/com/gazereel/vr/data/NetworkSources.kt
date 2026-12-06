@@ -27,7 +27,15 @@ data class IndexEntry(
     val path: String,
     val title: String,
     val sizeBytes: Long = 0L,
-    val isDirectory: Boolean = false
+    val isDirectory: Boolean = false,
+    /**
+     * 2.5.1-alpha18：扫描期就能拿到的时长。MediaStore 直接给这一列，
+     * SMB / WebDAV 要额外读文件头才能拿到，所以那里保持 0 = **未知**。
+     * 「未知」不等于「短片」——筛选层不许把未知的片子藏起来（见 `LibraryFilter`）。
+     */
+    val durationMs: Long = 0L,
+    /** 2.5.1-alpha18：文件修改时间（毫秒）。0 = 未知，入库时退回「现在」。 */
+    val mtimeMs: Long = 0L
 )
 
 internal val VIDEO_EXTENSIONS = setOf("mp4", "mkv", "mov", "webm", "m4v", "ts", "avi")

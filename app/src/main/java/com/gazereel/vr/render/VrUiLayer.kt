@@ -26,6 +26,7 @@ import com.gazereel.vr.player.SubtitleParser
 import com.gazereel.vr.ui.AdjustFeedback
 import com.gazereel.vr.ui.AlignCountdown
 import com.gazereel.vr.ui.Cabinet
+import com.gazereel.vr.ui.LibraryFilter
 import com.gazereel.vr.ui.MediaStack
 import com.gazereel.vr.ui.PostureTracker
 import com.gazereel.vr.ui.VrOverlay
@@ -580,6 +581,8 @@ class VrUiLayer(
             when (state.overlay) {
                 VrOverlay.FORMAT -> drawFormat(state)
                 VrOverlay.SETTINGS -> drawSettings(state)
+                // 2.5.1-alpha18：片库检索层（筛选 + 排序），从片库左栏进、回片库。
+                VrOverlay.FILTER -> drawFilter(state)
                 // 2.5.0-alpha2：字幕两条路各一层。轨道层从控制台进，样式层从设置进。
                 VrOverlay.SUBTITLE_TRACK -> drawSubtitleTracks(state)
                 VrOverlay.SUBTITLE_STYLE -> drawSubtitleStyle(state)
@@ -1086,10 +1089,20 @@ class VrUiLayer(
         // 176px 的缝里像两行小字糊在一起，这里并进副行，底栏只留页码。
         // 原文案写「摇头翻页」，但全工程没有任何摇头手势（`PageFlip` 只有按钮一个
         // 触发源），戴镜时会让人真的去摇——改成指向底栏两个按钮。
+        // 2.5.1-alpha18：副行要说清「筛过 / 排过」。片子变少时第一反应是「片源掉了」，
+        // 顺序变了时第一反应是「片子乱了」—— 两句都得自己说，别让用户去猜。
+        val scope = state.filter.summary()
+        val sortNote = if (state.settings.librarySortIndex != VrSettings.LIBRARY_SORT_DEFAULT)
+            " · 按${VrSettings.sortLabel(state.settings.librarySortIndex)}" else ""
         val sub = when {
-            stack != null -> "${stack.items.size} 部 · 凝视一格即播放 · 底栏翻页（凝视不放连着翻）"
-            state.showingStacks -> "${state.items.size} 部 · 凝视集合进入"
-            else -> "${state.items.size} 部 · 凝视一格即播放 · 底栏翻页（凝视不放连着翻）"
+            stack != null ->
+                "${stack.items.size} 部" + (scope?.let { " · 筛：$it" } ?: "") + sortNote +
+                    " · 凝视一格即播放 · 底栏翻页"
+            state.showingStacks -> "${state.stacks.size} 部集合 · 凝视集合进入"
+            scope != null ->
+                "${state.visibleItems.size} / ${state.sourceItemCount} 部 · 筛：$scope$sortNote" +
+                    " · 底栏翻页（凝视不放连着翻）"
+            else -> "${state.items.size} 部$sortNote · 凝视一格即播放 · 底栏翻页（凝视不放连着翻）"
         }
         label(sub, COL_M + 24f, 92f, VrTheme.META, C_DIM)
 
@@ -1126,10 +1139,36 @@ class VrUiLayer(
                     sub = "接着原来那一帧 · 片库页长按触发键也能回来"
                 )
             } else {
-                centerText("片库是空的", 226f, VrTheme.ITEM, C_TEXT)
-                centerText("凝视左栏「退出」回配置页，点「手机里的视频」加入片库", 268f, VrTheme.BODY, C_MUTED)
-                centerText("或点「换片库」添加同一 Wi-Fi 下的设备", 300f, VrTheme.META, C_DIM)
+                // 同一条约定：三行都收在准星落点（约 263）以上，别让它压住最后一句。
+                centerText("片库是空的", 180f, VrTheme.ITEM, C_TEXT)
+                centerText("凝视左栏「退出」回配置页，点「手机里的视频」加入片库", 212f, VrTheme.BODY, C_MUTED)
+                centerText("或点「换片库」添加同一 Wi-Fi 下的设备", 242f, VrTheme.META, C_DIM)
             }
+            return
+        }
+
+        // 2.5.1-alpha18：片库有片子、但筛选把这一屏筛空了。
+        // 不能画一张空格子 —— 那看起来就是「片子没了」，去年那条 DT-267（空库锁人）
+        // 就是这么来的。这里给一句实话、写明筛的是什么，再给唯一出口。
+        if (!state.showingStacks && state.visibleItems.isEmpty()) {
+            // 只留两句，且都收在准星横带以上：实拍三次证明，画布里准星的固定落点是 y≈263
+            // （不是面板几何中心 288 —— 中性头姿的射线打在面板略偏下），210/250 时它正好
+            // 压在「筛的是…」的字脚，270/300 时压第三行。现在 190/230，准星落在两句与按钮
+            // 之间的空档。「换一档，或清除筛选」本来就是按钮自己要说的话，第三行是重复。
+            centerText("这个筛选里没有片子", 190f, VrTheme.ITEM, C_TEXT)
+            centerText(
+                "筛的是：${state.filter.timeLabel()} · ${state.filter.lengthLabel()} · " +
+                    "${VrSettings.sortLabel(state.settings.librarySortIndex)}",
+                230f, VrTheme.BODY, C_MUTED
+            )
+            button(
+                id = "clearFilterEmpty",
+                label = "清除筛选",
+                rect = RectF(262f, 330f, 742f, 442f),
+                action = VrAction.ResetLibraryView,
+                highlighted = true,
+                sub = "时间 / 长度回全部 · 排序也回文件名"
+            )
             return
         }
 
@@ -1192,6 +1231,91 @@ class VrUiLayer(
             ellipsize(midText, 176f, small), midX, 460f, VrTheme.META,
             if (state.message != null) C_ACCENT else C_MUTED, Paint.Align.CENTER
         )
+    }
+
+    /**
+     * 2.5.1-alpha18：片库检索层 —— 三组档位，一屏改完。
+     *
+     * 为什么不是搜索框：纸盒里没有键盘、也没有指针，唯一输入是「压住 1.2 秒」。
+     * 文字检索每输一个词要压 5–10 次，而片库的名字几乎全是 `VID_20260712_143022`——
+     * 首字母完全相同，输了也筛不出东西。取舍的完整理由写在 `LibraryFilter` 的 KDoc。
+     *
+     * 版面按 UiGrid 的 4 栏走，三组各占一行：组名在左、四块 184×56 的档位在右。
+     * 选中档用 primary 按钮那套（白底深字），不另造一种「选中态」——
+     * 这一层里只有「当前值 / 其它值」两种状态，多一种表示法就是多一次误读。
+     */
+    private fun drawFilter(state: VrUiState) {
+        panel(UiGrid.panel())
+        heading("筛选与排序", UiGrid.TITLE_Y)
+        // 图标按钮是唯一允许的方形例外（与换片库层同一处约定），右缘贴内容右缘。
+        iconButton(
+            "exitFilter", "退出",
+            RectF(UiGrid.CONTENT_R - 56f, 22f, UiGrid.CONTENT_R, 78f),
+            VrAction.CloseOverlay, Glyph.CHEVRON_LEFT
+        )
+
+        val sortIndex = state.settings.librarySortIndex
+        // 行距 94：组名（15px 上下各占 11px）压在上方 14px 处，底边与档位块留 3px 气口。
+        // 一开始的 90 会组名贴住上一行方块的下沿，看起来像被裁了一半。
+        filterRow(
+            "时间", 112f, LibraryFilter.TIME_LABELS, state.filter.timeIndex, "filterTime"
+        ) { VrAction.SetFilterTime(it) }
+        filterRow(
+            "长度", 206f, LibraryFilter.LENGTH_LABELS, state.filter.lengthIndex, "filterLength"
+        ) { VrAction.SetFilterLength(it) }
+        // 排序只有三档：4 栏的栅格里占前三格，第四格留空——不为了「排满」硬塞一个假选项。
+        filterRow(
+            "排序", 300f, VrSettings.SORT_LABELS, sortIndex, "filterSort"
+        ) { VrAction.SetFilterSort(it) }
+
+        // 命中数是这一层唯一的「结果反馈」：改一档就能看见 340 → 12，
+        // 不用退出去数格子。
+        val total = state.sourceItemCount
+        val base = state.currentStack?.items ?: state.items
+        val hit = state.filter.countIn(base)
+        // 网络片源没有时长（不读文件头），它们不进具体长度档。不写这一句，
+        // 用户选「长片」看到 0 部会以为是筛坏了，而 NAS 上那几部片子其实还在「全部长度」。
+        val unknown = if (state.filter.lengthIndex == 0) 0 else state.filter.unknownLengthCount(base)
+        val countText = buildString {
+            append(if (state.filter.isDefault) "共 $total 部" else "命中 $hit / $total 部")
+            if (unknown > 0) append(" · 另 $unknown 部片长未知")
+        }
+        label(
+            countText,
+            UiGrid.CONTENT_L, 384f, VrTheme.BODY, if (state.filter.isDefault) C_MUTED else C_ACCENT
+        )
+        label(
+            ellipsize("筛选只算这一次，重进 VR 归零 · 排序会记住", 420f, small),
+            UiGrid.CONTENT_R, 414f, VrTheme.META, C_DIM, Paint.Align.RIGHT
+        )
+
+        button(
+            "closeFilter", "← 回片库", UiGrid.cell(0, 2, UiGrid.BUTTON_Y, UiGrid.H_ROW),
+            VrAction.CloseOverlay
+        )
+        button(
+            "resetFilter", "恢复默认", UiGrid.cell(2, 2, UiGrid.BUTTON_Y, UiGrid.H_ROW),
+            VrAction.ResetLibraryView
+        )
+    }
+
+    /** 检索层的一组档位：组名在左，四块等宽档位在右，当前值披 primary 底。 */
+    private fun filterRow(
+        caption: String,
+        top: Float,
+        labels: Array<String>,
+        selected: Int,
+        idPrefix: String,
+        action: (Int) -> VrAction
+    ) {
+        // 组名压在档位块上方 18px、用 C_MUTED 而不是 C_DIM：选中档的白底会往外发光，
+        // 8px 时那圈光正好糊在字脚上，字看起来像被压掉一半；C_DIM 又会让它和背景糊在一起。
+        label(caption, UiGrid.CONTENT_L, top - 18f, VrTheme.META, C_MUTED)
+        val rects = UiGrid.row(0, 4, top, UiGrid.H_ROW, 4, 1)
+        labels.forEachIndexed { index, text ->
+            if (index >= rects.size) return@forEachIndexed
+            button("$idPrefix$index", text, rects[index], action(index), highlighted = index == selected)
+        }
     }
 
     /**
@@ -1304,11 +1428,17 @@ class VrUiLayer(
         action: VrAction,
         top: Float,
         enabled: Boolean,
-        height: Float = 60f
+        height: Float = 60f,
+        /** 这一条现在「有状态」—— 例如筛选正生效，标签与箭头改用强调色。 */
+        accent: Boolean = false
     ) {
         val rect = RectF(COL_L + 10f, top, COL_L + COL_LW - 10f, top + height)
         if (enabled) targets += GazeTarget(id, name, RectF(rect), action)
-        val ink = if (enabled) C_TEXT else C_DIM
+        val ink = when {
+            !enabled -> C_DIM
+            accent -> C_ACCENT
+            else -> C_TEXT
+        }
         if (enabled && id == activeGazeTargetId) {
             fill.color = C_PANEL_HI
             canvas.drawRoundRect(rect, VrTheme.R_BUTTON, VrTheme.R_BUTTON, fill)
@@ -1316,34 +1446,48 @@ class VrUiLayer(
         val cy = top + height / 2f
         glyph(kind, COL_L + 34f, cy, 20f, ink, 2.2f)
         label(name, COL_L + 58f, cy + 8f, VrTheme.BODY, ink)
-        if (enabled) glyph(Glyph.CHEVRON_RIGHT, COL_L + COL_LW - 24f, cy, 12f, C_DIM, 2f)
+        if (enabled) glyph(Glyph.CHEVRON_RIGHT, COL_L + COL_LW - 24f, cy, 12f, if (accent) C_ACCENT else C_DIM, 2f)
     }
 
     /**
      * 常驻左栏。
      *
      * 行高 44 → 60 → **70**：44 时掉在「单目标 ≥6°×4°」之下，凝视要压很久才进得去。
-     * alpha43 把「上一页 / 下一页」从这栏**移走**（改到中栏底栏左右分置），
-     * 剩下 4 条各占 70px、间距 36px，既不复用同一个动作两遍，也让每条更好压。
+     * alpha43 把「上一页 / 下一页」从这栏**移走**（改到中栏底栏左右分置）。
+     *
+     * 2.5.1-alpha18 加第 5 行「筛选」。原来 4 行各占 70px、间距 36；加一行后在
+     * 20..492 的面板里放不下，所以**只有间距收到 18**（70×5 + 18×4 = 422，面板内高 472）。
+     * 行高不动：70px ≈ 4.2° 是「压得中」的下限，收行高等于把可点性换空间。
+     * 18px 的缝比 36 窄，但这一栏的目标高度仍是 4.2°、横向 144px（8.7°），
+     * 误压在缝上不会触发任何东西（缝里没有命中区），只是回退重来一次。
      */
     private fun drawLibraryRail(state: VrUiState) {
         panel(RectF(COL_L, COL_T, COL_L + COL_LW, COL_B))
-        label("片 库", COL_L + 20f, COL_T + 32f, VrTheme.META, C_DIM)
+        label("片 库", COL_L + 20f, COL_T + 24f, VrTheme.META, C_DIM)
 
         railItem(
-            "railCabinets", "换片库", Glyph.MORE, VrAction.OpenCabinets, 66f,
+            "railCabinets", "换片库", Glyph.MORE, VrAction.OpenCabinets, 58f,
             enabled = state.cabinets.size > 2, height = RAIL_H
         )
         railItem(
-            "railCloseStack", "全部集合", Glyph.GRID, VrAction.CloseStack, 172f,
+            "railCloseStack", "全部集合", Glyph.GRID, VrAction.CloseStack, 146f,
             enabled = state.activeStack != null, height = RAIL_H
         )
+        // 2.5.1-alpha18：检索入口。这一层里改过东西（筛或排），整条就变强调色 ——
+        // 用户从「片子怎么少了 / 顺序怎么变了」回到这一栏时，要能一眼看出是自己动过的，
+        // 而不是以为片源掉了。
         railItem(
-            "railSettings", "设置", Glyph.SLIDERS, VrAction.OpenSettings, 278f,
+            "railFilter", "筛选", Glyph.FILTER, VrAction.OpenFilter, 234f,
+            enabled = true, height = RAIL_H,
+            accent = !state.filter.isDefault ||
+                state.settings.librarySortIndex != VrSettings.LIBRARY_SORT_DEFAULT
+        )
+        railItem(
+            "railSettings", "设置", Glyph.SLIDERS, VrAction.OpenSettings, 322f,
             enabled = true, height = RAIL_H
         )
         railItem(
-            "railExit", "退出", Glyph.POWER, VrAction.Exit, 384f,
+            "railExit", "退出", Glyph.POWER, VrAction.Exit, 410f,
             enabled = true, height = RAIL_H
         )
     }
@@ -3373,6 +3517,9 @@ class VrUiLayer(
         // alpha43：REW30/FWD30 的 3/4 圈弧线箭头在 26px 下箭头尖端与弧末端
         // 对不齐，真机上看起来就是「图标错位」。
         SEEK_BACK(filled = true), SEEK_FORWARD(filled = true), MORE, SLIDERS,
+        // 2.5.1-alpha18：片库左栏「筛选」。Lucide 的 filter（漏斗）——不用自绘，
+        // 也不用「≡」这种 Unicode 字符（不同字体渲染成三种东西）。
+        FILTER,
         // 2.5.0-alpha2：控制台 6 键里的音量 / 亮度。
         SPEAKER, SUN
     }

@@ -700,6 +700,46 @@ class VrCoordinator(
         probeUnsupportedForCurrentPage()
     }
 
+    /**
+     * 2.5.1-alpha18：改一档筛选，必须一次收口三件事。
+     *
+     * ① 页码回 0 —— 旧页码指向的可能是已经被筛掉的位置；
+     * ② `selectedIndex` 夹进新集合 —— `OpenMedia` 用 `indexOfFirst` 落游标，
+     *    越界值会让它落到 0（打开的不是用户看的那一格）；
+     * ③ 重探当前页「本机解不了」角标 —— 那一批是按旧集合探的，换了集合就该重算。
+     *
+     * 筛选**不落盘**：昨天筛过「今天」，今天进 VR 就是空片库（见 `LibraryFilter`）。
+     */
+    private fun setLibraryFilter(timeIndex: Int? = null, lengthIndex: Int? = null) {
+        val f = uiState.filter
+        val next = LibraryFilter(
+            timeIndex = (timeIndex ?: f.timeIndex)
+                .coerceIn(0, LibraryFilter.TIME_LABELS.lastIndex),
+            lengthIndex = (lengthIndex ?: f.lengthIndex)
+                .coerceIn(0, LibraryFilter.LENGTH_LABELS.lastIndex)
+        )
+        val hit = uiState.copy(filter = next).visibleItems.size
+        uiState = uiState.copy(
+            filter = next,
+            page = 0,
+            selectedIndex = uiState.selectedIndex.coerceIn(0, maxOf(0, hit - 1))
+        )
+        RunLog.append("ui", "筛选 → ${next.timeLabel()} / ${next.lengthLabel()} · 命中 $hit 部")
+        probeUnsupportedForCurrentPage()
+    }
+
+    /**
+     * 2.5.1-alpha18：排序**落盘**（它是偏好，不是一次性视图状态）。
+     * 改完页码回 0：按新序重新看，第一页才是「最新 / 最长」的那一批。
+     */
+    private fun setLibrarySort(index: Int) {
+        val i = index.coerceIn(0, VrSettings.SORT_LABELS.lastIndex)
+        val next = settings.update { it.copy(librarySortIndex = i) }
+        uiState = uiState.copy(settings = next, page = 0)
+        RunLog.append("ui", "片库排序 → ${VrSettings.sortLabel(i)}")
+        probeUnsupportedForCurrentPage()
+    }
+
     /** 20:2x：已经问过一次的片子，失败也算问过，避免后台反复读 SMB 文件头。 */
     private val unsupportedProbed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
@@ -886,6 +926,20 @@ class VrCoordinator(
             VrAction.CycleAudioTrack -> cycleAudioTrack()
             is VrAction.SetFormat -> applyFormat(action.format)
             VrAction.OpenFormat -> uiState = uiState.copy(overlay = VrOverlay.FORMAT)
+            // 2.5.1-alpha18：片库检索层。只从片库左栏进；进来时不动任何筛选值，
+            // 「再看看、再改一档」不该每次都被重置。
+            VrAction.OpenFilter -> {
+                RunLog.append("ui", "打开筛选层 · ${uiState.filter.timeLabel()} / " +
+                    "${uiState.filter.lengthLabel()} / ${VrSettings.sortLabel(uiState.settings.librarySortIndex)}")
+                uiState = uiState.copy(overlay = VrOverlay.FILTER)
+            }
+            is VrAction.SetFilterTime -> setLibraryFilter(timeIndex = action.index)
+            is VrAction.SetFilterLength -> setLibraryFilter(lengthIndex = action.index)
+            is VrAction.SetFilterSort -> setLibrarySort(action.index)
+            VrAction.ResetLibraryView -> {
+                setLibraryFilter(timeIndex = 0, lengthIndex = 0)
+                setLibrarySort(VrSettings.LIBRARY_SORT_DEFAULT)
+            }
             // V2.5：设置现在有三页。打开/关闭都归零，否则在第 3 页点「完成」后
             // 下次打开还停在第 3 页，像卡住了。
             VrAction.OpenSettings -> uiState = uiState.copy(
