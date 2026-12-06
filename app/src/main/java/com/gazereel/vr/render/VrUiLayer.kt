@@ -2722,8 +2722,10 @@ class VrUiLayer(
         // 「瞳距 · 边看边调」顺次下移到 372（高 48），仍在正文区里（≤425）。
         // 两格新项排在最后一行而不是塞进中间：前面 6 格的相对位置不动，
         // 肌肉记忆还管用；音轨按片变、倍速跨片留，都属于「开片前后顺手拨一下」。
-        // 2.5.1-alpha16：「设备有这个能力、但系统总闸没开」是唯一需要出路的一态 ——
-        // 这一态下这张卡变成「去设置」（直达系统声音页），其余两态仍是开关 / 只读。
+        // 2.5.1-alpha16：「设备有这个能力、但系统总闸没开」是唯一需要给出路的一态。
+        // 2.5.1-alpha17：这条出路**不跳系统设置**——Cardboard 里离开本页就是退出 VR，
+        // 用户得把手机取出来。这里只把「要取出手机、去哪儿开」写在卡片值和一句 VR 内提示里，
+        // 什么时候退出由用户决定（见 `VrCoordinator.hintSoundNeedsPhone`）。
         val spatialNeedsSystem = SpatialAudio.available && !SpatialAudio.systemEnabled
         val cards = listOf(
             CardSpec(
@@ -2749,13 +2751,14 @@ class VrUiLayer(
             // 不支持时整张卡按只读处理（`enabled = available`），标题保留：
             // 用户需要知道「这台设备没有这个能力」，而不是这一项凭空消失。
             // 2.5.1-alpha16：系统未开启时，值直接写成下一步动作（「未开启 · 去设置」），
-            // 卡片动作换成 VrAction.OpenSoundSettings —— 拉系统声音页。
-            // 只有「能开、还没开」这一态有出路；「本机不支持」仍只读（点也开不出来）。
+            // 2.5.1-alpha17：改成「未开启 · 手机里开」——值本身就说清这不是本机能开的开关，
+            // 动作停在 VR 内给一句提示；只有这三态里的「未开启」给强调色。
+            // 「本机不支持」仍只读（点也开不出来）。
             CardSpec(
                 "空间音频",
-                if (spatialNeedsSystem) "未开启 · 去设置" else SpatialAudio.statusLabel(),
+                if (spatialNeedsSystem) "未开启 · 手机里开" else SpatialAudio.statusLabel(),
                 null,
-                if (spatialNeedsSystem) VrAction.OpenSoundSettings
+                if (spatialNeedsSystem) VrAction.HintSoundNeedsPhone
                 else VrAction.ToggleOption("spatialAudio"),
                 enabled = SpatialAudio.available,
                 cta = spatialNeedsSystem

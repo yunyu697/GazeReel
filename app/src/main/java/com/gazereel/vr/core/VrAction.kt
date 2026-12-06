@@ -320,14 +320,19 @@ sealed class VrAction {
     object PickSubtitleFile : VrAction()
 
     /**
-     * 2.5.1-alpha16：空间音频「系统未开启」时的**直达入口**。
+     * 2.5.1-alpha17：空间音频「系统未开启」时，**只在 VR 内说清楚怎么开**。
+     *
+     * alpha16 曾把它做成一次「跳系统声音设置」的凝视。那是错的：这是 Cardboard，
+     * 离开本 Activity 就等于退出 VR，用户得把手机从盒子里取出来才能看见那个页面，
+     * 装回去还要重新对位。所以这条路只能停在本屏——给一句「取出手机去开、回来会自动认出」，
+     * 由用户决定什么时候退出，不由我们替他退出。
      *
      * 公开 API 里没有 `Spatializer.setEnabled`（system API，见台账 alpha15 条），
      * 应用只能声明「这条音频要不要空间化」；真正的总闸在系统「声音 → 空间音频」。
-     * 所以这一态下设置卡不再是开关，而是一条去系统设置的明路：用户自己走过去打开，
-     * 回到前台立刻重读（`VrCoordinator.onReturnForeground`），卡片值跟着变。
+     * 用户取出手机开完之后，回到前台 `VrCoordinator.onReturnForeground` 会重读一次，
+     * 卡片值自己变成「固定声场」。
      */
-    object OpenSoundSettings : VrAction()
+    object HintSoundNeedsPhone : VrAction()
 
     /**
      * 2.5.0-alpha2：主题进 VR。控制台 / 设置里循环切三套手机主题，

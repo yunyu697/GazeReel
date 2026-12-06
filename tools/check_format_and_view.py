@@ -829,30 +829,47 @@ ck("取证通道 spatial:<0|1> 走与卡片相同的 toggle 路径",
    '"spatial"' in txt["activity"] and "debugSetSpatial(" in txt["activity"] and
    "fun debugSetSpatial(" in txt["coordinator"])
 
-# ── 2.5.1-alpha16：空间音频「系统未开启」的直达出口 ────────────────────────
-# alpha15 只做到「卡片上写一句系统未开启」，用户读完不知道下一步做什么。
-# 现在那一态必须是一条能走的明路：动作为 OpenSoundSettings、落在系统声音页、
-# 回来重读系统状态。三条缺一条就会退回「只有一行灰字」。
+# ── 2.5.1-alpha17：VR 内部不得把用户送出去 ──────────────────────────────────
+# alpha16 把「系统未开启」做成了一次跳系统声音设置的凝视。这是错的：Cardboard 里
+# 离开本 Activity 就等于退出 VR，用户必须取出手机、开完再装回去重新对位。
+# 这一节因此从「能不能跳」反成「绝对不许跳」：协调器里任何 startActivity / Settings.ACTION
+# 都算违规（注释里的历史说明不算，判定一律走去掉注释的代码）。
 _act = txt.get("action", "")
-ck("新增 OpenSoundSettings 动作（不是复用 toggle 偷偷跳设置）",
-   "object OpenSoundSettings : VrAction()" in txt["action"])
+ck("动作改名成 HintSoundNeedsPhone（名字本身就说明不是跳转）",
+   "object HintSoundNeedsPhone : VrAction()" in _act and
+   "object OpenSoundSettings" not in _act)
 _coord16 = txt["coordinator"]
-ck("系统未开启时卡片改成「去设置」，并用强调色区分可点",
+_coord_code = "\n".join(
+    ln for ln in _coord16.splitlines()
+    if not ln.lstrip().startswith(("//", "*", "/*"))
+)
+ck("协调器里没有任何 startActivity / Settings.ACTION（VR 内不把用户送出去）",
+   "startActivity(" not in _coord_code and "Settings.ACTION" not in _coord_code,
+   f"仍能跳：startActivity {_coord_code.count('startActivity(')} 处、"
+   f"Settings.ACTION {_coord_code.count('Settings.ACTION')} 处")
+ck("「所有文件访问」也不再跳授权页（同一类错，一并改成提示）",
+   "MediaAccess.requestIntent(" not in _coord_code and
+   "VrAction.OpenAllFilesAccess -> hintAllFilesNeedsPhone()" in _coord_code and
+   "fun hintAllFilesNeedsPhone(" in _coord_code)
+ck("系统未开启时卡片写「未开启 · 手机里开」，动作停在 VR 内",
    "val spatialNeedsSystem = SpatialAudio.available && !SpatialAudio.systemEnabled" in txt["layer"] and
-   '"未开启 · 去设置"' in txt["layer"] and
-   "if (spatialNeedsSystem) VrAction.OpenSoundSettings" in txt["layer"] and
+   '"未开启 · 手机里开"' in txt["layer"] and
+   "if (spatialNeedsSystem) VrAction.HintSoundNeedsPhone" in txt["layer"] and
    "cta = spatialNeedsSystem" in txt["layer"])
-ck("直达入口落 ACTION_SOUND_SETTINGS（带 NEW_TASK，context 可为 Application）",
-   "Settings.ACTION_SOUND_SETTINGS" in _coord16 and
-   "Intent.FLAG_ACTIVITY_NEW_TASK" in _coord16 and
-   "VrAction.OpenSoundSettings -> openSoundSettings()" in _coord16)
+ck("两条出路都只给一句话（没有 intent、带时长）",
+   '"取出手机 · 设置 › 声音 › 空间音频"' in _coord_code and
+   '"取出手机 · 设置 › 特殊权限 › 所有文件访问"' in _coord_code and
+   "VrAction.HintSoundNeedsPhone -> hintSoundNeedsPhone()" in _coord_code)
 ck("「本机不支持」仍只读（点也开不出来）",
    "enabled = SpatialAudio.available" in txt["layer"])
-ck("从系统设置回来重读并提示（否则卡片还写着未开启）",
+ck("从系统设置回来重读并提示（用户自己开完回来，卡片自己变）",
    "回前台重读空间音频" in _coord16 and
    "SpatialAudio.refresh(ctx)" in _coord16 and
    '"固定声场"' in _coord16)
-ck("取证通道 act:sound 能单独验这条 intent", '"act:sound"' in txt["activity"])
+ck("取证通道 act:sound 改验「停在本应用」，不再是「拉起声音页」",
+   '"act:sound"' in txt["activity"] and
+   "VrAction.HintSoundNeedsPhone" in txt["activity"] and
+   "VrAction.OpenSoundSettings" not in txt["activity"])
 
 # ── 汇总 ────────────────────────────────────────────────────────────────
 print("\n── 判定 ──")

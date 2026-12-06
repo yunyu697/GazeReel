@@ -300,6 +300,38 @@ VrRenderer 重建判定 → 设置页天花文案 → 三个门禁脚本`整条�
 - 竖屏遮挡实测无需改：单眼 1200×1080，幕底 672、控制台玻璃首行 683，间隙 11 px。
 - 门禁 8 项全绿；四格证据 `gazereel-a15-spatial-audio.png`。
 
+### alpha17 — 2026-12-06
+
+**撤回 alpha16 的跳转：VR 内部不再把用户送去系统设置**
+
+alpha16 把「空间音频 → 系统未开启」做成了一次凝视即跳系统声音页。用户当场指出这是错的，
+而且错得不小：**这是 Cardboard，离开本 Activity 就等于退出 VR** —— 双眼画面没了、瞳距与
+朝向要对位重来，用户还必须把手机从盒子里取出来才能看见那个系统页面。
+
+- **删掉跳转**：`VrAction.OpenSoundSettings`（`Intent(Settings.ACTION_SOUND_SETTINGS)` +
+  `FLAG_ACTIVITY_NEW_TASK`）与 `openSoundSettings()` 一并移除，`VrCoordinator` 里的
+  `Intent` / `Settings` import 也删了。
+- **改成 VR 内一句话**：`VrAction.HintSoundNeedsPhone` → `hintSoundNeedsPhone()`，
+  只用 `showMessage` 给「取出手机 · 设置 › 声音 › 空间音频」（3.2 秒），并记一条
+  `[audio] 空间音频提示 · <当前态> · 仅提示，不跳系统设置`。什么时候退出 VR 由用户决定。
+- **卡片文案跟着改**：值从「未开启 · 去设置」改成「未开启 · 手机里开」——它描述的是
+  「这个开关不在本机」，不是「点我跳走」；强调色（`CardSpec.cta`）保留。
+- **同一类错一并修**：「所有文件访问」原来是 `startActivity(ACTION_MANAGE_APP_ALL_FILES_
+  ACCESS_PERMISSION)`，同样会把人送出 VR。改成 `hintAllFilesNeedsPhone()`（一句话提示），
+  授权状态的比对与「由无变有自动重跑字幕加载」仍由 `onReturnForeground` 负责。
+  字幕还有 SAF 单选那条零权限路径，不需要为授权退出 VR。
+- **门禁从「能不能跳」反成「绝对不许跳」**：`check_format_and_view.py` 新增一条结构判据 ——
+  `VrCoordinator` 去掉注释后的代码里 `startActivity(` 与 `Settings.ACTION` 必须为 0 处；
+  动作名、卡片文案、两条提示句、`enabled = available`、回台重读三件套各一条。230 → **232**。
+  （注释里写「alpha16 曾经 startActivity」不算违规，判定一律走去注释后的代码。）
+- **实测**：`act:sound` 打出去之后 `mCurrentFocus` 仍是
+  `com.gazereel.vr/com.gazereel.vr.ui.VrActivity`（alpha16 那版是 `SoundSettingsActivity`），
+  日志 `空间音频提示 · 本机不支持 · 仅提示，不跳系统设置`；提示条完整显示不截断。
+- **取证通道顺带修一处**：`act:sound` 改为延后 6 秒再打 —— 冷启动首帧要 4–6 秒，
+  而提示只活 3.2 秒，立刻打出去等画面出来时它已经过期（第一次拍就是拍了个空）。
+- 未做 / 待定：「未开启」时这一格只能提示、不能就地开关（系统总闸本来就不归应用），
+  是否接受由用户判断；提示条沿用全局顶部胶囊位置，在设置页会压在标题行上方那一带。
+
 ### alpha16 — 2026-12-06
 
 **空间音频「系统未开启」补直达按钮 + 设置页说明做减法**

@@ -443,12 +443,18 @@ class VrActivity : AppCompatActivity() {
             coordinator.debugSetSpatial(v == "1" || v == "on" || v == "true")
         }
 
-        // 2.5.1-alpha16：`act:sound` —— 直接把「空间音频 → 去设置」这一枪打出去。
-        // 为什么要这条：模拟器 `Spatializer.isAvailable()` 恒假，「系统未开启」这一态
-        // 在本机永远到不了，卡片只能显示「本机不支持」；而这条 intent 是不是真的能拉起
-        // 系统声音页、日志有没有落一条，是**与真机无关**的事实，必须能单独验。
+        // 2.5.1-alpha17：`act:sound` —— 验「系统未开启」这一态的那一枪**停在 VR 内**。
+        // 为什么要这条：模拟器 `Spatializer.isAvailable()` 恒假，「系统未开启」在本机
+        // 永远到不了，卡片只能显示「本机不支持」；而这一枪到底有没有把前台交给系统设置、
+        // 日志有没有落一条，是**与真机无关**的事实，必须能单独验。
+        // 判据也变了：alpha16 验「能拉起声音页」，这里验「前台仍是本应用」。
         if (tokens.any { it == "act:sound" }) {
-            coordinator.handle(VrAction.OpenSoundSettings, InputChannel.SYSTEM)
+            // 延后 6 秒：这一枪的产物是「VR 内的一行提示」，而冷启动时首帧要 4–6 秒，
+            // 提示的生命周期只有 3.2 秒 —— 立刻打出去，等画面出来时它已经过期了。
+            // 这条延迟只属于取证通道；真人操作时卡片本来就已经在眼前。
+            handler.postDelayed({
+                coordinator.handle(VrAction.HintSoundNeedsPhone, InputChannel.SYSTEM)
+            }, 6_000L)
         }
 
 

@@ -1,10 +1,8 @@
 package com.gazereel.vr.ui
 
-import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.OpenableColumns
-import android.provider.Settings
 import com.gazereel.vr.core.ClipRequest
 import com.gazereel.vr.core.InputChannel
 import com.gazereel.vr.core.MediaRef
@@ -121,45 +119,33 @@ class VrCoordinator(
     }
 
     /**
-     * 2.5.0-alpha8：去系统设置开「所有文件访问」。
+     * 2.5.0-alpha8 / 2.5.1-alpha17：把「所有文件访问」的授权页**只讲出来，不替用户跳过去**。
      *
-     * 会离开前台，导致播放暂停（正常）。回来时 [onReturnForeground] 会比对权限状态，
-     * 由无变有时自动重跑一次字幕加载 —— 用户不该授权完还要手动重新进片。
+     * 这条原先是 `startActivity(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)`。
+     * 同一类错：Cardboard 里离开 Activity 就是退出 VR，用户得取出手机、开完再装回去。
+     * 所以这里改成一句 VR 内提示；权限状态的比对与「由无变有自动重跑字幕加载」
+     * 仍由 [onReturnForeground] 负责——用户自己出去开完回来，片子会自己接上。
      */
-    private fun openAllFilesAccess() {
-        val ctx = context ?: return
-        RunLog.append("sub", "打开系统「所有文件访问」授权页")
-        runCatching {
-            ctx.startActivity(
-                MediaAccess.requestIntent(ctx).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }.onFailure {
-            showMessage("系统设置打不开 · 请到「设置 → 应用 → 特殊权限」里手动打开")
-        }
+    private fun hintAllFilesNeedsPhone() {
+        RunLog.append("sub", "所有文件访问未授予 · 仅提示，不跳系统设置（离开即退出 VR）")
+        showMessage("取出手机 · 设置 › 特殊权限 › 所有文件访问", 3_200L)
     }
 
     /**
-     * 2.5.1-alpha16：跳到系统「声音」设置 —— 空间音频的系统总闸在那里。
+     * 2.5.1-alpha17：空间音频「系统未开启」——**只在本屏说清楚，绝不跳出去**。
      *
-     * 为什么必须有这条路：alpha15 的空间音频只做到「应用声明要不要被空间化」，
-     * 而 `Spatializer.setEnabled` 是 system API（公开 SDK 里根本不存在）。
-     * 系统开关没打开时，卡片上只有一句「系统未开启」的灰字 —— 用户读完不知道下一步做什么。
-     * 这里把「下一步」变成一次凝视：直接落到系统声音页。
+     * alpha16 曾经在这里 `startActivity(ACTION_SOUND_SETTINGS)`。那条路是错的：
+     * 这是 Cardboard，一离开本 Activity 就等于退出 VR（双眼画面没了、对位也丢了），
+     * 用户必须把手机从盒子里取出来才能看见系统页面，开完再装回去重新对齐。
+     * 为了开一个开关而替用户退出 VR，代价远大于那句话本身。
      *
-     * 用 `ACTION_SOUND_SETTINGS` 而不是某个厂商的空间音频子页：那条子页的
-     * action 各家不同、且多半不导出；声音页是所有 Android 都有的稳定入口，
-     * 空间音频开关就在这一页。回来时 `onReturnForeground` 会重读一次系统状态。
+     * 所以这里只做两件事：记一条日志（取证用）、在 VR 内给一句「取出手机去开、
+     * 回来会自动认出」。什么时候退出 VR 由用户决定。用户开完回来，
+     * [onReturnForeground] 会重读系统状态并提示。
      */
-    private fun openSoundSettings() {
-        val ctx = context ?: return
-        RunLog.append("audio", "跳系统声音设置 · 空间音频系统未开启（应用改不了 setEnabled）")
-        runCatching {
-            ctx.startActivity(
-                Intent(Settings.ACTION_SOUND_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }.onFailure {
-            showMessage("系统设置打不开 · 请到「设置 → 声音」里打开空间音频")
-        }
+    private fun hintSoundNeedsPhone() {
+        RunLog.append("audio", "空间音频提示 · ${com.gazereel.vr.player.SpatialAudio.statusLabel()} · 仅提示，不跳系统设置（离开即退出 VR）")
+        showMessage("取出手机 · 设置 › 声音 › 空间音频", 3_200L)
     }
 
     /**
@@ -927,8 +913,8 @@ class VrCoordinator(
             is VrAction.SetSubtitleTrack -> selectSubtitleTrack(action.track)
             is VrAction.AdjustSubtitleDelay -> adjustSubtitleDelay(action.steps)
             is VrAction.SetSubtitleDelay -> setSubtitleDelay(action.ms)
-            VrAction.OpenAllFilesAccess -> openAllFilesAccess()
-            VrAction.OpenSoundSettings -> openSoundSettings()
+            VrAction.OpenAllFilesAccess -> hintAllFilesNeedsPhone()
+            VrAction.HintSoundNeedsPhone -> hintSoundNeedsPhone()
             VrAction.PickSubtitleFile -> pickSubtitleFile()
             VrAction.CycleTheme -> cycleTheme()
             VrAction.Back -> back()
