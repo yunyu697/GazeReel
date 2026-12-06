@@ -311,24 +311,43 @@ ck("鱼眼四项：由 fishActive 门控整块绘制",
 ck("页 1 不再用「仅 2D 生效」占位解释", "仅 2D 生效" not in _layer,
    f"仍出现 {_layer.count('仅 2D 生效')} 次")
 
-# alpha9 实拍抓到的第二层问题：卡片门控了，但页 1 那两句**鱼眼说明**还是无条件画的，
-# 非鱼眼片下它们和新增的两句说明落在同一行（320 / 346），实拍里就是字叠字、读不出来。
-# 判据：两句鱼眼说明必须整体包在 fishActive 里；且说明句要先铺哑光底 ——
-# 面板是玻璃（86% 透光），下面演的是白色测试卡时正文会被吃干净。
-_i_note = _layer.find('"眼画幅')
-_fish_note = _layer[max(0, _i_note - 700): _i_note] if _i_note >= 0 else ""
-ck("鱼眼两句说明：跟着 fishActive 门控（否则与非鱼眼说明叠在同一行）",
-   '"眼画幅' in _layer and "if (fishActive) {" in _fish_note,
-   f"窗口 {len(_fish_note)} 字符")
-ck("说明句先铺哑光底：notePlate 存在且被页 1 调用",
-   "private fun notePlate(" in _layer and "notePlate(304f, 366f)" in _layer)
-
-# alpha10：2D 那两句说明必须说清「张角是什么」与「为什么厅没了」，
-# 否则用户看到曲面 + 无厅只会归因成 bug（历史教训：暗场档当年就这么被当成坏了）。
-ck("2D 说明讲清张角语义", "张角 = 画面左右边缘各偏多少度" in _layer)
-ck("2D 说明讲清曲面为什么没有厅", "曲面：圆心在眼" in _layer and "厅与幕框一并收掉" in _layer)
-ck("2D 说明讲清平面幕的 70° 上限", "70° 是最后一档" in _layer and
-   "s.screenSpanDeg > VrSettings.ROOM_MAX_SPAN_DEG" in _layer)
+# ── 2.5.1-alpha16：设置页做减法（DPP §7.5 CL4：解释层不上默认面）───────────
+# 这一节是**反向**判据。alpha9–alpha15 一路往上加说明：张角定义、曲率几何、
+# 眼画幅补偿、手势默认值、长按三层语义 —— 四页摊开 10 行 15–17px 灰字。
+# 用户的原话是「设置界面说明性的内容太多了，显得很乱」。
+# 现在钉住的是：每页最多一条、只讲后果、原理句不许回来。
+_settings_body = _layer[
+    _layer.find("private fun drawSettings("): _layer.find("private fun settingNote(")
+]
+_note_fn = _layer[
+    _layer.find("private fun settingNote("): _layer.find("private fun settingsFooter(")
+]
+# 判据只看代码，不看注释：注释里写「以前这里有两句眼画幅说明」是前车之鉴，不是文案。
+_layer_code = "\n".join(
+    ln for ln in _layer.splitlines()
+    if not ln.lstrip().startswith(("//", "*", "/*"))
+)
+ck("设置页只有一条说明通道（每页最多一行，不再有裸 centerText）",
+   "centerText(" not in _settings_body,
+   f"仍直接画了 {_settings_body.count('centerText(')} 处说明")
+ck("说明通道是 settingNote（三条调用 = 画面 / 界面 / 按键各一行）",
+   _layer.count("settingNote(") == 4 and "private fun settingNote(" in _layer,
+   f"settingNote 出现 {_layer.count('settingNote(')} 次（期望 1 定义 + 3 调用）")
+ck("说明句先铺哑光底（玻璃面板会把字吃掉）",
+   "VisionShape.drawMatte(" in _note_fn and "label(" in _note_fn)
+# 准星静止时落在画布正中偏下的那条空带 —— 正是说明行所在。居中排会被圆环压住
+# （alpha16 第一批实拍：「70° 是上限 ⊙再大影厅就收起」中间被吃掉），所以必须靠左。
+ck("说明句靠左（避开准星静止点，不居中）",
+   "centerText(" not in _note_fn and
+   "label(text, UiGrid.CONTENT_L + 24f" in _note_fn)
+for _gone in ("张角 = 画面左右边缘", "曲面：圆心在眼", "按短边补偿", "眼画幅",
+              "强调色跟着主题走", "与手机端设置是同一份值", "长按不参与绑定",
+              "点一行就换下一个功能", "全画幅 · 四角也采样"):
+    ck(f"原理句已从默认面撤掉：{_gone}", _gone not in _layer_code)
+ck("「70° 是上限」这句后果仍在（撤原理 ≠ 撤后果）",
+   "70° 是上限" in _layer_code and "s.screenSpanDeg > VrSettings.ROOM_MAX_SPAN_DEG" in _layer_code)
+ck("曲面档的后果仍明说（没有影厅 ⇒ 环境不可改）", "曲面档没有影厅" in _layer_code)
+ck("单击延迟这句后果仍在（否则 0.3s 会被当成卡顿）", "单击会晚 0.3 秒生效" in _layer_code)
 
 # ── 七、计算：内容缩放的越界幅度 ────────────────────────────────────────
 zoom_steps = [int(x) for x in re.search(
@@ -439,8 +458,8 @@ ck("currentMediaId 播放时真会被写", "currentMediaId = item.id" in txt["co
 ck("片库条目存了真实宽高", "val width: Int = 0" in txt["entities"] and "val height: Int = 0" in txt["entities"])
 ck("圆度补偿进重建判定", "lastFisheyeAspectPermille != aspectPermille" in rend)
 ck("UI 签名含眼宽高比", "(state.eyeAspect() * 1000f).toInt()" in rend)
-ck("第 2 页写出眼画幅与补偿状态",
-   "眼画幅" in txt["layer"] and "按短边补偿" in txt["layer"])
+ck("眼画幅补偿不再上默认面（原理层已撤，eyeAspectText 一并删掉）",
+   "眼画幅" not in _layer_code and "eyeAspectText" not in _layer_code)
 ck("网格有 fisheye() 圆盘分支",
    "private fun fisheye(" in mesh_src and "circlePercent: Int" in mesh_src and
    "fullFrame: Boolean = false" in mesh_src)
@@ -474,8 +493,8 @@ ck("UI 签名含鱼眼张角与画面圆",
 m_zoom = re.search(r"uContentZoom\"\),\s*(.+?)\n\s*\)", rend, re.S)
 zoom_expr = m_zoom.group(1) if m_zoom else ""
 ck("内容缩放对 2D 与鱼眼都恒为 1", "PLANE_2D" in zoom_expr and "FISHEYE" in zoom_expr)
-ck("第 2 页会说明「当前片不是鱼眼」",
-   "当前片不是鱼眼" in txt["layer"] and "Projection.FISHEYE" in txt["layer"])
+ck("不适用项靠隐藏表达，不再解释「为什么只剩一项」",
+   "当前片不是鱼眼" not in txt["layer"] and "if (widthApplies) {" in txt["layer"])
 
 dlg, setup, strs = txt["dlgsettings"], txt["setup"], txt["strings"]
 ck("手机端有四行画面/鱼眼设置",
@@ -809,6 +828,31 @@ ck("曲面档的环境说明与「超 70°」分开（自带暗场 ≠ 用户把
 ck("取证通道 spatial:<0|1> 走与卡片相同的 toggle 路径",
    '"spatial"' in txt["activity"] and "debugSetSpatial(" in txt["activity"] and
    "fun debugSetSpatial(" in txt["coordinator"])
+
+# ── 2.5.1-alpha16：空间音频「系统未开启」的直达出口 ────────────────────────
+# alpha15 只做到「卡片上写一句系统未开启」，用户读完不知道下一步做什么。
+# 现在那一态必须是一条能走的明路：动作为 OpenSoundSettings、落在系统声音页、
+# 回来重读系统状态。三条缺一条就会退回「只有一行灰字」。
+_act = txt.get("action", "")
+ck("新增 OpenSoundSettings 动作（不是复用 toggle 偷偷跳设置）",
+   "object OpenSoundSettings : VrAction()" in txt["action"])
+_coord16 = txt["coordinator"]
+ck("系统未开启时卡片改成「去设置」，并用强调色区分可点",
+   "val spatialNeedsSystem = SpatialAudio.available && !SpatialAudio.systemEnabled" in txt["layer"] and
+   '"未开启 · 去设置"' in txt["layer"] and
+   "if (spatialNeedsSystem) VrAction.OpenSoundSettings" in txt["layer"] and
+   "cta = spatialNeedsSystem" in txt["layer"])
+ck("直达入口落 ACTION_SOUND_SETTINGS（带 NEW_TASK，context 可为 Application）",
+   "Settings.ACTION_SOUND_SETTINGS" in _coord16 and
+   "Intent.FLAG_ACTIVITY_NEW_TASK" in _coord16 and
+   "VrAction.OpenSoundSettings -> openSoundSettings()" in _coord16)
+ck("「本机不支持」仍只读（点也开不出来）",
+   "enabled = SpatialAudio.available" in txt["layer"])
+ck("从系统设置回来重读并提示（否则卡片还写着未开启）",
+   "回前台重读空间音频" in _coord16 and
+   "SpatialAudio.refresh(ctx)" in _coord16 and
+   '"固定声场"' in _coord16)
+ck("取证通道 act:sound 能单独验这条 intent", '"act:sound"' in txt["activity"])
 
 # ── 汇总 ────────────────────────────────────────────────────────────────
 print("\n── 判定 ──")

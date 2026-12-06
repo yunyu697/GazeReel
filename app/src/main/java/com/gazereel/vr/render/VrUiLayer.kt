@@ -2468,9 +2468,11 @@ class VrUiLayer(
                 ),
                 UiGrid.cell(2, 2, 247f, UiGrid.H_ROW)
             )
-            centerText("三个手势各自独立；全关只停手势，凝视与按键不受影响", 316f, VrTheme.META, C_MUTED)
-            centerText("强调色跟着主题走；面板、卡片与文字保持哑光中性面", 366f, VrTheme.TINY)
-            centerText("界面大小 / 步长 / 倒计时与手机端设置是同一份值，改哪边都生效", 390f, VrTheme.TINY)
+            // 2.5.1-alpha16：三句压成一句。删掉的两句是纯解释层 ——
+            // 「强调色跟着主题走」讲的是设计约束、「与手机端是同一份值」讲的是存储实现，
+            // 都不影响这一页怎么点。留下的这句是唯一「不读会做错」的：以为关掉手势会
+            // 连带停掉凝视，于是不敢关。
+            settingNote(312f, "三个手势各自独立 · 关一个不影响其它")
 
             // alpha8：页脚统一为四页签 + 完成，任意页可直跳。
             settingsFooter(2)
@@ -2511,21 +2513,10 @@ class VrUiLayer(
                 UiGrid.centered(2, 350f, UiGrid.H_ROW),
                 VrAction.ResetBindings
             )
-            // alpha11：三条说明原用 TINY(15px)。控制台面板每度 21.1px，
-            // 15px 折算约 0.71°，是项目里已经判定过的「远低于可读下限」，
-            // 而这一页讲的正是「为什么会误触」，读不清等于没写。统一提到 META(17px)。
-            centerText("点一行就换下一个功能；准星压在按钮上时，单击总是点那个按钮", 200f,
-                VrTheme.META, C_MUTED)
-            centerText("长按不参与绑定：它是页面语义 —— 从哪进来就回哪去，到首页才问退出", 232f,
-                VrTheme.META, C_MUTED)
-            centerText("单击会晚 0.3 秒生效 —— 系统要先确认你不是在双击", 264f,
-                VrTheme.META, C_MUTED)
-            centerText("默认：单击切换控制台 · 双击重定中心 · 长按回到进入点", 300f,
-                VrTheme.META, C_TEXT)
-            // alpha9：长按的完整语义必须写在用户看得见的地方（alpha2 的教训是规则
-            // 只活在注释里，注释一删就没人知道）。三条按「退到哪一层」排列。
-            centerText("长按：浮层开着就收浮层 · 片库是从播放退回来的就回那一部 · 首页才上膛退出", 332f,
-                VrTheme.META, C_MUTED)
+            // 2.5.1-alpha16：这一页原来是五句说明书（怎么换、长按不参与、默认值三条、
+            // 单击延迟、长按三层语义）。卡面已经把「当前绑的是什么」写全了，默认值句是重复表达；
+            // 长按三层语义是解释层。只留一句真正会让人误判成卡顿的：单击那 0.3 秒。
+            settingNote(196f, "单击会晚 0.3 秒生效 · 要先排除双击")
 
             // alpha8：页脚统一为四页签 + 完成，任意页可直跳。
             settingsFooter(3)
@@ -2684,60 +2675,24 @@ class VrUiLayer(
                 )
             }
             }
-            // 面板是玻璃（86% 透光），这两句会直接压在下面的画面上 —— 实拍里白色测试卡
-            // 从字缝里穿过去，几乎读不出来。先铺一块哑光底，再写字（鱼眼/非鱼眼都要）。
-            notePlate(304f, 366f)
-            // 19:0x：当前片不是鱼眼时，这几项和四个预设改了都不会有画面变化。
-            // alpha9：它们现在**直接不画**（不适用就不出现），这里只剩鱼眼片自己的说明 ——
-            // 所以这两句也必须跟着 fishActive 一起门控，否则会和非鱼眼那两句压在同一行上。
-            val eyeAspect = state.eyeAspect()
-            if (fishActive) {
-            centerText(
+            // 2.5.1-alpha16：「画面调节」原来摊两句原理 —— 张角是什么、曲率几何、
+            // 眼画幅怎么补偿。实拍里就是一片压在卡片下方的 15–17px 灰字（用户的原话：
+            // 「说明性的内容太多了，显得很乱」）。DPP §7.5 CL4：解释层不上默认面，
+            // 只留「不读会做错」的后果。于是收成一行，且只讲改这一项会失去什么。
+            settingNote(
+                304f,
                 when {
-                    s.fisheyeFullFrame -> "全画幅 · 四角也采样，画面圆不计（按 ± 会自动退回圆形）"
-                    else -> "圆形 · 圆外不采样；圆没占满画幅时把画面圆调小"
-                },
-                320f, VrTheme.META, C_MUTED
+                    // 曲面 / 超 70° 的共同后果：厅与「环境」这一组一起失效。
+                    widthApplies && s.screenCurved -> "曲面档没有影厅 · 环境不可改"
+                    widthApplies && s.screenSpanDeg > VrSettings.ROOM_MAX_SPAN_DEG ->
+                        "已超 70° · 影厅收起，环境不可改"
+                    // 平面幕能到 70° 就停，是因为再大幕框会穿天花板 —— 这是唯一需要预先知道的后果。
+                    widthApplies -> "70° 是上限 · 再大影厅就收起"
+                    // 鱼眼：圆外不采样是操作前提（圆调小才看得到四边）。
+                    fishActive && !s.fisheyeFullFrame -> "圆外不采样 · 画面有黑边就把画面圆调小"
+                    else -> null
+                }
             )
-            // 19:1x：把「补偿了没有、按多少补偿」写出来。真机上圆是不是正的，
-            // 只有戴上才知道；至少让这里的数字能对上他手上的片源。
-            centerText(
-                when {
-                    s.fisheyeFullFrame ->
-                        "眼画幅 ${eyeAspectText(eyeAspect)} · 半径按半对角线归一，四角正好落在圆边"
-                    kotlin.math.abs(eyeAspect - 1f) < 0.02f ->
-                        "眼画幅 ${eyeAspectText(eyeAspect)} · 正方形，圆已是正圆"
-                    else -> "眼画幅 ${eyeAspectText(eyeAspect)} · 按短边补偿，圆不会拉扁"
-                },
-                346f, VrTheme.TINY
-            )
-            }
-            // alpha9：非鱼眼片只有一项可调，位置与鱼眼那两句对齐（320 / 346），
-            // 让「这一页为什么只剩一项」有答案，而不是让人以为界面没画完。
-            if (!fishActive) {
-                centerText(
-                    if (widthApplies)
-                        // alpha13：这句原来是「16:9 不变」，画幅自适应之后就是错的了 ——
-                        // 16:9 现在只是**上限框**，竖屏片会在框内收窄成一块竖幕。
-                        "张角 = 画面左右边缘各偏多少度；5 米固定，幕按片子画幅内接（竖屏收窄、超宽变矮）"
-                    else
-                        "当前 ${state.format.label} · 只剩画面缩放；银幕张角只对 2D 片生效，鱼眼四项只对鱼眼片生效，都已隐藏",
-                    320f, VrTheme.META, C_MUTED
-                )
-                centerText(
-                    if (widthApplies) when {
-                        s.screenCurved ->
-                            "曲面：圆心在眼，幕上每点到眼等距，边缘不被透视拉长；厅与幕框一并收掉"
-                        s.screenSpanDeg > VrSettings.ROOM_MAX_SPAN_DEG ->
-                            "平面幕超过 70° 装不进厅（幕框会穿天花），厅与幕框一并收掉，幕落在纯黑里"
-                        else ->
-                            "平面：幕挂在厅里；70° 是最后一档，再大幕框就穿天花板；播放时环境压到 40%"
-                    }
-                    else
-                        "100% 为原取景；球面片缩小时画面边缘会一起收进来",
-                    346f, VrTheme.TINY
-                )
-            }
             // 第 2 页原来只提供「← 返回设置」：必须回第 1 页才能再进别的页。
             // alpha8：页脚统一成四页签 + 完成，任意页都能一眼跳到另一页（见 settingsFooter）。
             // 「清除格式记忆」搬到正文最后一行 —— 它是这一页独有的动作，
@@ -2767,6 +2722,9 @@ class VrUiLayer(
         // 「瞳距 · 边看边调」顺次下移到 372（高 48），仍在正文区里（≤425）。
         // 两格新项排在最后一行而不是塞进中间：前面 6 格的相对位置不动，
         // 肌肉记忆还管用；音轨按片变、倍速跨片留，都属于「开片前后顺手拨一下」。
+        // 2.5.1-alpha16：「设备有这个能力、但系统总闸没开」是唯一需要出路的一态 ——
+        // 这一态下这张卡变成「去设置」（直达系统声音页），其余两态仍是开关 / 只读。
+        val spatialNeedsSystem = SpatialAudio.available && !SpatialAudio.systemEnabled
         val cards = listOf(
             CardSpec(
                 "字幕样式", VrSettings.subtitleStyleLabel(s), null, VrAction.OpenSubtitleStyle
@@ -2790,12 +2748,17 @@ class VrUiLayer(
             // 用「意愿」当显示值就会出现「开关是开的、其实系统没开」这种界面谎话。
             // 不支持时整张卡按只读处理（`enabled = available`），标题保留：
             // 用户需要知道「这台设备没有这个能力」，而不是这一项凭空消失。
+            // 2.5.1-alpha16：系统未开启时，值直接写成下一步动作（「未开启 · 去设置」），
+            // 卡片动作换成 VrAction.OpenSoundSettings —— 拉系统声音页。
+            // 只有「能开、还没开」这一态有出路；「本机不支持」仍只读（点也开不出来）。
             CardSpec(
                 "空间音频",
-                SpatialAudio.statusLabel(),
+                if (spatialNeedsSystem) "未开启 · 去设置" else SpatialAudio.statusLabel(),
                 null,
-                VrAction.ToggleOption("spatialAudio"),
-                enabled = SpatialAudio.available
+                if (spatialNeedsSystem) VrAction.OpenSoundSettings
+                else VrAction.ToggleOption("spatialAudio"),
+                enabled = SpatialAudio.available,
+                cta = spatialNeedsSystem
             )
         )
         // 2.5.0-alpha2：8 格 = 4 行 × 2 列，每格 2 栏（384×56），行距 5；
@@ -2839,12 +2802,32 @@ class VrUiLayer(
      *
      * 五格等分 784（5×144 + 4×16），最后一格是「完成」，闭合出口一点没少。
      */
-    /** alpha9：压说明句的哑光底 —— 玻璃面板透出的视频会把正文字吃掉。 */
-    private fun notePlate(top: Float, bottom: Float) {
+    /**
+     * 2.5.1-alpha16：设置页**每页最多一条**常驻提示（DPP §7.5 CL4）。
+     *
+     * 历史：alpha9 起为了「界面上看不出为什么」一路往上加说明 —— 张角定义、曲率几何、
+     * 眼画幅补偿、手势默认值、长按三层语义，四页摊开是 10 行 15–17px 灰字。
+     * 用户的原话是「说明性的内容太多了，显得很乱」。
+     *
+     * 现在的口径：
+     * 1. 只留「不读会做错」的后果（改了会失去什么 / 为什么灰掉 / 为什么慢半拍）；
+     * 2. 原理、几何、默认值、当前值复述一律不上默认面（CL2 解释层、CL4）；
+     * 3. 每页只有这一个位置 —— 页眉、卡片下方不再各自冒说明。
+     *
+     * 玻璃面板（86% 透光）会把字吃掉，所以仍要铺一块哑光底再写字。
+     *
+     * **文字必须靠左**：面板平面是下倾的，眼睛直视前方时准星落在画布正中偏下 ——
+     * 正是「卡片排完、按钮还没到」这条空带。居中的说明句会被准星圆环正正压住
+     * （alpha16 第一批实拍就是「70° 是上限 ⊙再大影厅就收起」，中间两个字被吃掉）。
+     * 靠左之后文字收在左边三分之一，准星落在右边空处，读和瞄互不打扰。
+     */
+    private fun settingNote(top: Float, text: String?) {
+        if (text == null) return
         VisionShape.drawMatte(
-            canvas, RectF(UiGrid.CONTENT_L, top, UiGrid.CONTENT_R, bottom),
+            canvas, RectF(UiGrid.CONTENT_L, top, UiGrid.CONTENT_R, top + 34f),
             VrTheme.R_CARD, VrTheme.CARD_FACE, VrTheme.CARD_LIFT, 0x1A000000
         )
+        label(text, UiGrid.CONTENT_L + 24f, top + 23f, VrTheme.META, C_MUTED)
     }
 
     private fun settingsFooter(page: Int) {
@@ -2879,7 +2862,13 @@ class VrUiLayer(
          * 用「显示但不生效」而不是「整行删掉」，是因为这条规则本身需要被读到：
          * alpha2 的教训就是规则只活在注释里，注释一删就没人知道有这个手势。
          */
-        val enabled: Boolean = true
+        val enabled: Boolean = true,
+        /**
+         * 2.5.1-alpha16：值是**下一步动作**而不是状态（目前只有空间音频的
+         * 「未开启 · 去设置」）。用强调色写，和灰色的只读状态值分开 ——
+         * 不然同一行灰字，用户分不清哪张卡点了有事发生。
+         */
+        val cta: Boolean = false
     )
 
     /** 一格设置：左边名字、右边值或开关；整格就是一个凝视目标。 */
@@ -2914,7 +2903,10 @@ class VrUiLayer(
                 if (on) pillLeft + pillW - 13f else pillLeft + 13f, rect.centerY(), 9f, fill
             )
         } else if (value != null) {
-            label(value, rect.right - UiGrid.PAD, rect.centerY() + 8f, VrTheme.BODY, C_MUTED, Paint.Align.RIGHT)
+            label(
+                value, rect.right - UiGrid.PAD, rect.centerY() + 8f, VrTheme.BODY,
+                if (card.cta) C_ACCENT else C_MUTED, Paint.Align.RIGHT
+            )
         }
     }
 
@@ -3320,10 +3312,13 @@ class VrUiLayer(
      * 而不是右栏那张卡里 —— alpha43 的界面快照一眼就看出来了。
      * 整屏居中的调用点保持默认值，不受影响。
      */
-    /** 眼画幅写成 `1.00:1`；locale 固定 US，避免小数逗号把「2,00:1」画进界面。 */
-    private fun eyeAspectText(aspect: Float): String =
-        String.format(java.util.Locale.US, "%.2f:1", aspect)
-
+    /**
+     * 2.5.1-alpha16：`eyeAspectText()` 已删除。
+     *
+     * 它只服务于「第 2 页写出眼画幅与补偿状态」那两行说明（`1.23:1 · 按短边补偿`）。
+     * 那两行是纯原理 —— 圆扁不扁用户看画面就知道，写个比值既不改变操作也不改变判断，
+     * 属于 DPP §7.5 CL2 的解释层，已随说明行一起从默认面撤掉。
+     */
     private fun centerText(
         value: String,
         y: Float,

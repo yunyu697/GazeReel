@@ -443,6 +443,14 @@ class VrActivity : AppCompatActivity() {
             coordinator.debugSetSpatial(v == "1" || v == "on" || v == "true")
         }
 
+        // 2.5.1-alpha16：`act:sound` —— 直接把「空间音频 → 去设置」这一枪打出去。
+        // 为什么要这条：模拟器 `Spatializer.isAvailable()` 恒假，「系统未开启」这一态
+        // 在本机永远到不了，卡片只能显示「本机不支持」；而这条 intent 是不是真的能拉起
+        // 系统声音页、日志有没有落一条，是**与真机无关**的事实，必须能单独验。
+        if (tokens.any { it == "act:sound" }) {
+            coordinator.handle(VrAction.OpenSoundSettings, InputChannel.SYSTEM)
+        }
+
 
         // 它不能像 span/curve 那样在 onCreate 里同步下发 —— 那时还没开片、
         // `currentTracks` 是空的，切过去只会得到「轨道未就绪」。

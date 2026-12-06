@@ -1,8 +1,10 @@
 package com.gazereel.vr.ui
 
+import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.OpenableColumns
+import android.provider.Settings
 import com.gazereel.vr.core.ClipRequest
 import com.gazereel.vr.core.InputChannel
 import com.gazereel.vr.core.MediaRef
@@ -133,6 +135,30 @@ class VrCoordinator(
             )
         }.onFailure {
             showMessage("系统设置打不开 · 请到「设置 → 应用 → 特殊权限」里手动打开")
+        }
+    }
+
+    /**
+     * 2.5.1-alpha16：跳到系统「声音」设置 —— 空间音频的系统总闸在那里。
+     *
+     * 为什么必须有这条路：alpha15 的空间音频只做到「应用声明要不要被空间化」，
+     * 而 `Spatializer.setEnabled` 是 system API（公开 SDK 里根本不存在）。
+     * 系统开关没打开时，卡片上只有一句「系统未开启」的灰字 —— 用户读完不知道下一步做什么。
+     * 这里把「下一步」变成一次凝视：直接落到系统声音页。
+     *
+     * 用 `ACTION_SOUND_SETTINGS` 而不是某个厂商的空间音频子页：那条子页的
+     * action 各家不同、且多半不导出；声音页是所有 Android 都有的稳定入口，
+     * 空间音频开关就在这一页。回来时 `onReturnForeground` 会重读一次系统状态。
+     */
+    private fun openSoundSettings() {
+        val ctx = context ?: return
+        RunLog.append("audio", "跳系统声音设置 · 空间音频系统未开启（应用改不了 setEnabled）")
+        runCatching {
+            ctx.startActivity(
+                Intent(Settings.ACTION_SOUND_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure {
+            showMessage("系统设置打不开 · 请到「设置 → 声音」里打开空间音频")
         }
     }
 
@@ -902,6 +928,7 @@ class VrCoordinator(
             is VrAction.AdjustSubtitleDelay -> adjustSubtitleDelay(action.steps)
             is VrAction.SetSubtitleDelay -> setSubtitleDelay(action.ms)
             VrAction.OpenAllFilesAccess -> openAllFilesAccess()
+            VrAction.OpenSoundSettings -> openSoundSettings()
             VrAction.PickSubtitleFile -> pickSubtitleFile()
             VrAction.CycleTheme -> cycleTheme()
             VrAction.Back -> back()
@@ -2351,6 +2378,19 @@ class VrCoordinator(
             uiState = uiState.copy(allFilesAccess = granted)
             RunLog.append("sub", "所有文件访问 → ${if (granted) "已开启" else "已关闭"}")
             if (granted) currentRef?.let { loadSubtitles(it) }
+        }
+        // 2.5.1-alpha16：从系统「声音」设置回来的另一半 —— 用户在那页把空间音频打开了，
+        // 这里必须重读一次并把结果写进播放器属性，否则卡片还写着「系统未开启」，
+        // 用户会以为刚才那一下没生效。状态没变时不打扰（不打提示、不写日志）。
+        context?.let { ctx ->
+            val before = com.gazereel.vr.player.SpatialAudio.statusLabel()
+            com.gazereel.vr.player.SpatialAudio.refresh(ctx)
+            val after = com.gazereel.vr.player.SpatialAudio.statusLabel()
+            if (after != before) {
+                player.setSpatialAudio(settings.current.spatialAudio)
+                RunLog.append("audio", "回前台重读空间音频 · $before → $after")
+                if (after == "固定声场") showMessage("系统已开启空间音频 · 现在是固定声场")
+            }
         }
         uiState = uiState.copy(
             consoleVisible = true,

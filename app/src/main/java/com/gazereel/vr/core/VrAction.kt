@@ -320,6 +320,16 @@ sealed class VrAction {
     object PickSubtitleFile : VrAction()
 
     /**
+     * 2.5.1-alpha16：空间音频「系统未开启」时的**直达入口**。
+     *
+     * 公开 API 里没有 `Spatializer.setEnabled`（system API，见台账 alpha15 条），
+     * 应用只能声明「这条音频要不要空间化」；真正的总闸在系统「声音 → 空间音频」。
+     * 所以这一态下设置卡不再是开关，而是一条去系统设置的明路：用户自己走过去打开，
+     * 回到前台立刻重读（`VrCoordinator.onReturnForeground`），卡片值跟着变。
+     */
+    object OpenSoundSettings : VrAction()
+
+    /**
      * 2.5.0-alpha2：主题进 VR。控制台 / 设置里循环切三套手机主题，
      * VR 侧只换强调色，面板与卡片仍是哑光中性面。
      */

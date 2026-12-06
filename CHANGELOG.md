@@ -268,6 +268,65 @@ VrRenderer 重建判定 → 设置页天花文案 → 三个门禁脚本`整条�
   `check_theme` 207 / `check_visionos_tokens` / `check_cinema_geometry` / `check_wake_zone` /
   `check_structure`）。
 
+### alpha13 — 2026-12-05
+
+**画面随内容自适应：幕按源画幅在 16:9 上限框内内接**
+
+- `ProjectionMesh` 不再假定源是 16:9：取源宽高比在 16:9 上限框内做内接，窄画幅收窄、
+  宽画幅收高，9:16 竖片与 21:9 宽片都不再被拉伸（幕高随片源变，张角只由档位决定）。
+- 眼画幅按短边补偿；鱼眼 / 180 非全画幅时圆外不采样，画面有黑边只能把画面圆调小。
+- 门禁 `check_cinema_geometry.py` 补内接断言；三态实拍见 `gazereel-a13-aspect-fit.png`。
+
+### alpha14 — 2026-12-05
+
+**环境变体三档（影院 / 暗室 / 夜露天台）+ 播放时压暗到 40%**
+
+- 影厅材质、墙裙与灯光随档位切换，三档共用同一套几何（`SceneRoom`）；播放页环境亮度
+  统一下压 40%，暗场更沉，界面浮层亮度不受影响。
+- 门禁 `check_cinema_geometry.py` 逐档断言幕不陷地、侧幕不出厅；三档对照见
+  `gazereel-a14-environments.png`。
+
+### alpha15 — 2026-12-05
+
+**空间音频 = 固定声场（应用只掌握自己这一层）**
+
+- `player/SpatialAudio.kt` 只读 `isAvailable / isEnabled / getImmersiveAudioLevel`；
+  唯一写入口是 Media3 `AudioAttributes.setSpatializationBehavior(AUTO | NEVER)`
+  （`USAGE_MEDIA` + `AUDIO_CONTENT_TYPE_MOVIE`）。
+- `android.media.Spatializer.setEnabled` 是 system API，公开 `android-35/android.jar`
+  里没有这个方法（javap 核过，台账 DT-301），所以系统总闸在「设置 → 声音 → 空间音频」，
+  应用改不了。
+- 设置第 11 格三态：`固定声场` / `系统未开启` / `本机不支持`（后者只读）。
+- 竖屏遮挡实测无需改：单眼 1200×1080，幕底 672、控制台玻璃首行 683，间隙 11 px。
+- 门禁 8 项全绿；四格证据 `gazereel-a15-spatial-audio.png`。
+
+### alpha16 — 2026-12-06
+
+**空间音频「系统未开启」补直达按钮 + 设置页说明做减法**
+
+- **直达**：新增 `VrAction.OpenSoundSettings` → `Intent(Settings.ACTION_SOUND_SETTINGS)`
+  加 `FLAG_ACTIVITY_NEW_TASK`；打不开时提示「系统设置打不开 · 请到「设置 → 声音」里
+  打开空间音频」，跳转前记一条 `[audio]` 日志。该态卡片值改「未开启 · 去设置」并上强调色
+  （`CardSpec.cta`），「本机不支持」仍只读。
+- **回台重读**：`onReturnForeground` 取 `before → refresh → after`，变了就按新状态重设
+  播放器并记日志；回到前台已变成「固定声场」时提示「系统已开启空间音频 · 现在是固定声场」。
+- **说明减法（DPP §7.5 CL2 / CL4 / CL6）**：说明行 10 → 3，每页最多一行、只讲后果——
+  画面页讲「曲面档没有影厅 / 超 70° 影厅收起 / 圆外不采样」，界面页讲「三个手势各自独立」，
+  按键页讲「单击会晚 0.3 秒生效」。张角定义、曲面圆心、平面 70° 末档、眼画幅与短边补偿、
+  长按三层语义等原理句全部撤掉（`eyeAspectText()` 一并删除）。
+- **说明行必须左对齐**：新的 `settingNote()` 用哑光底片 + 左对齐标签；准星静止点落在画布
+  正中偏下那条空带，居中排会被圆环吃掉中间两字（第一批实拍即此形态，见 DT-304）。
+- **门禁反过来写**：删掉 5 条「必须讲清原理」的旧断言，新增减法断言（`settingNote` 恰好
+  4 次 = 1 定义 + 3 调用、底片靠左、9 条原理句不得回归，判定用**去注释后的代码**）+ 6 条
+  直达按钮断言；213 → **230** 全过，其余七项全绿。
+- **取证**：改前/改后各三页 2×3 对照 `gazereel-a16-settings-slim.png`；卡片两态
+  `gazereel-a16-spatial-cta.png`。其中「未开启 · 去设置」是**状态注入**拍摄（临时把
+  `SpatialAudio.refresh()` 的可用性写死），拍完已还原重建——模拟器 `isAvailable()` 恒假，
+  这一态在模拟器上没有原生路径。`act:sound` 通道实测拉到
+  `com.android.settings/SoundSettingsActivity`。
+- 未做：说明只留后果，规则原文与推导仍在 `design/visionos/DESIGN-CONTRACT.md`，
+  界面内不再提供入口；「未开启」时卡片只能去设置、不能就地开关，待用户表态。
+
 ---
 
 ## 2.5.0 · 主题 / 手势分开关 / 双端设置（进行中）
