@@ -2161,7 +2161,14 @@ class VrCoordinator(
                     environment = (current.environment + 1) % com.gazereel.vr.render.Environment.entries.size
                 )
                 // 2.5.1-alpha29：全景图同样按序号循环（不做上传，只在随包的两张里换）。
-                "panoImage" -> current.copy(
+                // 2.5.2-alpha2：**在别的档上点它，先把环境落到全景，再轮到下一张**。
+                // 起因是 2026-12-08 的复现：设备存着「幕面=平面 / 70°」时厅保留、背景是程序化
+                // 影厅，而这张卡按旧判据只在 `envInView == PANO` 时画，整张不存在 ——
+                // 「设置里没有换背景的地方」和「背景不对」于是同时成立。现在这张卡常驻，
+                // 任何档点下去都先切全景再换图，一步到位。
+                "panoImage" -> if (current.envInView != com.gazereel.vr.render.Environment.PANO) {
+                    current.copy(environment = com.gazereel.vr.render.Environment.PANO.ordinal)
+                } else current.copy(
                     panoIndex = (current.panoIndex + 1) % com.gazereel.vr.render.PanoSky.count()
                 )
                 // V2.5：三个手势动作分别开关，不再共用一个总闸。

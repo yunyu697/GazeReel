@@ -3208,23 +3208,25 @@ class VrUiLayer(
             // 不存在，出现就是一张点了没反应的灰卡）。两张随包内置图轮换，不做上传。
             // 2.5.2-alpha1：判据从「存的档位」改成「在用的档位」：默认就是曲面 70°=厅收起，
             // 按旧判据这张卡在新装用户眼前根本不出现，等于两张图白带。
-            if (s.envInView == Environment.PANO) {
-                settingCard(
-                    "setPanoPick",
-                    CardSpec(
-                        "全景图",
-                        // 名字后面带「1 / 2」，否则换了一圈也看不出还有几张。
-                        String.format(
-                            Locale.US, "%s · %d / %d",
-                            VrSettings.panoLabel(s.panoIndex),
-                            s.panoIndex + 1, PanoSky.count()
-                        ),
-                        null,
-                        VrAction.ToggleOption("panoImage")
+            // 2.5.2-alpha2：**常驻**。2026-12-08 的复现里设备停在「平面 70°」（厅保留），
+            // 旧判据下这张卡整张不存在，用户的原话就是「设置项也没有」。现在任何档都画，
+            // 点它先切到全景再换图（见 VrCoordinator 的 `panoImage`）—— 一张卡就是
+            // 「把背景换成内置全景图」这件事的全部入口。
+            settingCard(
+                "setPanoPick",
+                CardSpec(
+                    "全景图",
+                    // 名字后面带「1 / 2」，否则换了一圈也看不出还有几张。
+                    String.format(
+                        Locale.US, "%s · %d / %d",
+                        VrSettings.panoLabel(s.panoIndex),
+                        s.panoIndex + 1, PanoSky.count()
                     ),
-                    panoCell
-                )
-            }
+                    null,
+                    VrAction.ToggleOption("panoImage")
+                ),
+                panoCell
+            )
             if (sphereZoomApplies) {
                 settingCard(
                     "setView1",
