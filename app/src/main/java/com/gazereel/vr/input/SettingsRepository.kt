@@ -70,8 +70,12 @@ class SettingsRepository(context: Context) {
         ),
         // alpha43：两项新增设置。读到非档位值（写坏过 / 旧版本残留）一律落回默认值，
         // 免得 UI 加减按 index 走时指向不存在的档。
-        uiScalePercent = prefs.getInt("ui_scale_percent", VrSettings.UI_SCALE_DEFAULT)
-            .coerceIn(VrSettings.UI_SCALE_MIN, VrSettings.UI_SCALE_MAX),
+        //
+        // 2.5.2-alpha3：默认 115% → 140%。只改默认值救不了已经的装过的机器 ——
+        // 他们的 SharedPreferences 里存着 115，读到的就是 115。所以这里做一次性迁移：
+        // 旧值整体抬 25 个百分点并夹到上限（115→140、90→115），迁完打标记不再动，
+        // 用户自己后来改的档位不会被反复覆盖。
+        uiScalePercent = migrateUiScale(prefs),
         seekStepSeconds = prefs.getInt("seek_step_seconds", VrSettings.SEEK_STEP_DEFAULT)
             .takeIf { it in VrSettings.SEEK_STEP_CHOICES } ?: VrSettings.SEEK_STEP_DEFAULT,
         // 2.5.1-alpha10：档位从「宽度百分比」换成「等效横张角」，旧值必须迁移而不是丢弃。
@@ -124,6 +128,25 @@ class SettingsRepository(context: Context) {
 
     /** 旧版总闸；只用于升级时的三开关继承值。 */
     private fun legacyGestures(): Boolean = prefs.getBoolean("gestures", true)
+
+    /**
+     * 2.5.2-alpha3 迁移：界面默认 115% → 140%。
+     *
+     * 只改 `VrSettings.UI_SCALE_DEFAULT` 对老安装无效（prefs 里存着 115），所以做一次性抬高：
+     * 旧值 +25 个百分点并夹到上限（115→140、90→115、130→140），写完打标记，
+     * 之后用户自己调的档位不再被覆盖。为什么不直接无条件写 140：那会抹掉刻意的选择。
+     */
+    private fun migrateUiScale(p: android.content.SharedPreferences): Int {
+        val key = "ui_scale_percent"
+        val raw = p.getInt(key, VrSettings.UI_SCALE_DEFAULT)
+        val bump = raw + 25
+        if (p.getBoolean("ui_scale_bumped_v3", false)) {
+            return raw.coerceIn(VrSettings.UI_SCALE_MIN, VrSettings.UI_SCALE_MAX)
+        }
+        val next = bump.coerceIn(VrSettings.UI_SCALE_MIN, VrSettings.UI_SCALE_MAX)
+        p.edit().putInt(key, next).putBoolean("ui_scale_bumped_v3", true).apply()
+        return next
+    }
 
     /**
      * 2.5.1-alpha10 迁移：老安装存的是 `screen_width_percent`（80~250）。

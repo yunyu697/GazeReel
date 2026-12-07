@@ -145,14 +145,26 @@ class VrUiLayer(
     // 稿字阶（`body[data-type="cc"]`：--fs-title:25 / --fs-row:20 / --fs-sub:20 /
     // --fs-meta:15 / --lh-row:26）。`.sh b` 单独写死 26，`.pn` 实测 16，
     // 角标 11.5（`.dur` / `.badge`）、列表角标 10.5、`不支持` 11。
-    private val LIB_FS_HEAD = 26f
-    private val LIB_FS_TITLE = 25f
-    private val LIB_FS_ROW = 20f
-    private val LIB_FS_SUB = 16f
-    private val LIB_FS_META = 15f
-    private val LIB_FS_TAG = 11.5f
-    private val LIB_FS_TAG_LIST = 10.5f
-    private val LIB_FS_BAD = 11f
+    //
+    // 2.5.2-alpha3：**实机量出来的字阶修正**，不是凭手感。口径与算法：
+    //   面板 2.4×1.2 m、距眼 2 m、`uiScale` k ⇒ 1024 画布 ↔ `2·atan(1.2k/2)`。
+    //   k=115% 时 69.2°，**1 画布 px = 0.0674°**；片库这层还叠了 `LIB_S=0.64375`，
+    //   于是稿面 20px 行名只有 12.9 画布 px = **0.87°**，而设置页正文 21px = 1.42°。
+    //   同一台机器上两页字号差 1.6 倍，观感就是「片库看不清、设置还行」。
+    //   目标：片库行名 ≥1.35°、次要信息 ≥1.0°，与设置页对齐后再留一档余量。
+    //   k 提到 140% 后 1 画布 px = 0.078°（面板 79.9° 宽，已到纸盒视场上限），
+    //   行名 29 设计 px → 18.7 画布 px = 1.46°；标题按行盒高度只提 1.25，避免压行。
+    private val LIB_TYPE_BOOST_BODY = 1.45f
+    private val LIB_TYPE_BOOST_HEAD = 1.25f
+
+    private val LIB_FS_HEAD = 26f * LIB_TYPE_BOOST_HEAD
+    private val LIB_FS_TITLE = 25f * LIB_TYPE_BOOST_HEAD
+    private val LIB_FS_ROW = 20f * LIB_TYPE_BOOST_BODY
+    private val LIB_FS_SUB = 16f * LIB_TYPE_BOOST_BODY
+    private val LIB_FS_META = 15f * LIB_TYPE_BOOST_BODY
+    private val LIB_FS_TAG = 11.5f * LIB_TYPE_BOOST_BODY
+    private val LIB_FS_TAG_LIST = 10.5f * LIB_TYPE_BOOST_BODY
+    private val LIB_FS_BAD = 11f * LIB_TYPE_BOOST_BODY
 
     /** 设计坐标 → 画布坐标；只用于命中区注册，不动任何一个像素。 */
     private fun libHit(l: Float, t: Float, r: Float, b: Float): RectF =
