@@ -2150,8 +2150,14 @@ class VrCoordinator(
                 // 2.5.1-alpha10：幕面只有两态（平面 / 曲面），曲率不是独立旋钮 ——
                 // 曲面幕的圆心固定在眼，曲率由张角唯一决定（见 ProjectionMesh.arc）。
                 "screenCurve" -> current.copy(screenCurved = !current.screenCurved)
-                // 2.5.1-alpha14：环境三态按序号循环。不是布尔，所以走取模而不是取反。
-                "environment" -> current.copy(
+                // 2.5.1-alpha14：环境按序号循环。不是布尔，所以走取模而不是取反。
+                // 2.5.2-alpha1：**厅收起时不循环**。这时四个档里只有全景有画面，
+                // 轮换的观感是「点了一下什么都没变」，比不给点更像坏了；界面那张卡
+                // 也已经因为只剩一个值而不再可点（见 VrUiLayer.setView0e）。存值保持不动，
+                // 展平回 70° 以内影院自己回来。
+                "environment" -> if (!VrSettings.hallKept(current.screenCurved, current.screenSpanDeg)) {
+                    current
+                } else current.copy(
                     environment = (current.environment + 1) % com.gazereel.vr.render.Environment.entries.size
                 )
                 // 2.5.1-alpha29：全景图同样按序号循环（不做上传，只在随包的两张里换）。
@@ -2177,7 +2183,12 @@ class VrCoordinator(
             )
         }
         if (key == "environment") {
-            RunLog.append("gl", "环境 → ${VrSettings.environmentLabel(next.environment)}")
+            RunLog.append(
+                "gl",
+                if (VrSettings.hallKept(next.screenCurved, next.screenSpanDeg))
+                    "环境 → ${VrSettings.environmentLabel(next.environment)}"
+                else "环境 → 厅收起，只用全景（存的是 ${VrSettings.environmentLabel(next.environment)}）"
+            )
         }
         if (key == "panoImage") {
             RunLog.append("gl", "全景图 → ${VrSettings.panoLabel(next.panoIndex)}")

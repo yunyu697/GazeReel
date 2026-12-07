@@ -196,13 +196,15 @@ object VrTheme {
             GLASS_BOTTOM = 0x42000000
             CARD_LIFT = 0x0EFFFFFF
             PANEL_VEIL = 0xC0202025.toInt()
-            PANEL_VEIL_LIT = 0xC036363C.toInt()
+            // 2.5.2-alpha1：与下面那个同名默认值必须同源 —— 这里才是每帧真正生效的赋值，
+            // 只改默认值不改这里，等于没改（本轮就是这么先白改了一次）。
+            PANEL_VEIL_LIT = 0x991E2128.toInt()
             PILL_VEIL = 0xE8161A20.toInt()
             CARD_VEIL = 0xE8181113.toInt()
             CARD_FACE = 0xFF28282D.toInt()
             RIM_TOP = 0x66FFFFFF
             RIM_BOTTOM = 0x4D000000
-            PANEL_SHADOW = 0xB3000000.toInt()
+            PANEL_SHADOW = 0x85000000.toInt()
             BTN_TOP = 0xFF303035.toInt()
             BTN_BOTTOM = 0xFF1B1B1F.toInt()
             BTN_RIM_TOP = 0x1CFFFFFF
@@ -327,18 +329,20 @@ object VrTheme {
         private set
 
     /**
-     * 亮场景（片库 / 设置）的面色：75% 的 #36363C。
+     * 亮场景（片库 / 设置）的面色：**设计稿 `.win` 的 `--winbg` 原值**
+     * `rgba(30,33,40,.60)`，折成 8 位 alpha = `0x991E2128`（60% 不透明、40% 透光）。
      *
-     * 为什么分场景：visionOS 的窗口即使在全黑环境里也是一块**中亮的板**，因为
-     * 它的材质本身在发光；我们的面板在片库页没有任何视频垫底，25% 透光透到的是
-     * 纯黑，等于一块近实心深灰板 —— 远看「不存在」，这正是「和 vision pro 差得远」
-     * 的最大一项。播放页相反：底下有画面，板子必须退一档，否则抢画面。
+     * 2.5.2-alpha1：改回设计值。
      *
-     * 三档同帧实测（`tools/tune_glass.sh veil C0xxxxxx`，片库页、无视频）：
-     * `C0202025` 面板沉进黑底只剩轮廓；`C02C2C32` 成形但偏闷；**`C036363C` 板面
-     * 独立成型、白字 13.0:1，最接近 visionOS**；再亮到 #444 就开始压过白字。
+     * 之前用的是 0xC036363C（75% 不透明、25% 透光），理由是“片库背后是纯黑，
+     * 25% 透光透到纯黑等于一块不存在的板”。这个前提在 alpha29 之后**已经不成立**了：
+     * 片库背后现在是全景环境底，40% 透出来的是一张真的厅，不是黑。
+     * 再叠上本轮修掉的“投影画进面板内部”（面板实测 93% 不透明），玻璃才彻底失效。
+     *
+     * 播放页仍用 [PANEL_VEIL] 那档深色：那边压着视频，透光主要靠 [GlassBackdrop]
+     * 的模糊缩略图，和这里不是同一个前提。
      */
-    var PANEL_VEIL_LIT = 0xC036363C.toInt()
+    var PANEL_VEIL_LIT = 0x991E2128.toInt()
         private set
 
     /**
@@ -368,8 +372,15 @@ object VrTheme {
     /** 下半圈背光（黑 30%）。 */
     var RIM_BOTTOM = 0x4D000000
         private set
-    /** 面板外投影。 */
-    var PANEL_SHADOW = 0xB3000000.toInt()
+    /**
+     * 面板外投影。
+     *
+     * 2.5.2-alpha1：0xB3（70%）→ 0x85（52%）。设计稿 `--shadow` 最外一层就是
+     * `0 50px 120px rgba(0,0,0,.52)`，另外两层（.30 / .24）是高光/接触影。
+     * 之前取 70% 是为了让面板从纯黑底里“浮”出来；现在背后有全景，70% 的黑晕
+     * 在全景上就是一圈明显的黑框。投影从此只画在窗口外侧（见 [VisionShape.drawGlass]）。
+     */
+    var PANEL_SHADOW = 0x85000000.toInt()
         private set
     /** 未高亮按钮的垂直渐变，上亮下暗。 */
     var BTN_TOP = 0xFF303035.toInt()

@@ -148,12 +148,24 @@ object VisionShape {
         val p = path(w, h, radius)
 
         // 1) 外投影：只向下、大模糊、低不透明。窗口靠它离开背景。
+        //
+        // 2.5.2-alpha1：**投影只能落在面板外面**。
+        // 之前这里直接 `drawPath(p)`，投影被画在面板正下方，而面板自己是半透明的 ——
+        // 于是「透光」透到的是它自己那块 70% 黑底，面板实测不透明度 237/255（93%），
+        // 玻璃彻底变成一块实心黑板的描边，外侧还多出一圈硬边黑框（用户原话：
+        // “片库背面为什么还有黑色的框，加这个黑框的意义是什么，那 ui 做透明的效果
+        // 不就完全没有了吗”）。实测：把 veil 调成 0x00，面板内部 alpha 仍是 185。
+        //
+        // 设计稿 `.win` 用的是 `box-shadow`，CSS 规范里阴影**裁到 border-box 之外**，
+        // 从不画到元素底下 —— 这里照同一条语义：先把面板形状从画布上挖掉，再画投影。
         if (shadow != 0) {
             shade.shader = null
             shade.color = shadow
             shade.maskFilter = BlurMaskFilter(radius * 2f + 10f, BlurMaskFilter.Blur.NORMAL)
             canvas.save()
-            canvas.translate(rect.left, rect.top + shadowDy)
+            canvas.translate(rect.left, rect.top)
+            canvas.clipOutPath(p)
+            canvas.translate(0f, shadowDy)
             canvas.drawPath(p, shade)
             canvas.restore()
             shade.maskFilter = null

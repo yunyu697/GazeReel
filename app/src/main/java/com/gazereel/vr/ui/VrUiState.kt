@@ -284,8 +284,10 @@ data class VrSettings(
      * 序号给渲染层选几何。读到越界值一律夹回合法序号 —— 以后删掉一档时，
      * 旧安装里那个已经不存在的序号不能把预览变成黑屏。
      *
-     * 只对「厅还在」的 2D 平面幕生效：曲面幕与 >70° 平面幕按 alpha10 的决定
-     * 整组收掉，环境跟着一起收，这一项在那种状态下不画。
+     * 2.5.2-alpha1：**这个序号是「偏好」，不是「现在看到的东西」**。厅收起时
+     *（曲面，或平面幕超过 [ROOM_MAX_SPAN_DEG]）背景只能是全景，界面要显示 [envInView]
+     * 而不是这一项 —— 否则卡片写着「影院」、背后却是全景，用户没法判断自己点的是什么。
+     * 存下来的偏好保留着：把幕展平收窄回 70° 以内，影厅回来，影院也就回来了。
      */
     val environment: Int = ENVIRONMENT_DEFAULT,
 
@@ -384,6 +386,17 @@ data class VrSettings(
      */
     val librarySortIndex: Int = LIBRARY_SORT_DEFAULT
 ) {
+    /**
+     * 2.5.2-alpha1：**这一刻真正在用的环境档**，即界面该显示的那一档。
+     *
+     * 这是全应用唯一一份「厅在不在」的判定（[VrSettings.hallKept]）：卡片的值、
+     * 卡片的显隐、渲染端铺什么底，三处都从这里取。厅收起时它恒为
+     * [Environment.PANO] —— 此时背景只有全景，卡片再写「影院」就是骗人。
+     */
+    val envInView: Environment
+        get() = if (VrSettings.hallKept(screenCurved, screenSpanDeg)) Environment.of(environment)
+                else Environment.PANO
+
     /** 米制毫米，供渲染层每帧读取；不另存，避免两套数值打架。 */
     val ipdMm: Float get() = ipdHalfMm / 2f
 
@@ -490,6 +503,15 @@ data class VrSettings(
         const val ENVIRONMENT_DEFAULT = 0
 
         fun environmentLabel(index: Int): String = Environment.of(index).label
+
+        /**
+         * 2.5.2-alpha1：**厅还在吗** —— 曲面幕，或平面幕超过 [ROOM_MAX_SPAN_DEG]，厅就收起。
+         *
+         * 判定必须与 `ProjectionMesh.isImmersive(spanDeg, curved)` 完全互补：
+         * 那边是 `curved || spanDeg > ROOM_MAX_SPAN_DEG`，这里取反。两处读同一组入参，
+         * 一旦分叉，就会出现「卡片显示全景、渲染还在画房间」这种一眼看不出的错位。
+         */
+        fun hallKept(curved: Boolean, spanDeg: Int): Boolean = !curved && spanDeg <= ROOM_MAX_SPAN_DEG
 
         /**
          * 2.5.1-alpha29：**内置全景图序号**（只对「全景」档生效，默认第 0 张 = 影院厅）。

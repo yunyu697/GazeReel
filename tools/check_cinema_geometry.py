@@ -166,8 +166,13 @@ def main() -> int:
     render_text = (ROOM.parent / "VrRenderer.kt").read_text(encoding="utf-8")
     ck("判据是「曲面 或 张角过大」", "curved || spanDeg > ROOM_MAX_SPAN_DEG" in mesh_text)
     ck("暗场时中心回视线", "if (isImmersive(spanDeg, curved)) 0f" in mesh_text)
+    # 2.5.2-alpha1：厅开/关的判据收敛到 VrUiState.envInView 一处 ——
+    # 渲染层只认 envInView，不再自己重算 curved/span（两处判据漂移过一次：
+    # 设置卡按一套判据显隐、渲染按另一套画厅，表现为「环境卡是灰的但背后有厅」）。
     ck("渲染层按判据不画厅",
-       "ProjectionMesh.isImmersive(" in render_text and "settings.current.screenCurved" in render_text)
+       "settings.current.envInView" in render_text
+       and "Environment.PANO" in render_text
+       and "ProjectionMesh.isImmersive(" not in render_text)
 
     print("\n判定：" + ("全部通过" if ok else "有 FAIL"))
     return 0 if ok else 1

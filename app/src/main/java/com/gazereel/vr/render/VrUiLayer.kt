@@ -3075,11 +3075,14 @@ class VrUiLayer(
         if (state.settingsPage == 1) {
             // 19:0x：按栅格重排。四项参数两列两行（各 2 栏），下面是四支鱼眼预设（各 1 栏）。
             val s = state.settings
+            // 2.5.2-alpha1：厅在不在，只算一次、放在这一页顶层。
+            // alpha29 把它写在 2D 分支里，环境卡搬出来之后就够不到了 —— 于是「厅收起时
+            // 显示全景」这件事没法只写一份。现在这里是唯一一处，卡片与说明都读它。
+            val hallKept = VrSettings.hallKept(s.screenCurved, s.screenSpanDeg)
             // alpha9：按投影类型只画适用的项 —— 用户的原话是「根据格式来直接让不适用的
             // 项目不显示或者不可操作」。继续把「250% 暗场」摆在一个 180° 球面片底下，
-            // 等于让人对着一个不生效的数字找变化；只在旁边标一句「本项只对 2D 有效」
-            // 也只是承认它没用。现在：2D 片只剩银幕宽度、球面片只剩画面缩放、
-            // 鱼眼片只剩鱼眼四项 —— 不适用的一律不出现，页脚上方那两句说明这一页为什么这么短。
+            // 等于让人对着一个不生效的数字找变化。现在：2D 片只剩银幕宽度、球面片只剩画面缩放、
+            // 鱼眼片只剩鱼眼四项 —— 不适用的一律不出现。
             val widthApplies = state.format.projection == Projection.PLANE_2D
             val fishActive = state.format.projection == Projection.FISHEYE
             val sphereZoomApplies = !widthApplies && !fishActive
@@ -3138,7 +3141,6 @@ class VrUiLayer(
                 // 2.5.1-alpha10：第四行给出「厅还在不在」的结论。
                 // 这一页只剩三张卡，底下会空掉一大块；而「换档」与「厅消失」是同一件事的两面，
                 // 摆在同一屏里最直接 —— 不必先读下面两句说明再自己推。
-                val hallKept = !s.screenCurved && s.screenSpanDeg <= VrSettings.ROOM_MAX_SPAN_DEG
                 settingCard(
                     "setView0d",
                     CardSpec(
@@ -3171,22 +3173,29 @@ class VrUiLayer(
                           else UiGrid.cell(0, 2, 247f, UiGrid.H_ROW)
             val panoCell = if (widthApplies) UiGrid.cell(0, 2, 247f, UiGrid.H_ROW)
                            else UiGrid.cell(2, 2, 247f, UiGrid.H_ROW)
-            // alpha28 把 `enabled` 绑在 `hallKept` 上，本意是「厅收起时环境没画面可改」，
-            // 但默认就是「曲面 70°」= 厅收起 → 新装用户一进来环境卡是灰的，选不到全景档。
-            // 现在渲染端保证「厅收起也有全景底」，任何张角下这一项都有画面可改。
+            // 2.5.2-alpha1：**厅收起时，这张卡就写「全景」，并且只读。**
+            //
+            // alpha28 的错法是把「不可改」表达成「灰着的影院」：显示值和画面是两件事，
+            // 用户看到的是一张点不动的假卡片（他 2026-12-07 的原话就是“背景是黑的”）。
+            // 现在的规矩：卡片显示的就是这一刻真正在用的那一档（[VrSettings.envInView]），
+            // 厅收起时只有全景可用，所以只剩一个值 —— 一个值的选项不是选项，直接不给点击，
+            // 而不是给一张点了没反应的灰卡。存下来的偏好不动，展平回 70° 以内影院自己回来。
             settingCard(
                 "setView0e",
                 CardSpec(
                     "环境",
-                    VrSettings.environmentLabel(s.environment),
+                    s.envInView.label,
                     null,
-                    VrAction.ToggleOption("environment")
+                    VrAction.ToggleOption("environment"),
+                    enabled = hallKept
                 ),
                 envCell
             )
-            // 2.5.1-alpha29：全景图 —— 只在「全景」档出现（别的档位这张卡指的东西不存在，
-            // 出现就是一张点了没反应的灰卡）。两张随包内置图轮换，不做上传。
-            if (Environment.of(s.environment) == Environment.PANO) {
+            // 2.5.1-alpha29：全景图 —— 只在「这一刻真的用全景」时出现（别的档位这张卡指的东西
+            // 不存在，出现就是一张点了没反应的灰卡）。两张随包内置图轮换，不做上传。
+            // 2.5.2-alpha1：判据从「存的档位」改成「在用的档位」：默认就是曲面 70°=厅收起，
+            // 按旧判据这张卡在新装用户眼前根本不出现，等于两张图白带。
+            if (s.envInView == Environment.PANO) {
                 settingCard(
                     "setPanoPick",
                     CardSpec(
@@ -3255,11 +3264,12 @@ class VrUiLayer(
             settingNote(
                 304f,
                 when {
-                    // 2.5.1-alpha29：厅收起不再等于「背景是黑的」—— 现在背景走全景，
-                    // 说明改成「丢掉的是厅」，不写「环境不可改」（那句已经不成立了）。
-                    widthApplies && s.screenCurved -> "曲面档没有影厅 · 背景改用全景"
+                    // 2.5.1-alpha29：厅收起不再等于「背景是黑的」—— 现在背景走全景。
+                    // 2.5.2-alpha1：说明跟着卡片改口径 —— 卡上写着「环境 全景」且不可点，
+                    // 这句话要回答的是「为什么只有全景」，而不是「为什么环境不能改」。
+                    widthApplies && s.screenCurved -> "曲面档没有影厅 · 环境只给全景"
                     widthApplies && s.screenSpanDeg > VrSettings.ROOM_MAX_SPAN_DEG ->
-                        "已超 70° · 影厅收起，背景改用全景"
+                        "已超 70° · 影厅收起，环境只给全景"
                     // 平面幕能到 70° 就停，是因为再大幕框会穿天花板 —— 这是唯一需要预先知道的后果。
                     widthApplies -> "70° 是上限 · 再大影厅就收起"
                     // 鱼眼：圆外不采样是操作前提（圆调小才看得到四边）。

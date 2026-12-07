@@ -341,8 +341,12 @@ if vx:
 # --- A12 向 visionOS 收敛的三条：亮度分场景 / 选中的形 / 图标形态
 # 这三条来自用户判词「和 vision pro 的界面还是相差非常远」，一次做完。
 theme_src = text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrTheme.kt")
-ok("PANEL_VEIL_LIT = 0xC036363C" in theme_src,
-   "缺 PANEL_VEIL_LIT（片库/设置的面板底色 #36363C）")
+# 2.5.2-alpha1：底色回到设计稿 dark 的 `--winbg: rgba(30,33,40,.60)` = 0x991E2128。
+# 上一版是 0xC036363C（#36363C、75% 不透明），为了压住「背后是纯黑」的观感，
+# 但面板透光只剩 7%，玻璃变成实心板 —— 用户判词「那 UI 做透明的效果不就完全没有了吗」。
+# 现在背后有全景，透光按设计稿给足 40%。
+ok("PANEL_VEIL_LIT = 0x991E2128" in theme_src,
+   "PANEL_VEIL_LIT 不是设计稿 --winbg 的 rgba(30,33,40,.60) = 0x991E2128")
 ok(re.search(r"val base = if \(isLitScene\(\)\) VrTheme\.PANEL_VEIL_LIT else VrTheme\.PANEL_VEIL", layer_b) is not None,
    "panel() 没按场景选底色，片库仍是一块沉进黑底的板")
 

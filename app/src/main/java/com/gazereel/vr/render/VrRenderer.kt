@@ -427,7 +427,11 @@ class VrRenderer(
         // 压暗的判据只有「播放中」一条：暂停、拖进度、开控制台都会回到 1.0 —— 那些时刻
         // 用户是在看厅，不是在看电影。0.40 是用户给的数（压暗到 40%），缓动只是让
         // 起播/暂停那一下不闪，不改变稳态值。
-        val env = Environment.of(settings.current.environment)
+        // 2.5.2-alpha1：**画的是「这一刻在用的那一档」，不是「存的那一档」**。
+        // 厅收起时存的偏好可能是影院，但画面里只有全景；设置页那张卡现在也按
+        // `VrSettings.envInView` 显示「全景」。三处（卡片值、可点性、这里铺什么）
+        // 从此读同一个派生量，再也不会出现「卡片说影院、背后是全景」。
+        val env = settings.current.envInView
         if (env.ordinal != lastEnvironment) {
             lastEnvironment = env.ordinal
             RunLog.append(
@@ -483,9 +487,8 @@ class VrRenderer(
             // 切档的人看到的就是一片纯黑（用户 2026-12-07 的原话：“背景是黑的”）。
             // 现在的判据：只要这一帧不画厅（曲面 / >70°），背景就交给全景；
             // 画厅的帧仍走程序化房间，全景档例外 —— 全景档本来就没有房间。
-            val immersive = ProjectionMesh.isImmersive(
-                settings.current.screenSpanDeg, settings.current.screenCurved
-            )
+            // 2.5.2-alpha1：这句「不画厅」不再自己算一遍 `isImmersive`，改由
+            // `envInView` 承担（见上面 `val env`）；两处各算一次就是上一版错位的来源。
             val plane = state.format.projection == Projection.PLANE_2D
             // 2.5.1-alpha29：**片库也算「有背景的界面」**。
             // 片库没有片子，`state.format` 是默认的 360° 球面，可这块面板背后本来就该是环境底
@@ -493,13 +496,15 @@ class VrRenderer(
             // 正是因为应用背后是纯黑垫底）。所以「要不要画底」不看投影，看**这一屏有没有视频在铺满视野**：
             // 片库没有 → 总有底；播放页只有 2D 片才有方向可谈，360/180 的球面把背景全挡住了。
             val wantBackdrop = plane || state.screen == VrScreen.LIBRARY
-            val panoBackground =
-                env == Environment.PANO || (immersive && wantBackdrop)
+            // 2.5.2-alpha1：`env` 已经是「在用的那一档」，并行条件里的 `immersive` 就不必再写一遍 ——
+            // 厅收起 ⇔ `envInView` 一定是全景（`VrSettings.hallKept` 与
+            // `ProjectionMesh.isImmersive` 互补），拿它判等于拿厅判。
+            val panoBackground = env == Environment.PANO && wantBackdrop
             if (panoBackground) {
                 pano.draw(mvp, dim = envDim, index = settings.current.panoIndex)
             }
 
-            if (env != Environment.PANO && !immersive && wantBackdrop) {
+            if (env != Environment.PANO && wantBackdrop) {
                 val screenLuma = (state.settings.brightness / 70f).coerceIn(0.14f, 1.30f)
                 scene.draw(
                     mvp, screenLuma, settings.current.screenSpanDeg, state.eyeAspect(),
@@ -544,6 +549,16 @@ class VrRenderer(
                 )
             }
 
+            // 2.5.2-alpha1：**UI 是唯一带半透明的层，混合必须在这里重新声明**。
+            // Cardboard 的 DistortionRenderer.beginFrame() 会重置 GL 状态（关混合），
+            // onSurfaceCreated 里那次 glEnable 只在建上下文时生效 —— 于是 UI 位图里
+            // 所有 alpha 在 (0,1) 之间的像素（面板外侧的投影、圆角抗锯齿边、浮条柔和边）
+            // 都被当成不透明像素直接写进帧缓冲：rgb 是预乘后的 0 → **纯黑**。
+            // 用户看到的「片库背面一圈黑框」就是这条：不是谁故意画的黑边，是 52% 黑
+            // 的 box-shadow 丢了 alpha。实测（起居厅全景，亮墙 100,92,81 作底）：
+            // 关掉混合时投影环是 (0,0,0) 且宽 46px；开机前 dump 里同一位置 alpha 只有 65/255。
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
             uiGeometry?.let { geometry ->
                 drawGeometry(
                     program = uiProgram ?: return@let,
