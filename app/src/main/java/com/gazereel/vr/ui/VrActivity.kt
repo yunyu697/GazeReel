@@ -764,7 +764,7 @@ class VrActivity : AppCompatActivity() {
 
         stage("renderer")
         renderer = VrRenderer(
-            headset, uiLayer, settings,
+            headset, uiLayer, settings, assets,
             { coordinator.uiState },
             { gaze.currentId to gaze.progress }
         )

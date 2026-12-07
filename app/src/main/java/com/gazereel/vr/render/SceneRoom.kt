@@ -38,7 +38,13 @@ class SceneGeometry(val vertices: FloatBuffer, val vertexCount: Int)
 enum class Environment(val label: String) {
     CINEMA("影院"),
     DARK_ROOM("暗室"),
-    ROOFTOP("夜露天台");
+    ROOFTOP("夜露天台"),
+
+    /**
+     * 2.5.1-alpha28：不搭房间，改成相机中心的一层 360° 全景底（见 [PanoSky]）。
+     * 这一档没有墙、没有地板，几何是空的 —— 幕直接浮在全景里。
+     */
+    PANO("全景");
 
     companion object {
         fun of(index: Int): Environment = entries[index.coerceIn(0, entries.lastIndex)]
@@ -167,6 +173,9 @@ object SceneRoom {
             Environment.CINEMA -> buildCinema(out, screenSpanDeg, aspect, oB, oT, oL, oR, ceil)
             Environment.DARK_ROOM -> buildDarkRoom(out, oB, oT, oL, oR, ceil)
             Environment.ROOFTOP -> buildRooftop(out, oB, oT, oL, oR)
+            // 全景档不搭房间：墙、地板、天花全部由那张 360 度全景图承担，
+            // 这里出一份空几何，让幕直接浮在全景里。多画一块前墙就会把全景挡死。
+            Environment.PANO -> Unit
         }
         return out.geometry()
     }
@@ -497,6 +506,7 @@ object SceneRoom {
         )
         Environment.DARK_ROOM -> "暗室 · 无框 · 近黑毡墙"
         Environment.ROOFTOP -> "夜露天台 · 女儿墙 1.15 m · 城市 46 m · 星空"
+        Environment.PANO -> "全景 · 360° 等距圆柱 · 球半径 6 m · 无房间几何"
     }
 }
 
@@ -528,6 +538,9 @@ class SceneRenderer {
         if (disabled) return
         val p = ensureProgram() ?: return
         val g = ensureGeometry(screenSpanDeg, aspect, env) ?: return
+        // 空几何（全景档不搭房间）不该再往下走：FloatBuffer 上限是 0，
+        // `buffer.position(3)` 会直接抛 newPosition > limit，把整帧打断。
+        if (g.vertexCount <= 0) return
 
         // 只有这一层要前后关系：从角落看时地面、前墙、幕框会互相遮挡。
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)

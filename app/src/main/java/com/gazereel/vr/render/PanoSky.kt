@@ -1,0 +1,222 @@
+package com.gazereel.vr.render
+
+import android.content.res.AssetManager
+import android.graphics.BitmapFactory
+import android.opengl.GLES20
+import android.opengl.GLUtils
+import android.util.Log
+import com.gazereel.vr.data.RunLog
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * 2.5.1-alpha28：**360° 全景环境底**。
+ *
+ * 环境原来是三套程序化几何（影院 / 暗室 / 天台），都在「搭一个房间」。这一档不再
+ * 搭房间，改成在相机中心套一个半径 6 m 的内翻球，把一张等距圆柱投影（equirect）
+ * 的全景图贴上去 —— 用户转到哪儿，看到的就是那张图对应的方位。
+ *
+ * ## 为什么是球、不是全屏四边形
+ *
+ * 全屏四边形要拿 `inverse(viewProjection)` 反算视线方向，投影矩阵一改（每只眼不同），
+ * 反算矩阵就得跟着重算，还要处理透视除法。球体走的是「顶点位置本身就是方向」，
+ * 只用同一份 mvp，眼位差（IPD）与投影参数变化都不用另写一版。半径 6 m 仍在幕（70° 时约 2.8 m）之后，
+ * 又落在 SDK 每眼投影的远平面之内。
+ *
+ * ## 采样约定（改之前先看这条，方向错了会整体转 90°）
+ *
+ * 相机默认朝 -Z。等距圆柱图的中心（u=0.5）必须落在正前方，于是
+ * `u = atan(z, x) / 2π + 0.75`（正前方 (0,0,-1) → atan2 = -π/2 → u = 0.5），
+ * `v = 0.5 - asin(y) / π`（图的上沿是天顶）。
+ *
+ * ## 状态
+ *
+ * 只画一层底：不开深度测试、不写深度、关背面剔除（球是内翻的，剔除会把整张图剔没），
+ * 画完立刻把状态还回去，别让后面的场景/视频/UI 继承。
+ */
+class PanoSky(private val assets: AssetManager) {
+
+    private var program: GlProgram? = null
+    private var mesh: FloatBuffer? = null
+    private var vertexCount = 0
+    private var textureId = 0
+    private var textureTried = false
+    /** 首帧提交只写一条日志：每帧写会把 run_log 刷爆。 */
+    private var logged = false
+
+    /** 编译/贴图失败就不再每帧重试 —— 每帧失败一次会把主循环拖垮。 */
+    @Volatile
+    private var disabled = false
+
+    /**
+     * @param mvp 与场景共用那份（view * projection）。球的半径足够大，眼位平移可以忽略。
+     * @param dim 环境压暗系数，与场景同一条：播放中 0.40、暂停 1.0。
+     */
+    fun draw(mvp: FloatArray, dim: Float = 1f) {
+        if (disabled) return
+        val p = ensureProgram() ?: return
+        val tex = ensureTexture()
+        if (tex == 0) return
+        val buf = mesh ?: buildMesh().also { mesh = it }
+
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDepthMask(false)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+        GLES20.glDisable(GLES20.GL_BLEND)
+
+        p.use()
+        GLES20.glUniformMatrix4fv(p.uniform("uMvp"), 1, false, mvp, 0)
+        GLES20.glUniform1f(p.uniform("uDim"), dim.coerceIn(0.05f, 1f))
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
+        GLES20.glUniform1i(p.uniform("uPano"), 0)
+
+        val loc = p.attrib("aPosition")
+        buf.position(0)
+        GLES20.glEnableVertexAttribArray(loc)
+        GLES20.glVertexAttribPointer(loc, 3, GLES20.GL_FLOAT, false, 12, buf)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
+        GLES20.glDisableVertexAttribArray(loc)
+        if (!logged) {
+            logged = true
+            RunLog.append(
+                "scene",
+                "[全景] 首帧提交 · tex=$tex 顶点=$vertexCount 半径=${R}m dim=$dim " +
+                    "glErr=" + GLES20.glGetError()
+            )
+        }
+
+        GLES20.glDepthMask(true)
+    }
+
+    fun release() {
+        program = null
+        mesh = null
+        vertexCount = 0
+        if (textureId != 0) {
+            runCatching { GLES20.glDeleteTextures(1, intArrayOf(textureId), 0) }
+            textureId = 0
+        }
+        textureTried = false
+        disabled = false
+    }
+
+    private fun ensureProgram(): GlProgram? {
+        program?.let { return it }
+        return runCatching { GlProgram(VERTEX, FRAGMENT) }.getOrElse {
+            disabled = true
+            Log.w(TAG, "全景着色器编译失败", it)
+            RunLog.append("scene", "[全景] 着色器编译失败：${it.message}")
+            null
+        }
+    }
+
+    private fun ensureTexture(): Int {
+        if (textureId != 0) return textureId
+        if (textureTried) return 0
+        textureTried = true
+        return runCatching {
+            val bitmap = assets.open(ASSET).use { BitmapFactory.decodeStream(it) }
+            if (bitmap == null) {
+                RunLog.append("scene", "[全景] 资产 $ASSET 解码失败")
+                return 0
+            }
+            val ids = IntArray(1)
+            GLES20.glGenTextures(1, ids, 0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ids[0])
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            // REPEAT 横 / CLAMP 纵：u 是经度，接缝必须能回卷；v 过了两极就不该再取。
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+            GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
+            bitmap.recycle()
+            textureId = ids[0]
+            RunLog.append("scene", "[全景] 资产就绪 ${ids[0]}")
+            ids[0]
+        }.getOrElse {
+            disabled = true
+            RunLog.append("scene", "[全景] 贴图失败：${it.message}")
+            0
+        }
+    }
+
+    /** 经纬球：64 × 32 段已经够 —— 半径 6 m、贴图 2048 宽，段数再多也只是浪费顶点。 */
+    private fun buildMesh(): FloatBuffer {
+        val ring = 64
+        val seg = 32
+        val data = ArrayList<Float>(ring * seg * 18)
+        fun at(ix: Int, iy: Int): FloatArray {
+            val u = ix.toFloat() / ring * PI.toFloat() * 2f
+            val v = iy.toFloat() / seg * PI.toFloat()
+            val y = cos(v)
+            val r = sin(v)
+            return floatArrayOf(
+                R * r * cos(u),
+                R * y,
+                R * r * sin(u)
+            )
+        }
+        for (iy in 0 until seg) {
+            for (ix in 0 until ring) {
+                val a = at(ix, iy)
+                val b = at(ix + 1, iy)
+                val c = at(ix + 1, iy + 1)
+                val d = at(ix, iy + 1)
+                // 内翻：三角形绕序反过来，正面朝球心。
+                data.addAll(a.toList()); data.addAll(c.toList()); data.addAll(b.toList())
+                data.addAll(a.toList()); data.addAll(d.toList()); data.addAll(c.toList())
+            }
+        }
+        vertexCount = data.size / 3
+        val buffer = ByteBuffer.allocateDirect(data.size * 4)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+        data.forEach { buffer.put(it) }
+        buffer.position(0)
+        return buffer
+    }
+
+    companion object {
+        private const val TAG = "PanoSky"
+        const val ASSET = "pano/pano_360.jpg"
+
+        /**
+         * 球半径 6 m。**不能随手写 100**：官方 SDK 的每眼投影矩阵远平面没有 100 m，
+         * 半径超出远平面时整颗球会被裁掉，画面表现是「什么都没画」，日志里一个错都没有
+         * （alpha28 首版就是 100 m，白拍了两轮）。6 m 仍在 70° 幕（约 2.8 m）之后，
+         * 又稳落在远平面之内。
+         */
+        private const val R = 6f
+
+        private const val VERTEX = """
+            uniform mat4 uMvp;
+            attribute vec3 aPosition;
+            varying vec3 vDir;
+            void main() {
+                vDir = aPosition;
+                gl_Position = uMvp * vec4(aPosition, 1.0);
+            }
+        """
+
+        private const val FRAGMENT = """
+            precision mediump float;
+            uniform sampler2D uPano;
+            uniform float uDim;
+            varying vec3 vDir;
+            void main() {
+                vec3 d = normalize(vDir);
+                // 正前方 -Z 必须落在图心 u=0.5，见类注释里的约定。
+                float u = atan(d.z, d.x) * 0.15915494 + 0.75;
+                float v = 0.5 - asin(clamp(d.y, -1.0, 1.0)) * 0.31830989;
+                vec3 c = texture2D(uPano, vec2(u, v)).rgb;
+                gl_FragColor = vec4(c * uDim, 1.0);
+            }
+        """
+    }
+}

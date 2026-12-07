@@ -1,5 +1,6 @@
 package com.gazereel.vr.render
 
+import android.content.res.AssetManager
 import android.graphics.PointF
 import android.graphics.SurfaceTexture
 import android.opengl.GLES11Ext
@@ -40,6 +41,7 @@ class VrRenderer(
     private val headset: VrHeadsetProvider,
     private val uiLayer: VrUiLayer,
     private val settings: SettingsRepository,
+    private val assets: AssetManager,
     private val stateProvider: () -> VrUiState,
     private val gazeProvider: () -> Pair<String?, Float>
 ) : GLSurfaceView.Renderer, SurfaceTexture.OnFrameAvailableListener {
@@ -93,6 +95,8 @@ class VrRenderer(
      * 房间会把它整个挡住。渲染顺序固定为 **场景 → 视频 → UI**，复用同一个 mvp。
      */
     private val scene = SceneRenderer()
+    /** 2.5.1-alpha28：360° 全景环境底，只在「全景」档画，垫在场景与视频之下。 */
+    private val pano = PanoSky(assets)
     private var lastProjection: Projection? = null
     private var lastFovDegrees: Int? = null
     private var lastScreenSpanDeg: Int = -1
@@ -473,7 +477,16 @@ class VrRenderer(
             // 曲面，或平面幕大于 70°。曲面幕圆心在眼、绕着脸铺开，本来就装不进
             // 一个矩形洞口；平面幕到 90° 已是 10×5.6 米、幕框顶 5.15 米，再让厅跟着
             // 长高就只是自欺。两种情形一律把厅、幕框、幕帘整组抽掉，画面落在纯黑里。
-            if (state.format.projection == Projection.PLANE_2D &&
+            // 2.5.1-alpha28：全景档先铺 360° 底。它不搭房间（SceneRoom.build 的 PANO 分支
+            // 出空几何），所以：
+            //   · 不放在「厅」那条判据里 —— 全景**就是背景**，不是装修，曲面幕或 >70° 时
+            //     厅收起，但全景没有理由跟着消失；
+            //   · 也不能再调 scene.draw —— 空 buffer 连 `position(3)` 都过不去，会在 GL 线程
+            //     上抛 newPosition > limit，整帧断在这里。
+            if (env == Environment.PANO) pano.draw(mvp, dim = envDim)
+
+            if (env != Environment.PANO &&
+                state.format.projection == Projection.PLANE_2D &&
                 !ProjectionMesh.isImmersive(
                     settings.current.screenSpanDeg, settings.current.screenCurved
                 )
@@ -741,6 +754,7 @@ class VrRenderer(
         loggedMissingSize = false
         // 场景层的程序与顶点缓冲随 GL 上下文一起丢弃，重建时 ensureXxx 会重新生成。
         scene.release()
+        pano.release()
         composer = null
     }
 
