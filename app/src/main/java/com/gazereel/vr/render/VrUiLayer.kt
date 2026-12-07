@@ -3169,10 +3169,23 @@ class VrUiLayer(
             // 用户在片库里打开设置，根本找不到「环境」这一项，背景只能一直是黑的
             //（用户 2026-12-07：“背景是黑的，你测试过没有”）。环境是「你在哪儿」，
             // 不是「这块幕多宽」，与投影无关，必须常驻。
-            val envCell = if (widthApplies) UiGrid.cell(2, 2, 186f, UiGrid.H_ROW)
-                          else UiGrid.cell(0, 2, 247f, UiGrid.H_ROW)
-            val panoCell = if (widthApplies) UiGrid.cell(0, 2, 247f, UiGrid.H_ROW)
-                           else UiGrid.cell(2, 2, 247f, UiGrid.H_ROW)
+            // 2.5.2-alpha2：**球面档把「环境 / 全景图」提到第一行**。
+            //
+            // 用户 2026-12-08 的原话是「背景还是错的，设置项也没有」——默认档位（曲面 70°）
+            // 背景就是全景，可这两张卡原来压在 y=247/186 的第二三行，顶上先摆着一张
+            // 「画面缩放 · 球面」，翻进「画面」页第一眼看到的不是背景。默认档位下
+            // 环境与全景图才是这一页的头等事，所以第一行给它们，缩放下移一行。
+            val sphereTop = sphereZoomApplies
+            val envCell = when {
+                widthApplies -> UiGrid.cell(2, 2, 186f, UiGrid.H_ROW)
+                sphereTop -> UiGrid.cell(0, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
+                else -> UiGrid.cell(0, 2, 247f, UiGrid.H_ROW)
+            }
+            val panoCell = when {
+                widthApplies -> UiGrid.cell(0, 2, 247f, UiGrid.H_ROW)
+                sphereTop -> UiGrid.cell(2, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
+                else -> UiGrid.cell(2, 2, 247f, UiGrid.H_ROW)
+            }
             // 2.5.2-alpha1：**厅收起时，这张卡就写「全景」，并且只读。**
             //
             // alpha28 的错法是把「不可改」表达成「灰着的影院」：显示值和画面是两件事，
@@ -3217,7 +3230,8 @@ class VrUiLayer(
                     "setView1",
                     CardSpec("画面缩放 · 球面", VrSettings.contentScaleLabel(s.contentScalePercent), null,
                         VrAction.OpenAdjust("contentZoom")),
-                    UiGrid.cell(0, 4, UiGrid.BODY_TOP, UiGrid.H_ROW)
+                    // 2.5.2-alpha2：环境/全景图占掉第一行后，缩放顺次下移到第二行。
+                    UiGrid.cell(0, 4, 125f, UiGrid.H_ROW)
                 )
             }
             if (fishActive) {

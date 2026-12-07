@@ -209,16 +209,19 @@ class PanoSky(private val assets: AssetManager) {
          * 两张都是等距圆柱 2:1、已压到 2048×1024：一张是 alpha28 现生成的影院厅，
          * 一张是 alpha28 之前就生成过的起居厅（原图 4096×2048 在
          * `output/design-compare/GazeReel-环境全景-4096x2048.jpg`，这里按同一规格重采样）。
-         * 序号即 `VrSettings.panoIndex` 的存档值 —— **顺序只能往后加，不能插队**，
-         * 否则旧安装里存下的序号会指到另一张图。
+         * 序号即 `VrSettings.panoIndex` 的存档值，所以**顺序默认只往后加**。
+         * 2.5.2-alpha2 例外一次：设计稿 `.env` 背景是**起居厅**（`output/parity/design-env-dark.jpg`
+         * 就是从稿里解出来的那张 1920×1080），默认环境必须跟稿一致，于是把起居厅提到第 0 位。
+         * 旧安装里存下的 `pano_index=0` 因此从「影院厅」变成「起居厅」—— 这是有意的：
+         * 它跟的是「默认背景长什么样」，不是「第几张图」。
          */
         val PANOS = arrayOf(
-            Pano("pano/pano_360.jpg", "影院厅"),
-            Pano("pano/pano_lounge.jpg", "起居厅")
+            Pano("pano/pano_lounge.jpg", "起居厅"),
+            Pano("pano/pano_360.jpg", "影院厅")
         )
 
         /** 主用图；`ASSET` 保留给旧的引用点，指向清单第 0 张。 */
-        const val ASSET = "pano/pano_360.jpg"
+        const val ASSET = "pano/pano_lounge.jpg"
 
         fun labelOf(index: Int): String = PANOS[index.coerceIn(0, PANOS.lastIndex)].label
         fun count(): Int = PANOS.size
