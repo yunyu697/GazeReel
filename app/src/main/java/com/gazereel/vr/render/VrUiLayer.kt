@@ -663,7 +663,7 @@ class VrUiLayer(
         if (point.x < 0f || point.y < 0f || point.x > W || point.y > H) return
 
         ring.strokeWidth = 3f
-        ring.color = 0xCCEAF2FA.toInt()
+        ring.color = VrTheme.onLight(0xCCEAF2FA, 0xCC14161B)
         canvas.drawCircle(point.x, point.y, 11f, ring)
         fill.color = C_ACCENT
         canvas.drawCircle(point.x, point.y, 3f, fill)
@@ -677,7 +677,7 @@ class VrUiLayer(
      * 所以进 VR 后凝视默认关闭，这一屏是唯一还亮着的东西，而它只接受物理按键。
      */
     private fun drawArmPrompt(state: VrUiState) {
-        fill.color = 0xB3101013.toInt()
+        fill.color = VrTheme.onLight(0xB3101013, 0xB3F3F4F8)
         canvas.drawRect(RectF(0f, 0f, W.toFloat(), H.toFloat()), fill)
 
         val card = RectF(212f, 140f, 812f, 380f)
@@ -686,7 +686,7 @@ class VrUiLayer(
         // 因为那次是按 drawGlass 的调用点去数的，而它压根没走玻璃，自然数不到。
         VisionShape.drawGlass(
             canvas, card, VrTheme.R_PANEL,
-            sceneVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+            sceneVeil(VrTheme.PILL_VEIL), VrTheme.onLight(0x1AFFFFFF, 0x0A000000), VrTheme.onLight(0x33000000, 0x1F000000),
             (C_ACCENT and 0x00FFFFFF) or 0xAA000000.toInt(),
             (C_ACCENT and 0x00FFFFFF) or 0x4D000000,
             0xA6000000.toInt(),
@@ -740,7 +740,7 @@ class VrUiLayer(
             // 现在统一走玻璃：深底保留、描边拆成上亮下暗的两半，外投影压住背景。
             VisionShape.drawGlass(
                 canvas, pill, VrTheme.R_PANEL,
-                sceneVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+                sceneVeil(VrTheme.PILL_VEIL), VrTheme.onLight(0x1AFFFFFF, 0x0A000000), VrTheme.onLight(0x33000000, 0x1F000000),
                 (C_ACCENT and 0x00FFFFFF) or 0x99000000.toInt(),
                 (C_ACCENT and 0x00FFFFFF) or 0x4D000000,
                 0x99000000.toInt(),
@@ -774,7 +774,7 @@ class VrUiLayer(
         val card = UiGrid.centered(3, 148f, buttonTop + UiGrid.H_ROW + 16f - 148f)
         VisionShape.drawGlass(
             canvas, card, VrTheme.R_PANEL,
-            sceneVeil(VrTheme.CARD_VEIL), 0x1AFF8A80, 0x33000000,
+            sceneVeil(VrTheme.CARD_VEIL), VrTheme.onLight(0x1AFF8A80, 0x0AB4700C), VrTheme.onLight(0x33000000, 0x1F000000),
             (C_WARN and 0x00FFFFFF) or 0xAA000000.toInt(),
             (C_WARN and 0x00FFFFFF) or 0x4D000000,
             0xA6000000.toInt(),
@@ -830,7 +830,7 @@ class VrUiLayer(
         val card = UiGrid.centered(3, top, buttonsTop + UiGrid.H_ROW + 16f - top)
         VisionShape.drawGlass(
             canvas, card, VrTheme.R_PANEL,
-            sceneVeil(VrTheme.CARD_VEIL), 0x1AFF8A80, 0x33000000,
+            sceneVeil(VrTheme.CARD_VEIL), VrTheme.onLight(0x1AFF8A80, 0x0AB4700C), VrTheme.onLight(0x33000000, 0x1F000000),
             (C_WARN and 0x00FFFFFF) or 0xAA000000.toInt(),
             (C_WARN and 0x00FFFFFF) or 0x4D000000,
             0xA6000000.toInt(),
@@ -892,7 +892,7 @@ class VrUiLayer(
         // 用户还要透过它判断亮暗，纯色板等于把画蒙住一块。
         VisionShape.drawGlass(
             canvas, card, 22f,
-            sceneVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+            sceneVeil(VrTheme.PILL_VEIL), VrTheme.onLight(0x1AFFFFFF, 0x0A000000), VrTheme.onLight(0x33000000, 0x1F000000),
             (C_ACCENT and 0x00FFFFFF) or 0xAA000000.toInt(),
             (C_ACCENT and 0x00FFFFFF) or 0x4D000000,
             0xA6000000.toInt(),
@@ -1335,9 +1335,9 @@ class VrUiLayer(
         val gap = 6f
         val box = RectF(UiGrid.CONTENT_L, top, UiGrid.CONTENT_R, top + UiGrid.H_ROW)
         val trackR = box.height() / 2f
-        fill.color = 0x1AFFFFFF
+        fill.color = VrTheme.onLight(0x1AFFFFFF, 0x0A000000)
         canvas.drawRoundRect(box, trackR, trackR, fill)
-        stroke.color = 0x24FFFFFF
+        stroke.color = VrTheme.onLight(0x24FFFFFF, 0x1F000000)
         stroke.strokeWidth = 1.5f
         canvas.drawRoundRect(box, trackR, trackR, stroke)
 
@@ -1601,10 +1601,10 @@ class VrUiLayer(
         // 2.5.1：悬停时整块面提亮（白 9%），删掉左侧 5px 强调竖条 —— 竖条是
         // 列表控件的标记法，visionOS 的选中靠容器自身变亮。
         if (hover) {
-            fill.color = 0x18FFFFFF
+            fill.color = VrTheme.onLight(0x18FFFFFF, 0x0A000000)
             canvas.drawRoundRect(box, VrTheme.R_CARD, VrTheme.R_CARD, fill)
         }
-        stroke.color = if (hover) 0xCCFFFFFF.toInt() else C_BORDER
+        stroke.color = if (hover) VrTheme.onLight(0xCCFFFFFF, 0xCC14161B) else C_BORDER
         stroke.strokeWidth = 1.5f
         canvas.drawRoundRect(box, 12f, 12f, stroke)
 
@@ -1646,7 +1646,7 @@ class VrUiLayer(
         // 边缘露出的一圈直角比压暗更难看，所以它需要的是「自己立得住」的玻璃。
         VisionShape.drawGlass(
             canvas, card, VrTheme.R_PANEL,
-            sceneVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+            sceneVeil(VrTheme.PILL_VEIL), VrTheme.onLight(0x1AFFFFFF, 0x0A000000), VrTheme.onLight(0x33000000, 0x1F000000),
             VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM,
             0xA6000000.toInt(),
             backdrop = backdrop
@@ -1720,7 +1720,7 @@ class VrUiLayer(
         val card = RectF(UiGrid.CONTENT_L, 92f, UiGrid.CONTENT_R, 420f)
         VisionShape.drawGlass(
             canvas, card, VrTheme.R_PANEL,
-            sceneVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+            sceneVeil(VrTheme.PILL_VEIL), VrTheme.onLight(0x1AFFFFFF, 0x0A000000), VrTheme.onLight(0x33000000, 0x1F000000),
             (C_ACCENT and 0x00FFFFFF) or 0xAA000000.toInt(),
             (C_ACCENT and 0x00FFFFFF) or 0x4D000000,
             0xA6000000.toInt(),
@@ -1838,10 +1838,10 @@ class VrUiLayer(
         // 不再在左侧画竖条。竖条是 Material/Windows 的选中习惯，visionOS 里
         // 选中的容器自己是亮的，靠面不靠标记。描边保持 1.5px：加粗会让卡「胀」。
         if (selected) {
-            fill.color = 0x18FFFFFF
+            fill.color = VrTheme.onLight(0x18FFFFFF, 0x0A000000)
             canvas.drawRoundRect(rect, VrTheme.R_BUTTON, VrTheme.R_BUTTON, fill)
         }
-        stroke.color = if (selected) 0xCCFFFFFF.toInt() else C_BORDER
+        stroke.color = if (selected) VrTheme.onLight(0xCCFFFFFF, 0xCC14161B) else C_BORDER
         stroke.strokeWidth = 1.5f
         canvas.drawRoundRect(rect, VrTheme.R_BUTTON, VrTheme.R_BUTTON, stroke)
 
@@ -2014,7 +2014,7 @@ class VrUiLayer(
         val r = t / 2f
 
         // 底线：整条，低对比。它只承担「这里有个东西」，不抢注意力。
-        wakeFill.color = 0x66FFFFFF
+        wakeFill.color = VrTheme.onLight(0x66FFFFFF, 0x6614161B)
         wakeCanvas.drawRoundRect(RectF(0f, top, WAKE_W.toFloat(), bottom), r, r, wakeFill)
 
         // 进度：从左往右填。0 时不画，避免在起点留一个小圆头。
@@ -2060,7 +2060,7 @@ class VrUiLayer(
         // 它压在画面上，纯色板会把正在缓冲的画面盖掉一块。
         VisionShape.drawGlass(
             canvas, pill, 24f,
-            sceneVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+            sceneVeil(VrTheme.PILL_VEIL), VrTheme.onLight(0x1AFFFFFF, 0x0A000000), VrTheme.onLight(0x33000000, 0x1F000000),
             (C_ACCENT and 0x00FFFFFF) or 0x99000000.toInt(),
             (C_ACCENT and 0x00FFFFFF) or 0x4D000000,
             0x99000000.toInt(),
@@ -2076,7 +2076,7 @@ class VrUiLayer(
         val barL = 424f
         val barR = 600f
         val barY = 330f
-        fill.color = 0xFF3A3A40.toInt()
+        fill.color = VrTheme.onLight(0xFF3A3A40, 0xFFCFD4DC)
         canvas.drawRoundRect(RectF(barL, barY - 1.5f, barR, barY + 1.5f), 1.5f, 1.5f, fill)
         if (state.durationMs > 0L && state.bufferedMs > 0L) {
             val f = (state.bufferedMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
@@ -2127,7 +2127,7 @@ class VrUiLayer(
         // 强调色在这里会被读成「有事情正在发生」，而片尾恰恰是「已经结束了」。
         VisionShape.drawGlass(
             canvas, pill, 26f,
-            sceneVeil(VrTheme.PILL_VEIL), 0x1AFFFFFF, 0x33000000,
+            sceneVeil(VrTheme.PILL_VEIL), VrTheme.onLight(0x1AFFFFFF, 0x0A000000), VrTheme.onLight(0x33000000, 0x1F000000),
             VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM,
             0x99000000.toInt(),
             backdrop = backdrop
@@ -3046,7 +3046,7 @@ class VrUiLayer(
         if (text == null) return
         VisionShape.drawMatte(
             canvas, RectF(UiGrid.CONTENT_L, top, UiGrid.CONTENT_R, top + 34f),
-            VrTheme.R_CARD, VrTheme.CARD_FACE, VrTheme.CARD_LIFT, 0x1A000000
+            VrTheme.R_CARD, VrTheme.CARD_FACE, VrTheme.CARD_LIFT, VrTheme.onLight(0x1A000000, 0x14000000)
         )
         label(text, UiGrid.CONTENT_L + 24f, top + 23f, VrTheme.META, C_MUTED)
     }
@@ -3100,7 +3100,7 @@ class VrUiLayer(
         // 上一版给它加了 1px 亮边和顶部提亮，一眼就是安卓卡片。
         VisionShape.drawMatte(
             canvas, rect, VrTheme.R_CARD,
-            VrTheme.CARD_FACE, VrTheme.CARD_LIFT, 0x1A000000
+            VrTheme.CARD_FACE, VrTheme.CARD_LIFT, VrTheme.onLight(0x1A000000, 0x14000000)
         )
         // 15:0x：16px → 21px。18:5x 卡片高从 68 压到 56（11 格要 6 行），
         // 21px 仍居中，上下各留 17px，不贴边；56px ≈ 3.8°，高于凝视命中下限。
@@ -3114,12 +3114,12 @@ class VrUiLayer(
             val pillW = 58f
             val pillH = 26f
             val pillLeft = rect.right - UiGrid.PAD - pillW
-            fill.color = if (on) C_ACCENT else 0xFF3A3A40.toInt()
+            fill.color = if (on) C_ACCENT else VrTheme.onLight(0xFF3A3A40, 0xFFCFD4DC)
             canvas.drawRoundRect(
                 RectF(pillLeft, rect.centerY() - pillH / 2f, pillLeft + pillW, rect.centerY() + pillH / 2f),
                 pillH / 2f, pillH / 2f, fill
             )
-            fill.color = if (on) 0xFF101013.toInt() else 0xFF9E9EA6.toInt()
+            fill.color = if (on) VrTheme.onLight(0xFF101013, 0xFFFFFFFF) else VrTheme.onLight(0xFF9E9EA6, 0xFF8A9099)
             canvas.drawCircle(
                 if (on) pillLeft + pillW - 13f else pillLeft + 13f, rect.centerY(), 9f, fill
             )

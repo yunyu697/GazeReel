@@ -135,6 +135,10 @@ object VrTheme {
     private var accentTheme: String = "vision"
 
     /** 切明暗。幂等：同一档重复调用不做任何事以外的工作，可以每帧调。 */
+    /** 2.5.1-alpha23：绘制代码里还有一批「只为暗底写死」的行内高光 / 外投影 / 开关色 ——
+     *  亮色下它们在白底上等于没画（0x1AFFFFFF 顶光、0x33000000 外投影、0xFF3A3A40 关态轨道…）。
+     *  用 onLight(暗值, 亮值) 就地选，不再为每个点堆一个新 token。 */
+    fun onLight(dark: Long, light: Long): Int = (if (mode == MODE_LIGHT) light else dark).toInt()
     fun applyMode(id: String) {
         mode = if (id == MODE_LIGHT) MODE_LIGHT else MODE_DARK
         applyFor(accentTheme)
