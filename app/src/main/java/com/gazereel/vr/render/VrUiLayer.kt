@@ -1214,12 +1214,18 @@ class VrUiLayer(
         if (state.showingStacks) {
             for (slot in 0 until VrUiState.PAGE_SIZE) {
                 val st = state.stacks.getOrNull(start + slot) ?: break
-                val left = LIB_LEFT[slot % 4]
-                val top = LIB_TOP[slot / 4]
-                stackCard(
-                    st, RectF(left, top, left + 225f, top + 168f),
-                    hover = activeGazeTargetId == "stack:" + st.key
-                )
+                val hover = activeGazeTargetId == "stack:" + st.key
+                // 集合也要跟着视图档走：之前这里不判 libraryList，
+                // 切到列表后集合仍铺四列卡面，看起来像没切换。
+                if (state.libraryList) {
+                    val left = LIB_LIST_LEFT[slot % 2]
+                    val top = LIB_LIST_TOP[slot / 2]
+                    stackRow(st, RectF(left, top, left + 466f, top + 82f), hover = hover)
+                } else {
+                    val left = LIB_LEFT[slot % 4]
+                    val top = LIB_TOP[slot / 4]
+                    stackCard(st, RectF(left, top, left + 225f, top + 168f), hover = hover)
+                }
             }
         } else {
             val items = state.visibleItems
@@ -1879,6 +1885,76 @@ class VrUiLayer(
             C_ACCENT, Paint.Align.CENTER
         )
         // 名字/部数在卡内已经够读，叠卡不再往卡外写第二行，免得和下一行撞。
+    }
+
+    /**
+     * 集合（= 一个目录里堆着的片子）在**列表视图**下的行。
+     *
+     * 之前列表视图只换了片子的画法，集合那一路还是 `stackCard`，于是切到列表
+     * 满屏仍是四列卡面 —— 同一个视图里出现两套密度，看着像没切换。
+     * 行几何完全照 [cellRow]：466×82、圆角 14、`.th` 100×56 圆角 9，
+     * 只是缩略图换成 2×2 的封面拼块（一眼看出「里面有好几部」），
+     * 第二行沿用集合卡里的 detail（部数 · 时间）。
+     */
+    private fun stackRow(stack: MediaStack, rect: RectF, hover: Boolean = false) {
+        targets += GazeTarget(
+            "stack:${stack.key}", stack.label, libHit(rect.left, rect.top, rect.right, rect.bottom),
+            VrAction.OpenStack(stack.key)
+        )
+        fill.color = if (hover) VrTheme.onLight(0x24FFFFFF, 0x160A0E16) else VrTheme.CARD_FACE
+        canvas.drawRoundRect(rect, 14f, 14f, fill)
+
+        val th = RectF(rect.left + 16f, rect.top + 13f, rect.left + 116f, rect.top + 69f)
+        canvas.save()
+        val clip = Path()
+        clip.addRoundRect(th, 9f, 9f, Path.Direction.CW)
+        canvas.clipPath(clip)
+        fill.color = 0xFF12141A.toInt()
+        canvas.drawRect(th, fill)
+        val covers = stack.items.filter { it.posterPath.isNotBlank() }.take(4)
+        if (covers.isEmpty()) {
+            small.textSize = 15f
+            small.color = C_DIM
+            small.textAlign = Paint.Align.CENTER
+            canvas.drawText("${stack.items.size} 部", th.centerX(), th.centerY() + 5f, small)
+            small.textAlign = Paint.Align.CENTER
+        } else if (covers.size == 1) {
+            drawPosterInto(covers[0], th, 0f)
+        } else {
+            val hw = th.width() / 2f
+            val hh = th.height() / 2f
+            val quads = listOf(
+                RectF(th.left, th.top, th.left + hw, th.top + hh),
+                RectF(th.left + hw, th.top, th.right, th.top + hh),
+                RectF(th.left, th.top + hh, th.left + hw, th.bottom),
+                RectF(th.left + hw, th.top + hh, th.right, th.bottom)
+            )
+            covers.forEachIndexed { i, it -> drawPosterInto(it, quads[i], 0f) }
+        }
+        // 拼块之间留一道缝，否则四张图糊成一张。
+        if (covers.size >= 2) {
+            fill.color = 0x66000000
+            canvas.drawRect(RectF(th.centerX() - 0.6f, th.top, th.centerX() + 0.6f, th.bottom), fill)
+            if (covers.size >= 4) {
+                canvas.drawRect(RectF(th.left, th.centerY() - 0.6f, th.right, th.centerY() + 0.6f), fill)
+            }
+        }
+        canvas.restore()
+
+        strong.textSize = LIB_FS_ROW
+        strong.textAlign = Paint.Align.LEFT
+        strong.color = C_TEXT
+        canvas.drawText(ellipsize(stack.label, rect.width() - 148f, strong), th.right + 16f, rect.centerY() + 1f, strong)
+        strong.textAlign = Paint.Align.CENTER
+
+        small.textSize = LIB_FS_META
+        small.color = C_ACCENT
+        small.textAlign = Paint.Align.LEFT
+        canvas.drawText(
+            ellipsize(stack.detail, rect.width() - 148f, small),
+            th.right + 16f, rect.centerY() + 19f, small
+        )
+        small.textAlign = Paint.Align.CENTER
     }
 
     /**

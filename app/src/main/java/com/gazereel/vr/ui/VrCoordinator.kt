@@ -67,6 +67,9 @@ class VrCoordinator(
 ) {
     @Volatile
     var uiState: VrUiState = VrUiState()
+
+    /** 取证开关：把片子对半拆成假集合，见 [debugSetLibraryView]。正式流程永远为 false。 */
+    private var debugSplitStacks = false
         private set
 
     init {
@@ -123,6 +126,28 @@ class VrCoordinator(
         val next = !uiState.libraryList
         uiState = uiState.copy(libraryList = next)
         RunLog.append("ui", "片库视图 → ${if (next) "列表" else "海报格"}")
+    }
+
+    /**
+     * 截图取证通道：把片库直接摆成某个组合（列表 / 海报格 × 集合 / 片子）。
+     *
+     * 侧栏在左、开关在右上，模拟器的准星钉死在画布中心，靠凝视进不去这两种视图；
+     * 没有这条通道，「集合 + 列表」这个组合根本拍不出来。
+     */
+    fun debugSetLibraryView(list: Boolean? = null, stacks: Boolean? = null) {
+        if (list != null) uiState = uiState.copy(libraryList = list)
+        if (stacks != null) {
+            // 落成字段而不是一次性 copy：`loadItems()` 每次都会按真实目录重算集合，
+            // 早先直接改 uiState 的结果是——token 应用时片子还没到，或者刚到就被
+            // 下一次 loadItems 覆盖，截图里永远看不到集合。
+            debugSplitStacks = stacks
+            uiState = uiState.copy(activeStack = null)
+            if (rawItems.isNotEmpty()) loadItems(rawItems)
+        }
+        RunLog.append(
+            "ui", "debug 片库视图 → ${if (uiState.libraryList) "列表" else "海报格"} · " +
+                "${if (uiState.showingStacks) "集合" else "片子"}"
+        )
     }
 
     /** 退出 VR 时注销系统音量监听。 */
@@ -714,7 +739,21 @@ class VrCoordinator(
             ?: 0
         // V2.16：叠跟着片子一起重算；原来待着的那一叠如果没了（换了片源、重扫后文件夹改名），
         // 就退回「全部叠」，不要留一个指向空列表的 activeStack。
-        val stacks = StackBuilder.build(visible)
+        val stacks = if (debugSplitStacks && visible.size >= 2) {
+            // 取证：模拟器上的测试片都在同一目录，StackBuilder 凑不出两叠。
+            // 这里把片子对半拆成假集合，只为拍「集合在列表视图里长什么样」。
+            visible.chunked((visible.size + 1) / 2).filter { it.isNotEmpty() }
+                .mapIndexed { i, list ->
+                    MediaStack(
+                        key = "debug" + i,
+                        label = "调试集合 " + (i + 1),
+                        detail = "${list.size} 部 · 今天",
+                        items = list
+                    )
+                }
+        } else {
+            StackBuilder.build(visible)
+        }
         val activeStack = uiState.activeStack?.takeIf { key -> stacks.any { it.key == key } }
         val next = uiState.copy(
             items = visible,

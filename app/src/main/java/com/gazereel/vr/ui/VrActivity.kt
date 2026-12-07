@@ -403,6 +403,20 @@ class VrActivity : AppCompatActivity() {
                 }
                 routed = true
             }
+            // `lib:<list|grid|stacks|items>`：把片库直接摆成某一档，供像素对照拍图。
+            // 侧栏五项与右上开关在模拟器上都瞄不到，靠凝视进不去。
+            if (kind == "lib") {
+                when (token.substringAfter(':', "")) {
+                    "list" -> coordinator.debugSetLibraryView(list = true)
+                    "grid" -> coordinator.debugSetLibraryView(list = false)
+                    "stacks" -> coordinator.debugSetLibraryView(stacks = true)
+                    "items" -> coordinator.debugSetLibraryView(stacks = false)
+                    "list-stacks" -> coordinator.debugSetLibraryView(list = true, stacks = true)
+                    "grid-stacks" -> coordinator.debugSetLibraryView(list = false, stacks = true)
+                    else -> {}
+                }
+                routed = true
+            }
         }
         if (routed) {
             val s = coordinator.uiState.settings
