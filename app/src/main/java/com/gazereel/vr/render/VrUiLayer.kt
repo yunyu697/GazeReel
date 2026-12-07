@@ -3156,27 +3156,51 @@ class VrUiLayer(
                     UiGrid.cell(0, 2, 186f, UiGrid.H_ROW)
                 )
                 // 2.5.1-alpha14：环境 —— 「在哪儿看」的第三件事（前两件是多大、平还是曲）。
-                // 厅收起时这一项没有任何画面可改，所以显示结论并禁用，而不是留一张能点、
-                // 点了却没反应的卡（alpha13 的「不适用就不出现」口径在这一页不适用：
-                // 它和上面三张是同一组参数，抽掉会让第 2 页在暗场下只剩一行字）。
-                //
                 // **位置不能压画布正中**：准星静止时钉在 (512, 256)，整行四栏的卡会被
                 // 一眼瞪到就直接切档（实测 15:50:36 一开设置页就把环境从「天台」切回「影院」）。
-                // 所以它只占左半两栏（x 20~404），把正中让开。
+                // 所以它只占右半两栏（x 520~904），把正中让开；左半留给「影厅」。
+            }
+            // 2.5.1-alpha29：**「环境」与「全景图」不再挂在「2D 平面幕」这一支里**。
+            //
+            // alpha28 之前它们只随 2D 卡片出现，而设置页第一页是按**当前片的投影**排的：
+            // 片库里没有 2D 片在播（format 是默认的 360°），于是整组 2D 卡片（含环境）都不出现 ——
+            // 用户在片库里打开设置，根本找不到「环境」这一项，背景只能一直是黑的
+            //（用户 2026-12-07：“背景是黑的，你测试过没有”）。环境是「你在哪儿」，
+            // 不是「这块幕多宽」，与投影无关，必须常驻。
+            val envCell = if (widthApplies) UiGrid.cell(2, 2, 186f, UiGrid.H_ROW)
+                          else UiGrid.cell(0, 2, 247f, UiGrid.H_ROW)
+            val panoCell = if (widthApplies) UiGrid.cell(0, 2, 247f, UiGrid.H_ROW)
+                           else UiGrid.cell(2, 2, 247f, UiGrid.H_ROW)
+            // alpha28 把 `enabled` 绑在 `hallKept` 上，本意是「厅收起时环境没画面可改」，
+            // 但默认就是「曲面 70°」= 厅收起 → 新装用户一进来环境卡是灰的，选不到全景档。
+            // 现在渲染端保证「厅收起也有全景底」，任何张角下这一项都有画面可改。
+            settingCard(
+                "setView0e",
+                CardSpec(
+                    "环境",
+                    VrSettings.environmentLabel(s.environment),
+                    null,
+                    VrAction.ToggleOption("environment")
+                ),
+                envCell
+            )
+            // 2.5.1-alpha29：全景图 —— 只在「全景」档出现（别的档位这张卡指的东西不存在，
+            // 出现就是一张点了没反应的灰卡）。两张随包内置图轮换，不做上传。
+            if (Environment.of(s.environment) == Environment.PANO) {
                 settingCard(
-                    "setView0e",
+                    "setPanoPick",
                     CardSpec(
-                        "环境",
-                        if (hallKept) VrSettings.environmentLabel(s.environment)
-                        // alpha15：曲面与「超过 70°」是两种不同的收起理由，不能共用一句话 ——
-                        // 曲面是这一档**自带**暗场（几何上装不进厅），不是用户把厅关了。
-                        else if (s.screenCurved) "曲面档自带暗场"
-                        else "随暗场收起",
+                        "全景图",
+                        // 名字后面带「1 / 2」，否则换了一圈也看不出还有几张。
+                        String.format(
+                            Locale.US, "%s · %d / %d",
+                            VrSettings.panoLabel(s.panoIndex),
+                            s.panoIndex + 1, PanoSky.count()
+                        ),
                         null,
-                        VrAction.ToggleOption("environment"),
-                        enabled = hallKept
+                        VrAction.ToggleOption("panoImage")
                     ),
-                    UiGrid.cell(2, 2, 186f, UiGrid.H_ROW)
+                    panoCell
                 )
             }
             if (sphereZoomApplies) {
@@ -3231,10 +3255,11 @@ class VrUiLayer(
             settingNote(
                 304f,
                 when {
-                    // 曲面 / 超 70° 的共同后果：厅与「环境」这一组一起失效。
-                    widthApplies && s.screenCurved -> "曲面档没有影厅 · 环境不可改"
+                    // 2.5.1-alpha29：厅收起不再等于「背景是黑的」—— 现在背景走全景，
+                    // 说明改成「丢掉的是厅」，不写「环境不可改」（那句已经不成立了）。
+                    widthApplies && s.screenCurved -> "曲面档没有影厅 · 背景改用全景"
                     widthApplies && s.screenSpanDeg > VrSettings.ROOM_MAX_SPAN_DEG ->
-                        "已超 70° · 影厅收起，环境不可改"
+                        "已超 70° · 影厅收起，背景改用全景"
                     // 平面幕能到 70° 就停，是因为再大幕框会穿天花板 —— 这是唯一需要预先知道的后果。
                     widthApplies -> "70° 是上限 · 再大影厅就收起"
                     // 鱼眼：圆外不采样是操作前提（圆调小才看得到四边）。

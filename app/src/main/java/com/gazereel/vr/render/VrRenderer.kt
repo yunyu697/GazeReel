@@ -477,20 +477,29 @@ class VrRenderer(
             // 曲面，或平面幕大于 70°。曲面幕圆心在眼、绕着脸铺开，本来就装不进
             // 一个矩形洞口；平面幕到 90° 已是 10×5.6 米、幕框顶 5.15 米，再让厅跟着
             // 长高就只是自欺。两种情形一律把厅、幕框、幕帘整组抽掉，画面落在纯黑里。
-            // 2.5.1-alpha28：全景档先铺 360° 底。它不搭房间（SceneRoom.build 的 PANO 分支
-            // 出空几何），所以：
-            //   · 不放在「厅」那条判据里 —— 全景**就是背景**，不是装修，曲面幕或 >70° 时
-            //     厅收起，但全景没有理由跟着消失；
-            //   · 也不能再调 scene.draw —— 空 buffer 连 `position(3)` 都过不去，会在 GL 线程
-            //     上抛 newPosition > limit，整帧断在这里。
-            if (env == Environment.PANO) pano.draw(mvp, dim = envDim)
+            // 2.5.1-alpha29：**厅收起时也铺全景底**。
+            // alpha28 只把全景挂在「环境 == 全景」这一档上，而环境卡在厅收起时是禁用的
+            //（`enabled = hallKept`），默认又是「曲面 70°」= 厅收起 —— 于是新装/没进设置
+            // 切档的人看到的就是一片纯黑（用户 2026-12-07 的原话：“背景是黑的”）。
+            // 现在的判据：只要这一帧不画厅（曲面 / >70°），背景就交给全景；
+            // 画厅的帧仍走程序化房间，全景档例外 —— 全景档本来就没有房间。
+            val immersive = ProjectionMesh.isImmersive(
+                settings.current.screenSpanDeg, settings.current.screenCurved
+            )
+            val plane = state.format.projection == Projection.PLANE_2D
+            // 2.5.1-alpha29：**片库也算「有背景的界面」**。
+            // 片库没有片子，`state.format` 是默认的 360° 球面，可这块面板背后本来就该是环境底
+            // —— 设计稿 `.win` 是半透明压在环境上的（alpha26 量到的「板底色比稿亮 18~20」
+            // 正是因为应用背后是纯黑垫底）。所以「要不要画底」不看投影，看**这一屏有没有视频在铺满视野**：
+            // 片库没有 → 总有底；播放页只有 2D 片才有方向可谈，360/180 的球面把背景全挡住了。
+            val wantBackdrop = plane || state.screen == VrScreen.LIBRARY
+            val panoBackground =
+                env == Environment.PANO || (immersive && wantBackdrop)
+            if (panoBackground) {
+                pano.draw(mvp, dim = envDim, index = settings.current.panoIndex)
+            }
 
-            if (env != Environment.PANO &&
-                state.format.projection == Projection.PLANE_2D &&
-                !ProjectionMesh.isImmersive(
-                    settings.current.screenSpanDeg, settings.current.screenCurved
-                )
-            ) {
+            if (env != Environment.PANO && !immersive && wantBackdrop) {
                 val screenLuma = (state.settings.brightness / 70f).coerceIn(0.14f, 1.30f)
                 scene.draw(
                     mvp, screenLuma, settings.current.screenSpanDeg, state.eyeAspect(),

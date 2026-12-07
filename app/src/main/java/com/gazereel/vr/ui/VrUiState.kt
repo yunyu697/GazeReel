@@ -8,6 +8,7 @@ import com.gazereel.vr.data.db.MediaItemEntity
 import com.gazereel.vr.data.db.PlayProgressEntity
 import com.gazereel.vr.player.SubtitleCue
 import com.gazereel.vr.render.Environment
+import com.gazereel.vr.render.PanoSky
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -289,6 +290,16 @@ data class VrSettings(
     val environment: Int = ENVIRONMENT_DEFAULT,
 
     /**
+     * 2.5.1-alpha29：**内置全景图序号**。只在 [environment] = 全景 时生效：
+     * 设置页第 1 页环境卡右边多一张「全景图」，点一下在 [PanoSky.PANOS] 里轮换。
+     *
+     * 不做用户上传（用户 2026-12-07 明确否掉）：全景是环境底，不是片源，
+     * 让用户塞一张自己的图进来，等于把这个档位变成第二个相册。序号表随包发，
+     * 以后加图只需往后追加，旧安装存下的序号仍然指向原来那张。
+     */
+    val panoIndex: Int = PANO_DEFAULT,
+
+    /**
      * 18:2x：**球面内容缩放**（%，数字变焦）。只对 180/220/270/360 生效，
      * 2D 恒传 1.0 —— 那边已经由银幕宽度调张角，叠两层会互相打架。
      * <100 档是「推远」，边缘会有极轻微拉伸（片源没有画面外内容）。
@@ -479,6 +490,15 @@ data class VrSettings(
         const val ENVIRONMENT_DEFAULT = 0
 
         fun environmentLabel(index: Int): String = Environment.of(index).label
+
+        /**
+         * 2.5.1-alpha29：**内置全景图序号**（只对「全景」档生效，默认第 0 张 = 影院厅）。
+         *
+         * 只存序号、不存路径：图是随包发的资产，用户不能上传（用户 2026-12-07 明确否掉
+         * 上传），所以序号表在 `PanoSky.PANOS` 里，这里只负责名字，避免出现第二份清单。
+         */
+        fun panoLabel(index: Int): String = PanoSky.labelOf(index)
+        const val PANO_DEFAULT = 0
 
         /** alpha15：空间音频默认开；不支持的系统由 SpatialAudio 回读为关。 */
         const val SPATIAL_AUDIO_DEFAULT = true

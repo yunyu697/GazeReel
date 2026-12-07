@@ -45,6 +45,8 @@ class PanoSky(private val assets: AssetManager) {
     private var vertexCount = 0
     private var textureId = 0
     private var textureTried = false
+    /** 当前贴图对应的 [PANOS] 序号；换图时整张重建，不做双纹理缓存（一张 2048×1024 约 8 MB）。 */
+    private var textureIndex = -1
     /** 首帧提交只写一条日志：每帧写会把 run_log 刷爆。 */
     private var logged = false
 
@@ -55,11 +57,12 @@ class PanoSky(private val assets: AssetManager) {
     /**
      * @param mvp 与场景共用那份（view * projection）。球的半径足够大，眼位平移可以忽略。
      * @param dim 环境压暗系数，与场景同一条：播放中 0.40、暂停 1.0。
+     * @param index 选哪一张内置全景（[PANOS] 序号，越界夹回 0）。
      */
-    fun draw(mvp: FloatArray, dim: Float = 1f) {
+    fun draw(mvp: FloatArray, dim: Float = 1f, index: Int = 0) {
         if (disabled) return
         val p = ensureProgram() ?: return
-        val tex = ensureTexture()
+        val tex = ensureTexture(index)
         if (tex == 0) return
         val buf = mesh ?: buildMesh().also { mesh = it }
 
@@ -85,7 +88,8 @@ class PanoSky(private val assets: AssetManager) {
             logged = true
             RunLog.append(
                 "scene",
-                "[全景] 首帧提交 · tex=$tex 顶点=$vertexCount 半径=${R}m dim=$dim " +
+                "[全景] 首帧提交 · ${PANOS[textureIndex.coerceIn(0, PANOS.lastIndex)].label} " +
+                    "tex=$tex 顶点=$vertexCount 半径=${R}m dim=$dim " +
                     "glErr=" + GLES20.glGetError()
             )
         }
@@ -102,6 +106,7 @@ class PanoSky(private val assets: AssetManager) {
             textureId = 0
         }
         textureTried = false
+        textureIndex = -1
         disabled = false
     }
 
@@ -115,14 +120,24 @@ class PanoSky(private val assets: AssetManager) {
         }
     }
 
-    private fun ensureTexture(): Int {
-        if (textureId != 0) return textureId
-        if (textureTried) return 0
+    private fun ensureTexture(index: Int): Int {
+        val want = index.coerceIn(0, PANOS.lastIndex)
+        if (textureId != 0 && textureIndex == want) return textureId
+        // 换图：旧纹理必须先删，否则每切一次就漏一张 8 MB 的贴图。
+        if (textureId != 0) {
+            runCatching { GLES20.glDeleteTextures(1, intArrayOf(textureId), 0) }
+            textureId = 0
+        }
+        textureTried = false
+        textureIndex = want
         textureTried = true
+        // 换图后允许再写一条首帧日志：切图没有日志就只能靠肉眼，和 alpha28 的黑屏一样难查。
+        logged = false
+        val asset = PANOS[want].asset
         return runCatching {
-            val bitmap = assets.open(ASSET).use { BitmapFactory.decodeStream(it) }
+            val bitmap = assets.open(asset).use { BitmapFactory.decodeStream(it) }
             if (bitmap == null) {
-                RunLog.append("scene", "[全景] 资产 $ASSET 解码失败")
+                RunLog.append("scene", "[全景] 资产 $asset 解码失败")
                 return 0
             }
             val ids = IntArray(1)
@@ -137,7 +152,7 @@ class PanoSky(private val assets: AssetManager) {
             GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
             bitmap.recycle()
             textureId = ids[0]
-            RunLog.append("scene", "[全景] 资产就绪 ${ids[0]}")
+            RunLog.append("scene", "[全景] 资产就绪 ${ids[0]} · ${PANOS[want].label}（$asset）")
             ids[0]
         }.getOrElse {
             disabled = true
@@ -184,7 +199,29 @@ class PanoSky(private val assets: AssetManager) {
 
     companion object {
         private const val TAG = "PanoSky"
+
+        /** 一张内置全景：资产路径 + 设置页上给用户看的名字（名字只在这里写一份）。 */
+        data class Pano(val asset: String, val label: String)
+
+        /**
+         * 2.5.1-alpha29：**内置全景图清单**（不做用户上传）。
+         *
+         * 两张都是等距圆柱 2:1、已压到 2048×1024：一张是 alpha28 现生成的影院厅，
+         * 一张是 alpha28 之前就生成过的起居厅（原图 4096×2048 在
+         * `output/design-compare/GazeReel-环境全景-4096x2048.jpg`，这里按同一规格重采样）。
+         * 序号即 `VrSettings.panoIndex` 的存档值 —— **顺序只能往后加，不能插队**，
+         * 否则旧安装里存下的序号会指到另一张图。
+         */
+        val PANOS = arrayOf(
+            Pano("pano/pano_360.jpg", "影院厅"),
+            Pano("pano/pano_lounge.jpg", "起居厅")
+        )
+
+        /** 主用图；`ASSET` 保留给旧的引用点，指向清单第 0 张。 */
         const val ASSET = "pano/pano_360.jpg"
+
+        fun labelOf(index: Int): String = PANOS[index.coerceIn(0, PANOS.lastIndex)].label
+        fun count(): Int = PANOS.size
 
         /**
          * 球半径 6 m。**不能随手写 100**：官方 SDK 的每眼投影矩阵远平面没有 100 m，

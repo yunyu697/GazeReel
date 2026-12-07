@@ -465,6 +465,14 @@ class VrActivity : AppCompatActivity() {
             }
         }
 
+        // 2.5.1-alpha29：`pano:<0|1>` —— 全景图那张卡只在「全景」档出现，模拟器同样瞄不到。
+        tokens.firstOrNull { it.substringBefore(':', it) == "pano" }?.let { token ->
+            token.substringAfter(':', "").toIntOrNull()?.let { idx ->
+                coordinator.debugSetPano(idx)
+                RunLog.append(this, "debug", "全景取证 pano:$idx")
+            }
+        }
+
         // 2.5.1-alpha15：`spatial:<0|1>` —— 空间音频卡在设置首页最后一行，瞄不到。
         // 走的是和卡片同一个 toggle 路径，日志里同时写「意愿」与「实际」。
         tokens.firstOrNull { it.substringBefore(':', it) == "spatial" }?.let { token ->
@@ -554,7 +562,15 @@ class VrActivity : AppCompatActivity() {
                 // 调节轨道要多等几拍：起播瞬间播放器会自己把控制台弹出来（auto_fade），
                 // 那一刻开轨道会被 CONSOLE 盖掉 —— 实测第 3 次探测（约 4.5 秒）正好撞上。
                 val needFrames = if (kind == "adjust") tries >= 8 else true
-                if (st.screen == VrScreen.PLAYER && !st.buffering && needFrames) {
+                // 2.5.1-alpha29：`settings:<page>` 在**片库态**也要能开。
+                // 原来只认「播放页且出帧」，于是「在模拟器里拍一张设置页」必须先在片库里
+                // 点开一部片子 —— 而设置页本身跟播放没有任何关系，这条限制纯属历史遗留。
+                val ready = if (kind == "settings") {
+                    st.screen == VrScreen.LIBRARY || (st.screen == VrScreen.PLAYER && !st.buffering)
+                } else {
+                    st.screen == VrScreen.PLAYER && !st.buffering
+                }
+                if (ready && needFrames) {
                     if (kind == "confirm") {
                         // 2.5.1-alpha11：新片的格式确认卡。探测要 5–6 秒才把 pendingOpen 摆好，
                         // 所以这里每半秒试一次、直到真的按掉；按不掉（不是新片 / 已在播）也写一行。

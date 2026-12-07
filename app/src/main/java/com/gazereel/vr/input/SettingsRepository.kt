@@ -83,6 +83,10 @@ class SettingsRepository(context: Context) {
         // 2.5.1-alpha14：环境变体。越界（写坏过 / 以后删档）夹回合法序号。
         environment = prefs.getInt("environment_index", VrSettings.ENVIRONMENT_DEFAULT)
             .coerceIn(0, com.gazereel.vr.render.Environment.entries.lastIndex),
+        // 2.5.1-alpha29：内置全景图序号。越界（写坏过 / 以后删图）夹回合法序号 ——
+        // 夹不回来就会去开一个不存在的资产，表现又是一片黑。
+        panoIndex = prefs.getInt("pano_index", VrSettings.PANO_DEFAULT)
+            .coerceIn(0, com.gazereel.vr.render.PanoSky.PANOS.lastIndex),
         contentScalePercent = prefs.getInt("content_scale_percent", VrSettings.CONTENT_SCALE_DEFAULT)
             .takeIf { it in VrSettings.CONTENT_SCALE_STEPS } ?: VrSettings.CONTENT_SCALE_DEFAULT,
         fisheyeFovDeg = prefs.getInt("fisheye_fov_deg", VrSettings.FISHEYE_FOV_DEFAULT)
@@ -181,6 +185,7 @@ class SettingsRepository(context: Context) {
             .putInt("screen_span_deg", next.screenSpanDeg)
             .putBoolean("screen_curved", next.screenCurved)
             .putInt("environment_index", next.environment)
+            .putInt("pano_index", next.panoIndex)
             // 迁移完成后删掉旧 key：留着会被以后任何「读不到新值就回落」的代码误读。
             .remove("screen_width_percent")
             .putInt("content_scale_percent", next.contentScalePercent)

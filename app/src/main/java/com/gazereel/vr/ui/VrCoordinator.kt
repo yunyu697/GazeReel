@@ -2154,6 +2154,10 @@ class VrCoordinator(
                 "environment" -> current.copy(
                     environment = (current.environment + 1) % com.gazereel.vr.render.Environment.entries.size
                 )
+                // 2.5.1-alpha29：全景图同样按序号循环（不做上传，只在随包的两张里换）。
+                "panoImage" -> current.copy(
+                    panoIndex = (current.panoIndex + 1) % com.gazereel.vr.render.PanoSky.count()
+                )
                 // V2.5：三个手势动作分别开关，不再共用一个总闸。
                 "shakePage" -> current.copy(shakePage = !current.shakePage)
                 "nodPlay" -> current.copy(nodPlay = !current.nodPlay)
@@ -2174,6 +2178,9 @@ class VrCoordinator(
         }
         if (key == "environment") {
             RunLog.append("gl", "环境 → ${VrSettings.environmentLabel(next.environment)}")
+        }
+        if (key == "panoImage") {
+            RunLog.append("gl", "全景图 → ${VrSettings.panoLabel(next.panoIndex)}")
         }
         if (key == "spatialAudio") {
             // 落点是 AudioAttributes 的 spatializationBehavior：公开 API 没有
@@ -2223,6 +2230,15 @@ class VrCoordinator(
         }
         uiState = uiState.copy(settings = next)
         RunLog.append("debug", "环境 → ${VrSettings.environmentLabel(next.environment)}")
+    }
+
+    /** 2.5.1-alpha29：调试通道 —— 直接落内置全景图序号（模拟器瞄不到设置页那张卡）。 */
+    fun debugSetPano(index: Int) {
+        val next = settings.update { cur ->
+            cur.copy(panoIndex = index.coerceIn(0, com.gazereel.vr.render.PanoSky.count() - 1))
+        }
+        uiState = uiState.copy(settings = next)
+        RunLog.append("debug", "全景图 → ${VrSettings.panoLabel(next.panoIndex)}")
     }
 
     /**
