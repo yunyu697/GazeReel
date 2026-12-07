@@ -1096,8 +1096,10 @@ class VrUiLayer(
 
         panel(UiGrid.panel())
 
-        // 侧栏（含标题、5 行导航、底部分隔线与「继续观看」）先画，内容压在它右边。
+        // 侧栏（含标题、5 行导航、底部分隔线）先画，内容压在它右边。
         drawLibraryRail(state)
+        // 「继续观看」在一切 early return 之前画：空库 / 空筛选时它是唯一回播放的入口（DT-267）。
+        drawResumeRow(state)
 
         // ---- 内容区标题行 ----
         val stack = state.currentStack
@@ -1108,8 +1110,8 @@ class VrUiLayer(
             else -> "全部影片"
         }
         strong.textSize = VrTheme.TITLE
-        strong.textSize = 20f
-        strongLabel(ellipsize(title, 380f, strong), COL_M + 23f, 40f, 20f, C_TEXT)
+        strong.textSize = 26f
+        strongLabel(ellipsize(title, 380f, strong), COL_M + 23f, 44f, 26f, C_TEXT)
 
         // 视图 / 明暗两组开关：稿 .nav 右端 .vs + .lv，各两枚。这里做成 56×56 的圆钮
         // （56 ≈ 3.8°，压得中的下限），右缘 900 = 内容右缘 924 − 24（稿 padding 36 × 0.64）。
@@ -1209,10 +1211,10 @@ class VrUiLayer(
         val cy = COL_B - 14f - 56f
         pagerButton("libPrev", 392f, cy, Glyph.CHEVRON_LEFT, VrAction.PageFlip(-1), page > 0)
         pagerButton("libNext", 604f, cy, Glyph.CHEVRON_RIGHT, VrAction.PageFlip(1), page < pageCount - 1)
-        small.textSize = 13f
+        small.textSize = 14f
         val mid = state.message ?: "第 ${page + 1} / $pageCount 页"
         label(
-            ellipsize(mid, 180f, small), 512f, cy + 34f, 13f,
+            ellipsize(mid, 180f, small), 512f, cy + 34f, 17f,
             if (state.message != null) C_ACCENT else C_MUTED, Paint.Align.CENTER
         )
     }
@@ -1725,7 +1727,7 @@ class VrUiLayer(
         }
         val cy = top + height / 2f
         glyph(kind, COL_L + 28f, cy, 20f, ink, 2.2f)
-        label(name, COL_L + 46f, cy + 5f, 15f, ink)
+        label(name, COL_L + 46f, cy + 6f, 17f, ink)
         if (enabled && key != null) {
             small.textSize = VrTheme.META
             label(
@@ -1750,9 +1752,9 @@ class VrUiLayer(
         fill.color = 0x14FFFFFF
         canvas.drawRect(COL_M - 0.5f, COL_T + 1f, COL_M + 0.5f, COL_B - 1f, fill)
         // 稿标题区：`片库` + 下面一行数量。数量原来在内容标题行，稿把它放在侧栏。
-        strong.textSize = 20f
-        strongLabel("片库", COL_L + 14f, COL_T + 32f, 20f, C_TEXT)
-        small.textSize = 11f
+        strong.textSize = 26f
+        strongLabel("片库", COL_L + 14f, COL_T + 36f, 26f, C_TEXT)
+        small.textSize = 14f
         label("${if (state.showingStacks) state.stacks.size else state.visibleItems.size} 部", COL_L + 14f, COL_T + 50f, 11f, C_DIM)
 
         val first = COL_T + 58f
@@ -1796,8 +1798,6 @@ class VrUiLayer(
         // 稿 `.foot::before`：一条 1px 分隔线，内缩 13（稿 20）。
         fill.color = C_BORDER
         canvas.drawRect(COL_L + 13f, 419f, COL_L + COL_LW - 13f, 420f, fill)
-
-        drawResumeRow(state)
     }
 
     /**
@@ -3638,98 +3638,97 @@ class VrUiLayer(
         )
         fill.color = C_POSTER
         canvas.drawRoundRect(box, VrTheme.R_CARD, VrTheme.R_CARD, fill)
-        if (!drawPosterInto(item, box, VrTheme.R_CARD.toFloat())) drawIdentity(item, box)
+        // 稿 `.cell`：整卡 = `.th`（图区，固定 112/168）+ `.tx`（名字 / 元信息，56/168），全卡底色 `--mat`。
+        // ×0.64 后：卡 145×108，图区 **72**、文字区 **36**。
+        val th = RectF(box.left, box.top, box.right, box.top + 72f)
+        fill.color = C_POSTER
+        canvas.drawRoundRect(th, VrTheme.R_CARD, VrTheme.R_CARD, fill)
+        if (!drawPosterInto(item, th, VrTheme.R_CARD.toFloat())) drawIdentity(item, th)
 
-        // 底部渐变条 + 卡内文字（稿：名字 + 一行 meta）。渐变只占 46%，
-        // 145×108 的卡上再多就吃掉半个画面。
-        val bandH = box.height() * 0.40f
-        val bandTop = box.bottom - bandH
+        // 稿 `.th::after`：一层极轻上暗下更暗的渐变（0.04 → 0.30），让角标和字有底。
         scrimPaint.shader = LinearGradient(
-            0f, bandTop, 0f, box.bottom,
-            0x00000000, 0xD9000000.toInt(), Shader.TileMode.CLAMP
+            0f, th.top, 0f, th.bottom, 0x0A000000, 0x4D000000.toInt(), Shader.TileMode.CLAMP
         )
         canvas.save()
-        val clip = Path()
-        clip.addRoundRect(box, VrTheme.R_CARD, VrTheme.R_CARD, Path.Direction.CW)
-        canvas.clipPath(clip)
-        canvas.drawRect(RectF(box.left, bandTop, box.right, box.bottom), scrimPaint)
+        val clipCell = Path()
+        clipCell.addRoundRect(box, VrTheme.R_CARD, VrTheme.R_CARD, Path.Direction.CW)
+        canvas.clipPath(clipCell)
+        canvas.drawRect(th, scrimPaint)
         canvas.restore()
         scrimPaint.shader = null
 
+        // 文字区（稿 `.tt` row 17 / `.ts` meta）：名字一行、元信息一行，都在卡面底色上。
         val stamp = timestampOf(item.title)
         val name = stamp?.let { "${it.date} ${it.time}" } ?: prettyName(item.title)
-        strong.textSize = 13f
+        strong.textSize = 17f
         strong.textAlign = Paint.Align.LEFT
         canvas.drawText(
-            ellipsize(name, box.width() - 16f, strong),
-            box.left + 8f, box.bottom - 21f, strong
+            ellipsize(name, box.width() - 18f, strong), box.left + 9f, th.bottom + 17.5f, strong
         )
         strong.textAlign = Paint.Align.CENTER
-        small.textSize = 11f
-        // 稿 `.cell .ts`：名字下面只有一格元信息，时长不在这里（时长在右下角标）。
+        small.textSize = 14f
         val meta = if (stamp != null) stamp.date else "本机"
-        small.color = 0xFFB9BEC9.toInt()
-        small.textAlign = Paint.Align.LEFT
-        canvas.drawText(ellipsize(meta, box.width() - 16f, small), box.left + 8f, box.bottom - 7f, small)
         small.color = C_MUTED
+        small.textAlign = Paint.Align.LEFT
+        canvas.drawText(ellipsize(meta, box.width() - 18f, small), box.left + 9f, th.bottom + 32.5f, small)
         small.textAlign = Paint.Align.CENTER
 
-        // 续播细线：贴卡底下沿，只在有断点时出现（与稿 .pg 同构）。
+        // 稿 `.pg`：图区底沿的一条续播进度，只在有断点时出现。
         if (progress != null) {
             fill.color = 0x99000000.toInt()
-            canvas.drawRect(RectF(box.left, box.bottom - 3f, box.right, box.bottom), fill)
+            canvas.drawRect(RectF(th.left, th.bottom - 3f, th.right, th.bottom), fill)
             fill.color = C_ACCENT
             canvas.drawRect(
-                RectF(box.left, box.bottom - 3f, box.left + box.width() * progress.coerceIn(0f, 1f), box.bottom),
-                fill
+                RectF(th.left, th.bottom - 3f, th.left + th.width() * progress.coerceIn(0f, 1f), th.bottom), fill
             )
         }
 
-        // 左上「续 06:32」：稿 .cell .badge —— 蓝底白字，不是深底。
+        // 稿 `.badge`：图区**左下**的「续 06:32」，蓝底深字。
         if (badge != null) {
-            small.textSize = 11f
-            val w = small.measureText(badge) + 12f
+            small.textSize = 14f
+            val w = small.measureText(badge) + 10f
             fill.color = C_ACCENT
-            canvas.drawRoundRect(RectF(box.left + 6f, box.top + 6f, box.left + 6f + w, box.top + 24f), 6f, 6f, fill)
+            canvas.drawRoundRect(
+                RectF(th.left + 6f, th.bottom - 26f, th.left + 6f + w, th.bottom - 6f), 5f, 5f, fill
+            )
             small.color = 0xFF0B1020.toInt()
             small.textAlign = Paint.Align.LEFT
-            canvas.drawText(badge, box.left + 12f, box.top + 19.5f, small)
+            canvas.drawText(badge, th.left + 11f, th.bottom - 11.5f, small)
             small.color = C_MUTED
             small.textAlign = Paint.Align.CENTER
         }
 
-        // 右下时长（稿 `.cell .d2`）：压在名字带**上方**右端，不盖名字。
+        // 稿 `.cell .th .dur`：图区右下角的时长，深底白字、圆角 5。
         val length = item.durationMs.takeIf { it > 0L }?.let { formatTime(it) }
         if (length != null) {
-            small.textSize = 11f
-            val w = small.measureText(length) + 12f
-            fill.color = 0xCC000000.toInt()
+            small.textSize = 14f
+            val w = small.measureText(length) + 10f
+            fill.color = 0x85000000.toInt()
             canvas.drawRoundRect(
-                RectF(box.right - 6f - w, bandTop - 24f, box.right - 6f, bandTop - 6f), 6f, 6f, fill
+                RectF(th.right - 6f - w, th.bottom - 26f, th.right - 6f, th.bottom - 6f), 5f, 5f, fill
             )
             small.color = C_TEXT
             small.textAlign = Paint.Align.LEFT
-            canvas.drawText(length, box.right - 6f - w + 6f, bandTop - 10.5f, small)
+            canvas.drawText(length, th.right - 6f - w + 5f, th.bottom - 11.5f, small)
             small.color = C_MUTED
             small.textAlign = Paint.Align.CENTER
         }
 
-        // 「不支持」（稿右上红角标）。
+        // 稿 `[data-bad]::before`：图区右上角的红角标「不支持」。
         if (unsupported) {
             val tag = "不支持"
-            small.textSize = 11f
-            val w = small.measureText(tag) + 12f
+            small.textSize = 14f
+            val w = small.measureText(tag) + 10f
             fill.color = 0xE6B3261E.toInt()
             canvas.drawRoundRect(
-                RectF(box.right - 6f - w, box.top + 6f, box.right - 6f, box.top + 24f), 6f, 6f, fill
+                RectF(th.right - 6f - w, th.top + 6f, th.right - 6f, th.top + 26f), 5f, 5f, fill
             )
             small.color = 0xFFFFFFFF.toInt()
             small.textAlign = Paint.Align.LEFT
-            canvas.drawText(tag, box.right - 6f - w + 6f, box.top + 19.5f, small)
+            canvas.drawText(tag, th.right - 6f - w + 5f, th.top + 21f, small)
             small.color = C_MUTED
             small.textAlign = Paint.Align.CENTER
         }
-
         // 选中 / 悬停：稿是一条贴在卡外的描边环（1px line → 2px accent）。
         if (hover || current) {
             val ring = RectF(box.left - 3f, box.top - 3f, box.right + 3f, box.bottom + 3f)

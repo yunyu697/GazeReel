@@ -176,7 +176,7 @@ if ICON_LIB.exists():
     # 枚举里每个图标都得在 DATA 里有对应条目，否则运行时静默不画。
     for k in ("CHEVRON_LEFT", "GEAR", "POWER", "GRID", "CLOCK", "CC", "FRAME",
               "PLAY", "PAUSE", "PREV", "NEXT", "SEEK_BACK", "SEEK_FORWARD",
-              "MORE", "SLIDERS", "SPEAKER", "SUN", "FILTER"):
+              "MORE", "SLIDERS", "SPEAKER", "SUN", "FILTER", "LIST", "MOON"):
         ok(f'"{k}" to "' in ic, f"图标 {k} 在 Icons.DATA 里没有路径")
 
 # --- A9 进度条：轨道粗细、未播色、播放头直径必须与令牌一致
