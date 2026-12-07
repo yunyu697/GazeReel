@@ -1,0 +1,45 @@
+package com.gazereel.vr.render
+
+import android.graphics.Bitmap
+import android.os.SystemClock
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * 调试开关：把 UI 画布（1024×512 逻辑 @2x，即 2048×1024 位图）原样落盘。
+ *
+ * 为什么要它：VR 截图经过 Cardboard 桶形预畸变，量出来的卡片边界会随位置外扩，
+ * 拿它跟设计稿对数值永远对不准。设计稿是平面的，要逐像素核对只能比对"平面的
+ * UI 画布"本身——本类就是那条通道。
+ *
+ * 只在 `am start … --ez dumpui true` 启动时生效，正常启动不碰磁盘。
+ * 从启动起延后 [delayMs] 才落盘：上膛提示（"戴稳了？"）会独占整屏，
+ * 太早落盘拍到的是那张卡而不是片库。
+ */
+object UiDump {
+
+    @Volatile
+    private var target: File? = null
+
+    @Volatile
+    private var dueAt = 0L
+
+    fun arm(file: File, delayMs: Long = 15_000L) {
+        target = file
+        dueAt = SystemClock.elapsedRealtime() + delayMs
+    }
+
+    fun active(): Boolean = target != null
+
+    fun maybeSave(bitmap: Bitmap) {
+        val file = target ?: return
+        if (SystemClock.elapsedRealtime() < dueAt) return
+        target = null
+        runCatching {
+            file.parentFile?.mkdirs()
+            FileOutputStream(file).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
+    }
+}

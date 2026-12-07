@@ -351,7 +351,9 @@ class VrRenderer(
         if (uiKey != lastUiKey || nowMs - lastUiUploadMs >= UI_MAX_INTERVAL_MS) {
             lastUiKey = uiKey
             lastUiUploadMs = nowMs
-            GlUtils.uploadBitmap(uiTextureId, uiLayer.render(state, gazeId, gazeProgress, cursor))
+            val uiBitmap = uiLayer.render(state, gazeId, gazeProgress, cursor)
+            if (UiDump.active()) UiDump.maybeSave(uiBitmap)
+            GlUtils.uploadBitmap(uiTextureId, uiBitmap)
         }
 
         // beginFrame 必须在 glClear 之前——清的是离屏纹理，不是屏幕；

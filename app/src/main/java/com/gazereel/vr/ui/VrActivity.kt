@@ -355,6 +355,12 @@ class VrActivity : AppCompatActivity() {
     /** 验收请求：片名片段；null 表示这次进 VR 不是验收驱动。 */
     private var pendingClip: String? = null
 
+    /** `gaze:x;y` 在 boot() 之前到达时的暂存落点，建好探测器再交过去。 */
+    private var pendingDebugGaze: android.graphics.PointF? = null
+
+    /** `arm:1` 同理：coordinator 建好之后再上膛。 */
+    private var pendingArmGaze = false
+
     /**
      * 模拟器专用通道：把设置浮层直接开到第 N 页。
      *
@@ -411,8 +417,15 @@ class VrActivity : AppCompatActivity() {
         // 值里用 `;` 分隔 x 与 y：overlay 的逗号已经是「多项」的分隔符。
         tokens.firstOrNull { it.substringBefore(':', it) == "gaze" }?.let { token ->
             val v = token.substringAfter(':', "")
+            // 这一行跑在 boot() 之前，`gaze` 还是 lateinit —— 直接赋值会抛
+            // UninitializedPropertyAccessException，把整个 onCreate 掀掉（症状是
+            // 进 VR 后黑屏、UiDump 永远不落盘）。所以先存下来，boot() 建好再交过去。
+            fun applyPoint(p: android.graphics.PointF?) {
+                pendingDebugGaze = p
+                if (::gaze.isInitialized) gaze.debugPoint = p
+            }
             if (v == "off") {
-                gaze.debugPoint = null
+                applyPoint(null)
                 RunLog.append(this, "debug", "准星落点交回头姿")
             } else {
                 val xs = v.substringBefore(';').trim()
@@ -420,12 +433,14 @@ class VrActivity : AppCompatActivity() {
                 val x = xs.toFloatOrNull()
                 val y = ys.toFloatOrNull()
                 if (x != null && y != null) {
-                    gaze.debugPoint = android.graphics.PointF(x, y)
+                    applyPoint(android.graphics.PointF(x, y))
                     RunLog.append(this, "debug", "准星钉在 ($xs, $ys)")
                 }
             }
         }
-        if (tokens.any { it == "arm:1" || it == "arm" }) coordinator.debugArmGaze()
+        if (tokens.any { it == "arm:1" || it == "arm" }) {
+            if (::coordinator.isInitialized) coordinator.debugArmGaze() else pendingArmGaze = true
+        }
 
         // 2.5.1-alpha14：`env:<0|1|2>` 同 span/curve 一样是取证通道 ——
         // 环境卡在设置第 2 页，模拟器瞄不到。序号与 Environment.entries 同序。
@@ -663,6 +678,12 @@ class VrActivity : AppCompatActivity() {
         stage("ui-layer")
         val posters = PosterRepository(this)
         val uiLayer = VrUiLayer(posters::load)
+        if (intent?.getBooleanExtra("dumpui", false) == true) {
+            val delay = intent.getIntExtra("dumpdelay", 15000).toLong()
+            com.gazereel.vr.render.UiDump.arm(
+                java.io.File(getExternalFilesDir(null), "ui-dump.png"), delay
+            )
+        }
         val sourceFactory = RandomAccessSourceFactory(pool, credentials, this)
         val dataSourceFactory = UnifiedDataSourceFactory(sourceFactory)
         // alpha8：再给一个字幕仓储一个 ContentResolver —— 手机视频是 content:// 的，
@@ -709,6 +730,8 @@ class VrActivity : AppCompatActivity() {
             // alpha9：字幕轨浮层里的「从文件选字幕…」→ 系统文件选择器。
             onPickSubtitle = { subtitlePicker.launch(arrayOf("*/*")) }
         )
+        // 同 `gaze:x;y`：`arm:1` 在 onCreate 里就下发，那时 coordinator 还没建。
+        if (pendingArmGaze) coordinator.debugArmGaze()
 
         stage("inputs")
         // V2.14：不再把头动当「操作」。准星落点抖 8px 就调 touch()，
@@ -717,6 +740,9 @@ class VrActivity : AppCompatActivity() {
             uiLayer, headset, dispatcher, settings,
             { coordinator.uiState }
         )
+        // debugOpenOverlay() 跑在 boot() 之前，`gaze` 那时还没建（lateinit），
+        // 所以 `gaze:x;y` 先把落点存在这里，等探测器建好再交过去。
+        pendingDebugGaze?.let { gaze.debugPoint = it }
         trigger = TriggerDispatcher(
             uiLayer, headset, dispatcher, settings,
             { coordinator.uiState }, { coordinator.touch() }

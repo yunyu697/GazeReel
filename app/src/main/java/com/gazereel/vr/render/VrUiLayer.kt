@@ -125,10 +125,63 @@ class VrUiLayer(
          * 「返回播放」从底栏挪到右栏做成一张大卡——那是戴镜后最常用的一个动作，
          * 值得占掉整块右栏，而不是和「退出」挤在同一列。
          */
+    // ── 片库版式：**稿面原值直落**（`output/design-compare/GazeReel-界面.html`）──
+    //
+    // 稿 `.win{width:1280;height:720;border-radius:46}`。上一版把稿面数值乘成
+    // 「画布单位」再四舍五入（×0.64375 → 卡 145×108、图区 72），二次换算的偏差
+    // 全落在卡片内部。现在整屏先在 1280×720 的设计坐标系里画，只有一次
+    // canvas.scale(824/1280) 落位：屏幕上的每个坐标就是稿上的那个数。
+    private val LIB_S = 824f / 1280f
+    private val LIB_OY = (UiGrid.CANVAS_H - 720f * LIB_S) / 2f
+
+    // 稿 `.grid{left:36;top:92;width:948;columns:repeat(4,225px);rows:168px;gap:14px 16px}`
+    // 在 `.content{left:260}` 里 → 格左 296 / 537 / 778 / 1019。
+    private val LIB_LEFT = floatArrayOf(296f, 537f, 778f, 1019f)
+    private val LIB_TOP = floatArrayOf(92f, 274f, 456f)
+    // 稿 `[data-view="list"] .grid{repeat(2,466px);rows 82;gap 8px 16px}` → 2 × 6 = 12。
+    private val LIB_LIST_LEFT = floatArrayOf(296f, 778f)
+    private val LIB_LIST_TOP = floatArrayOf(92f, 182f, 272f, 362f, 452f, 542f)
+
+    // 稿字阶（`body[data-type="cc"]`：--fs-title:25 / --fs-row:20 / --fs-sub:20 /
+    // --fs-meta:15 / --lh-row:26）。`.sh b` 单独写死 26，`.pn` 实测 16，
+    // 角标 11.5（`.dur` / `.badge`）、列表角标 10.5、`不支持` 11。
+    private val LIB_FS_HEAD = 26f
+    private val LIB_FS_TITLE = 25f
+    private val LIB_FS_ROW = 20f
+    private val LIB_FS_SUB = 16f
+    private val LIB_FS_META = 15f
+    private val LIB_FS_TAG = 11.5f
+    private val LIB_FS_TAG_LIST = 10.5f
+    private val LIB_FS_BAD = 11f
+
+    /** 设计坐标 → 画布坐标；只用于命中区注册，不动任何一个像素。 */
+    private fun libHit(l: Float, t: Float, r: Float, b: Float): RectF =
+        RectF(COL_L + l * LIB_S, LIB_OY + t * LIB_S, COL_L + r * LIB_S, LIB_OY + b * LIB_S)
+
+    /**
+     * 稿面行盒 → 基线。
+     *
+     * 浏览器里每个文字都有自己的行盒（`line-height`），文字在盒里按字体度量居中；
+     * 直接给基线就等于自己猜了一版行距。这里按同一套规则反算：
+     * baseline = 盒顶 + (盒高 − 字体高) / 2 − ascent。
+     *
+     * `CJK_NUDGE`：稿子排的是 SF Pro / PingFang，安卓上落到 Noto Sans CJK，同号字的
+     * ascent/descent 比例更大，按上面的公式落笔会比稿子高 2–4px（20px 与 25px 都实测过：
+     * 侧栏行 −2~−4、导航标题 −4、继续观看 −3）。差量与字号成正比，按 0.15×字号补回去，
+     * 不做逐处魔法数。
+     */
+    private fun baselineIn(top: Float, height: Float, paint: Paint): Float {
+        val fm = paint.fontMetrics
+        return top + (height - (fm.descent - fm.ascent)) / 2f - fm.ascent + paint.textSize * CJK_NUDGE
+    }
+
+        /** 见 [baselineIn]：CJK 字体度量差，按字号比例下沉。 */
+        const val CJK_NUDGE = 0.15f
+
         private const val COL_T = 12f
         private const val COL_B = 500f
-        // 2.5.1-alpha25：一个窗口 = 侧栏 + 内容，按稿面 1280×720 的 260 + 1020 等比 ×0.64375
-        // （= 824 / 1280）。侧栏 260 → 167.4、内容 1020 → 656.6，合计 824。
+        // 2.5.1-alpha25：一个窗口 = 侧栏 + 内容：侧栏 260、内容 1020，合计 1280。
+        // 下面这几个值只给「非片库」的老版式用；片库走 LIB_* 的稿面坐标。
         private const val COL_L = 100f
         private const val COL_LW = 167f
         private const val COL_M = 267f
@@ -150,16 +203,6 @@ class VrUiLayer(
          * 名字（15px 高）落在行间空隙正中：上一行 176 底、名字 198、下一行 218 顶，
          * 最后一行 bottom 404、名字 426，离底栏 6px，谁都不压。
          */
-        // 2.5.1-alpha25：按稿面网格取值 —— 稿 `.grid{left:36;top:92;width:948;
-        // grid-template-columns:repeat(4,225px);grid-auto-rows:168px;gap:14px 16px}`，
-        // 全部 ×0.64375：格 225×168 → **145×108**，列距 16 → 10，行距 14 → 9，
-        // 网格左 36 → 23（内容左缘 267 + 23 = 290），4×145 + 3×10 = 610，右缘 900（内容右 924，留 24）。
-        // 一页 4×3 = **12** 格（`VrUiState.PAGE_SIZE` 同步 12）。
-        private const val LIB_COLS = 4
-        private const val LIB_W = 145f
-        private const val LIB_H = 108f
-        private val LIB_LEFT = floatArrayOf(290f, 445f, 600f, 755f)
-        private val LIB_TOP = floatArrayOf(62f, 179f, 296f)
 
         /** 20260712_143022 这类相机 / 手机命名。 */
         private val STAMP_COMPACT =
@@ -1079,29 +1122,27 @@ class VrUiLayer(
      * 2. 悬停整卡放大 5%、名字变白加粗、描边强调色；
      * 3. 底栏不再摆四个纯文字按钮，只留页码 / 进度点 / 一句提示。
      */
-    /**
-     * 2.5.1-alpha25：片库按稿面重排 —— 一个窗口 = 侧栏 + 内容。
-     *
-     * 稿（1280×720）：侧栏 260（标题区 92 + 5 行导航 + 底部「继续观看」232×72）+ 内容 1020
-     * （标题行 92 带视图/明暗两组开关；网格 left 36 / top 92 / 4×225×168 / gap 14·16；
-     * 底栏分页居中、圆形 chevron + 「第 x / y 页」）。
-     * 本文件全部几何 = 稿值 × 0.64375（824 / 1280），字阶仍走 VrTheme（VR 里字号另算）。
-     *
-     * 与 alpha24 的区别：不再是「左轨 + 中栏 + 右栏」三块，右栏没了、继续观看进了侧栏底部；
-     * 网格从 2 列列表回到 4 列海报格（12/页），列表只是可切的一种视图。
-     */
     private fun drawLibrary(state: VrUiState) {
         val pageCount = state.pageCount
         val page = state.page.coerceIn(0, pageCount - 1)
 
-        panel(UiGrid.panel())
+        canvas.save()
+        canvas.translate(COL_L, LIB_OY)
+        canvas.scale(LIB_S, LIB_S)
 
-        // 侧栏（含标题、5 行导航、底部分隔线）先画，内容压在它右边。
+        // 稿 `.win`：1280×720、圆角 46。
+        panel(RectF(0f, 0f, 1280f, 720f), 46f)
+
+        // 稿 `.side{width:260;background:var(--sidebg);box-shadow:inset -1px 0 0 rgba(255,255,255,.13)}`
+        fill.color = VrTheme.onLight(0x4D04060A, 0x140A0E16)
+        canvas.drawRect(0f, 0f, 260f, 720f, fill)
+        fill.color = VrTheme.onLight(0x21FFFFFF, 0x1A0A0E16)
+        canvas.drawRect(259f, 0f, 260f, 720f, fill)
+
         drawLibraryRail(state)
-        // 「继续观看」在一切 early return 之前画：空库 / 空筛选时它是唯一回播放的入口（DT-267）。
         drawResumeRow(state)
 
-        // ---- 内容区标题行 ----
+        // 稿 `.nav{height:92;padding:0 36}` + `h2{25/600}`：实测行盒 296,29.5,100.41×33。
         val stack = state.currentStack
         val root = state.cabinets.firstOrNull { it.sourceId == state.cabinet }?.label ?: "片库"
         val title = when {
@@ -1109,327 +1150,321 @@ class VrUiLayer(
             state.showingStacks -> "$root · ${state.stacks.size} 个集合"
             else -> "全部影片"
         }
-        strong.textSize = VrTheme.TITLE
-        strong.textSize = 26f
-        strongLabel(ellipsize(title, 380f, strong), COL_M + 23f, 44f, 26f, C_TEXT)
+        // 稿 `.nav h2` 是 600 字重。安卓上 DEFAULT_BOLD(700) 明显比稿子粗一圈，
+        // sans-serif-medium 才是同一档；标题类一律走 medium。
+        medium.textSize = LIB_FS_TITLE
+        mediumLabel(
+            ellipsize(title, 700f, medium), 296f,
+            baselineIn(29.5f, 33f, medium), LIB_FS_TITLE, C_TEXT
+        )
 
-        // 视图 / 明暗两组开关：稿 .nav 右端 .vs + .lv，各两枚。这里做成 56×56 的圆钮
-        // （56 ≈ 3.8°，压得中的下限），右缘 900 = 内容右缘 924 − 24（稿 padding 36 × 0.64）。
-        libraryTool("libViewList", Glyph.LIST, 636f, active = state.libraryList, action = VrAction.ToggleLibraryView)
-        libraryTool("libViewGrid", Glyph.GRID, 700f, active = !state.libraryList, action = VrAction.ToggleLibraryView)
-        libraryTool("libLookDark", Glyph.MOON, 772f, active = state.look != ThemeStore.LIGHT, action = VrAction.CycleLook)
-        libraryTool("libLookLight", Glyph.SUN, 836f, active = state.look == ThemeStore.LIGHT, action = VrAction.CycleLook)
+        // 稿 `.vs` / `.lv`：两条 90 宽胶囊（4 + 40 + 2 + 40 + 4），高 44，间距 16，右缘 1244。
+        libPill(1048f)
+        libraryTool("libViewList", "list", 1052f, active = state.libraryList, action = VrAction.ToggleLibraryView)
+        libraryTool("libViewGrid", "grid4", 1094f, active = !state.libraryList, action = VrAction.ToggleLibraryView)
+        libPill(1154f)
+        libraryTool("libLookDark", "moon", 1158f, active = state.look != ThemeStore.LIGHT, action = VrAction.CycleLook)
+        libraryTool("libLookLight", "sun", 1200f, active = state.look == ThemeStore.LIGHT, action = VrAction.CycleLook)
 
         if (state.items.isEmpty()) {
             val cur = state.currentItem()
             if (cur != null) {
-                centerText("片库是空的", 168f, VrTheme.ITEM, C_TEXT)
-                small.textSize = VrTheme.BODY
-                centerText("正在播放：${ellipsize(cur.title, 420f, small)}", 204f, VrTheme.BODY, C_MUTED)
-                centerText("凝视侧栏「换片库」添加同一 Wi-Fi 下的设备", 240f, VrTheme.META, C_DIM)
+                centerTextD("片库是空的", 300f, LIB_FS_TITLE, C_TEXT)
+                small.textSize = LIB_FS_ROW
+                centerTextD("正在播放：" + ellipsize(cur.title, 560f, small), 340f, LIB_FS_ROW, C_MUTED)
+                centerTextD("凝视侧栏「换片库」添加同一 Wi-Fi 下的设备", 372f, LIB_FS_META, C_DIM)
                 button(
                     id = "resumeBig",
                     label = "回到播放",
-                    rect = RectF(402f, 300f, 792f, 360f),
+                    rect = RectF(540f, 400f, 740f, 456f),
                     action = VrAction.ResumePlayback,
                     highlighted = true,
-                    sub = "接着原来那一帧 · 片库页长按触发键也能回来"
+                    sub = null,
+                    hitRect = libHit(540f, 400f, 740f, 456f)
                 )
             } else {
-                centerText("片库是空的", 200f, VrTheme.ITEM, C_TEXT)
-                centerText("凝视侧栏「换片库」，点「手机里的视频」加入片库", 236f, VrTheme.BODY, C_MUTED)
+                centerTextD("片库是空的", 300f, LIB_FS_TITLE, C_TEXT)
+                centerTextD("凝视侧栏「换片库」，点「手机里的视频」加入片库", 340f, LIB_FS_ROW, C_MUTED)
             }
+            canvas.restore()
             return
         }
 
         if (!state.showingStacks && state.visibleItems.isEmpty()) {
-            centerText("这个筛选里没有片子", 200f, VrTheme.ITEM, C_TEXT)
-            centerText(
-                "筛的是：${state.filter.timeLabel()} · ${state.filter.lengthLabel()} · " +
-                    "${VrSettings.sortLabel(state.settings.librarySortIndex)}",
-                236f, VrTheme.BODY, C_MUTED
+            centerTextD("这个筛选里没有片子", 300f, LIB_FS_TITLE, C_TEXT)
+            centerTextD(
+                "筛的是：" + state.filter.timeLabel() + " · " + state.filter.lengthLabel() + " · " +
+                    VrSettings.sortLabel(state.settings.librarySortIndex),
+                340f, LIB_FS_ROW, C_MUTED
             )
             button(
                 id = "clearFilterEmpty",
                 label = "清除筛选",
-                rect = RectF(402f, 300f, 792f, 360f),
+                rect = RectF(540f, 400f, 740f, 456f),
                 action = VrAction.ResetLibraryView,
                 highlighted = true,
-                sub = "时间 / 长度回全部 · 排序也回文件名"
+                sub = null,
+                hitRect = libHit(540f, 400f, 740f, 456f)
             )
+            canvas.restore()
             return
         }
 
-        // ---- 网格：4 列 × 3 行 ----
         val start = page * VrUiState.PAGE_SIZE
         if (state.showingStacks) {
             for (slot in 0 until VrUiState.PAGE_SIZE) {
                 val st = state.stacks.getOrNull(start + slot) ?: break
-                val left = LIB_LEFT[slot % LIB_COLS]
-                val top = LIB_TOP[slot / LIB_COLS]
-                stackCard(st, RectF(left, top, left + LIB_W, top + LIB_H), hover = activeGazeTargetId == "stack:${st.key}")
+                val left = LIB_LEFT[slot % 4]
+                val top = LIB_TOP[slot / 4]
+                stackCard(
+                    st, RectF(left, top, left + 225f, top + 168f),
+                    hover = activeGazeTargetId == "stack:" + st.key
+                )
             }
         } else {
             val items = state.visibleItems
             for (slot in 0 until VrUiState.PAGE_SIZE) {
                 val index = start + slot
                 val item = items.getOrNull(index) ?: break
-                val left = LIB_LEFT[slot % LIB_COLS]
-                val top = LIB_TOP[slot / LIB_COLS]
-                val id = "cell$index"
+                val id = "cell" + index
                 val resume = state.progress[mediaKeyOf(item)]?.takeIf { !it.finished && it.positionMs > 0L }
-                val rect = RectF(left, top, left + LIB_W, top + LIB_H)
+                val ratio = resume?.let { r ->
+                    item.durationMs.takeIf { d -> d > 0L }?.let { d -> (r.positionMs.toFloat() / d).coerceIn(0f, 1f) }
+                }
+                val badge = resume?.let { "续 " + formatTime(it.positionMs) }
                 if (state.libraryList) {
+                    val left = LIB_LIST_LEFT[slot % 2]
+                    val top = LIB_LIST_TOP[slot / 2]
                     cellRow(
-                        id = id, item = item, rect = rect, action = VrAction.OpenMedia(item.id),
-                        badge = resume?.let { "续 ${formatTime(it.positionMs)}" },
+                        id = id, item = item, rect = RectF(left, top, left + 466f, top + 82f),
+                        action = VrAction.OpenMedia(item.id), badge = badge,
                         unsupported = mediaKeyOf(item) in state.unsupportedKeys,
                         current = item.id == state.currentMediaId,
-                        hover = activeGazeTargetId == id,
-                        progress = resume?.let {
-                            item.durationMs.takeIf { d -> d > 0L }
-                                ?.let { d -> (it.positionMs.toFloat() / d).coerceIn(0f, 1f) }
-                        }
+                        hover = activeGazeTargetId == id, progress = ratio
                     )
                 } else {
+                    val left = LIB_LEFT[slot % 4]
+                    val top = LIB_TOP[slot / 4]
                     cellPoster(
-                        id = id, item = item, rect = rect, action = VrAction.OpenMedia(item.id),
-                        badge = resume?.let { "续 ${formatTime(it.positionMs)}" },
+                        id = id, item = item, rect = RectF(left, top, left + 225f, top + 168f),
+                        action = VrAction.OpenMedia(item.id), badge = badge,
                         unsupported = mediaKeyOf(item) in state.unsupportedKeys,
                         current = item.id == state.currentMediaId,
-                        hover = activeGazeTargetId == id,
-                        progress = resume?.let {
-                            item.durationMs.takeIf { d -> d > 0L }
-                                ?.let { d -> (it.positionMs.toFloat() / d).coerceIn(0f, 1f) }
-                        }
+                        hover = activeGazeTargetId == id, progress = ratio
                     )
                 }
             }
         }
 
-        // ---- 底栏：居中「‹ 第 x / y 页 ›」（稿 .pager{bottom:22; gap:14}，×0.64 → 底 14、缝 9）----
-        val cy = COL_B - 14f - 56f
-        pagerButton("libPrev", 392f, cy, Glyph.CHEVRON_LEFT, VrAction.PageFlip(-1), page > 0)
-        pagerButton("libNext", 604f, cy, Glyph.CHEVRON_RIGHT, VrAction.PageFlip(1), page < pageCount - 1)
-        small.textSize = 14f
-        val mid = state.message ?: "第 ${page + 1} / $pageCount 页"
+        // 稿 `.pager{bottom:22;gap:14;justify-content:center}`，`.pb2` 44 圆、图标 17。
+        val mid = state.message ?: "第 " + (page + 1) + " / " + pageCount + " 页"
+        small.textSize = LIB_FS_SUB
+        val textW = small.measureText(mid)
+        // 稿 `.pager{left:260;width:1020;justify-content:center}` → 组心 770，不是画布心 640。
+        val x0 = 770f - (44f + 14f + textW + 14f + 44f) / 2f
+        val top = 720f - 22f - 44f
+        pagerButton("libPrev", x0, top, Glyph.CHEVRON_LEFT, VrAction.PageFlip(-1), page > 0)
+        small.textSize = LIB_FS_SUB
+        // 稿 `.pn` 行盒 665.5 + 21：文字墨迹落在 670..686，基线 686。实测按 681 落笔
+        // 会比稿子高 3px（安卓 CJK 度量），所以取 top + 30。
         label(
-            ellipsize(mid, 180f, small), 512f, cy + 34f, 17f,
-            if (state.message != null) C_ACCENT else C_MUTED, Paint.Align.CENTER
+            mid, x0 + 44f + 14f, top + 30f, LIB_FS_SUB,
+            if (state.message != null) C_ACCENT else VrTheme.onLight(0x9EFFFFFF, 0x9E0A0E16),
+            Paint.Align.LEFT
+        )
+        pagerButton(
+            "libNext", x0 + 44f + 14f + textW + 14f, top, Glyph.CHEVRON_RIGHT, VrAction.PageFlip(1),
+            page < pageCount - 1
+        )
+
+        canvas.restore()
+    }
+
+    /** 稿 `.vs` / `.lv` 胶囊底：90×44、圆角 999、`rgba(0,0,0,.20)` + 顶部内亮线。 */
+    private fun libPill(left: Float) {
+        fill.color = VrTheme.onLight(0x33000000, 0x0E0A0E16)
+        canvas.drawRoundRect(RectF(left, 24f, left + 90f, 68f), 22f, 22f, fill)
+        fill.color = VrTheme.onLight(0x24FFFFFF, 0xE6FFFFFF)
+        canvas.drawRoundRect(RectF(left + 4f, 24.5f, left + 86f, 25.5f), 0.5f, 0.5f, fill)
+    }
+
+    /** 稿 `.vs b` / `.lv b`：40×36、圆角 999，选中白底深图标，图标 19。 */
+    private fun libraryTool(id: String, icon: String, left: Float, active: Boolean, action: VrAction) {
+        targets += GazeTarget(id, "", libHit(left, 24f, left + 40f, 68f), action)
+        val rect = RectF(left, 28f, left + 40f, 64f)
+        val hover = !active && activeGazeTargetId == id
+        if (active || hover) {
+            fill.color = if (active) {
+                VrTheme.onLight(0xFFFFFFFF, 0xFF12121A)
+            } else {
+                VrTheme.onLight(0x2EFFFFFF, 0x1A0A0E16)
+            }
+            canvas.drawRoundRect(rect, 18f, 18f, fill)
+        }
+        val ink = if (active) {
+            VrTheme.onLight(0xFF12121A, 0xFFFFFFFF)
+        } else {
+            VrTheme.onLight(0xDBFFFFFF, 0xB30A0E16)
+        }
+        railIcon(icon, rect.centerX(), rect.centerY(), 19f, ink)
+    }
+
+    /**
+     * 稿里侧栏五个图标是内联 SVG（24×24 视框、纯描边 1.7），不是图标库里的近似形。
+     *
+     * 之前借 `Glyph.MORE`/`GRID`/`FILTER`/`SLIDERS`/`POWER` 顶上，形状全不对：
+     * 「换片库」稿上是两个圆角矩形叠一起再压一条底线，「全部集合」是带盖的盒子，
+     * 「筛选」是三根递减横线（不是漏斗），「退出」是门框加箭头（不是电源符号）。
+     * 这里按稿里 `<svg>` 的坐标逐条描出来，坐标值直接抄自 `GazeReel-界面.html`。
+     */
+    private fun railIcon(kind: String, cx: Float, cy: Float, size: Float, color: Int) {
+        val k = size / 24f
+        fun x(v: Float) = cx - 12f * k + v * k
+        fun y(v: Float) = cy - 12f * k + v * k
+        stroke.color = color
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeCap = Paint.Cap.ROUND
+        stroke.strokeJoin = Paint.Join.ROUND
+        stroke.strokeWidth = 1.7f * k
+        when (kind) {
+            // <rect 3.6,4.6,16.8×5.6 r1.8> + <rect 3.6,12,16.8×5.6 r1.8> + <path M7.4 18.8h9.2>
+            "cabinets" -> {
+                canvas.drawRoundRect(
+                    RectF(x(3.6f), y(4.6f), x(20.4f), y(10.2f)), 1.8f * k, 1.8f * k, stroke
+                )
+                canvas.drawRoundRect(
+                    RectF(x(3.6f), y(12f), x(20.4f), y(17.6f)), 1.8f * k, 1.8f * k, stroke
+                )
+                canvas.drawLine(x(7.4f), y(18.8f), x(16.6f), y(18.8f), stroke)
+            }
+            // <rect 4,7.4,16×11.2 r2.2> + <path M6.8 4.6h10.4> + <path M7.8 9.8h8.4>
+            "stacks" -> {
+                canvas.drawRoundRect(
+                    RectF(x(4f), y(7.4f), x(20f), y(18.6f)), 2.2f * k, 2.2f * k, stroke
+                )
+                canvas.drawLine(x(6.8f), y(4.6f), x(17.2f), y(4.6f), stroke)
+                canvas.drawLine(x(7.8f), y(9.8f), x(16.2f), y(9.8f), stroke)
+            }
+            // <path M4 6.6h16 M7.2 12h9.6 M10.4 17.4h3.2>，描边 1.9
+            "filter" -> {
+                stroke.strokeWidth = 1.9f * k
+                canvas.drawLine(x(4f), y(6.6f), x(20f), y(6.6f), stroke)
+                canvas.drawLine(x(7.2f), y(12f), x(16.8f), y(12f), stroke)
+                canvas.drawLine(x(10.4f), y(17.4f), x(13.6f), y(17.4f), stroke)
+            }
+            // 四段横线 + 两个圆钮（1.7 描边）
+            "settings" -> {
+                canvas.drawLine(x(4.6f), y(8.4f), x(10.6f), y(8.4f), stroke)
+                canvas.drawLine(x(15.4f), y(8.4f), x(19.4f), y(8.4f), stroke)
+                canvas.drawLine(x(4.6f), y(15.6f), x(8.6f), y(15.6f), stroke)
+                canvas.drawLine(x(13.4f), y(15.6f), x(19.4f), y(15.6f), stroke)
+                canvas.drawCircle(x(12.8f), y(8.4f), 2.1f * k, stroke)
+                canvas.drawCircle(x(10.8f), y(15.6f), 2.1f * k, stroke)
+            }
+            // 视图段控：稿 `.vs b svg` 三根等长横线（4.6..19.4，描边 1.9）
+            "list" -> {
+                stroke.strokeWidth = 1.9f * k
+                canvas.drawLine(x(4.6f), y(6.6f), x(19.4f), y(6.6f), stroke)
+                canvas.drawLine(x(4.6f), y(12f), x(19.4f), y(12f), stroke)
+                canvas.drawLine(x(4.6f), y(17.4f), x(19.4f), y(17.4f), stroke)
+            }
+            // 稿 `.vs b svg` 四块 7×7 圆角 1.8、间距 2（4/13 起），描边 1.8
+            "grid4" -> {
+                stroke.strokeWidth = 1.8f * k
+                for (gx in floatArrayOf(4f, 13f)) {
+                    for (gy in floatArrayOf(4f, 13f)) {
+                        canvas.drawRoundRect(
+                            RectF(x(gx), y(gy), x(gx + 7f), y(gy + 7f)),
+                            1.8f * k, 1.8f * k, stroke
+                        )
+                    }
+                }
+            }
+            // 稿 `.lv b svg`：`M19.4 14.6A8 8 0 0 1 9.4 4.6a8.2 8.2 0 1 0 10 10z`。
+            // 两段圆弧的圆心/角度是按 SVG 的 rx,ry,large-arc,sweep 解出来的：
+            // 大圆 (17.05,6.95) r8 顺时针 124.2°，小圆 (11.46,12.54) r8.2 逆时针 240.9°。
+            "moon" -> {
+                stroke.strokeWidth = 1.8f * k
+                val crescent = Path()
+                crescent.moveTo(x(19.4f), y(14.6f))
+                crescent.arcTo(
+                    RectF(x(9.05f), y(-1.05f), x(25.05f), y(14.95f)), 72.9f, 124.2f, false
+                )
+                crescent.arcTo(
+                    RectF(x(3.26f), y(4.34f), x(19.66f), y(20.74f)), 255.4f, -240.9f, false
+                )
+                crescent.close()
+                canvas.drawPath(crescent, stroke)
+            }
+            // 稿 `.lv b svg`：圆 4.1 + 八根短射线，描边 1.8
+            "sun" -> {
+                stroke.strokeWidth = 1.8f * k
+                canvas.drawCircle(x(12f), y(12f), 4.1f * k, stroke)
+                canvas.drawLine(x(12f), y(3.4f), x(12f), y(5.5f), stroke)
+                canvas.drawLine(x(12f), y(18.5f), x(12f), y(20.6f), stroke)
+                canvas.drawLine(x(3.4f), y(12f), x(5.5f), y(12f), stroke)
+                canvas.drawLine(x(18.5f), y(12f), x(20.6f), y(12f), stroke)
+                canvas.drawLine(x(6.1f), y(6.1f), x(7.6f), y(7.6f), stroke)
+                canvas.drawLine(x(16.4f), y(16.4f), x(17.9f), y(17.9f), stroke)
+                canvas.drawLine(x(17.9f), y(6.1f), x(16.4f), y(7.6f), stroke)
+                canvas.drawLine(x(7.6f), y(16.4f), x(6.1f), y(17.9f), stroke)
+            }
+            // 门框（左半带两个 r1.8 圆角）+ 右向箭头
+            "exit" -> {
+                val door = Path()
+                door.moveTo(x(13.4f), y(4.6f))
+                door.lineTo(x(6.8f), y(4.6f))
+                door.arcTo(
+                    RectF(x(5f), y(4.6f), x(8.6f), y(8.2f)), 270f, -90f, false
+                )
+                door.lineTo(x(5f), y(17.6f))
+                door.arcTo(
+                    RectF(x(5f), y(15.8f), x(8.6f), y(19.4f)), 180f, -90f, false
+                )
+                door.lineTo(x(13.4f), y(19.4f))
+                canvas.drawPath(door, stroke)
+                canvas.drawLine(x(15.4f), y(12f), x(21f), y(12f), stroke)
+                val tip = Path()
+                tip.moveTo(x(18.2f), y(9.2f))
+                tip.lineTo(x(21f), y(12f))
+                tip.lineTo(x(18.2f), y(14.8f))
+                canvas.drawPath(tip, stroke)
+            }
+        }
+        stroke.style = Paint.Style.FILL
+    }
+
+    /** 稿 `.pb2{width:44;height:44;border-radius:50%;background:var(--mat)}`，图标 17。 */
+    private fun pagerButton(id: String, left: Float, top: Float, chevron: Glyph, action: VrAction, enabled: Boolean) {
+        if (enabled) {
+            targets += GazeTarget(id, "", libHit(left, top, left + 44f, top + 44f), action, repeatable = true)
+        }
+        fill.color = if (enabled && activeGazeTargetId == id) C_PANEL_HI else VrTheme.CARD_FACE
+        canvas.drawCircle(left + 22f, top + 22f, 22f, fill)
+        glyph(
+            chevron, left + 22f, top + 22f, 17f,
+            if (enabled) C_TEXT else VrTheme.onLight(0x38FFFFFF, 0x380A0E16), 2f
         )
     }
 
-    /** 标题行右端的一枚圆钮：56×56，选中态 = 白底深字（稿 .vs b[data-on] 那套）。 */
-    private fun libraryTool(id: String, kind: Glyph, left: Float, active: Boolean, action: VrAction) {
-        // 稿 .vs / .lv 的段控钮是 36（×0.64 = 23），视觉上按 44 画（再小在纸盒里看不出是钮），
-        // 命中区仍是 56 × 56（3.8° × 3.8°，压在钮外沿也不会掉）。
-        val hit = RectF(left, 6f, left + 56f, 62f)
-        targets += GazeTarget(id, "", RectF(hit), action)
-        val rect = RectF(left + 6f, 12f, left + 50f, 56f)
-        val hover = activeGazeTargetId == id
-        fill.color = when {
-            active -> VrTheme.onLight(0xF2FFFFFF, 0xE6FFFFFF)
-            hover -> C_PANEL_HI
-            else -> VrTheme.onLight(0x1AFFFFFF, 0x14000000)
-        }
-        canvas.drawRoundRect(rect, 22f, 22f, fill)
-        val ink = if (active) VrTheme.onLight(0xFF15171C, 0xFF15171C) else C_TEXT
-        glyph(kind, rect.centerX(), rect.centerY(), 18f, ink, 2f)
+    /** 设计坐标系里的居中文字（空态用）。 */
+    private fun centerTextD(text: String, baseline: Float, size: Float, color: Int) {
+        val p = if (size >= LIB_FS_ROW) strong else small
+        p.textSize = size
+        p.color = color
+        p.textAlign = Paint.Align.CENTER
+        canvas.drawText(text, 640f, baseline, p)
     }
 
-    /** 底栏圆形翻页钮：视觉 44 直径、命中 56，不可用时画暗且不注册目标。 */
-    private fun pagerButton(id: String, left: Float, top: Float, chevron: Glyph, action: VrAction, enabled: Boolean) {
-        val hit = RectF(left, top, left + 56f, top + 56f)
-        if (enabled) targets += GazeTarget(id, "", RectF(hit), action, repeatable = true)
-        val rect = RectF(left + 6f, top + 6f, left + 50f, top + 50f)
-        val hover = enabled && activeGazeTargetId == id
-        fill.color = if (hover) C_PANEL_HI else VrTheme.onLight(0x14FFFFFF, 0x0F000000)
-        canvas.drawRoundRect(rect, 22f, 22f, fill)
-        glyph(chevron, rect.centerX(), rect.centerY(), 16f, if (enabled) C_TEXT else C_DIM, 2.2f)
-    }
+
+
+
 
 
     // 2.5.1-alpha25：旧版三栏片库（左轨 + 中栏 + 右栏）。已被上面的 drawLibrary 取代，
     // 暂留作对照，下一提交删除。不要调用。
     @Suppress("unused")
-    private fun drawLibraryLegacy(state: VrUiState) {
-        val pageCount = state.pageCount
-        val page = state.page.coerceIn(0, pageCount - 1)
-        drawLibraryRail(state)
 
-        // 2.5.1-alpha5：右栏必须**最先**画，在一切 early return 之前。
-        //
-        // 它是「回到正在看的那一部」的唯一常驻入口。原来这行写在函数末尾，
-        // 而下面的空库分支直接 `return` —— 于是「片库是空的」时右栏整块消失。
-        // 外部打开的片子不进 [VrUiState.items]（见 `openExternal`），所以播它时
-        // 片库恒空：播放页按「片库」＝把自己锁在空片库，回不去（DT-267）。
-        // 2.5.1-alpha24：右栏整块删掉，改成中栏底部的一行「继续观看」——
-        // 稿上不再有等宽的三栏，中栏吃满 222..990，列表才有两列的位置。
-        // 但它必须画在 panel() 之后：这一行落在中栏面板里，先画会被面板底盖住
-        // （alpha24 首版实拍就是这样：只剩一个「继续观看」标签，行本身没了）。
-        // 仍在所有 early return 之前 —— 空库时它照样在（DT-267）。
-        panel(RectF(COL_M, COL_T, COL_M + COL_MW, COL_B))
-
-        drawResumeRow(state)
-
-        val stack = state.currentStack
-        val root = state.cabinets.firstOrNull { it.sourceId == state.cabinet }?.label ?: "片库"
-        val title = when {
-            stack != null -> stack.label
-            state.showingStacks -> "$root · ${state.stacks.size} 个集合"
-            else -> root
-        }
-        // ellipsize 按 paint 当前的 textSize 量宽度，所以先定字号再截断。
-        strong.textSize = VrTheme.TITLE
-        strongLabel(ellipsize(title, 380f, strong), COL_M + 24f, 64f, VrTheme.TITLE, C_TEXT)
-        // 副行只放「多少个 / 怎么操作」，不再重复标题里的片源名。
-        // alpha43：底栏原来还有一行「凝视一行即播放」，和页码挤在左右按钮之间
-        // 176px 的缝里像两行小字糊在一起，这里并进副行，底栏只留页码。
-        // 原文案写「摇头翻页」，但全工程没有任何摇头手势（`PageFlip` 只有按钮一个
-        // 触发源），戴镜时会让人真的去摇——改成指向底栏两个按钮。
-        // 2.5.1-alpha18：副行要说清「筛过 / 排过」。片子变少时第一反应是「片源掉了」，
-        // 顺序变了时第一反应是「片子乱了」—— 两句都得自己说，别让用户去猜。
-        val scope = state.filter.summary()
-        val sortNote = if (state.settings.librarySortIndex != VrSettings.LIBRARY_SORT_DEFAULT)
-            " · 按${VrSettings.sortLabel(state.settings.librarySortIndex)}" else ""
-        val sub = when {
-            stack != null ->
-                "${stack.items.size} 部" + (scope?.let { " · 筛：$it" } ?: "") + sortNote +
-                    " · 凝视一行即播放 · 底栏翻页"
-            state.showingStacks -> "${state.stacks.size} 部集合 · 凝视集合进入"
-            scope != null ->
-                "${state.visibleItems.size} / ${state.sourceItemCount} 部 · 筛：$scope$sortNote" +
-                    " · 底栏翻页（凝视不放连着翻）"
-            else -> "${state.items.size} 部$sortNote · 凝视一行即播放 · 底栏翻页（凝视不放连着翻）"
-        }
-        label(sub, COL_M + 24f, 92f, VrTheme.META, C_DIM)
-
-        // 页码靠右，和中栏标题同一行——省掉一整条底栏。
-        label(
-            "${page + 1} / $pageCount", COL_M + COL_MW - 24f, 64f,
-            VrTheme.META, C_DIM, Paint.Align.RIGHT
-        )
-
-        if (state.items.isEmpty()) {
-            val cur = state.currentItem()
-            if (cur != null) {
-                // 2.5.1-alpha5：空库 + 有正在放的片子，是「从片库回播放」唯一会被
-                // 用户撞上的场景（播外部链接的那一部）。右栏那张 144×150 的卡在这里
-                // 太容易被当成装饰，所以中栏直接放一个高亮大按钮，一眼就是出口。
-                // 2.5.1-alpha8 实拍抓到的坑：这个按钮原来正中压在准星原点上
-                // （画布 512,256 落在 214..330 里）。凝视 1.2 秒自动确认，于是
-                // 「进片库」变成「1.2 秒后被弹回播放」——片库根本没法用，左右栏
-                // 还没看到就先被送回播放页。所以它必须**离开准星原点**：整块下移到
-                // 330..442，原点在上方 4.2°，抬头看片名不会误触，低头看它才是要回去。
-                centerText("片库是空的", 150f, VrTheme.ITEM, C_TEXT)
-                small.textSize = VrTheme.BODY
-                centerText(
-                    "正在播放：${ellipsize(cur.title, 420f, small)}",
-                    186f, VrTheme.BODY, C_MUTED
-                )
-                centerText("凝视左栏「退出」回配置页 · 「换片库」添加同一 Wi-Fi 下的设备", 286f, VrTheme.META, C_DIM)
-                button(
-                    id = "resumeBig",
-                    label = "回到播放",
-                    rect = RectF(262f, 330f, 742f, 442f),
-                    action = VrAction.ResumePlayback,
-                    highlighted = true,
-                    sub = "接着原来那一帧 · 片库页长按触发键也能回来"
-                )
-            } else {
-                // 同一条约定：三行都收在准星落点（约 263）以上，别让它压住最后一句。
-                centerText("片库是空的", 180f, VrTheme.ITEM, C_TEXT)
-                centerText("凝视左栏「退出」回配置页，点「手机里的视频」加入片库", 212f, VrTheme.BODY, C_MUTED)
-                centerText("或点「换片库」添加同一 Wi-Fi 下的设备", 242f, VrTheme.META, C_DIM)
-            }
-            return
-        }
-
-        // 2.5.1-alpha18：片库有片子、但筛选把这一屏筛空了。
-        // 不能画一张空格子 —— 那看起来就是「片子没了」，去年那条 DT-267（空库锁人）
-        // 就是这么来的。这里给一句实话、写明筛的是什么，再给唯一出口。
-        if (!state.showingStacks && state.visibleItems.isEmpty()) {
-            // 只留两句，且都收在准星横带以上：实拍三次证明，画布里准星的固定落点是 y≈263
-            // （不是面板几何中心 288 —— 中性头姿的射线打在面板略偏下），210/250 时它正好
-            // 压在「筛的是…」的字脚，270/300 时压第三行。现在 190/230，准星落在两句与按钮
-            // 之间的空档。「换一档，或清除筛选」本来就是按钮自己要说的话，第三行是重复。
-            centerText("这个筛选里没有片子", 190f, VrTheme.ITEM, C_TEXT)
-            centerText(
-                "筛的是：${state.filter.timeLabel()} · ${state.filter.lengthLabel()} · " +
-                    "${VrSettings.sortLabel(state.settings.librarySortIndex)}",
-                230f, VrTheme.BODY, C_MUTED
-            )
-            button(
-                id = "clearFilterEmpty",
-                label = "清除筛选",
-                rect = RectF(262f, 330f, 742f, 442f),
-                action = VrAction.ResetLibraryView,
-                highlighted = true,
-                sub = "时间 / 长度回全部 · 排序也回文件名"
-            )
-            return
-        }
-
-        val start = page * VrUiState.PAGE_SIZE
-        if (state.showingStacks) {
-            for (slot in 0 until VrUiState.PAGE_SIZE) {
-                val st = state.stacks.getOrNull(start + slot) ?: break
-                val left = LIB_LEFT[slot % LIB_COLS]
-                val top = LIB_TOP[slot / LIB_COLS]
-                stackCard(
-                    st,
-                    RectF(left, top, left + LIB_W, top + LIB_H),
-                    hover = activeGazeTargetId == "stack:${st.key}"
-                )
-            }
-        } else {
-            val items = state.visibleItems
-            for (slot in 0 until VrUiState.PAGE_SIZE) {
-                val index = start + slot
-                val item = items.getOrNull(index) ?: break
-                val left = LIB_LEFT[slot % LIB_COLS]
-                val top = LIB_TOP[slot / LIB_COLS]
-                val id = "cell$index"
-                val resume = state.progress[mediaKeyOf(item)]
-                    ?.takeIf { !it.finished && it.positionMs > 0L }
-                cell(
-                    id = id,
-                    item = item,
-                    rect = RectF(left, top, left + LIB_W, top + LIB_H),
-                    action = VrAction.OpenMedia(item.id),
-                    badge = resume?.let { "续 ${formatTime(it.positionMs)}" },
-                    unsupported = mediaKeyOf(item) in state.unsupportedKeys,
-                    current = item.id == state.currentMediaId,
-                    hover = activeGazeTargetId == id,
-                    progress = resume?.let {
-                        item.durationMs.takeIf { d -> d > 0L }
-                            ?.let { d -> (it.positionMs.toFloat() / d).coerceIn(0f, 1f) }
-                    }
-                )
-            }
-        }
-
-        // alpha43：上一页 / 下一页**左右分置**在中栏底栏。
-        // 原来两个都在左栏第 3、4 行，用户要先转头找左栏、再在 6 行里认出是哪两行；
-        // 现在一个在左下、一个在右下，各 170×48px 的大目标，顺着眼就能扫到。
-        // 左栏那两条 rail 仍保留作近路，但不再是没有替代的唯二入口。
-        pageButton(
-            "libPrev", "上一页", COL_M + 20f, 432f,
-            Glyph.CHEVRON_LEFT, VrAction.PageFlip(-1), enabled = page > 0
-        )
-        pageButton(
-            "libNext", "下一页", COL_M + COL_MW - 24f - 170f, 432f,
-            Glyph.CHEVRON_RIGHT, VrAction.PageFlip(1), enabled = page < pageCount - 1
-        )
-        // 底栏正中只留一行：有 message 时显示 message（错误 / 提示优先），否则显示页码。
-        val midX = COL_M + COL_MW / 2f
-        small.textSize = VrTheme.META
-        val midText = state.message ?: "第 ${page + 1} / $pageCount 页"
-        label(
-            ellipsize(midText, 176f, small), midX, 460f, VrTheme.META,
-            if (state.message != null) C_ACCENT else C_MUTED, Paint.Align.CENTER
-        )
-    }
 
     /**
      * 2.5.1-alpha18：片库检索层 —— 三组档位，一屏改完。
@@ -1580,60 +1615,43 @@ class VrUiLayer(
      * 这一行是回播放的唯一常驻入口）。
      */
     /**
-     * 侧栏底部「继续观看」（稿 `.resume` 232×72，×0.64 → **149×46**）。
-     *
-     * 三处与稿的偏差，都是可点性/文字量导致的，不是随手改：
-     * 1. 高度 46 → **56**：46 只有 3.1°，压在它的下沿会掉出去。宽度 149 不变（10°）。
-     * 2. 稿 `.mt` 只有一行元信息（原设计里是片名，用户否过「继续观看露出片名」），
-     *    这里写成「看到 06:32」——按已经拍板的口径，只给状态不给片名。
-     * 3. 缩略图 48 → 31（×0.64），进度条压在缩略图下沿，与稿同构。
+     * 稿 `.resume{width:232;height:72;radius:14;gap:11;padding:0 12}`：缩略 48 圆角 10、
+     * 下沿 2.5 进度、标题 17/600。侧栏 `.foot{padding:0 14 20}` → y 628。
      */
     private fun drawResumeRow(state: VrUiState) {
         val cur = state.currentItem()
-        val curProgress = cur?.let { state.progress[mediaKeyOf(it)]?.positionMs ?: state.positionMs }
-        val curDuration = cur?.durationMs?.takeIf { it > 0L } ?: state.durationMs
-
-        val pill = RectF(COL_L + 9f, 431f, COL_L + COL_LW - 9f, 487f)
         val hover = activeGazeTargetId == "resumePlay"
-
         fill.color = if (hover) C_PANEL_HI else VrTheme.CARD_FACE
-        canvas.drawRoundRect(pill, 9f, 9f, fill)
-        stroke.color = if (hover) C_ACCENT else C_BORDER
-        stroke.strokeWidth = if (hover) 2f else 1.2f
-        canvas.drawRoundRect(pill, 9f, 9f, stroke)
+        canvas.drawRoundRect(RectF(14f, 628f, 246f, 700f), 14f, 14f, fill)
+        stroke.color = VrTheme.onLight(0x1AFFFFFF, 0x1A0A0E16)
+        stroke.strokeWidth = 1f
+        canvas.drawRoundRect(RectF(14f, 628f, 246f, 700f), 14f, 14f, stroke)
 
-        if (cur == null) {
-            label("继续观看", pill.left + 12f, pill.centerY() + 7f, VrTheme.BODY, C_MUTED)
-            return
+        if (cur != null) {
+            targets += GazeTarget("resumePlay", "继续观看", libHit(14f, 628f, 246f, 700f), VrAction.ResumePlayback)
         }
-
-        targets += GazeTarget("resumePlay", "继续观看", RectF(pill), VrAction.ResumePlayback)
-
-        // 缩略图 31×31 + 下沿 2px 进度（稿 .th 48 + .pg 2.5）。
-        val thumb = RectF(pill.left + 8f, pill.centerY() - 15.5f, pill.left + 39f, pill.centerY() + 15.5f)
-        drawPosterInto(cur, thumb, 6f)
-        if (curProgress != null && curProgress > 0L && curDuration > 0L) {
-            val f = (curProgress.toFloat() / curDuration).coerceIn(0f, 1f)
-            fill.color = 0x66000000
-            canvas.drawRect(RectF(thumb.left, thumb.bottom - 4f, thumb.right, thumb.bottom), fill)
+        // 稿 `.resume{justify-content:center;gap:11;padding:0 12}`：内容整组居中 →
+        // 缩略实测 60.5,640,48×48；标题行盒 119.5,652,80×24（20/600）。
+        val thumb = RectF(60.5f, 640f, 108.5f, 688f)
+        val painted = cur != null && drawPosterInto(cur, thumb, 10f)
+        if (!painted) {
+            fill.color = VrTheme.onLight(0xFF1A2130, 0xFFDCE3EE)
+            canvas.drawRoundRect(thumb, 10f, 10f, fill)
+        }
+        val position = cur?.let { state.progress[mediaKeyOf(it)]?.positionMs } ?: state.positionMs
+        val duration = cur?.durationMs?.takeIf { it > 0L } ?: state.durationMs
+        if (position > 0L && duration > 0L) {
+            val f = (position.toFloat() / duration).coerceIn(0f, 1f)
+            fill.color = 0x3DFFFFFF
+            canvas.drawRect(RectF(thumb.left, thumb.bottom - 2.5f, thumb.right, thumb.bottom), fill)
             fill.color = C_ACCENT
             canvas.drawRect(
-                RectF(thumb.left, thumb.bottom - 4f, thumb.left + thumb.width() * f, thumb.bottom), fill
+                RectF(thumb.left, thumb.bottom - 2.5f, thumb.left + thumb.width() * f, thumb.bottom), fill
             )
         }
 
-        strong.textSize = VrTheme.BODY
-        label("继续观看", thumb.right + 9f, pill.centerY() + 2f, VrTheme.BODY, C_TEXT)
-        val meta = when {
-            curProgress != null && curProgress > 0L -> "看到 ${formatTime(curProgress)}"
-            curDuration > 0L -> formatTime(curDuration)
-            else -> "刚扫到"
-        }
-        small.textSize = VrTheme.META
-        label(
-            ellipsize(meta, pill.width() - 60f, small),
-            thumb.right + 9f, pill.centerY() + 20f, VrTheme.META, C_MUTED
-        )
+        medium.textSize = LIB_FS_ROW
+        mediumLabel("继续观看", 119.5f, baselineIn(652f, 24f, medium), LIB_FS_ROW, C_TEXT)
     }
 
     /** 右栏的一张卡：上半身份、下半进度或时长。不可用时画暗且不注册目标。 */
@@ -1697,107 +1715,91 @@ class VrUiLayer(
         }
     }
 
-    /** 侧栏一行。不可用时画成暗色且**不注册凝视目标**——不放假按钮。 */
-    private fun railItem(
-        id: String,
-        name: String,
-        kind: Glyph,
-        action: VrAction,
-        top: Float,
-        enabled: Boolean,
-        height: Float = 46f,
-        /** 这一条现在「有状态」—— 例如筛选正生效，标签与右端数值改用强调色。 */
-        accent: Boolean = false,
-        /** 右端数值（稿 `.rit .key`，例如筛选「2 组」）。null 时右端留空。 */
-        key: String? = null,
-        /** 稿 `.rit.danger`：退出用警示色。 */
-        danger: Boolean = false
-    ) {
-        val rect = RectF(COL_L + 9f, top, COL_L + COL_LW - 9f, top + height)
-        if (enabled) targets += GazeTarget(id, name, RectF(rect), action)
-        val ink = when {
-            !enabled -> C_DIM
-            danger -> C_WARN
-            accent -> C_ACCENT
-            else -> C_TEXT
-        }
-        if (enabled && id == activeGazeTargetId) {
-            fill.color = C_PANEL_HI
-            canvas.drawRoundRect(rect, VrTheme.R_BUTTON, VrTheme.R_BUTTON, fill)
-        }
-        val cy = top + height / 2f
-        glyph(kind, COL_L + 28f, cy, 20f, ink, 2.2f)
-        label(name, COL_L + 46f, cy + 6f, 17f, ink)
-        if (enabled && key != null) {
-            small.textSize = VrTheme.META
-            label(
-                ellipsize(key, 46f, small), COL_L + COL_LW - 14f, cy + 6f, VrTheme.META,
-                if (accent) C_ACCENT else C_DIM, Paint.Align.RIGHT
-            )
-        }
-    }
+
 
     /**
-     * 片库侧栏（一个窗口的左半边）。
-     *
-     * 稿 `.side`：宽 260、标题区 min-height 92（padding 16 22 10，标题 26/600 + 数量 meta）
-     * → `.rail` 5 行 → `.foot`（::before 1px 分隔线 + 「继续观看」232×72）。
-     * 全部 ×0.64375：宽 167、标题区 59（padding 10 14 6）、行高 56、底部 pill 149×56。
-     *
-     * 与稿的唯一偏差：稿行高约 38（1px≈0.0674° 时只有 2.6°），低于「单目标 ≥4°」的
-     * 凝视下限，所以行高固定 56（3.8°）、横向 149（10°）。**可点性优先，不改稿的排布顺序。**
+     * 稿 `.side`：`.sh{min-height:92;padding:16 22 10;gap:3}` → `.rail{padding:0 14;gap:3;
+     * margin:auto 0}` 5 行 56 → `.foot{padding:0 14 20}`（::before 1px 在 −12）。
+     * 行高就是稿上的 56，不再按「可点性」放大。
      */
     private fun drawLibraryRail(state: VrUiState) {
-        // 稿里侧栏与内容同底，只有一条 1px 分界线（`.side` 右边缘）。
-        fill.color = 0x14FFFFFF
-        canvas.drawRect(COL_M - 0.5f, COL_T + 1f, COL_M + 0.5f, COL_B - 1f, fill)
-        // 稿标题区：`片库` + 下面一行数量。数量原来在内容标题行，稿把它放在侧栏。
-        strong.textSize = 26f
-        strongLabel("片库", COL_L + 14f, COL_T + 36f, 26f, C_TEXT)
-        small.textSize = 14f
-        label("${if (state.showingStacks) state.stacks.size else state.visibleItems.size} 部", COL_L + 14f, COL_T + 50f, 11f, C_DIM)
+        // 稿 `.sh{height:92;padding:16 22 10;gap:3;justify-content:center}`：
+        // `b` 实测行盒 22,19.13,216×35（26/600），`span` 22,57.13,216×21.75（15,t3）。
+        medium.textSize = LIB_FS_HEAD
+        mediumLabel("片库", 22f, baselineIn(19.13f, 35f, medium), LIB_FS_HEAD, C_TEXT)
+        small.textSize = LIB_FS_META
+        label(
+            (if (state.showingStacks) state.stacks.size else state.visibleItems.size).toString() + " 部",
+            22f, baselineIn(57.13f, 21.75f, small), LIB_FS_META,
+            VrTheme.onLight(0x61FFFFFF, 0x610A0E16)
+        )
 
-        val first = COL_T + 58f
-        val step = 50f
+        // 稿 `.rail{margin:auto 0}` 在 `.sh`(92) 与 `.foot`(628) 之间，实测落点 y=206：
+        // 5 × 56 + 4 × 3 = 292 → 206..498。不再按 92..616 反推（差 2px）。
+        val first = 206f
         railItem(
-            "railCabinets", "换片库", Glyph.MORE, VrAction.OpenCabinets, first,
+            "railCabinets", "换片库", "cabinets", VrAction.OpenCabinets, first,
             enabled = state.cabinets.size > 2
         )
         railItem(
-            "railCloseStack", "全部集合", Glyph.GRID, VrAction.CloseStack, first + step,
+            "railCloseStack", "全部集合", "stacks", VrAction.CloseStack, first + 59f,
             enabled = state.activeStack != null
         )
-        // 2.5.1-alpha18：检索入口。这一层里改过东西（筛或排），整条就变强调色 ——
-        // 用户从「片子怎么少了 / 顺序怎么变了」回到这一栏时，要能一眼看出是自己动过的，
-        // 而不是以为片源掉了。稿 `.rit .key` 就是这个数的位置。
+        val touched = !state.filter.isDefault ||
+            state.settings.librarySortIndex != VrSettings.LIBRARY_SORT_DEFAULT
         railItem(
-            "railFilter", "筛选", Glyph.FILTER, VrAction.OpenFilter, first + step * 2,
-            enabled = true,
-            accent = !state.filter.isDefault ||
-                state.settings.librarySortIndex != VrSettings.LIBRARY_SORT_DEFAULT,
-            key = if (state.filter.isDefault &&
-                state.settings.librarySortIndex == VrSettings.LIBRARY_SORT_DEFAULT
-            ) {
+            "railFilter", "筛选", "filter", VrAction.OpenFilter, first + 118f,
+            enabled = true, accent = touched,
+            key = if (!touched) {
                 null
             } else {
                 val n = (if (state.filter.timeIndex != 0) 1 else 0) +
                     (if (state.filter.lengthIndex != 0) 1 else 0) +
                     (if (state.settings.librarySortIndex != VrSettings.LIBRARY_SORT_DEFAULT) 1 else 0)
-                "$n 项"
+                n.toString() + " 项"
             }
         )
-        railItem(
-            "railSettings", "设置", Glyph.SLIDERS, VrAction.OpenSettings, first + step * 3,
-            enabled = true
-        )
-        railItem(
-            "railExit", "退出", Glyph.POWER, VrAction.Exit, first + step * 4,
-            enabled = true, danger = true
-        )
+        railItem("railSettings", "设置", "settings", VrAction.OpenSettings, first + 177f, enabled = true)
+        railItem("railExit", "退出", "exit", VrAction.Exit, first + 236f, enabled = true, danger = true)
 
-        // 稿 `.foot::before`：一条 1px 分隔线，内缩 13（稿 20）。
-        fill.color = C_BORDER
-        canvas.drawRect(COL_L + 13f, 419f, COL_L + COL_LW - 13f, 420f, fill)
+        // 稿 `.foot::before{left:20;right:20;top:-12;height:1px}`。
+        fill.color = VrTheme.onLight(0x1AFFFFFF, 0x1A0A0E16)
+        canvas.drawRect(20f, 616f, 240f, 617f, fill)
+    }
+
+    /** 稿 `.rit`：56 高、padding 0 14、圆角 12，图标 22 / 间距 13 / 字 17、右端 key 15。 */
+    private fun railItem(
+        id: String,
+        name: String,
+        icon: String,
+        action: VrAction,
+        top: Float,
+        enabled: Boolean,
+        accent: Boolean = false,
+        key: String? = null,
+        danger: Boolean = false
+    ) {
+        if (enabled) targets += GazeTarget(id, name, libHit(14f, top, 246f, top + 56f), action)
+        val ink = when {
+            !enabled -> VrTheme.onLight(0x61FFFFFF, 0x610A0E16)
+            danger -> VrTheme.onLight(0xFFF87171, 0xFFB42318)
+            accent -> C_ACCENT
+            else -> C_TEXT
+        }
+        if (enabled && id == activeGazeTargetId) {
+            fill.color = VrTheme.onLight(0x20FFFFFF, 0x140A0E16)
+            canvas.drawRoundRect(RectF(14f, top, 246f, top + 56f), 12f, 12f, fill)
+        }
+        railIcon(icon, 39f, top + 28f, 22f, ink)        // 稿 `.rit`：`span` 实测行盒 63,top+15,60×26（20/400）；`.key` 走 --fs-sub，右缘 232。
+        small.textSize = LIB_FS_ROW
+        label(name, 63f, baselineIn(top + 15f, 26f, small), LIB_FS_ROW, ink)
+        if (enabled && key != null) {
+            small.textSize = LIB_FS_SUB
+            label(
+                key, 232f, baselineIn(top + 15f, 26f, small), LIB_FS_SUB,
+                VrTheme.onLight(0x61FFFFFF, 0x610A0E16), Paint.Align.RIGHT
+            )
+        }
     }
 
     /**
@@ -3385,7 +3387,7 @@ class VrUiLayer(
     }
 
     // ── 绘制辅助 ───────────────────────────────────────────────────────
-    private fun panel(rect: RectF) {
+    private fun panel(rect: RectF, radius: Float = VrTheme.R_PANEL) {
         // V2.50：面板一度是不透明实底 0xEE/#19191A，怕亮场景里透出视频压对比度。
         // visionOS 皮肤（2026-12-05 重做）：玻璃必须透出**被模糊过的**背景 ——
         // 直接透原始画面会出现格子线穿堂（alpha13% 实测），有背板之后这个问题消失。
@@ -3395,7 +3397,7 @@ class VrUiLayer(
         // 「不存在」；这两页用 PANEL_VEIL_LIT（#36363C）让板自己立起来。
         val base = if (isLitScene()) VrTheme.PANEL_VEIL_LIT else VrTheme.PANEL_VEIL
         VisionShape.drawGlass(
-            canvas, rect, VrTheme.R_PANEL,
+            canvas, rect, radius,
             GlassTune.veil ?: base,
             VrTheme.GLASS_TOP, VrTheme.GLASS_BOTTOM,
             VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM, VrTheme.PANEL_SHADOW,
@@ -3429,9 +3431,10 @@ class VrUiLayer(
         rect: RectF,
         action: VrAction,
         highlighted: Boolean = false,
-        sub: String? = null
+        sub: String? = null,
+        hitRect: RectF? = null
     ) {
-        targets += GazeTarget(id, label, RectF(rect), action)
+        targets += GazeTarget(id, label, RectF(hitRect ?: rect), action)
         // visionOS 皮肤（2026-12-05 重做）：未高亮是「上亮下暗」的玻璃小方，
         // 高亮时才披强调色，并在四周散一圈同色微光——靠光而不是靠描边表示焦点。
         if (highlighted) {
@@ -3498,98 +3501,67 @@ class VrUiLayer(
      * 命中区始终用**名义 rect**，不随悬停放大：否则准星一压上去目标就挪位，
      * 凝视进度会在临界处反复归零。放大只改绘制。
      */
-    /**
-     * 2.5.1-alpha24：列表行（稿面形态）—— 376×82 一行。
-     *
-     * 左端 64×48 封面缩略（真海报裁满、生成封面不写字），右侧两行：
-     * 片名 21px 单行截断，元信息 15px（时长 · 续 mm:ss · 解不了 · 正在看）。
-     * 行底是卡面（`CARD_FACE`）不是海报 —— 列表里字必须压得住，海报只在缩略里出现。
-     * 这跟海报格是两种东西，所以单独一支函数，不改 `cell()` 的海报分支。
-     */
+    /** 稿 `[data-view="list"] .cell`：466×82 圆角 14、padding 0 16、`.th` 100×56 圆角 9。 */
     private fun cellRow(
         id: String,
         item: MediaItemEntity,
         rect: RectF,
         action: VrAction,
         badge: String?,
-        unsupported: Boolean,
+        unsupported: Boolean = false,
         current: Boolean,
         hover: Boolean,
-        progress: Float?
+        progress: Float? = null
     ) {
-        targets += GazeTarget(id, prettyName(item.title), RectF(rect), action)
+        targets += GazeTarget(
+            id, prettyName(item.title), libHit(rect.left, rect.top, rect.right, rect.bottom), action
+        )
+        fill.color = if (current) VrTheme.onLight(0x33FFFFFF, 0x1F0A0E16) else VrTheme.CARD_FACE
+        canvas.drawRoundRect(rect, 14f, 14f, fill)
 
-        fill.color = when {
-            hover -> C_PANEL_HI
-            current -> VrTheme.Card
-            else -> VrTheme.CARD_FACE
-        }
-        canvas.drawRoundRect(rect, VrTheme.R_CARD, VrTheme.R_CARD, fill)
-
-        // 当前在放的那一条用 3px 强调描边，与「续」角标一起说清「这条就是它」。
-        stroke.color = if (hover || current) C_ACCENT else C_BORDER
-        stroke.strokeWidth = if (hover || current) 2.5f else 1.5f
-        canvas.drawRoundRect(rect, VrTheme.R_CARD, VrTheme.R_CARD, stroke)
-
-        val thumb = RectF(rect.left + 12f, rect.centerY() - 24f, rect.left + 76f, rect.centerY() + 24f)
-        fill.color = C_POSTER
-        canvas.drawRoundRect(thumb, 8f, 8f, fill)
-        val poster = item.posterPath.takeIf { it.isNotBlank() }?.let { posterLoader(it) }
-        if (poster != null && poster.width > 0 && poster.height > 0) {
-            canvas.save()
-            val clip = Path()
-            clip.addRoundRect(thumb, 8f, 8f, Path.Direction.CW)
-            canvas.clipPath(clip)
-            val scale = max(thumb.width() / poster.width, thumb.height() / poster.height)
-            val dw = poster.width * scale
-            val dh = poster.height * scale
-            canvas.drawBitmap(
-                poster,
-                Rect(0, 0, poster.width, poster.height),
-                RectF(
-                    thumb.centerX() - dw / 2f, thumb.centerY() - dh / 2f,
-                    thumb.centerX() + dw / 2f, thumb.centerY() + dh / 2f
-                ),
-                bitmapPaint
-            )
-            canvas.restore()
-        }
-
-        val textLeft = thumb.right + 14f
-        val textW = rect.right - textLeft - 16f
-        val stamp = timestampOf(item.title)
-        val name = stamp?.let { "${it.date} ${it.time}" } ?: prettyName(item.title)
-        strong.textSize = VrTheme.ITEM
-        label(ellipsize(name, textW, strong), textLeft, rect.centerY() - 4f, VrTheme.ITEM, C_TEXT)
-
-        val bits = mutableListOf<String>()
-        if (item.durationMs > 0L) bits += formatTime(item.durationMs)
-        badge?.let { bits += it }
-        if (unsupported) bits += "本机解不了"
-        if (current) bits += "正在看"
-        if (bits.isNotEmpty()) {
-            label(
-                ellipsize(bits.joinToString(" · "), textW, small),
-                textLeft, rect.centerY() + 22f, VrTheme.META,
-                if (unsupported) C_DANGER else C_MUTED
-            )
-        }
-
-        // 断点进度：压在这行底边，和「续 mm:ss」同一件事的图形版。
+        val th = RectF(rect.left + 16f, rect.top + 13f, rect.left + 116f, rect.top + 69f)
+        canvas.save()
+        val clipRow = Path()
+        clipRow.addRoundRect(th, 9f, 9f, Path.Direction.CW)
+        canvas.clipPath(clipRow)
+        fill.color = 0xFF12141A.toInt()
+        canvas.drawRect(th, fill)
+        if (!drawPosterInto(item, th, 9f)) drawIdentity(item, th)
         if (progress != null) {
-            fill.color = VrTheme.Track
-            canvas.drawRoundRect(
-                RectF(textLeft, rect.bottom - 12f, rect.right - 16f, rect.bottom - 9f), 1.5f, 1.5f, fill
-            )
+            fill.color = 0x38FFFFFF
+            canvas.drawRect(RectF(th.left, th.bottom - 2.5f, th.right, th.bottom), fill)
             fill.color = C_ACCENT
-            canvas.drawRoundRect(
-                RectF(
-                    textLeft, rect.bottom - 12f,
-                    textLeft + (rect.right - 16f - textLeft) * progress.coerceIn(0f, 1f),
-                    rect.bottom - 9f
-                ), 1.5f, 1.5f, fill
+            canvas.drawRect(
+                RectF(th.left, th.bottom - 2.5f, th.left + th.width() * progress.coerceIn(0f, 1f), th.bottom), fill
             )
         }
+        if (badge != null) {
+            small.textSize = LIB_FS_TAG_LIST
+            small.textAlign = Paint.Align.LEFT
+            val w = small.measureText(badge) + 10f
+            fill.color = VrTheme.onLight(0xFF3574D9, 0xFF2F6FD0)
+            canvas.drawRoundRect(RectF(th.left + 5f, th.bottom - 20f, th.left + 5f + w, th.bottom - 4f), 5f, 5f, fill)
+            small.color = 0xFFFFFFFF.toInt()
+            canvas.drawText(badge, th.left + 10f, th.bottom - 8f, small)
+        }
+        canvas.restore()
+
+        val stamp = timestampOf(item.title)
+        val name = stamp?.let { it.date + " " + it.time } ?: prettyName(item.title)
+        strong.textSize = LIB_FS_ROW
+        strong.textAlign = Paint.Align.LEFT
+        strong.color = if (unsupported) VrTheme.onLight(0x61FFFFFF, 0x610A0E16) else C_TEXT
+        canvas.drawText(ellipsize(name, rect.width() - 148f, strong), th.right + 16f, rect.centerY() + 1f, strong)
+        strong.textAlign = Paint.Align.CENTER
+
+        small.textSize = LIB_FS_META
+        small.color = VrTheme.onLight(0x61FFFFFF, 0x610A0E16)
+        small.textAlign = Paint.Align.LEFT
+        canvas.drawText(
+            ellipsize(if (stamp != null) stamp.date else "本机", rect.width() - 148f, small),
+            th.right + 16f, rect.centerY() + 19f, small
+        )
+        small.textAlign = Paint.Align.CENTER
     }
 
     /** 把海报（或生成的封面）裁圆角填进 [box]。没有海报时返回 false，由调用方画身份块。 */
@@ -3612,13 +3584,7 @@ class VrUiLayer(
         return true
     }
 
-    /**
-     * 2.5.1-alpha25：稿面片库的一张海报卡（225×168 × 0.64 → **145×108**）。
-     *
-     * 与旧的 [cell] 的分水岭：**名字画在海报里**的渐变条上（稿 `.cell .tt` 在卡内），
-     * 卡外不再挂一行字 —— 稿的 `auto-rows:168` 就是卡高本身，名字不在行高之外。
-     * 元信息（`4K · 昨天` 这类）压在名字下面一行；时长置右下；「续 06:32」左上角标。
-     */
+    /** 稿 `.cell`：225×168 圆角 18，`.th` 112 图区 + `.tx` 56 文字区（padding 2 13）。 */
     private fun cellPoster(
         id: String,
         item: MediaItemEntity,
@@ -3630,115 +3596,112 @@ class VrUiLayer(
         hover: Boolean,
         progress: Float? = null
     ) {
-        targets += GazeTarget(id, prettyName(item.title), RectF(rect), action)
+        targets += GazeTarget(
+            id, prettyName(item.title), libHit(rect.left, rect.top, rect.right, rect.bottom), action
+        )
         val k = if (hover) 1.04f else 1f
         val box = RectF(
             rect.centerX() - rect.width() * k / 2f, rect.centerY() - rect.height() * k / 2f,
             rect.centerX() + rect.width() * k / 2f, rect.centerY() + rect.height() * k / 2f
         )
-        fill.color = C_POSTER
-        canvas.drawRoundRect(box, VrTheme.R_CARD, VrTheme.R_CARD, fill)
-        // 稿 `.cell`：整卡 = `.th`（图区，固定 112/168）+ `.tx`（名字 / 元信息，56/168），全卡底色 `--mat`。
-        // ×0.64 后：卡 145×108，图区 **72**、文字区 **36**。
-        val th = RectF(box.left, box.top, box.right, box.top + 72f)
-        fill.color = C_POSTER
-        canvas.drawRoundRect(th, VrTheme.R_CARD, VrTheme.R_CARD, fill)
-        if (!drawPosterInto(item, th, VrTheme.R_CARD.toFloat())) drawIdentity(item, th)
+        val thB = box.top + 112f
 
-        // 稿 `.th::after`：一层极轻上暗下更暗的渐变（0.04 → 0.30），让角标和字有底。
-        scrimPaint.shader = LinearGradient(
-            0f, th.top, 0f, th.bottom, 0x0A000000, 0x4D000000.toInt(), Shader.TileMode.CLAMP
-        )
+        fill.color = VrTheme.CARD_FACE
+        canvas.drawRoundRect(box, 18f, 18f, fill)
         canvas.save()
-        val clipCell = Path()
-        clipCell.addRoundRect(box, VrTheme.R_CARD, VrTheme.R_CARD, Path.Direction.CW)
-        canvas.clipPath(clipCell)
+        val clipCard = Path()
+        clipCard.addRoundRect(box, 18f, 18f, Path.Direction.CW)
+        canvas.clipPath(clipCard)
+        fill.color = 0xFF12141A.toInt()
+        canvas.drawRect(box.left, box.top, box.right, thB, fill)
+        val th = RectF(box.left, box.top, box.right, thB)
+        if (!drawPosterInto(item, th, 0f)) drawIdentity(item, th)
+        scrimPaint.shader = LinearGradient(
+            0f, box.top, 0f, thB, 0x0A000000.toInt(), 0x4D000000.toInt(), Shader.TileMode.CLAMP
+        )
         canvas.drawRect(th, scrimPaint)
-        canvas.restore()
         scrimPaint.shader = null
 
-        // 文字区（稿 `.tt` row 17 / `.ts` meta）：名字一行、元信息一行，都在卡面底色上。
-        val stamp = timestampOf(item.title)
-        val name = stamp?.let { "${it.date} ${it.time}" } ?: prettyName(item.title)
-        strong.textSize = 17f
-        strong.textAlign = Paint.Align.LEFT
-        canvas.drawText(
-            ellipsize(name, box.width() - 18f, strong), box.left + 9f, th.bottom + 17.5f, strong
-        )
-        strong.textAlign = Paint.Align.CENTER
-        small.textSize = 14f
-        val meta = if (stamp != null) stamp.date else "本机"
-        small.color = C_MUTED
-        small.textAlign = Paint.Align.LEFT
-        canvas.drawText(ellipsize(meta, box.width() - 18f, small), box.left + 9f, th.bottom + 32.5f, small)
-        small.textAlign = Paint.Align.CENTER
-
-        // 稿 `.pg`：图区底沿的一条续播进度，只在有断点时出现。
         if (progress != null) {
-            fill.color = 0x99000000.toInt()
-            canvas.drawRect(RectF(th.left, th.bottom - 3f, th.right, th.bottom), fill)
+            fill.color = 0x38FFFFFF
+            canvas.drawRect(RectF(box.left, thB - 3f, box.right, thB), fill)
             fill.color = C_ACCENT
             canvas.drawRect(
-                RectF(th.left, th.bottom - 3f, th.left + th.width() * progress.coerceIn(0f, 1f), th.bottom), fill
+                RectF(box.left, thB - 3f, box.left + box.width() * progress.coerceIn(0f, 1f), thB), fill
             )
         }
 
-        // 稿 `.badge`：图区**左下**的「续 06:32」，蓝底深字。
         if (badge != null) {
-            small.textSize = 14f
-            val w = small.measureText(badge) + 10f
-            fill.color = C_ACCENT
-            canvas.drawRoundRect(
-                RectF(th.left + 6f, th.bottom - 26f, th.left + 6f + w, th.bottom - 6f), 5f, 5f, fill
-            )
-            small.color = 0xFF0B1020.toInt()
+            small.textSize = LIB_FS_TAG
             small.textAlign = Paint.Align.LEFT
-            canvas.drawText(badge, th.left + 11f, th.bottom - 11.5f, small)
-            small.color = C_MUTED
-            small.textAlign = Paint.Align.CENTER
+            val w = small.measureText(badge) + 14f
+            fill.color = VrTheme.onLight(0xFF3574D9, 0xFF2F6FD0)
+            // 稿 `.badge{left:8;bottom:7;padding:2 7;radius 5}` → 盒高 19。
+            canvas.drawRoundRect(RectF(box.left + 8f, box.top + 86f, box.left + 8f + w, box.top + 105f), 5f, 5f, fill)
+            small.color = 0xFFFFFFFF.toInt()
+            canvas.drawText(badge, box.left + 15f, baselineIn(box.top + 88f, 15f, small), small)
         }
 
-        // 稿 `.cell .th .dur`：图区右下角的时长，深底白字、圆角 5。
         val length = item.durationMs.takeIf { it > 0L }?.let { formatTime(it) }
-        if (length != null) {
-            small.textSize = 14f
-            val w = small.measureText(length) + 10f
-            fill.color = 0x85000000.toInt()
-            canvas.drawRoundRect(
-                RectF(th.right - 6f - w, th.bottom - 26f, th.right - 6f, th.bottom - 6f), 5f, 5f, fill
-            )
-            small.color = C_TEXT
+        if (length != null && badge == null) {
+            small.textSize = LIB_FS_TAG
             small.textAlign = Paint.Align.LEFT
-            canvas.drawText(length, th.right - 6f - w + 5f, th.bottom - 11.5f, small)
-            small.color = C_MUTED
-            small.textAlign = Paint.Align.CENTER
-        }
-
-        // 稿 `[data-bad]::before`：图区右上角的红角标「不支持」。
-        if (unsupported) {
-            val tag = "不支持"
-            small.textSize = 14f
-            val w = small.measureText(tag) + 10f
-            fill.color = 0xE6B3261E.toInt()
+            val w = small.measureText(length) + 12f
+            fill.color = 0x85000000.toInt()
+            // 稿 `.dur{right:8;bottom:7;padding:2 6;radius 5}`，实测高 19。
             canvas.drawRoundRect(
-                RectF(th.right - 6f - w, th.top + 6f, th.right - 6f, th.top + 26f), 5f, 5f, fill
+                RectF(box.right - 8f - w, box.top + 86f, box.right - 8f, box.top + 105f), 5f, 5f, fill
             )
             small.color = 0xFFFFFFFF.toInt()
+            canvas.drawText(length, box.right - 8f - w + 6f, baselineIn(box.top + 88f, 15f, small), small)
+        }
+        canvas.restore()
+
+        val stamp = timestampOf(item.title)
+        val name = stamp?.let { it.date + " " + it.time } ?: prettyName(item.title)
+        // 稿 `.cell .tx{padding:2 13}` + 居中：`.tt` 行盒 13,116.12,199×26（20/400，lh 26）；
+        // `.ts` 行盒 13,142.12,199×21.75（15/400，t3）。稿上这两行都是常规字重。
+        small.textSize = LIB_FS_ROW
+        small.textAlign = Paint.Align.LEFT
+        small.color = if (unsupported) VrTheme.onLight(0x61FFFFFF, 0x610A0E16) else C_TEXT
+        canvas.drawText(
+            ellipsize(name, box.width() - 26f, small),
+            box.left + 13f, baselineIn(box.top + 116.12f, 26f, small), small
+        )
+
+        small.textSize = LIB_FS_META
+        small.color = VrTheme.onLight(0x61FFFFFF, 0x610A0E16)
+        val meta = if (stamp != null) stamp.date else "本机"
+        canvas.drawText(
+            ellipsize(meta, box.width() - 26f, small),
+            box.left + 13f, baselineIn(box.top + 142.12f, 21.75f, small), small
+        )
+        small.textAlign = Paint.Align.CENTER
+
+        if (unsupported) {
+            small.textSize = LIB_FS_BAD
             small.textAlign = Paint.Align.LEFT
-            canvas.drawText(tag, th.right - 6f - w + 5f, th.top + 21f, small)
-            small.color = C_MUTED
+            val w = small.measureText("不支持") + 12f
+            fill.color = 0xEBF87171.toInt()
+            canvas.drawRoundRect(RectF(box.right - 8f - w, box.top + 8f, box.right - 8f, box.top + 28f), 5f, 5f, fill)
+            small.color = 0xFF1A0B0B.toInt()
+            canvas.drawText("不支持", box.right - 8f - w + 6f, box.top + 23f, small)
             small.textAlign = Paint.Align.CENTER
         }
-        // 选中 / 悬停：稿是一条贴在卡外的描边环（1px line → 2px accent）。
-        if (hover || current) {
-            val ring = RectF(box.left - 3f, box.top - 3f, box.right + 3f, box.bottom + 3f)
+
+        if (current) {
+            // 稿 `.cell[data-on]{box-shadow:0 0 0 2px var(--accent),0 0 22px -4px var(--accent)}`：
+            // 环画在盒子**外面**（不是内描边），所以按盒外扩 1px 描 2px，再补一圈辉光。
+            stroke.color = 0x2E3C84F6
+            stroke.strokeWidth = 6f
+            canvas.drawRoundRect(
+                RectF(box.left - 3f, box.top - 3f, box.right + 3f, box.bottom + 3f), 21f, 21f, stroke
+            )
             stroke.color = C_ACCENT
-            stroke.strokeWidth = if (hover) 3f else 2f
-            canvas.drawRoundRect(ring, VrTheme.R_CARD + 3f, VrTheme.R_CARD + 3f, stroke)
-        } else {
-            stroke.color = C_BORDER
-            stroke.strokeWidth = 1.2f
-            canvas.drawRoundRect(box, VrTheme.R_CARD, VrTheme.R_CARD, stroke)
+            stroke.strokeWidth = 2f
+            canvas.drawRoundRect(
+                RectF(box.left - 1f, box.top - 1f, box.right + 1f, box.bottom + 1f), 19f, 19f, stroke
+            )
         }
     }
 
@@ -4076,7 +4039,25 @@ class VrUiLayer(
         strong.color = C_TEXT
     }
 
+    /** 同 [strongLabel]，但用 sans-serif-medium：稿里 600 档的标题都用它。 */
+    private fun mediumLabel(
+        value: String,
+        x: Float,
+        y: Float,
+        size: Float,
+        color: Int,
+        align: Paint.Align = Paint.Align.LEFT
+    ) {
+        medium.textSize = size
+        medium.color = color
+        medium.textAlign = align
+        canvas.drawText(value, x, y, medium)
+        medium.textAlign = Paint.Align.CENTER
+        medium.color = C_TEXT
+    }
+
     // ── 图标按钮（V2.13） ─────────────────────────────────────────────
+
     /**
      * 片库顶栏的四个按钮。
      *
