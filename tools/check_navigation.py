@@ -86,19 +86,23 @@ lib = body_of(layer, "private fun drawLibrary(")
 ok(lib is not None, "找不到 drawLibrary()")
 if lib:
     first_ret = lib.find("return")
-    resume_call = lib.find("drawResumeColumn(state)")
-    ok(resume_call >= 0, "片库页没有调用 drawResumeColumn(state)")
+    resume_call = lib.find("drawResumeRow(state)")
+    ok(resume_call >= 0, "片库页没有调用 drawResumeRow(state)")
     ok(resume_call >= 0 and (first_ret < 0 or resume_call < first_ret),
-       "drawResumeColumn 出现在 early return 之后 —— 空库时「继续观看」会整列消失")
-    ok(lib.count("drawResumeColumn(state)") == 1,
-       f"drawResumeColumn 被调用了 {lib.count('drawResumeColumn(state)')} 次（重复调用会重复注册同 id 的凝视目标）")
+       "drawResumeRow 出现在 early return 之后 —— 空库时「继续观看」会整行消失")
+    ok(lib.count("drawResumeRow(state)") == 1,
+       f"drawResumeRow 被调用了 {lib.count('drawResumeRow(state)')} 次（重复调用会重复注册同 id 的凝视目标）")
+
+# 2.5.1-alpha24：右栏按稿面删掉，改成中栏底部一行「继续观看」。
+ok("drawResumeColumn(" not in layer, "右栏 drawResumeColumn 又回来了（alpha24 已改成一行）")
 
 # --- 2. 片库页：两个 ResumePlayback 注册点 --------------------------------
-resume_column = body_of(layer, "private fun drawResumeColumn(")
-ok(resume_column is not None, "找不到 drawResumeColumn()")
+resume_column = body_of(layer, "private fun drawResumeRow(")
+ok(resume_column is not None, "找不到 drawResumeRow()")
 if resume_column:
     ok("VrAction.ResumePlayback" in resume_column,
-       "右栏「继续观看」卡没有注册 ResumePlayback")
+       "「继续观看」行没有注册 ResumePlayback")
+    ok('"resumePlay"' in resume_column, "「继续观看」行的 id 不再是 resumePlay")
 if lib:
     ok('"resumeBig"' in lib and "VrAction.ResumePlayback" in lib,
        "空库分支没有「回到播放」按钮（只靠右栏小卡，空库时整列都没了）")

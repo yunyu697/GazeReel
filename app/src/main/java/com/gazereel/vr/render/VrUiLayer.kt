@@ -129,7 +129,8 @@ class VrUiLayer(
         private const val COL_L = 40f
         private const val COL_LW = 164f
         private const val COL_M = 222f
-        private const val COL_MW = 560f
+        // 2.5.1-alpha24：右栏（继续观看 / 最近加入）按稿面删掉，中栏从 560 吃满到 990。
+        private const val COL_MW = 768f
         private const val COL_R = 800f
         private const val COL_RW = 184f
         /** alpha43：左栏 4 行（上一页/下一页已移到底栏），行高 70、间距 36。 */
@@ -147,11 +148,15 @@ class VrUiLayer(
          * 名字（15px 高）落在行间空隙正中：上一行 176 底、名字 198、下一行 218 顶，
          * 最后一行 bottom 404、名字 426，离底栏 6px，谁都不压。
          */
-        private const val LIB_COLS = 3
-        private const val LIB_W = 157f
-        private const val LIB_H = 72f
-        private val LIB_LEFT = floatArrayOf(246f, 423.5f, 601f)
-        private val LIB_TOP = floatArrayOf(104f, 218f, 332f)
+        // 2.5.1-alpha24：片库从「3 列海报格」改成「2 列列表行」—— 稿上就是这个形态：
+        // 行高 82、两列等宽、行内「封面缩略 + 片名 + 元信息」，片名单行截断。
+        // 3 列×3 行 = 9 格时每格只有 157×72，片名只能压在海报下沿；改成列表行后
+        // 一页 6 条、每条有 376px 放名字，这是稿面读感的分水岭。
+        private const val LIB_COLS = 2
+        private const val LIB_W = 352f
+        private const val LIB_H = 82f
+        private val LIB_LEFT = floatArrayOf(246f, 614f)
+        private val LIB_TOP = floatArrayOf(104f, 194f, 284f)
 
         /** 20260712_143022 这类相机 / 手机命名。 */
         private val STAMP_COMPACT =
@@ -733,6 +738,10 @@ class VrUiLayer(
         val persistent = state.messageUntilMs == 0L
 
         if (!persistent) {
+            // 2.5.1-alpha24：片库页不叠顶部胶囊。片库底栏正中本来就在报同一句话
+            // （见 drawLibrary 末尾），而中栏标题「全部片库」正落在胶囊那一行——
+            // alpha24 实拍里「已开始 · 凝视 1200 毫秒即确认」把标题压掉了一半。
+            if (state.screen == VrScreen.LIBRARY) return
             // 19:0x：条状提示按栅格取 3 栏（584），不再是 520 的孤立宽度。
             val pill = UiGrid.centered(3, 14f, UiGrid.H_ROW)
             // 2026-12-05：这三处浮层原来都是「纯色底 + 2~3px 硬描边」，
@@ -1078,9 +1087,14 @@ class VrUiLayer(
         // 而下面的空库分支直接 `return` —— 于是「片库是空的」时右栏整块消失。
         // 外部打开的片子不进 [VrUiState.items]（见 `openExternal`），所以播它时
         // 片库恒空：播放页按「片库」＝把自己锁在空片库，回不去（DT-267）。
-        drawResumeColumn(state)
-
+        // 2.5.1-alpha24：右栏整块删掉，改成中栏底部的一行「继续观看」——
+        // 稿上不再有等宽的三栏，中栏吃满 222..990，列表才有两列的位置。
+        // 但它必须画在 panel() 之后：这一行落在中栏面板里，先画会被面板底盖住
+        // （alpha24 首版实拍就是这样：只剩一个「继续观看」标签，行本身没了）。
+        // 仍在所有 early return 之前 —— 空库时它照样在（DT-267）。
         panel(RectF(COL_M, COL_T, COL_M + COL_MW, COL_B))
+
+        drawResumeRow(state)
 
         val stack = state.currentStack
         val root = state.cabinets.firstOrNull { it.sourceId == state.cabinet }?.label ?: "片库"
@@ -1093,7 +1107,7 @@ class VrUiLayer(
         strong.textSize = VrTheme.TITLE
         strongLabel(ellipsize(title, 380f, strong), COL_M + 24f, 64f, VrTheme.TITLE, C_TEXT)
         // 副行只放「多少个 / 怎么操作」，不再重复标题里的片源名。
-        // alpha43：底栏原来还有一行「凝视一格即播放」，和页码挤在左右按钮之间
+        // alpha43：底栏原来还有一行「凝视一行即播放」，和页码挤在左右按钮之间
         // 176px 的缝里像两行小字糊在一起，这里并进副行，底栏只留页码。
         // 原文案写「摇头翻页」，但全工程没有任何摇头手势（`PageFlip` 只有按钮一个
         // 触发源），戴镜时会让人真的去摇——改成指向底栏两个按钮。
@@ -1105,12 +1119,12 @@ class VrUiLayer(
         val sub = when {
             stack != null ->
                 "${stack.items.size} 部" + (scope?.let { " · 筛：$it" } ?: "") + sortNote +
-                    " · 凝视一格即播放 · 底栏翻页"
+                    " · 凝视一行即播放 · 底栏翻页"
             state.showingStacks -> "${state.stacks.size} 部集合 · 凝视集合进入"
             scope != null ->
                 "${state.visibleItems.size} / ${state.sourceItemCount} 部 · 筛：$scope$sortNote" +
                     " · 底栏翻页（凝视不放连着翻）"
-            else -> "${state.items.size} 部$sortNote · 凝视一格即播放 · 底栏翻页（凝视不放连着翻）"
+            else -> "${state.items.size} 部$sortNote · 凝视一行即播放 · 底栏翻页（凝视不放连着翻）"
         }
         label(sub, COL_M + 24f, 92f, VrTheme.META, C_DIM)
 
@@ -1381,37 +1395,72 @@ class VrUiLayer(
      * 而戴镜后真正高频的只有两件事——接着上次看、看刚拍的。所以这里给两张
      * 144×150 的卡（8.7°×9.8°），比列表少两个数量级的目标，也少一次「找」。
      */
-    private fun drawResumeColumn(state: VrUiState) {
-        panel(RectF(COL_R, COL_T, COL_R + COL_RW, COL_B))
-
-        // 2.5.0-alpha6：外部打开的那一部不在 items 里，必须走 currentItem() 才拿得到，
-        // 否则「继续观看」这张卡对它是空的——而它恰好是用户刚看的那一部。
+    /**
+     * 2.5.1-alpha24：中栏底部的一行「继续观看」。
+     *
+     * 原来是右栏一张 144×150 的大卡。稿面把右栏删掉后，这张卡变成列表最后一行：
+     * 768×46、行内「封面缩略 + 片名 + 已看到 mm:ss」，与列表行同一套圆角和描边。
+     * 它仍然必须在所有 early return **之前**画（DT-267：播外部文件时片库恒空，
+     * 这一行是回播放的唯一常驻入口）。
+     */
+    private fun drawResumeRow(state: VrUiState) {
         val cur = state.currentItem()
         val curProgress = cur?.let { state.progress[mediaKeyOf(it)]?.positionMs ?: state.positionMs }
         val curDuration = cur?.durationMs?.takeIf { it > 0L } ?: state.durationMs
 
-        heroCard(
-            caption = "继续观看",
-            item = cur,
-            top = COL_T,
-            id = "resumePlay",
-            action = cur?.let { VrAction.ResumePlayback },
-            progress = curProgress,
-            duration = curDuration,
-            emptyText = "还没看过"
+        val row = RectF(COL_M + 24f, 380f, COL_M + COL_MW - 24f, 424f)
+        val hover = activeGazeTargetId == "resumePlay"
+
+        label("继续观看", row.left, 374f, VrTheme.META, C_DIM)
+
+        if (cur == null) {
+            fill.color = C_POSTER
+            canvas.drawRoundRect(row, VrTheme.R_CARD, VrTheme.R_CARD, fill)
+            label("还没看过", row.left + 16f, row.centerY() + 7f, VrTheme.META, C_DIM)
+            return
+        }
+
+        targets += GazeTarget("resumePlay", "继续观看", RectF(row), VrAction.ResumePlayback)
+        fill.color = if (hover) C_PANEL_HI else VrTheme.CARD_FACE
+        canvas.drawRoundRect(row, VrTheme.R_CARD, VrTheme.R_CARD, fill)
+        stroke.color = if (hover) C_ACCENT else C_BORDER
+        stroke.strokeWidth = if (hover) 2.5f else 1.5f
+        canvas.drawRoundRect(row, VrTheme.R_CARD, VrTheme.R_CARD, stroke)
+
+        // 左端一条 3px 强调竖条：它和列表行长得一样，需要一处说得清「这是不同的东西」。
+        fill.color = C_ACCENT
+        canvas.drawRoundRect(
+            RectF(row.left + 8f, row.top + 12f, row.left + 11f, row.bottom - 12f),
+            1.5f, 1.5f, fill
         )
 
-        val recent = state.items.maxByOrNull { it.mtime }?.takeIf { it.id != cur?.id }
-        heroCard(
-            caption = "最近加入",
-            item = recent,
-            top = 246f,
-            id = "recentPlay",
-            action = recent?.let { VrAction.OpenMedia(it.id) },
-            progress = null,
-            duration = recent?.durationMs ?: 0L,
-            emptyText = "还没有新片"
+        strong.textSize = VrTheme.ITEM
+        label(
+            ellipsize(prettyName(cur.title), row.width() - 300f, strong),
+            row.left + 26f, row.centerY() + 9f, VrTheme.ITEM, C_TEXT
         )
+        val stamp = when {
+            curProgress != null && curProgress > 0L && curDuration > 0L ->
+                "看到 ${formatTime(curProgress)} / ${formatTime(curDuration)}"
+            curDuration > 0L -> formatTime(curDuration)
+            else -> "刚扫到"
+        }
+        label(stamp, row.right - 20f, row.centerY() + 7f, VrTheme.META, C_MUTED, Paint.Align.RIGHT)
+
+        if (curProgress != null && curProgress > 0L && curDuration > 0L) {
+            val f = (curProgress.toFloat() / curDuration).coerceIn(0f, 1f)
+            fill.color = VrTheme.Track
+            canvas.drawRoundRect(
+                RectF(row.left + 26f, row.bottom - 9f, row.right - 20f, row.bottom - 6f), 1.5f, 1.5f, fill
+            )
+            fill.color = C_ACCENT
+            canvas.drawRoundRect(
+                RectF(
+                    row.left + 26f, row.bottom - 9f,
+                    row.left + 26f + (row.width() - 46f) * f, row.bottom - 6f
+                ), 1.5f, 1.5f, fill
+            )
+        }
     }
 
     /** 右栏的一张卡：上半身份、下半进度或时长。不可用时画暗且不注册目标。 */
@@ -3245,6 +3294,101 @@ class VrUiLayer(
      * 命中区始终用**名义 rect**，不随悬停放大：否则准星一压上去目标就挪位，
      * 凝视进度会在临界处反复归零。放大只改绘制。
      */
+    /**
+     * 2.5.1-alpha24：列表行（稿面形态）—— 376×82 一行。
+     *
+     * 左端 64×48 封面缩略（真海报裁满、生成封面不写字），右侧两行：
+     * 片名 21px 单行截断，元信息 15px（时长 · 续 mm:ss · 解不了 · 正在看）。
+     * 行底是卡面（`CARD_FACE`）不是海报 —— 列表里字必须压得住，海报只在缩略里出现。
+     * 这跟海报格是两种东西，所以单独一支函数，不改 `cell()` 的海报分支。
+     */
+    private fun cellRow(
+        id: String,
+        item: MediaItemEntity,
+        rect: RectF,
+        action: VrAction,
+        badge: String?,
+        unsupported: Boolean,
+        current: Boolean,
+        hover: Boolean,
+        progress: Float?
+    ) {
+        targets += GazeTarget(id, prettyName(item.title), RectF(rect), action)
+
+        fill.color = when {
+            hover -> C_PANEL_HI
+            current -> VrTheme.Card
+            else -> VrTheme.CARD_FACE
+        }
+        canvas.drawRoundRect(rect, VrTheme.R_CARD, VrTheme.R_CARD, fill)
+
+        // 当前在放的那一条用 3px 强调描边，与「续」角标一起说清「这条就是它」。
+        stroke.color = if (hover || current) C_ACCENT else C_BORDER
+        stroke.strokeWidth = if (hover || current) 2.5f else 1.5f
+        canvas.drawRoundRect(rect, VrTheme.R_CARD, VrTheme.R_CARD, stroke)
+
+        val thumb = RectF(rect.left + 12f, rect.centerY() - 24f, rect.left + 76f, rect.centerY() + 24f)
+        fill.color = C_POSTER
+        canvas.drawRoundRect(thumb, 8f, 8f, fill)
+        val poster = item.posterPath.takeIf { it.isNotBlank() }?.let { posterLoader(it) }
+        if (poster != null && poster.width > 0 && poster.height > 0) {
+            canvas.save()
+            val clip = Path()
+            clip.addRoundRect(thumb, 8f, 8f, Path.Direction.CW)
+            canvas.clipPath(clip)
+            val scale = max(thumb.width() / poster.width, thumb.height() / poster.height)
+            val dw = poster.width * scale
+            val dh = poster.height * scale
+            canvas.drawBitmap(
+                poster,
+                Rect(0, 0, poster.width, poster.height),
+                RectF(
+                    thumb.centerX() - dw / 2f, thumb.centerY() - dh / 2f,
+                    thumb.centerX() + dw / 2f, thumb.centerY() + dh / 2f
+                ),
+                bitmapPaint
+            )
+            canvas.restore()
+        }
+
+        val textLeft = thumb.right + 14f
+        val textW = rect.right - textLeft - 16f
+        val stamp = timestampOf(item.title)
+        val name = stamp?.let { "${it.date} ${it.time}" } ?: prettyName(item.title)
+        strong.textSize = VrTheme.ITEM
+        label(ellipsize(name, textW, strong), textLeft, rect.centerY() - 4f, VrTheme.ITEM, C_TEXT)
+
+        val bits = mutableListOf<String>()
+        if (item.durationMs > 0L) bits += formatTime(item.durationMs)
+        badge?.let { bits += it }
+        if (unsupported) bits += "本机解不了"
+        if (current) bits += "正在看"
+        if (bits.isNotEmpty()) {
+            label(
+                ellipsize(bits.joinToString(" · "), textW, small),
+                textLeft, rect.centerY() + 22f, VrTheme.META,
+                if (unsupported) C_DANGER else C_MUTED
+            )
+        }
+
+        // 断点进度：压在这行底边，和「续 mm:ss」同一件事的图形版。
+        if (progress != null) {
+            fill.color = VrTheme.Track
+            canvas.drawRoundRect(
+                RectF(textLeft, rect.bottom - 12f, rect.right - 16f, rect.bottom - 9f), 1.5f, 1.5f, fill
+            )
+            fill.color = C_ACCENT
+            canvas.drawRoundRect(
+                RectF(
+                    textLeft, rect.bottom - 12f,
+                    textLeft + (rect.right - 16f - textLeft) * progress.coerceIn(0f, 1f),
+                    rect.bottom - 9f
+                ), 1.5f, 1.5f, fill
+            )
+        }
+    }
+
+    /** 片库的一格。alpha24 起「宽格子」（≥300px）转交给 [cellRow]，窄格子仍是海报格。 */
     private fun cell(
         id: String,
         item: MediaItemEntity,
@@ -3257,6 +3401,12 @@ class VrUiLayer(
         hover: Boolean,
         progress: Float? = null
     ) {
+        // 2.5.1-alpha24：片库现在是两列列表行（376×82），宽格子走行式排布；
+        // 窄格子（海报格）保持原样，换片库/集合那层的卡不受影响。
+        if (rect.width() >= 300f) {
+            cellRow(id, item, rect, action, badge, unsupported, current, hover, progress)
+            return
+        }
         targets += GazeTarget(id, prettyName(item.title), RectF(rect), action)
 
         val k = if (hover) 1.05f else 1f
