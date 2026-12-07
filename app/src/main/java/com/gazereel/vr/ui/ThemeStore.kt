@@ -26,6 +26,37 @@ object ThemeStore {
     private const val PREFS = "ui_theme"
     private const val KEY = "theme"
 
+    // ── 明暗两档（2.5.1-alpha22）────────────────────────────────────────
+    /**
+     * 明暗与强调色是**两条独立的轴**：`theme` 管「哪支笔」，`look` 管「写在哪种纸上」。
+     *
+     * 存同一个 prefs：两者都是「戴镜前就该定好」的显示偏好，不是播放参数；
+     * 分开存会让「重置播放设置」有机会只重置一半。
+     *
+     * 手机端界面目前仍只有一套暗色（四套强调色都是暗场），所以 `look` 现在只由
+     * VR 侧读取 —— 这也正是用户定下的「只在 VR 内切、不跟系统走」。
+     */
+    const val DARK = "dark"
+    const val LIGHT = "light"
+
+    /** 循环切换的顺序：夜 → 日。 */
+    val looks: List<String> = listOf(DARK, LIGHT)
+
+    private const val KEY_LOOK = "look"
+
+    fun ofLook(context: Context): String {
+        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_LOOK, DARK)
+        return if (saved in looks) saved!! else DARK
+    }
+
+    fun labelOfLook(id: String): String = if (id == LIGHT) "日间" else "夜间"
+
+    fun setLook(context: Context, id: String) {
+        val safe = if (id in looks) id else DARK
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_LOOK, safe).apply()
+    }
     fun of(context: Context): String {
         val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY, VISION)

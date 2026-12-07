@@ -752,6 +752,11 @@ data class VrUiState(
      * `VrTheme.applyFor()`，这里不参与绘制。
      */
     val themeId: String = "vision",
+    /**
+     * 2.5.1-alpha22：明暗档 id（与 ThemeStore 同一份存储）。只表达「用户选的」；
+     * 播放页由绘制层压回暗色，见 VrUiLayer.render。
+     */
+    val look: String = "dark",
     /** 18:2x：设置浮层页码。第 1 页 11 格排满，两项新参数放第 2 页，不压字号。 */
     val settingsPage: Int = 0,
     val items: List<MediaItemEntity> = emptyList(),

@@ -20,15 +20,20 @@ object VrTheme {
 
     // ── 底色 ────────────────────────────────────────────────────────
     /** 面板底。APK 里出现 26 次。 */
-    val Panel = 0xFF19191A.toInt()
+    var Panel = 0xFF19191A.toInt()
+        private set
     /** 卡片 / 按钮底。出现 102 次，是最常用的一层。 */
-    val Card = 0xFF28292B.toInt()
+    var Card = 0xFF28292B.toInt()
+        private set
     /** 次级面板（嵌套一层）。 */
-    val SubPanel = 0xFF232327.toInt()
+    var SubPanel = 0xFF232327.toInt()
+        private set
     /** 面包屑胶囊。 */
-    val Crumb = 0xFF2C2D2F.toInt()
+    var Crumb = 0xFF2C2D2F.toInt()
+        private set
     /** 未选中的进度轨道。 */
-    val Track = 0x36FFFFFF
+    var Track = 0x36FFFFFF
+        private set
 
     // ── 强调 ────────────────────────────────────────────────────────
     /**
@@ -60,6 +65,7 @@ object VrTheme {
      * 只改强调色与「压在强调色上的字」，面板与文字令牌不动。
      */
     fun applyFor(themeId: String) {
+        accentTheme = themeId
         when (themeId) {
             "vision" -> {
                 // visionOS 26：控件层无彩色。进度、播放头、选中态全是白，
@@ -97,25 +103,165 @@ object VrTheme {
                 AccentCache = 0x63FFC96B
             }
         }
+        applyPalette()
+        if (mode == MODE_LIGHT) applyAccentLight(accentTheme)
+    }
+
+    // ── 明暗两档（2.5.1-alpha22）────────────────────────────────────────
+    /**
+     * 明暗是**第二条轴**，与强调色互不影响：配色管「哪支笔」，明暗管「写在哪种纸上」。
+     *
+     * 真相源在 `ThemeStore.ofLook()`；这里只把值落到一组 `var` 上。每帧由
+     * `VrUiLayer.render` 按当前页再调用一次 —— **播放页永远压回暗色**：白玻璃压在
+     * 电影画面上，暗场面里板子比幕还亮，眼睛会先落在板上，这与「看片」的目的相反。
+     *
+     * 亮色这一套不是凭手感填的色：面板 #FAFBFD、正文 #14161B，WCAG 实测 **16.75:1**；
+     * 次要 #4B515B **7.4:1**；弱提示 #6F7681 **4.24:1**。
+     *
+     * 强调色在亮底上必须换一档，因为原色是给暗底调的：青 #67E8F9 在白板上只有
+     * **1.34:1**、琥珀 #FFD570 **1.30:1**、靛蓝 #8FA8FF **2.11:1**，等于看不见。
+     * 压深之后青 #0B6F86 **5.35:1**、琥珀 #B4700C **3.69:1**、靛蓝 #3E56C4 **5.83:1**、
+     * 中性 #14161B **16.75:1**；白字压在填充上 #0E7C93 / #A6650A / #4C66D6 / #23262D 分别是
+     * **4.86 / 4.68 / 5.03 / 15.14 : 1**，全部在 AA 之上。
+     */
+    const val MODE_DARK = "dark"
+    const val MODE_LIGHT = "light"
+
+    /** 当前生效的明暗。默认暗。 */
+    var mode: String = MODE_DARK
+        private set
+
+    /** 当前强调色主题 —— 切明暗时要拿它把强调色重算一遍。 */
+    private var accentTheme: String = "vision"
+
+    /** 切明暗。幂等：同一档重复调用不做任何事以外的工作，可以每帧调。 */
+    fun applyMode(id: String) {
+        mode = if (id == MODE_LIGHT) MODE_LIGHT else MODE_DARK
+        applyFor(accentTheme)
+    }
+
+    /** 中性面 / 文字 / 玻璃在两种明暗下的全部取值。改这里就是改整张皮。 */
+    private fun applyPalette() {
+        if (mode == MODE_LIGHT) {
+            Panel = 0xFFF3F4F8.toInt()
+            Card = 0xFFFFFFFF.toInt()
+            SubPanel = 0xFFE7EAF0.toInt()
+            Crumb = 0xFFDFE4EC.toInt()
+            Track = 0x33000000
+            Ink = 0xFF14161B.toInt()
+            Ink2 = 0xFF4B515B.toInt()
+            Ink3 = 0xFF6C7380.toInt()
+            Ink4 = 0xFF6F7681.toInt()
+            Time = 0xFF6F7681.toInt()
+            Line = 0x14000000
+            Line2 = 0x24000000
+            Warn = 0xFFB4700C.toInt()
+            Danger = 0xFFD14343.toInt()
+            GLASS_TOP = 0x1FFFFFFF
+            GLASS_BOTTOM = 0x22000000
+            // 亮底上「抬起」必须是极淡的黑影：白雾在白板上等于没画。
+            CARD_LIFT = 0x0D000000
+            PANEL_VEIL = 0xF0FAFBFD.toInt()
+            PANEL_VEIL_LIT = 0xF2F5F6F9.toInt()
+            PILL_VEIL = 0xF2F7F9FC.toInt()
+            CARD_VEIL = 0xF2FBF8F7.toInt()
+            CARD_FACE = 0xFFFFFFFF.toInt()
+            RIM_TOP = 0x14FFFFFF
+            RIM_BOTTOM = 0x1F000000
+            PANEL_SHADOW = 0x40000000
+            BTN_TOP = 0xFFFFFFFF.toInt()
+            BTN_BOTTOM = 0xFFE6E9F0.toInt()
+            BTN_RIM_TOP = 0x1AFFFFFF
+            BTN_RIM_BOTTOM = 0x1A000000
+        } else {
+            Panel = 0xFF19191A.toInt()
+            Card = 0xFF28292B.toInt()
+            SubPanel = 0xFF232327.toInt()
+            Crumb = 0xFF2C2D2F.toInt()
+            Track = 0x36FFFFFF
+            Ink = 0xFFFFFFFF.toInt()
+            Ink2 = 0xFFC9C9C9.toInt()
+            Ink3 = 0xFF8A8A8A.toInt()
+            Ink4 = 0xFF7D7D7D.toInt()
+            Time = 0xFF777777.toInt()
+            Line = 0x12FFFFFF
+            Line2 = 0x1FFFFFFF
+            Warn = 0xFFFFB74D.toInt()
+            Danger = 0xFFF87171.toInt()
+            GLASS_TOP = 0x14FFFFFF
+            GLASS_BOTTOM = 0x42000000
+            CARD_LIFT = 0x0EFFFFFF
+            PANEL_VEIL = 0xC0202025.toInt()
+            PANEL_VEIL_LIT = 0xC036363C.toInt()
+            PILL_VEIL = 0xE8161A20.toInt()
+            CARD_VEIL = 0xE8181113.toInt()
+            CARD_FACE = 0xFF28282D.toInt()
+            RIM_TOP = 0x66FFFFFF
+            RIM_BOTTOM = 0x4D000000
+            PANEL_SHADOW = 0xB3000000.toInt()
+            BTN_TOP = 0xFF303035.toInt()
+            BTN_BOTTOM = 0xFF1B1B1F.toInt()
+            BTN_RIM_TOP = 0x1CFFFFFF
+            BTN_RIM_BOTTOM = 0x33000000
+        }
+    }
+
+    /** 亮底专用强调色（原色是为暗底调的，压深一档才看得见）。 */
+    private fun applyAccentLight(themeId: String) {
+        when (themeId) {
+            "vision" -> {
+                Accent = 0xFF14161B.toInt()
+                AccentFill = 0xFF23262D.toInt()
+                OnAccent = 0xFFFFFFFF.toInt()
+                AccentCache = 0x3314161B
+            }
+            "cyan" -> {
+                Accent = 0xFF0B6F86.toInt()
+                AccentFill = 0xFF0E7C93.toInt()
+                OnAccent = 0xFFFFFFFF.toInt()
+                AccentCache = 0x330B6F86
+            }
+            "amber" -> {
+                Accent = 0xFFB4700C.toInt()
+                AccentFill = 0xFFA6650A.toInt()
+                OnAccent = 0xFFFFFFFF.toInt()
+                AccentCache = 0x33B4700C
+            }
+            "indigo" -> {
+                Accent = 0xFF3E56C4.toInt()
+                AccentFill = 0xFF4C66D6.toInt()
+                OnAccent = 0xFFFFFFFF.toInt()
+                AccentCache = 0x333E56C4
+            }
+        }
     }
 
     // ── 文字 ────────────────────────────────────────────────────────
-    val Ink = 0xFFFFFFFF.toInt()
-    val Ink2 = 0xFFC9C9C9.toInt()
-    val Ink3 = 0xFF8A8A8A.toInt()
-    val Ink4 = 0xFF7D7D7D.toInt()
+    var Ink = 0xFFFFFFFF.toInt()
+        private set
+    var Ink2 = 0xFFC9C9C9.toInt()
+        private set
+    var Ink3 = 0xFF8A8A8A.toInt()
+        private set
+    var Ink4 = 0xFF7D7D7D.toInt()
+        private set
     /** 时间码专用。 */
-    val Time = 0xFF777777.toInt()
+    var Time = 0xFF777777.toInt()
+        private set
 
     // ── 线 ──────────────────────────────────────────────────────────
-    val Line = 0x12FFFFFF
-    val Line2 = 0x1FFFFFFF
+    var Line = 0x12FFFFFF
+        private set
+    var Line2 = 0x1FFFFFFF
+        private set
 
     // ── 语义色（只有两种，不做装饰）────────────────────────────────
     /** 「再稳一下」这类提示，不是报错。 */
-    val Warn = 0xFFFFB74D.toInt()
+    var Warn = 0xFFFFB74D.toInt()
+        private set
     /** 失败 / 断开。 */
-    val Danger = 0xFFF87171.toInt()
+    var Danger = 0xFFF87171.toInt()
+        private set
 
     // ── 字号阶梯（画布单位，1600 基准）──────────────────────────────
     /** 68：整屏唯一的大标题（如「换片库」）。 */
@@ -151,11 +297,14 @@ object VrTheme {
      * 按 8bit alpha 折算并压到 VR 内可读的低强度。
      */
     /** 顶部环境光起点（白 12%）。UI 在 VR 里被缩到约 1/4，1px 的细节全部消失，光必须成片。 */
-    const val GLASS_TOP = 0x14FFFFFF
+    var GLASS_TOP = 0x14FFFFFF
+        private set
     /** 底部内阴影（黑 26%）。 */
-    const val GLASS_BOTTOM = 0x42000000
+    var GLASS_BOTTOM = 0x42000000
+        private set
     /** 内容层顶部的可点暗示（白 5.5%）。 */
-    const val CARD_LIFT = 0x0EFFFFFF
+    var CARD_LIFT = 0x0EFFFFFF
+        private set
     /**
      * 面板面色：75% 的 #202025（25% 透光）。
      *
@@ -170,7 +319,8 @@ object VrTheme {
      * 比透光率更决定「像不像」，透光率只用来配平观感。真机用
      * `tools/tune_glass.sh` 在 ±0x08 / ±0.06 内微调。
      */
-    const val PANEL_VEIL = 0xC0202025.toInt()
+    var PANEL_VEIL = 0xC0202025.toInt()
+        private set
 
     /**
      * 亮场景（片库 / 设置）的面色：75% 的 #36363C。
@@ -184,7 +334,8 @@ object VrTheme {
      * `C0202025` 面板沉进黑底只剩轮廓；`C02C2C32` 成形但偏闷；**`C036363C` 板面
      * 独立成型、白字 13.0:1，最接近 visionOS**；再亮到 #444 就开始压过白字。
      */
-    const val PANEL_VEIL_LIT = 0xC036363C.toInt()
+    var PANEL_VEIL_LIT = 0xC036363C.toInt()
+        private set
 
     /**
      * 浮层底：提示胶囊（冷调 `PILL_VEIL`）与失败 / 拒绝卡（暖调 `CARD_VEIL`）。
@@ -196,25 +347,35 @@ object VrTheme {
      * 真机用 `tools/tune_glass.sh float E8` 只调不透明度，色相不动（三处色调本来就
      * 不同，整体覆盖 ARGB 会把冷 / 暖一起抹平）。
      */
-    const val PILL_VEIL = 0xE8161A20.toInt()
-    const val CARD_VEIL = 0xE8181113.toInt()
+    var PILL_VEIL = 0xE8161A20.toInt()
+        private set
+    var CARD_VEIL = 0xE8181113.toInt()
+        private set
 
     /** 浮层实际用的底：真机热调覆盖不透明度，色相保持不变。 */
     fun floatVeil(base: Int): Int =
         GlassTune.floatAlpha?.let { (it shl 24) or (base and 0x00FFFFFF) } ?: base
     /** 设置卡片的哑光面，比面板再亮一档。 */
-    const val CARD_FACE = 0xFF28282D.toInt()
+    var CARD_FACE = 0xFF28282D.toInt()
+        private set
     /** 上半圈反光（白 40%）。暗场玻璃靠这一圈才立得住。 */
-    const val RIM_TOP = 0x66FFFFFF
+    var RIM_TOP = 0x66FFFFFF
+        private set
     /** 下半圈背光（黑 30%）。 */
-    const val RIM_BOTTOM = 0x4D000000
+    var RIM_BOTTOM = 0x4D000000
+        private set
     /** 面板外投影。 */
-    const val PANEL_SHADOW = 0xB3000000.toInt()
+    var PANEL_SHADOW = 0xB3000000.toInt()
+        private set
     /** 未高亮按钮的垂直渐变，上亮下暗。 */
-    const val BTN_TOP = 0xFF303035.toInt()
-    const val BTN_BOTTOM = 0xFF1B1B1F.toInt()
-    const val BTN_RIM_TOP = 0x1CFFFFFF
-    const val BTN_RIM_BOTTOM = 0x33000000
+    var BTN_TOP = 0xFF303035.toInt()
+        private set
+    var BTN_BOTTOM = 0xFF1B1B1F.toInt()
+        private set
+    var BTN_RIM_TOP = 0x1CFFFFFF
+        private set
+    var BTN_RIM_BOTTOM = 0x33000000
+        private set
 
     // ── 圆角 ────────────────────────────────────────────────────────
     /**

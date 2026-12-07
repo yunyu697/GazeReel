@@ -79,11 +79,13 @@ class VrCoordinator(
         uiState = VrUiState(
             settings = settings.current,
             themeId = themeIdNow(),
+            look = lookNow(),
             allFilesAccess = context?.let { MediaAccess.hasAllFiles(it) } ?: true
         )
         // 2.5.0-alpha2：手机端主题的强调色必须在第一帧之前就生效，
         // 否则进 VR 会先闪一帧琥珀再变。
         VrTheme.applyFor(themeIdNow())
+        VrTheme.applyMode(lookNow())
         // 2.5.0-alpha2：系统侧音量变了要推回 UI（双向同步的另一半）。
         context?.let { systemVolume.observe(it) { onSystemVolumeChanged() } }
         // 2.5.1-alpha15：空间音频。能力先读一遍（日志只写一次），
@@ -95,6 +97,23 @@ class VrCoordinator(
 
     /** 当前主题 id；没有 context（单测 / 预览）时按琥珀算。 */
     private fun themeIdNow(): String = context?.let { ThemeStore.of(it) } ?: ThemeStore.VISION
+
+    /** 当前明暗档；没有 context（单测 / 预览）时按夜算。 */
+    private fun lookNow(): String = context?.let { ThemeStore.ofLook(it) } ?: ThemeStore.DARK
+
+    /**
+     * 2.5.1-alpha22：VR 内切明暗。不跟系统走 —— 系统深色模式切了也不动这里，
+     * 因为「看片关灯」和「手机用深色」不是同一件事（用户定过：只在 VR 内手动切）。
+     */
+    private fun cycleLook() {
+        val ctx = context ?: return
+        val current = ThemeStore.ofLook(ctx)
+        val next = ThemeStore.looks[(ThemeStore.looks.indexOf(current) + 1) % ThemeStore.looks.size]
+        ThemeStore.setLook(ctx, next)
+        VrTheme.applyMode(next)
+        uiState = uiState.copy(look = next)
+        RunLog.append("ui", "明暗 → ${ThemeStore.labelOfLook(next)}")
+    }
 
     /** 退出 VR 时注销系统音量监听。 */
     fun release() {
@@ -971,6 +990,7 @@ class VrCoordinator(
             VrAction.HintSoundNeedsPhone -> hintSoundNeedsPhone()
             VrAction.PickSubtitleFile -> pickSubtitleFile()
             VrAction.CycleTheme -> cycleTheme()
+            VrAction.CycleLook -> cycleLook()
             VrAction.Back -> back()
             // 2.5.1-alpha9：长按专用 —— 先回到「进入当前页的地方」，没有上一层才退出。
             VrAction.BackToOrigin -> backToOrigin()

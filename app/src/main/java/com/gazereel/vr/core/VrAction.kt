@@ -360,6 +360,15 @@ sealed class VrAction {
     object CycleTheme : VrAction()
 
     /**
+     * 2.5.1-alpha22：明暗（夜 / 日）。与 [CycleTheme] 是两条独立的路 ——
+     * 强调色管「哪支笔」，明暗管「写在哪种纸上」。
+     *
+     * 只落 UI 玻璃与文字，**不动 3D 环境**：环境由 SceneRoom 的三档几何决定，
+     * 不随明暗变（这是 alpha14 的口径 —— 换环境是换地方，不是换灯）。
+     */
+    object CycleLook : VrAction()
+
+    /**
      * V2.9：把凝视「上膛」。
      *
      * 只由触发键单击发出。它是进 VR 之后的第一个动作，在此之前准星不确认任何目标，

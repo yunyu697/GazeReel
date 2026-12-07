@@ -535,6 +535,14 @@ class VrUiLayer(
         // 2.5.0-alpha2：字幕样式要在 `drawSubtitle` 里读当前设置，而那里只拿到一行文本，
         // 所以每帧把状态挂一下（录制在渲染循环内，跨帧不保留别的语义）。
         currentState = state
+        // 2.5.1-alpha22：每帧把「用户选的明暗」落到 token 上。播放页（且没有浮层）
+        // 一律压回暗色 —— 白玻璃压在电影画面上会把对比吃掉，暗场面里板子比幕还亮，
+        // 眼睛会先落在板上，这与「看片」的目的相反。浮层盖在播放页之上时不压：
+        // 那时画面已被浮层挡住，保留用户刚选过的明暗更一致。
+        VrTheme.applyMode(
+            if (state.screen == VrScreen.PLAYER && state.overlay == VrOverlay.NONE)
+                VrTheme.MODE_DARK else state.look
+        )
         // alpha35：轨道每帧重算；控制台收起时归零，避免拿上一帧的旧轨道换算。
         pendingSeekLeft = 0f
         pendingSeekRight = 0f
@@ -2659,6 +2667,14 @@ class VrUiLayer(
                     VrAction.CycleTheme),
                 UiGrid.cell(0, 2, 247f, UiGrid.H_ROW)
             )
+            // 2.5.1-alpha22：明暗独占一格，与「主题」成一对 ——
+            // 用户在稿上验过的就是这个组合：配色四支 + 明暗两档，互相不牵制。
+            settingCard(
+                "setLook",
+                CardSpec("外观", com.gazereel.vr.ui.ThemeStore.labelOfLook(state.look), null,
+                    VrAction.CycleLook),
+                UiGrid.cell(2, 2, 247f, UiGrid.H_ROW)
+            )
             // alpha11：触发键三个手势的绑定单独一页 —— 这一页已经是满的，
             // 三行选择器再塞进来会压到说明与页脚，而绑定本身需要一句「为什么」。
             settingCard(
@@ -2668,13 +2684,13 @@ class VrUiLayer(
                     "单击 · ${s.clickBinding.label}",
                     null, VrAction.SettingsPage(3)
                 ),
-                UiGrid.cell(2, 2, 247f, UiGrid.H_ROW)
+                UiGrid.cell(0, 3, 308f, UiGrid.H_ROW)
             )
             // 2.5.1-alpha16：三句压成一句。删掉的两句是纯解释层 ——
             // 「强调色跟着主题走」讲的是设计约束、「与手机端是同一份值」讲的是存储实现，
             // 都不影响这一页怎么点。留下的这句是唯一「不读会做错」的：以为关掉手势会
             // 连带停掉凝视，于是不敢关。
-            settingNote(312f, "三个手势各自独立 · 关一个不影响其它")
+            settingNote(372f, "三个手势各自独立 · 关一个不影响其它")
 
             // alpha8：页脚统一为四页签 + 完成，任意页可直跳。
             settingsFooter(2)
@@ -3144,6 +3160,8 @@ class VrUiLayer(
      * 抠了个洞。抬的是 RGB 而不是换色相 —— 冷调（PILL）与暖调（CARD）各自保住。
      */
     private fun sceneVeil(base: Int): Int {
+        // 亮色下浮层底已经是近白，再「抬一档」会全部撞到 255、丢掉冷暖差异。
+        if (VrTheme.mode == VrTheme.MODE_LIGHT) return VrTheme.floatVeil(base)
         if (!isLitScene()) return VrTheme.floatVeil(base)
         fun lift(c: Int) = (c + 0x22).coerceAtMost(0xFF)
         val r = lift((base shr 16) and 0xFF)
