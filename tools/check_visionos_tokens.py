@@ -33,6 +33,33 @@ def text(path):
     return path.read_text(encoding="utf-8")
 
 
+def vrtheme_dark(src: str) -> str:
+    """2.5.1-alpha22：中性 / 玻璃 / 浮层令牌不再是 `const val` —— 它们由
+    `applyPalette()` 按明暗整表赋值（light 分支在前、dark 在后）。
+
+    门禁要的是**暗色**这套（默认皮）。这里按行扫，不赌缩进宽度和行尾。
+    """
+    lines = src.replace("\r\n", "\n").split("\n")
+    start = None
+    for i, ln in enumerate(lines):
+        if ln.strip().startswith("private fun applyPalette"):
+            start = i
+            break
+    if start is None:
+        return ""
+    in_else = False
+    out = []
+    for ln in lines[start:]:
+        if not in_else:
+            if ln.strip() == "} else {":
+                in_else = True
+            continue
+        if ln.strip() == "}":
+            break
+        out.append(ln)
+    return "\n".join(out)
+
+
 data = json.loads(text(TOKENS))
 
 # --- A1 kit 登记四项（DPP §7.2 强制项）
@@ -85,12 +112,13 @@ for key, pattern in RADIUS_RX.items():
 
 # --- A6 A 档玻璃分层：三个十六进制常量必须与令牌逐位相同
 GLASS_RX = {
-    "top": r"const val GLASS_TOP = (0x[0-9A-Fa-f]+)",
-    "bottom": r"const val GLASS_BOTTOM = (0x[0-9A-Fa-f]+)",
-    "cardLift": r"const val CARD_LIFT = (0x[0-9A-Fa-f]+)",
+    "top": r"GLASS_TOP = (0x[0-9A-Fa-f]+)",
+    "bottom": r"GLASS_BOTTOM = (0x[0-9A-Fa-f]+)",
+    "cardLift": r"CARD_LIFT = (0x[0-9A-Fa-f]+)",
 }
+GLASS_DARK = vrtheme_dark(text(THEME))
 for key, pattern in GLASS_RX.items():
-    hit = re.search(pattern, text(THEME))
+    hit = re.search(pattern, GLASS_DARK)
     want = IMPL.get("glass", {}).get(key)
     if hit is None or want is None:
         ok(False, f"implementation.glass.{key} 与 VrTheme 读不到")
@@ -221,9 +249,18 @@ if BD_LIB.exists():
     theme_src = text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrTheme.kt")
     for name, key in (("PILL_VEIL", "floatPill"), ("CARD_VEIL", "floatCard")):
         tok = IMPL.get("glass", {}).get(key, "")
-        hit = re.search(rf"const val {name} = (0x[0-9A-Fa-f]+)", theme_src)
+        hit = re.search(rf"{name} = (0x[0-9A-Fa-f]+)", vrtheme_dark(theme_src))
         ok(hit is not None and tok and int(hit.group(1), 16) == int(tok, 16),
            f"VrTheme.{name} 与令牌 {key}={tok} 不一致")
+    # 2.5.1-alpha22：明暗是第二条轴 —— 亮色分支必须在；播放页必须压回暗色。
+    ok(re.search(r"if \(mode == MODE_LIGHT\) \{", theme_src) is not None,
+       "VrTheme.applyPalette 没有亮色分支（明暗切不动）")
+    ok("fun applyMode(id: String)" in theme_src, "VrTheme 没有 applyMode")
+    ok("private set" in theme_src and "var PANEL_VEIL = " in theme_src,
+       "VrTheme 令牌没有改成带 private set 的 var")
+    ok("VrTheme.applyMode(" in layer_src
+       and "state.overlay == VrOverlay.NONE" in layer_src,
+       "VrUiLayer 没有按页压回暗色（播放页会被白玻璃压住画面）")
     # 抓帧是**整幅**抓、每面板自己裁，所以尺寸下限由「一块面板能分到多少 texel」决定：
     # 面板在 180° 画面上是 46°×17.5°，160×80 给到 41×8，是「背后还认得出网格走向」的底线。
     ok(BD.get("w") >= 160 and BD.get("h") >= 80,
