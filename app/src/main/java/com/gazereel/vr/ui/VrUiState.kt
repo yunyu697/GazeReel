@@ -757,6 +757,8 @@ data class VrUiState(
      * 播放页由绘制层压回暗色，见 VrUiLayer.render。
      */
     val look: String = "dark",
+    /** 2.5.1-alpha25：片库视图。false = 4 列海报格（稿默认），true = 2 列列表（稿 .vs 的另一档）。 */
+    val libraryList: Boolean = false,
     /** 18:2x：设置浮层页码。第 1 页 11 格排满，两项新参数放第 2 页，不压字号。 */
     val settingsPage: Int = 0,
     val items: List<MediaItemEntity> = emptyList(),
@@ -1055,8 +1057,10 @@ data class VrUiState(
          * （上膛那一刻压着的格子必须先移开、再回来才算一次选择），**不依赖格子排布**。
          * alpha42 真机未再出现「进 VR 自动打开视频」。
          */
-        // 2.5.1-alpha24：片库改成两列列表行（行高 82、行距 8），一屏 3 行 = **6 条**。
-        // 原 9 格是 3×3 海报格；改成列表行后没有 9 条的位置（第 4 行会压进底栏）。
-        const val PAGE_SIZE = 6
+        // 2.5.1-alpha25：回到稿面默认的 4 列 × 3 行海报格 —— 稿 `.grid`
+        // `grid-template-columns:repeat(4,225px)` / `auto-rows:168px`，一页 **12** 格。
+        // 选择列表视图时一页仍是 12 条（2 列 × 3 行只会用到 6 格，其余留白），
+        // 翻页口径不随视图变，避免切视图时页码跳。
+        const val PAGE_SIZE = 12
     }
 }

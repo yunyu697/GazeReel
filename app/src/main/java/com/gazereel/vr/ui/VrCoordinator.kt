@@ -115,6 +115,16 @@ class VrCoordinator(
         RunLog.append("ui", "明暗 → ${ThemeStore.labelOfLook(next)}")
     }
 
+    /**
+     * 2.5.1-alpha25：视图切换（稿 `.vs` 那一组两个图标）。
+     * 只影响片库栅格排布，不改页码 —— `PAGE_SIZE` 两档同为 12，切视图时页码不跳。
+     */
+    private fun toggleLibraryView() {
+        val next = !uiState.libraryList
+        uiState = uiState.copy(libraryList = next)
+        RunLog.append("ui", "片库视图 → ${if (next) "列表" else "海报格"}")
+    }
+
     /** 退出 VR 时注销系统音量监听。 */
     fun release() {
         context?.let { systemVolume.stopObserving(it) }
@@ -991,6 +1001,7 @@ class VrCoordinator(
             VrAction.PickSubtitleFile -> pickSubtitleFile()
             VrAction.CycleTheme -> cycleTheme()
             VrAction.CycleLook -> cycleLook()
+            VrAction.ToggleLibraryView -> toggleLibraryView()
             VrAction.Back -> back()
             // 2.5.1-alpha9：长按专用 —— 先回到「进入当前页的地方」，没有上一层才退出。
             VrAction.BackToOrigin -> backToOrigin()

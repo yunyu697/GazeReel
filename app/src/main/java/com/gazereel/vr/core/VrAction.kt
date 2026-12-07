@@ -367,6 +367,8 @@ sealed class VrAction {
      * 不随明暗变（这是 alpha14 的口径 —— 换环境是换地方，不是换灯）。
      */
     object CycleLook : VrAction()
+    /** 2.5.1-alpha25：片库视图在「4 列海报格 / 2 列列表」之间切（稿 .vs 那一组）。 */
+    object ToggleLibraryView : VrAction()
 
     /**
      * V2.9：把凝视「上膛」。
