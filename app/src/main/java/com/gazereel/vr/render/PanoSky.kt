@@ -14,6 +14,34 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
+ * 2.5.2-alpha13：**环境 = 一张全景**。
+ *
+ * 之前三档房间是程序化几何（影院 / 暗室 / 天台由 SceneRoom 现搭）。2026-12-08
+ * 实机反馈把这条路判死：「只有全景和起居室能看，其余的不是一片糊就是很丑，
+ * 太假、没有沉浸感」。程序化房间没有贴图、没有实时间接光，墙面是解析出来的
+ * 渐变色，贴着纸盒看只有塑料味；而同一台机器上两张摄影全景被用户直接认可。
+ *
+ * 所以四档全部改成**摄影全景**：每一档就是一张等距圆柱图，幕直接浮在图上。
+ *
+ * [pano] 是该档固定铺的图；`-1` = 不固定，用用户在「全景图」卡里选的那张
+ * （只有「全景」档如此 —— 它本来就是给用户换图的那一档）。
+ */
+enum class Environment(val label: String, val pano: Int) {
+    CINEMA("影院", 1),
+    DARK_ROOM("暗室", 3),
+    ROOFTOP("夜露天台", 2),
+    PANO("全景", -1);
+
+    companion object {
+        fun of(index: Int): Environment = entries[index.coerceIn(0, entries.lastIndex)]
+
+        /** 这一档实际铺哪张全景；`-1` 落到用户选的那张。 */
+        fun panoFor(env: Environment, panoIndex: Int): Int =
+            if (env.pano < 0) panoIndex else env.pano
+    }
+}
+
+/**
  * 2.5.1-alpha28：**360° 全景环境底**。
  *
  * 环境原来是三套程序化几何（影院 / 暗室 / 天台），都在「搭一个房间」。这一档不再
@@ -206,7 +234,8 @@ class PanoSky(private val assets: AssetManager) {
         /**
          * 2.5.1-alpha29：**内置全景图清单**（不做用户上传）。
          *
-         * 两张都是等距圆柱 2:1、已压到 2048×1024：一张是 alpha28 现生成的影院厅，
+         * 2.5.2-alpha13 起「放映厅」这一张换成 4096×2048 的实拍空场厅（老的 pano_360 太虚，
+         * 实机被判「糊」）；四张都是等距圆柱 2:1，规格统一，只有分辨率不强制一致。
          * 一张是 alpha28 之前就生成过的起居厅（原图 4096×2048 在
          * `output/design-compare/GazeReel-环境全景-4096x2048.jpg`，这里按同一规格重采样）。
          * 序号即 `VrSettings.panoIndex` 的存档值，所以**顺序默认只往后加**。
@@ -217,7 +246,11 @@ class PanoSky(private val assets: AssetManager) {
          */
         val PANOS = arrayOf(
             Pano("pano/pano_lounge.jpg", "起居厅"),
-            Pano("pano/pano_360.jpg", "放映厅")
+            // 2.5.2-alpha13：影院档换成实拍空场放映厅（4096×2048，已做水平接缝融合 + 两极羽化）。
+            // 旧的 pano_360.jpg 是最早那张虚焦棕色厅，实机被判「糊」，只留档不铺。
+            Pano("pano/pano_cinema.jpg", "放映厅"),
+            Pano("pano/pano_rooftop.jpg", "夜露天台"),
+            Pano("pano/pano_dark.jpg", "暗室")
         )
 
         /** 主用图；`ASSET` 保留给旧的引用点，指向清单第 0 张。 */
@@ -225,6 +258,17 @@ class PanoSky(private val assets: AssetManager) {
 
         fun labelOf(index: Int): String = PANOS[index.coerceIn(0, PANOS.lastIndex)].label
         fun count(): Int = PANOS.size
+
+        /**
+         * 2.5.2-alpha13：**「全景图」卡能换的只有前两张**（起居厅 / 放映厅）。
+         *
+         * 后两张（夜露天台 / 暗室）是「影院 / 暗室 / 夜露天台」三档固定铺的图 ——
+         * 让那两张也出现在「全景」档的轮换里，只会出现「全景档选到暗室、而暗室档
+         * 又是同一张」这种自相矛盾的组合。换背景仍只有一处入口，集合不该混。
+         */
+        const val PICK_COUNT = 2
+
+        fun pickIndexOf(index: Int): Int = index.coerceIn(0, PICK_COUNT - 1)
 
         /**
          * 球半径 6 m。**不能随手写 100**：官方 SDK 的每眼投影矩阵远平面没有 100 m，

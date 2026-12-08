@@ -2843,7 +2843,10 @@ class VrUiLayer(
         )
         fill.color = 0xFFFFFFFF.toInt()
         canvas.drawCircle(640f, barCy, 34f, fill)
-        glyph(if (state.wantPlay) Glyph.PAUSE else Glyph.PLAY, 640f, barCy, 28f, 0x0A0C10, 2.6f)
+        // 2.5.2-alpha13：这里原来写的是 `0x0A0C10` —— 六个十六进制位，在 Int 里
+        // 前两位就是 alpha，于是 alpha=0x00，图标画出来是全透明的，白圆成了个空盘
+        // （实机报的「播放键变成全白」）。稿面 `#0A0C10` 是不透明的，必须补 FF。
+        glyph(if (state.wantPlay) Glyph.PAUSE else Glyph.PLAY, 640f, barCy, 28f, 0xFF0A0C10.toInt(), 2.6f)
 
         // 右组：下一个 / 字幕 / 片库 / 设置。片库与设置都在条里，播放页不再有隐藏出口。
         // 键心 776 / 856 / 936 / 1016（同样 80 间距，实测 778 / 856.5 / 936.5 / 1016.5）。
@@ -3396,7 +3399,6 @@ class VrUiLayer(
     // 按当前片的投影只排适用的项（2D / 球面 / 鱼眼三态），末尾一行是这一页独有的动作。
     private fun sheetScreenPage(state: VrUiState) {
         val s = state.settings
-        val hallKept = VrSettings.hallKept(s.screenCurved, s.screenSpanDeg)
         val widthApplies = state.format.projection == Projection.PLANE_2D
         val fishActive = state.format.projection == Projection.FISHEYE
         val sphereZoom = !widthApplies && !fishActive
@@ -3406,13 +3408,13 @@ class VrUiLayer(
             "全景图",
             String.format(
                 Locale.US, "%s · %d / %d",
-                VrSettings.panoLabel(s.panoIndex), s.panoIndex + 1, PanoSky.count()
+                VrSettings.panoLabel(s.panoIndex), s.panoIndex + 1, PanoSky.PICK_COUNT
             ),
             null, VrAction.ToggleOption("panoImage")
         )
         val env = CardSpec(
             "环境", s.envInView.label, null,
-            VrAction.ToggleOption("environment"), enabled = hallKept
+            VrAction.ToggleOption("environment")
         )
 
         if (widthApplies) {
@@ -3444,21 +3446,13 @@ class VrUiLayer(
                 ),
                 UiGrid.srowLocal(0, 1, span = 2)
             )
-            sheetCard(
-                "setView0d",
-                CardSpec(
-                    "影厅",
-                    if (hallKept) String.format(
-                        Locale.US, "保留 · %.1f m", SceneRoom.ceilingFor(s.screenSpanDeg, aspect)
-                    ) else "已收起",
-                    null, VrAction.Back, enabled = false
-                ),
-                UiGrid.srowLocal(0, 2)
-            )
-            sheetCard("setView0e", env, UiGrid.srowLocal(1, 2))
+            // 2.5.2-alpha13：原来这一格是「影厅 · 保留 / 已收起」（读 SceneRoom.ceilingFor
+            // 算出的厅高）。四档环境改成摄影全景后没有厅可讲，这一格删掉；
+            // 环境卡与全景图卡并到同一行，页高不变。
+            sheetCard("setView0e", env, UiGrid.srowLocal(0, 2))
             // 全景图常驻：任何档都画，点它先切到全景再换图 —— 一张卡就是「换背景」的全部入口。
-            sheetCard("setPanoPick", pano, UiGrid.srowLocal(0, 3, span = 2))
-            last = 4
+            sheetCard("setPanoPick", pano, UiGrid.srowLocal(1, 2))
+            last = 3
         } else if (sphereZoom) {
             // 球面档把「在哪儿看」提到第一行：默认档位下背景才是这一页的头等事。
             sheetCard("setView0e", env, UiGrid.srowLocal(0, 0))
@@ -3507,10 +3501,8 @@ class VrUiLayer(
         // 稿：球面档没有这句（源码那句也是 null）。
         sheetNote(
             when {
-                widthApplies && s.screenCurved -> "曲面档没有影厅 · 环境只给全景"
-                widthApplies && s.screenSpanDeg > VrSettings.ROOM_MAX_SPAN_DEG ->
-                    "已超 70° · 影厅收起，环境只给全景"
-                widthApplies -> "70° 是上限 · 再大影厅就收起"
+                widthApplies && s.screenCurved -> "曲面会把 2D 画面拉弯 · 平面片源建议关掉"
+                widthApplies -> "按等效横张角算 · 40° 起每档 +10°"
                 fishActive && !s.fisheyeFullFrame -> "圆外不采样 · 画面有黑边就把画面圆调小"
                 else -> null
             },

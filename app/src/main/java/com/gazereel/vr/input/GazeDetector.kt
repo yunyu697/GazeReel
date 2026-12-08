@@ -217,9 +217,14 @@ class GazeDetector(
         // V2.46 / P0：翻页、换柜、进叠、倒计时开始/结束都算换屏。
         // 原来只认 screen/overlay，于是「翻到下一页」时准星没动、currentId 没变，
         // 旧的停留进度会直接把新页同一格里的片子打开。
+        //
+        // 2.5.2-alpha13：**设置页翻页也算换屏**。它原本漏了这个维度 —— `settingsPage`
+        // 从 0 切到 3 时 screen/overlay 一个都没变，准星位置也没动，新页里躺在静止
+        // 视线正中的那一行就被当场确认掉了。实机日志里「手势绑定 · 已恢复默认」连着
+        // 出现两次（13:42:57 / 13:43:04），就是切到第 3 页后什么都没按，设置自己重置了。
         val screenKey = "${state.screen}/${state.overlay}/$postureUp/${state.ipdTuning}/$adjustUp" +
             "/${state.page}/${state.cabinet}/${state.cabinetsOpen}/${state.activeStack ?: ""}" +
-            "/${state.alignCountdown != null}"
+            "/${state.alignCountdown != null}/p${state.settingsPage}"
         if (screenKey != lastScreen) {
             lastScreen = screenKey
             armedAt = now + ARM_DELAY_MS

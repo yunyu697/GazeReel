@@ -102,17 +102,15 @@ class VrRenderer(
     private var lastWakeDeg: Float? = null
     private var lastWakeStep = -1
     /**
-     * alpha3 / 15:0x：场景层。只有 2D 银幕时参与绘制 —— 360/180 是相机中心的内翻球面，
-     * 房间会把它整个挡住。渲染顺序固定为 **场景 → 视频 → UI**，复用同一个 mvp。
+     * 2.5.1-alpha28：360° 全景环境底 —— 2.5.2-alpha13 起它是**唯一**的环境层
+     * （四档环境各对应一张图，见 `Environment`）。
      */
-    private val scene = SceneRenderer()
-    /** 2.5.1-alpha28：360° 全景环境底，只在「全景」档画，垫在场景与视频之下。 */
     private val pano = PanoSky(assets)
     private var lastProjection: Projection? = null
     private var lastFovDegrees: Int? = null
     private var lastScreenSpanDeg: Int = -1
     private var lastScreenCurved: Boolean = false
-    /** 2.5.1-alpha14：环境变了要留一条日志（几何在 `SceneRenderer` 里自己重建）。 */
+    /** 2.5.1-alpha14：环境变了要留一条日志。 */
     private var lastEnvironment: Int = -1
     /**
      * 环境压暗的缓动量：0 = 全亮（暂停 / 开控制台），1 = 压到 40%（播放中）。
@@ -463,9 +461,7 @@ class VrRenderer(
             lastEnvironment = env.ordinal
             RunLog.append(
                 "gl",
-                "环境 → " + SceneRoom.describe(
-                    env, settings.current.screenSpanDeg, state.eyeAspect()
-                )
+                "环境 → ${env.label} · ${PanoSky.labelOf(Environment.panoFor(env, settings.current.panoIndex))}"
             )
         }
         dimMix += ((if (state.playing) 1f else 0f) - dimMix) * 0.12f
@@ -523,19 +519,14 @@ class VrRenderer(
             // 正是因为应用背后是纯黑垫底）。所以「要不要画底」不看投影，看**这一屏有没有视频在铺满视野**：
             // 片库没有 → 总有底；播放页只有 2D 片才有方向可谈，360/180 的球面把背景全挡住了。
             val wantBackdrop = plane || state.screen == VrScreen.LIBRARY
-            // 2.5.2-alpha1：`env` 已经是「在用的那一档」，并行条件里的 `immersive` 就不必再写一遍 ——
-            // 厅收起 ⇔ `envInView` 一定是全景（`VrSettings.hallKept` 与
-            // `ProjectionMesh.isImmersive` 互补），拿它判等于拿厅判。
-            val panoBackground = env == Environment.PANO && wantBackdrop
-            if (panoBackground) {
-                pano.draw(mvp, dim = envDim, index = settings.current.panoIndex)
-            }
-
-            if (env != Environment.PANO && wantBackdrop) {
-                val screenLuma = (state.settings.brightness / 70f).coerceIn(0.14f, 1.30f)
-                scene.draw(
-                    mvp, screenLuma, settings.current.screenSpanDeg, state.eyeAspect(),
-                    env = env, dim = envDim
+            // 2.5.2-alpha13：**四档环境都是全景**，这里只剩一条路 —— 铺球面。
+            // 原来这里分「全景档铺图 / 其余档铺程序化房间」，房间那一支就是实机报的
+            // 「一片糊、太假」的来源，整组删掉（连同 SceneRoom 与它的着色器）。
+            if (wantBackdrop) {
+                pano.draw(
+                    mvp,
+                    dim = envDim,
+                    index = Environment.panoFor(env, settings.current.panoIndex)
                 )
             }
 
@@ -593,6 +584,41 @@ class VrRenderer(
                         } else {
                             GLES20.glUniform4f(program.uniform("uEdgeStops"), 0.68f, 0.26f, 0.38f, 0.08f)
                             GLES20.glUniform2f(program.uniform("uEdgePos"), 0.37f, 0.57f)
+                        }
+                        // alpha13：稿 `.win::before` 顶部玻璃高光。三态由取证开关选，
+                        // 0 关（发版默认）/ 1 稿面 19.44% / 2 收窄 8%。停靠点照稿的两个分支：
+                        // 暗 `.10@0 → .025@46%`、亮 `.72@0 → .20@46%`，都收在 100% 归零。
+                        val glowMode = debugTopGlow
+                        val glowH = when (glowMode) {
+                            1 -> screenHeightM * GLOW_FRAC
+                            2 -> screenHeightM * GLOW_FRAC_NARROW
+                            else -> 0f
+                        }
+                        GLES20.glUniform1f(
+                            program.uniform("uGlowH"),
+                            if (screenWidthM > 0f) glowH else 0f
+                        )
+                        val glowLit = state.look == ThemeStore.LIGHT
+                        val glowA0 = when {
+                            glowMode == 2 && glowLit -> 0.60f
+                            glowMode == 2 -> 0.06f
+                            glowLit -> 0.72f
+                            else -> 0.10f
+                        }
+                        val glowA1 = when {
+                            glowMode == 2 && glowLit -> 0.16f
+                            glowMode == 2 -> 0.015f
+                            glowLit -> 0.20f
+                            else -> 0.025f
+                        }
+                        GLES20.glUniform2f(program.uniform("uGlowStops"), glowA0, glowA1)
+                        if (glowMode != lastGlowMode) {
+                            lastGlowMode = glowMode
+                            RunLog.append(
+                                "gl",
+                                "高光诊断 mode=$glowMode loc=${program.uniform("uGlowH")} " +
+                                    "H=$glowH a0=$glowA0 a1=$glowA1 幕=${screenWidthM}×${screenHeightM}"
+                            )
                         }
                         // 18:2x：内容远近感只在球面生效。2D 银幕已经由「银幕宽度」
                         // 调张角，再叠一层 UV 缩放会变成裁画面，两个设置互相打架。
@@ -1031,8 +1057,7 @@ class VrRenderer(
         videoWidth = 0
         videoHeight = 0
         loggedMissingSize = false
-        // 场景层的程序与顶点缓冲随 GL 上下文一起丢弃，重建时 ensureXxx 会重新生成。
-        scene.release()
+        // 环境层的程序与贴图随 GL 上下文一起丢弃，重建时 ensureXxx 会重新生成。
         pano.release()
         // 2.5.2-alpha4：玻璃模糊的 1/4 纹理与 FBO 同理，随上下文丢弃。
         runCatching { releaseBlurTargets() }
@@ -1083,7 +1108,27 @@ class VrRenderer(
          * 为什么也是按米：描边要跟着幕一起缩，竖屏窄幕上才还是「一根发丝」。
          */
         private const val EDGE_FRAC = 1.6f / 1280f
+
+        /**
+         * 2.5.2-alpha13：稿 `.win::before` 顶部玻璃高光的带高比例。
+         *
+         * 出处 `GazeReel-界面.html` 第 108 行 `.win::before{height:140px}`，窗高 720 →
+         * 140 / 720 = 19.44%。两个取证档：1 = 稿面原样，2 = 收窄到 8%（看「不洗白画面」
+         * 的最低可接受档），0 = 不做。发版默认仍是 0，等拍板。
+         */
+        private const val GLOW_FRAC = 140f / 720f
+        private const val GLOW_FRAC_NARROW = 0.08f
+
+        /**
+         * 2.5.2-alpha13：顶部高光取证开关，只有 debuggable 包的
+         * `gazereel.debug.overlay` 的 `hl:<0|1|2>` 会改它。
+         */
+        @Volatile
+        var debugTopGlow = 0
     }
+
+    /** alpha13 诊断：只在 mode 变化时打一行，证明 uniform 定位与取值真的落到着色器里。 */
+    private var lastGlowMode = -1
 }
 
 

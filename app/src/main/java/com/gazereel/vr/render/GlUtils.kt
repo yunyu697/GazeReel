@@ -65,6 +65,12 @@ object Shaders {
         uniform float uEdgeW;        // 描边宽度（米），0 表示不画
         uniform vec4 uEdgeStops;     // 四个停靠点的 alpha：0 / p1 / p2 / 1
         uniform vec2 uEdgePos;       // p1、p2 的位置（0..1）
+        // 2.5.2-alpha13：稿 `.win::before` 顶部玻璃高光
+        // （`height:140px` / 窗高 720 = 19.44%，暗 `.10 → .025 @46% → 透明`，
+        //   亮 `.72 → .20 @46% → 透明`）。高度同样按**米**进来。
+        // uGlowH = 0 表示不做；uGlowStops = (起点 alpha, 46% 处 alpha)。
+        uniform float uGlowH;
+        uniform vec2 uGlowStops;
         out vec4 fragColor;
 
         // 圆角矩形的有向距离（米，原点在幕心）。四角用同一半径，与稿一致。
@@ -87,6 +93,17 @@ object Shaders {
             vec4 color = texture(uVideo, vUv);
             float a = 1.0;
             vec2 p = (vPlane - vec2(0.5)) * uPlaneSize;
+            // alpha13：顶部玻璃高光。画在内描边之前 —— 稿里 `::before` 是 z-index35、
+            // `::after` 是 40，描边压在高光之上，顺序反了会把边框那条亮线洗淡。
+            if (uPlaneSize.x > 0.0 && uGlowH > 0.0) {
+                float dy = uPlaneSize.y * 0.5 - p.y;   // 自幕顶向下的距离（米）
+                float t = clamp(dy / uGlowH, 0.0, 1.0);
+                // 停靠点 0 → 46% → 100%（透明），段内线性，与 CSS 同口径
+                float ga = (t <= 0.46)
+                    ? mix(uGlowStops.x, uGlowStops.y, t / 0.46)
+                    : mix(uGlowStops.y, 0.0, (t - 0.46) / 0.54);
+                color.rgb = mix(color.rgb, vec3(1.0), clamp(ga, 0.0, 1.0));
+            }
             if (uPlaneSize.x > 0.0 && (uCornerR > 0.0 || uEdgeW > 0.0)) {
                 float d = roundDist(p, uPlaneSize * 0.5, max(uCornerR, 0.0));
                 if (uCornerR > 0.0) {
@@ -279,246 +296,6 @@ object Shaders {
         }
     """.trimIndent()
 
-    /**
-     * alpha3 / 15:0x 场景层：带法线的 Lambert。
-     *
-     * 顶点只有世界坐标里的 pos / normal / color，没有模型矩阵 —— 房间就是世界本身，
-     * 所以 mvp 只负责 view × projection。法线因此也不需要法线矩阵（单位变换）。
-     * 同样的理由：`uLightDir` 是**世界空间**方向，不随头动，光才「钉在房间里」。
-     */
-    val SCENE_VERTEX = """
-        #version 300 es
-        in vec4 aPosition;
-        in vec3 aNormal;
-        in float aMat;
-        uniform mat4 uMvp;
-        out vec3 vNormal;
-        out vec3 vWorld;
-        out float vMat;
-        void main() {
-            gl_Position = uMvp * aPosition;
-            vNormal = aNormal;
-            vWorld = aPosition.xyz;
-            vMat = aMat;
-        }
-    """.trimIndent()
-
-    /**
-     * 16:5x 影院的场景片元：程序化材质 + Cook-Torrance。
-     *
-     * 三条约束写在前面：
-     * 1. **不采任何贴图**。木纹、布纹、丝绒全部用 hash 噪声现场生成，所以没有
-     *    资产、没有 mipmap、没有采样器，GL 侧只有两个 uniform。
-     * 2. **不做伽马转换**。视频层是外部纹理（sRGB 直接采样），场景若再转一次就会
-     *    比画面亮一截，两者拼在一起会看出「房间比电影亮」这种假。
-     * 3. 噪声只叠 3 个 octave。每眼 1328×1220，房间占屏幕比例不小，fbm 的开销是
-     *    这条链路里最贵的一项，4 个 octave 在中端机就会掉帧。
-     */
-    val SCENE_FRAGMENT = """
-        #version 300 es
-        precision highp float;
-
-        in vec3 vNormal;
-        in vec3 vWorld;
-        in float vMat;
-
-        uniform vec3 uLightDir;
-        uniform float uLuma;
-        /** alpha14：播放时的环境压暗系数（1.0 不压，0.40 压暗）。 */
-        uniform float uDim;
-
-        out vec4 fragColor;
-
-        const float PI = 3.14159265;
-
-        float hash21(vec2 p) {
-            p = fract(p * vec2(123.34, 456.21));
-            p += dot(p, p + 45.32);
-            return fract(p.x * p.y);
-        }
-
-        float vnoise(vec2 p) {
-            vec2 i = floor(p);
-            vec2 f = fract(p);
-            f = f * f * (3.0 - 2.0 * f);
-            float a = hash21(i);
-            float b = hash21(i + vec2(1.0, 0.0));
-            float c = hash21(i + vec2(0.0, 1.0));
-            float d = hash21(i + vec2(1.0, 1.0));
-            return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-        }
-
-        float fbm(vec2 p) {
-            float s = 0.0;
-            float a = 0.5;
-            for (int i = 0; i < 3; i++) {
-                s += a * vnoise(p);
-                p *= 2.03;
-                a *= 0.5;
-            }
-            return s;
-        }
-
-        float dGGX(float NoH, float a) {
-            float a2 = a * a;
-            float d = NoH * NoH * (a2 - 1.0) + 1.0;
-            return a2 / (PI * d * d + 1e-6);
-        }
-
-        float gSmith(float NoV, float NoL, float k) {
-            float gv = NoV / (NoV * (1.0 - k) + k);
-            float gl = NoL / (NoL * (1.0 - k) + k);
-            return gv * gl;
-        }
-
-        vec3 fresnel(float VoH, vec3 f0) {
-            return f0 + (1.0 - f0) * pow(1.0 - VoH, 5.0);
-        }
-
-        void main() {
-            vec3 N = normalize(vNormal);
-            vec3 V = normalize(-vWorld);
-            vec3 L = normalize(uLightDir);
-            vec3 H = normalize(L + V);
-
-            vec3 albedo;
-            float rough;
-            float metal = 0.0;
-
-            if (vMat < 0.5) {
-                // 木地板：0.5 米宽的板条 + 纵向年轮 + 板缝压暗 + 每块板轻微色差
-                float plankIdx = floor(vWorld.x * 2.0 + 0.5);
-                float seam = smoothstep(0.0, 0.06, abs(fract(vWorld.x * 2.0 + 0.5) - 0.5));
-                float grain = fbm(vec2(vWorld.x * 0.6, vWorld.z * 1.0));
-                float streak = fbm(vec2(vWorld.x * 5.0, vWorld.z * 0.10));
-                vec3 wood = mix(vec3(0.085, 0.048, 0.030), vec3(0.190, 0.115, 0.070), grain);
-                wood *= 0.75 + 0.45 * streak;
-                wood *= mix(0.55, 1.0, seam);
-                wood *= 0.92 + 0.16 * hash21(vec2(plankIdx, 7.0));
-                albedo = wood;
-                rough = 0.42;
-            } else if (vMat < 1.5) {
-                // 墙面：深蓝灰吸音布，细密织纹 + 大块色斑
-                float weave = vnoise(vec2(vWorld.x * 90.0 + vWorld.z * 90.0, vWorld.y * 90.0));
-                float blotch = fbm(vec2(vWorld.x * 0.7 + vWorld.z * 0.7, vWorld.y * 0.7));
-                albedo = vec3(0.058, 0.062, 0.072) * (0.86 + 0.28 * weave) * (0.90 + 0.20 * blotch);
-                rough = 0.92;
-            } else if (vMat < 2.5) {
-                // 天花：更暗、更糙，几乎不反光
-                float n2 = fbm(vec2(vWorld.x * 0.5, vWorld.z * 0.5));
-                albedo = vec3(0.040, 0.040, 0.044) * (0.9 + 0.2 * n2);
-                rough = 0.97;
-            } else if (vMat < 3.5) {
-                // 幕框丝绒：深红，绒面起伏；掠射时有一点点高光，正是丝绒的特征
-                float nap = fbm(vec2(vWorld.x * 12.0, vWorld.y * 12.0));
-                albedo = mix(vec3(0.085, 0.016, 0.020), vec3(0.150, 0.030, 0.036), nap);
-                rough = 0.78;
-            } else if (vMat < 6.5) {
-                // ── alpha14：暗室（4 墙毡 / 5 地毯）与天台湿地面（6） ──────────
-                // 暗室的设计意图是「除幕以外几乎没有东西」：墙与地都在近黑区间，
-                // 只留一点粗糙起伏，靠幕的反射把轮廓勾出来。
-                if (vMat < 4.5) {
-                    float felt = fbm(vec2(vWorld.x * 3.0 + vWorld.z * 3.0, vWorld.y * 4.0));
-                    // alpha14 实测修正：第一版给 0.026，叠上 0.40 的播放压暗后整间房
-                    // 直接掉进纯黑（0.007 线性 ≈ 2/255），与曲面幕的暗场分不出来。
-                    // 抬到 0.055 —— 静止时约 13/255，是一间「关灯的屋」，仍不是灰墙。
-                    albedo = vec3(0.055, 0.056, 0.060) * (0.82 + 0.36 * felt);
-                    rough = 0.97;
-                } else if (vMat < 5.5) {
-                    float pile = vnoise(vec2(vWorld.x * 40.0, vWorld.z * 40.0));
-                    albedo = vec3(0.040, 0.038, 0.042) * (0.86 + 0.28 * pile);
-                    rough = 0.99;
-                } else {
-                    // 湿混凝土：比干混凝土暗一档，粗糙度压到 0.34 —— 夜里的水膜
-                    // 会把天空与城市灯反成一片很淡的光，这是天台「有室外感」的关键。
-                    float pool = fbm(vec2(vWorld.x * 0.45, vWorld.z * 0.45));
-                    float grain = vnoise(vec2(vWorld.x * 18.0, vWorld.z * 18.0));
-                    albedo = vec3(0.075, 0.077, 0.085) * (0.80 + 0.30 * grain) * (0.85 + 0.30 * pool);
-                    rough = mix(0.62, 0.26, smoothstep(0.35, 0.75, pool));
-                }
-            } else if (vMat < 7.5) {
-                // ── 夜空：不参与光照，直接给色 ─────────────────────────────
-                // 按视线方向的高度做三段渐变（天顶近黑 / 中段深蓝 / 地平线带城市光晕），
-                // 再叠一层稀疏星点。星点用方向格 hash，转头时会跟着动，不是贴在屏幕上。
-                vec3 dir = normalize(vWorld);
-                float h = clamp(dir.y, -1.0, 1.0);
-                vec3 zenith = vec3(0.006, 0.008, 0.016);
-                vec3 mid = vec3(0.016, 0.022, 0.042);
-                vec3 horizon = vec3(0.085, 0.062, 0.058);
-                vec3 sky = mix(horizon, mid, smoothstep(-0.02, 0.28, h));
-                sky = mix(sky, zenith, smoothstep(0.22, 0.85, h));
-                // 星：只在 h > 0.12，格 220×220，四分之三的格为空
-                vec2 sp = vec2(atan(dir.z, dir.x) * 220.0, h * 220.0);
-                vec2 cell = floor(sp);
-                float pick = hash21(cell);
-                vec2 f = fract(sp);
-                float star = 0.0;
-                if (pick > 0.74) {
-                    vec2 c = vec2(hash21(cell + 3.1), hash21(cell + 7.7)) * 0.7 + 0.15;
-                    float d = length(f - c);
-                    star = smoothstep(0.16, 0.0, d) * (0.35 + 0.65 * hash21(cell + 11.3));
-                }
-                vec3 col = sky + vec3(0.85, 0.88, 1.0) * star * smoothstep(0.12, 0.35, h) * 0.55;
-                fragColor = vec4(col * uDim, 1.0);
-                return;
-            } else if (vMat < 8.5) {
-                // ── 城市剪影：深色体块 + 稀疏暖窗 ──────────────────────────
-                // 窗格按世界坐标量化到 1.4m × 1.1m，hash 决定亮不亮；
-                // 只让一部分亮，整片才不会变成圣诞树。
-                vec2 w = vec2(atan(vWorld.z, vWorld.x) * 34.0, vWorld.y * 1.6);
-                vec2 wc = floor(w);
-                vec2 wf = fract(w);
-                float lit = step(0.72, hash21(wc));
-                float inside = step(0.22, wf.x) * step(wf.x, 0.78) * step(0.34, wf.y) * step(wf.y, 0.86);
-                vec3 base = vec3(0.010, 0.012, 0.020);
-                vec3 win = vec3(0.62, 0.40, 0.18) * (0.5 + 0.5 * hash21(wc + 5.0));
-                fragColor = vec4((base + win * lit * inside * 0.55) * uDim, 1.0);
-                return;
-            } else if (vMat < 9.5) {
-                // 女儿墙：干混凝土，粗糙，比湿地面亮一点点
-                float n3 = fbm(vec2(vWorld.x * 1.2 + vWorld.z * 1.2, vWorld.y * 1.2));
-                albedo = vec3(0.055, 0.055, 0.058) * (0.82 + 0.34 * n3);
-                rough = 0.88;
-            } else {
-                // 深色钢：幕架与立柱，金属感来自低 albedo + 低粗糙度
-                albedo = vec3(0.030, 0.031, 0.034);
-                rough = 0.38;
-                metal = 0.55;
-            }
-
-            float NoL = max(dot(N, L), 0.0);
-            float NoV = max(dot(N, V), 1e-4);
-            float NoH = max(dot(N, H), 0.0);
-            float VoH = max(dot(V, H), 0.0);
-
-            float a = max(rough * rough, 0.002);
-            float D = dGGX(NoH, a);
-            float k = (rough + 1.0) * (rough + 1.0) / 8.0;
-            float G = gSmith(NoV, NoL, k);
-            vec3 F0 = mix(vec3(0.04), albedo, metal);
-            vec3 F = fresnel(VoH, F0);
-
-            vec3 spec = (D * G * F) / (4.0 * NoV * NoL + 1e-4);
-            vec3 kd = (vec3(1.0) - F) * (1.0 - metal);
-            vec3 direct = (kd * albedo / PI + spec) * NoL;
-
-            // 银幕的间接光：强度跟着当前画面亮度走，面朝银幕的面吃得多。
-            // 「画面亮整个厅跟着亮」是影院最直观的一条，也是用户能立刻察觉的细节。
-            float facing = max(dot(N, normalize(vec3(0.0, 0.10, 1.0))), 0.0);
-            vec3 bounce = albedo * uLuma * (0.55 + 0.45 * facing) * 0.90;
-
-            // 环境光极暗：真实影院关灯后也不是纯黑，总有一点点。
-            vec3 ambient = albedo * 0.055;
-
-            // 距离衰减：房间跨度 17 米，不衰减的话所有墙一个亮度，又回到「纸盒」。
-            float dist = length(vWorld);
-            float atten = 1.0 / (1.0 + 0.012 * dist * dist);
-
-            vec3 color = (direct + bounce) * atten + ambient;
-            // alpha14：播放时把整个环境压暗（0.40），让幕自己发光；暂停/开控制台回到 1.0。
-            fragColor = vec4(color * uDim, 1.0);
-        }
-    """.trimIndent()
 }
 
 class GlProgram(vertexSource: String, fragmentSource: String) {

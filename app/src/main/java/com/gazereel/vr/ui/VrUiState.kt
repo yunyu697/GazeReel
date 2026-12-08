@@ -387,15 +387,15 @@ data class VrSettings(
     val librarySortIndex: Int = LIBRARY_SORT_DEFAULT
 ) {
     /**
-     * 2.5.2-alpha1：**这一刻真正在用的环境档**，即界面该显示的那一档。
+     * 2.5.2-alpha13：**这一刻真正在用的环境档**。
      *
-     * 这是全应用唯一一份「厅在不在」的判定（[VrSettings.hallKept]）：卡片的值、
-     * 卡片的显隐、渲染端铺什么底，三处都从这里取。厅收起时它恒为
-     * [Environment.PANO] —— 此时背景只有全景，卡片再写「影院」就是骗人。
+     * alpha13 之前这里还要判「厅在不在」：曲面 / 平面幕 >70° 时程序化房间装不进去，
+     * 背景只能退回全景，于是卡片值也得跟着写成全景。四档改成摄影全景之后
+     * 「厅」这个概念不存在了 —— 任何幕型都是「幕浮在一张全景里」，档位与画面一一对应，
+     * 这里就退化成直接读存值（保留这个派生量是因为渲染层、卡片、日志都在读它）。
      */
     val envInView: Environment
-        get() = if (VrSettings.hallKept(screenCurved, screenSpanDeg)) Environment.of(environment)
-                else Environment.PANO
+        get() = Environment.of(environment)
 
     /** 米制毫米，供渲染层每帧读取；不另存，避免两套数值打架。 */
     val ipdMm: Float get() = ipdHalfMm / 2f
@@ -489,19 +489,25 @@ data class VrSettings(
          * 四档的取舍：70° 是**厅能装下的最后一档**（幕框顶 3.32 m，天花按幕推到 3.62 m），
          * 90° 是单眼有效视场的门（Cardboard 约 90°，到这一档才真正「看不到边框」），
          * 110° 与 130° 只对曲面有意义 —— 平面幕在 130° 时边缘透视拉伸已经很硬。
-         *
-         * 必须与 `ProjectionMesh.ROOM_MAX_SPAN_DEG` 一致（70），两个门禁核对。
          */
         const val ROOM_MAX_SPAN_DEG = 70
-        // 这里不要写行尾注释 —— 门禁用 `intArrayOf\(([^)]+)\)` 抓这段数字。
-        val SCREEN_SPAN_STEPS = intArrayOf(70, 90, 110, 130)
-        // 2.5.1-alpha21：默认档从 90° 收到 70°。
-    //
-    // 90° 时 4×3 的片库格最外侧两列已贴到视口边缘，要转头才能看全；
-    // 70° 格宽像素不变，但两眼融合更稳、边缘不用转头找。要回退只改这一个数。
-    const val SCREEN_SPAN_DEFAULT = 70
-        /** 曲面默认开：用户采纳的方向就是曲面幕，装上即见，不必先去设置里找。 */
-        const val SCREEN_CURVE_DEFAULT = true
+        // 2.5.2-alpha13：**档位下移到 Cardboard 真实视场**。
+        // 之前是 70/90/110/130 —— 70° 在纸盒里已经等于「每眼只看到画面的一块」：
+        // 手机单眼镜片的水平视场普遍只有 40~45°，幕比视场宽，两眼的像对不上，
+        // 实机反馈「整个画面铺满视野、每只眼睛只看到局部」就是它。
+        // 新档从 40° 起、每档 +10°，40° 在 45° 视场里左右各留 ~2.5°，是「坐在厅里看幕」的比例。
+        // 这里不要写行尾注释 —— 门禁用 intArrayOf\(([^)]+)\) 抓这段数字。
+        val SCREEN_SPAN_STEPS = intArrayOf(40, 50, 60, 70)
+        /** 默认 40°：装上即见一个不撑满视场的正常银幕，要更沉浸自己往上调。 */
+        const val SCREEN_SPAN_DEFAULT = 40
+        /**
+         * 2.5.2-alpha13：**曲面默认关**。
+         *
+         * 曲面幕当年是按「影院包住人」批的，但 2D 片源铺到圆柱弧上就是几何拉弯：
+         * 测试卡的直线网格在实机上变成桶形，字也被拉斜。平面片源就该是平面幕，
+         * 曲面留给 3D/沉浸档自己开（开关还在设置里）。
+         */
+        const val SCREEN_CURVE_DEFAULT = false
 
         /**
          * alpha14：环境默认影院。
@@ -514,21 +520,12 @@ data class VrSettings(
         fun environmentLabel(index: Int): String = Environment.of(index).label
 
         /**
-         * 2.5.2-alpha1：**厅还在吗** —— 曲面幕，或平面幕超过 [ROOM_MAX_SPAN_DEG]，厅就收起。
-         *
-         * 判定必须与 `ProjectionMesh.isImmersive(spanDeg, curved)` 完全互补：
-         * 那边是 `curved || spanDeg > ROOM_MAX_SPAN_DEG`，这里取反。两处读同一组入参，
-         * 一旦分叉，就会出现「卡片显示全景、渲染还在画房间」这种一眼看不出的错位。
-         */
-        fun hallKept(curved: Boolean, spanDeg: Int): Boolean = !curved && spanDeg <= ROOM_MAX_SPAN_DEG
-
-        /**
          * 2.5.1-alpha29：**内置全景图序号**（只对「全景」档生效，默认第 0 张 = 影院厅）。
          *
          * 只存序号、不存路径：图是随包发的资产，用户不能上传（用户 2026-12-07 明确否掉
          * 上传），所以序号表在 `PanoSky.PANOS` 里，这里只负责名字，避免出现第二份清单。
          */
-        fun panoLabel(index: Int): String = PanoSky.labelOf(index)
+        fun panoLabel(index: Int): String = PanoSky.labelOf(PanoSky.pickIndexOf(index))
         /** 2.5.2-alpha10：默认落在第 1 张「放映厅」—— 即用户要求重做的那张背景。 */
         const val PANO_DEFAULT = 1
 

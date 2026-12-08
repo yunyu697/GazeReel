@@ -483,6 +483,16 @@ class VrActivity : AppCompatActivity() {
             }
         }
 
+        // 2.5.2-alpha13：`hl:<0|1|2>` —— 稿 `.win::before` 顶部玻璃高光的三态取证开关。
+        // 0 = 不做（发版默认）、1 = 稿面 19.44%、2 = 收窄 8%。同一台机、同一帧、
+        // 只差这一个数，才谈得上「洗不洗白画面」这种主观判断。
+        tokens.firstOrNull { it.substringBefore(':', it) == "hl" }?.let { token ->
+            token.substringAfter(':', "").toIntOrNull()?.let { v ->
+                VrRenderer.debugTopGlow = v.coerceIn(0, 2)
+                RunLog.append(this, "debug", "顶部高光取证 hl:$v")
+            }
+        }
+
         // 2.5.1-alpha15：`spatial:<0|1>` —— 空间音频卡在设置首页最后一行，瞄不到。
         // 走的是和卡片同一个 toggle 路径，日志里同时写「意愿」与「实际」。
         tokens.firstOrNull { it.substringBefore(':', it) == "spatial" }?.let { token ->
