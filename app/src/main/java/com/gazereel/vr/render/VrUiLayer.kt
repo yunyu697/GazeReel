@@ -3041,7 +3041,7 @@ class VrUiLayer(
         hitScale = UiGrid.DS
         hitDx = UiGrid.SHEET_L * UiGrid.DS
         hitDy = UiGrid.SHEET_T * UiGrid.DS
-        panel(RectF(0f, 0f, UiGrid.SHEET_W, h), UiGrid.SHEET_R, sheetVeil())
+        panel(RectF(0f, 0f, UiGrid.SHEET_W, h), UiGrid.SHEET_R)
         body()
         hitScale = s
         hitDx = dx
@@ -3049,50 +3049,21 @@ class VrUiLayer(
         canvas.restore()
     }
 
-    /**
-     * 稿 `.setp` 的底色：比窗口底亮一档。
-     *
-     * 实测稿面：窗外 11,14,17 / 板内 38,41,45。直接用 PANEL_VEIL_LIT（0x991E2128）
-     * 画出来是 18,20,24 —— 和窗底差 7，板就糊进背景里了。按 0x99 的透光反解，
-     * 底色要 0x383B40 才落在 38,41,45 上。
-     */
-    private fun sheetVeil(): Int =
-        if (VrTheme.mode == VrTheme.MODE_LIGHT) VrTheme.PANEL_VEIL_LIT else 0x99383B40.toInt()
+    // 2026-12-08 记一笔：`sheetVeil()`（0x99383B40）已删除。那组数值是按稿面「板内 38,41,45」
+     // 在**近黑底**上反解出来的；底色一旦换成真实房间，它只会把板压成比场景更暗的灰片。
+     // 设置板现在和片库共用 PANEL_VEIL_LIT，暗场/亮场都由 panel() 自己判。
 
     /**
-     * 设置页的背景压暗（稿 `.win` 里那层 `.dim`，实测 11,14,17）。
+     * 设置页 = 一张玻璃板浮在场景上，**和片库那张板同一套材质**（PANEL_VEIL_LIT + 背板模糊）。
      *
-     * 2026-12-08：**不能画成一块圆角黑板**。稿的 `.win` 就是整块屏幕，黑底铺满、看不出边；
-     * 而 app 的 UI 面片（1024×576）比眼睛视野小，一块 radius 36.8 的近黑圆角矩形悬在房间里，
-     * 透视下就是「又一道黑框」（用户原话）。现在改成四条渐变带：**在面片最外沿衰减到全透明**，
-     * 没有边也没有角，暗场自己淡进房间；板四周的对比度不变 —— 板顶 40 / 侧 150 之外才开始淡。
+     * 2026-12-08 两次踩同一个坑，最终结论：
+     *   · 第一版照稿画 `.dim`（整窗近黑圆角板）→ 房间里一块黑板，用户读成「黑框」；
+     *   · 第二版把黑板边缘淡出 → 用户一眼看穿：「本质上不是一个框，而是界面区域的整个背景都黑了」。
+     * 根因不是边缘怎么处理，而是**这一层根本不该画自己的背景**：稿里的 `.dim` 是「视频被压暗」的
+     * 模拟，app 里那个「视频/房间」是真实渲染出来的场景，UI 层再铺一层不透明底就只剩一块黑。
+     * 所以这里不画任何底色 —— 板外是场景，板内是玻璃，和片库完全一致。
      */
-    private fun sheetScrim() {
-        val base = VrTheme.onLight(0xFF0B0E11, 0xFFE9EBEF)
-        val clear = base and 0x00FFFFFF
-        val w = UiGrid.CANVAS_W.toFloat()
-        val h = UiGrid.CANVAS_H.toFloat()
-        val fx = UiGrid.SHEET_L * UiGrid.DS      // 120 画布 px = 稿 150：左右淡出带宽
-        val fy = UiGrid.SHEET_T * UiGrid.DS      //  32 画布 px = 稿  40：上下淡出带宽
-        fill.color = base
-        fill.shader = null
-        // 中央实底只铺在板覆盖区内，避免和两侧渐变带叠出横向断层
-        canvas.drawRect(fx, fy, w - fx, h - fy, fill)
-        // 上 / 下：只在中段做竖向渐变（两侧留给左右带），接缝处两边都是实色
-        fill.shader = LinearGradient(0f, 0f, 0f, fy, clear, base, Shader.TileMode.CLAMP)
-        canvas.drawRect(fx, 0f, w - fx, fy, fill)
-        fill.shader = LinearGradient(0f, h - fy, 0f, h, base, clear, Shader.TileMode.CLAMP)
-        canvas.drawRect(fx, h - fy, w - fx, h, fill)
-        // 左 / 右：全高渐变，不参与上下的接缝
-        fill.shader = LinearGradient(0f, 0f, fx, 0f, clear, base, Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, fx, h, fill)
-        fill.shader = LinearGradient(w - fx, 0f, w, 0f, base, clear, Shader.TileMode.CLAMP)
-        canvas.drawRect(w - fx, 0f, w, h, fill)
-        fill.shader = null
-    }
-
     private fun drawSettings(state: VrUiState) {
-        sheetScrim()
         sheetFrame(sheetH(state)) {
             sheetHeader(state.settingsPage)
             sheetTabs(state.settingsPage)

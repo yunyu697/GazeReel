@@ -120,6 +120,28 @@ def main():
     ck("设置行一律 srowLocal", "srowLocal(" in function_body(src, "sheetHomePage")
        and "UiGrid.cell(" not in function_body(src, "sheetHomePage"))
 
+    # 2026-12-08 两次返工换来的硬判据：**浮层不许自己铺背景**。
+    # UI 面片（1024×576）比眼睛视野小，铺一层不透明底 = 只有那块面片变黑，房间被切掉一块
+    # （alpha1 片库、alpha5/alpha6 设置页都是这一个病，用户两次原话「黑框」「背景全黑」）。
+    # 允许的只有：玻璃板、卡片、胶囊、渐变提示层这类**有形状**的元素。
+    print("\n── 三b、浮层不许自铺底色 ──")
+    full_bleed = re.compile(r"drawRect\(\s*0f\s*,\s*0f\s*,\s*UiGrid\.(CANVAS_W|WIN_W)")
+    opaque = re.compile(r"0x(?:E|F)[0-9A-F]{7}")
+    bad_bg = []
+    for name in ("drawSettings", "drawFormat", "drawCabinets", "drawMessage",
+                 "drawPosturePrompt", "drawAdjustFeedback"):
+        body = function_body(src, name)
+        if not body:
+            continue
+        if "UiGrid.win()" in body and "drawRoundRect" in body and "panel(" not in body.split("UiGrid.win()")[0]:
+            bad_bg.append(f"{name}:整窗填充")
+        hit = full_bleed.findall(body)
+        if hit:
+            bad_bg.append(f"{name}:{hit[0]} 满屏")
+        if opaque.search(body):
+            bad_bg.append(f"{name}:不透明色 {opaque.search(body).group(0)}")
+    ck("浮层不铺整窗不透明底", not bad_bg, "、".join(bad_bg[:4]))
+
     print("\n── 四、字号只在阶梯上 ──")
     # 稿 `body[data-type="cc"]` 的字阶：25 / 20 / 18 / 15。设置面板整块画在稿面坐标里，
     # 所以这三档（18/20/25）是**稿的**数值，不是随手加的新档。
