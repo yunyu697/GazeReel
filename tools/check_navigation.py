@@ -150,19 +150,25 @@ for fn, label in (
     ok(b is not None, f"找不到 {fn}")
     if b:
         holder = b
-        # 2.5.1-alpha8：设置页脚搬进 settingsFooter()（四页签 + 完成）。
-        # 关闭入口与页签在同一个函数里，所以这里要把那段一起算作「设置浮层的出口」；
-        # 同时逐页断言都调用了它 —— 少调一页，那一页就既没有页签也没有出口。
+        # 2.5.2-alpha5：设置页拆成「页眉 sheetHeader（标题 + 说明 + 完成胶囊）+
+        # 页签 sheetTabs + 四页 body」；2.5.2-alpha8：五个浮层统一走 overlayFrame(
+        # 标题 + 右上 70×70 关闭钮）。出口因此不在 drawXxx 的函数体里，而在它调的
+        # 那个 helper 里，所以这里顺着一层调用把 helper 体也算进来。
         if label == "设置浮层":
-            footer = body_of(layer, "private fun settingsFooter(")
-            ok(footer is not None, "找不到 settingsFooter()（设置的四页签与关闭入口都在这里）")
-            if footer:
-                ok("VrAction.CloseOverlay" in footer,
-                   "设置页脚没有「完成」按钮（四页签之外没有可见出口）")
-                for p in range(4):
-                    ok(f"settingsFooter({p})" in b,
-                       f"设置第 {p} 页没有调用 settingsFooter()（该页没有页签、也没有出口）")
-                holder = b + footer
+            header = body_of(layer, "private fun sheetHeader(")
+            ok(header is not None, "找不到 sheetHeader()（设置的「完成」胶囊在这里）")
+            if header:
+                ok("VrAction.CloseOverlay" in header,
+                   "设置页眉没有「完成」按钮（四页签之外没有可见出口）")
+                for call in ("sheetHeader(", "sheetTabs(", "sheetH("):
+                    ok(call in b, f"drawSettings 没有调用 {call}（该页没有页眉/页签/板高）")
+                holder = b + header
+        else:
+            frame = body_of(layer, "private fun overlayFrame(")
+            ok(frame is not None, "找不到 overlayFrame()（浮层关闭钮在这里）")
+            ok("overlayFrame(" in b, f"{label}没有走 overlayFrame（板框/标题/关闭钮会各写一遍）")
+            if frame:
+                holder = b + frame
         ok("VrAction.CloseOverlay" in holder,
            f"{label}没有可见的关闭/返回按钮（只剩返回键 = 没有出口）")
 

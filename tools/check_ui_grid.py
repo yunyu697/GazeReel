@@ -96,8 +96,9 @@ def main():
        and abs(c["SROW_DX"] - 466) < 0.01)
 
     print("\n── 二、浮层不许裸坐标 ──")
-    overlays = ["drawSettings", "drawFormat", "drawCabinets", "drawMessage",
-                "drawPosturePrompt", "drawAdjustFeedback", "cabinetCard"]
+    overlays = ["drawSettings", "drawFilter", "drawFormat", "drawCabinets",
+                "drawSubtitleTracks", "drawSubtitleStyle",
+                "drawMessage", "drawPosturePrompt", "drawAdjustFeedback", "cabinetCard"]
     literal_rect = re.compile(
         r"RectF\(\s*-?\d+(?:\.\d+)?f\s*,\s*-?\d+(?:\.\d+)?f\s*,"
         r"\s*-?\d+(?:\.\d+)?f\s*,\s*-?\d+(?:\.\d+)?f\s*\)"
@@ -111,10 +112,19 @@ def main():
         ck(f"{name} 无四个纯数字的 RectF", not hits, f"{hits[:2]}")
 
     print("\n── 三、面板统一 ──")
-    # v3：全窗浮层画 `UiGrid.win()`（0,0,1024,576）+ 稿面圆角 `WIN_R`；
-    # 设置页已迁到稿里的 `.setp`（980×640 面板，画在 sheetFrame 里）。
-    for name in ("drawFormat", "drawCabinets"):
-        ck(f"{name} 画整窗", "panel(UiGrid.win(), UiGrid.WIN_R)" in function_body(src, name))
+    # v3：所有浮层都画在稿面 980×640 的 `.setp` 几何里（`sheetFrame` 板内坐标），
+    # 不再有「整窗 `UiGrid.win()` + 824×488 排版」的旧屏。
+    ck("drawFilter 走稿面外壳 overlayFrame", "overlayFrame(" in function_body(src, "drawFilter"))
+    ck("drawFormat 走稿面外壳 overlayFrame", "overlayFrame(" in function_body(src, "drawFormat"))
+    ck("drawCabinets 走稿面外壳 overlayFrame", "overlayFrame(" in function_body(src, "drawCabinets"))
+    ck("drawSubtitleTracks 走稿面外壳 overlayFrame",
+       "overlayFrame(" in function_body(src, "drawSubtitleTracks"))
+    ck("drawSubtitleStyle 走稿面外壳 overlayFrame",
+       "overlayFrame(" in function_body(src, "drawSubtitleStyle"))
+    stale = [n for n in ("drawFilter", "drawFormat", "drawCabinets",
+                         "drawSubtitleTracks", "drawSubtitleStyle")
+             if "UiGrid.win()" in function_body(src, n)]
+    ck("浮层不再画整窗面板", not stale, "、".join(stale))
     ck("drawSettings 走稿面面板 sheetFrame", "sheetFrame(" in function_body(src, "drawSettings"))
     ck("drawSettings 面板圆角 = 稿 30", "UiGrid.SHEET_R" in src)
     ck("设置行一律 srowLocal", "srowLocal(" in function_body(src, "sheetHomePage")
@@ -145,7 +155,8 @@ def main():
     print("\n── 四、字号只在阶梯上 ──")
     # 稿 `body[data-type="cc"]` 的字阶：25 / 20 / 18 / 15。设置面板整块画在稿面坐标里，
     # 所以这三档（18/20/25）是**稿的**数值，不是随手加的新档。
-    allowed = {14, 15, 17, 18, 19, 20, 21, 25, 26, 30, 40, 44, 60}
+    # 13 是浮层次级字：`.fmt .fcell s` 与 `.styl .sg>b em` 都写死 13px。
+    allowed = {13, 14, 15, 17, 18, 19, 20, 21, 25, 26, 30, 40, 44, 60}
     bad = []
     for m in re.finditer(r"textSize = (\d+(?:\.\d+)?)f", src):
         v = float(m.group(1))

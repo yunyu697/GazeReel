@@ -552,10 +552,10 @@ class VrActivity : AppCompatActivity() {
                 handler.postDelayed(pick, 1_500L)
             }
         }
-        // 剩下的 `settings:<page>` / `adjust:<key>` / `longpress` 一次只会有一条，取第一条。
+        // 剩下的 `settings:<page>` / `adjust:<key>` / `longpress` / `ovl:<name>` 一次只会有一条，取第一条。
         val one = tokens.firstOrNull {
             val k = it.substringBefore(':', it)
-            k == "settings" || k == "adjust" || k == "longpress" || k == "confirm"
+            k == "settings" || k == "adjust" || k == "longpress" || k == "confirm" || k == "ovl"
         } ?: return
         val kind = one.substringBefore(':', one)
         val arg = one.substringAfter(':', if (kind == "settings") "0" else "")
@@ -575,7 +575,7 @@ class VrActivity : AppCompatActivity() {
                 // 2.5.1-alpha29：`settings:<page>` 在**片库态**也要能开。
                 // 原来只认「播放页且出帧」，于是「在模拟器里拍一张设置页」必须先在片库里
                 // 点开一部片子 —— 而设置页本身跟播放没有任何关系，这条限制纯属历史遗留。
-                val ready = if (kind == "settings") {
+                val ready = if (kind == "settings" || kind == "ovl") {
                     st.screen == VrScreen.LIBRARY || (st.screen == VrScreen.PLAYER && !st.buffering)
                 } else {
                     st.screen == VrScreen.PLAYER && !st.buffering
@@ -628,6 +628,29 @@ class VrActivity : AppCompatActivity() {
                             this@VrActivity, "debug",
                             "浮层直达 adjust:$arg（出帧后第 $tries 次探测）"
                         )
+                        return
+                    }
+                    if (kind == "ovl") {
+                        // 2.5.2-alpha8：五个浮层（筛选 / 格式 / 字幕轨 / 字幕样式 / 换片库）
+                        // 平时都要点进去才看得到，模拟器里片库恒空、没有片可播，等于拍不到。
+                        // 这条调试通道直接把浮层打开，让「拍一张稿面对照」不再依赖有片子。
+                        val act = when (arg) {
+                            "filter" -> VrAction.OpenFilter
+                            "fmt" -> VrAction.OpenFormat
+                            "sub" -> VrAction.OpenSubtitleTracks
+                            "styl" -> VrAction.OpenSubtitleStyle
+                            "cab" -> VrAction.OpenCabinets
+                            else -> null
+                        }
+                        if (act != null) {
+                            coordinator.handle(act, InputChannel.SYSTEM)
+                            RunLog.append(
+                                this@VrActivity, "debug",
+                                "浮层直达 ovl:$arg（出帧后第 $tries 次探测）"
+                            )
+                            return
+                        }
+                        RunLog.append(this@VrActivity, "debug", "ovl 不认识的名字：$arg")
                         return
                     }
                     coordinator.handle(VrAction.OpenSettings, InputChannel.SYSTEM)

@@ -1542,71 +1542,165 @@ class VrUiLayer(
      * 选中档用 primary 按钮那套（白底深字），不另造一种「选中态」——
      * 这一层里只有「当前值 / 其它值」两种状态，多一种表示法就是多一次误读。
      */
-    private fun drawFilter(state: VrUiState) {
-        panel(UiGrid.win(), UiGrid.WIN_R)
-        heading("筛选与排序", UiGrid.TITLE_Y)
-        // 图标按钮是唯一允许的方形例外（与换片库层同一处约定），右缘贴内容右缘。
-        iconButton(
-            "exitFilter", "退出",
-            RectF(UiGrid.CONTENT_R - 56f, 22f, UiGrid.CONTENT_R, 78f),
-            VrAction.CloseOverlay, Glyph.CHEVRON_LEFT
-        )
+    // ── 稿 `.flt/.fmt/.subt/.styl/.cab` 的板内坐标 ─────────────────────────
+    // 五个浮层在稿里是同一个外壳：980×640 @ (150,40) 圆角 30、`--gf-panel` 玻璃 + blur(40)。
+    // 所以坐标一律是**板内**的稿面像素，和设置页那套 `sheetFrame` 完全同源，不乘 DS。
+    private val OV_PAD = 32f                       // .flt/.fmt/.subt/.styl/.cab 的 left/right 32
+    private val OV_W = UiGrid.SHEET_W - OV_PAD * 2 // 916：整行内容宽
+    private val OV_CLOSE = 70f                     // .fx / .cabx：70×70 圆角 20
+    private val OV_CLOSE_X = UiGrid.SHEET_W - OV_PAD - OV_CLOSE
+    private val OV_CLOSE_T = 26f
+    private val OV_BTN_W = 230f                    // .fbtn/.fback2/.sback3/.stylback
+    private val OV_BTN_H = 70f
+    private val OV_BTN_T = 556f
+    private val OV_CX = (UiGrid.SHEET_W - OV_BTN_W) / 2f   // 375：居中的那枚底板钮
 
-        val sortIndex = state.settings.librarySortIndex
-        // 行距 94：组名（15px 上下各占 11px）压在上方 14px 处，底边与档位块留 3px 气口。
-        // 一开始的 90 会组名贴住上一行方块的下沿，看起来像被裁了一半。
-        filterRow(
-            "时间", 112f, LibraryFilter.TIME_LABELS, state.filter.timeIndex, "filterTime"
-        ) { VrAction.SetFilterTime(it) }
-        filterRow(
-            "长度", 206f, LibraryFilter.LENGTH_LABELS, state.filter.lengthIndex, "filterLength"
-        ) { VrAction.SetFilterLength(it) }
-        // 排序只有三档：4 栏的栅格里占前三格，第四格留空——不为了「排满」硬塞一个假选项。
-        filterRow(
-            "排序", 300f, VrSettings.SORT_LABELS, sortIndex, "filterSort"
-        ) { VrAction.SetFilterSort(it) }
+    /** 稿的绝对 `top` + 字号 → 文本基线。CSS 的 top 是文字框上沿，不是基线。 */
+    private fun ovBase(top: Float, size: Float): Float = top + size * 0.78f
 
-        // 命中数是这一层唯一的「结果反馈」：改一档就能看见 340 → 12，
-        // 不用退出去数格子。
-        val total = state.sourceItemCount
-        val base = state.currentStack?.items ?: state.items
-        val hit = state.filter.countIn(base)
-        // 网络片源没有时长（不读文件头），它们不进具体长度档。不写这一句，
-        // 用户选「长片」看到 0 部会以为是筛坏了，而 NAS 上那几部片子其实还在「全部长度」。
-        val unknown = if (state.filter.lengthIndex == 0) 0 else state.filter.unknownLengthCount(base)
-        val countText = buildString {
-            append(if (state.filter.isDefault) "共 $total 部" else "命中 $hit / $total 部")
-            if (unknown > 0) append(" · 另 $unknown 部片长未知")
+    /**
+     * 五个浮层共用的外壳：`sheetFrame`（板内坐标系）+ 标题 + 可选右上方形钮。
+     *
+     * 和设置页一样**不画任何底色** —— 板外是场景，板内是玻璃（DT-466 的结论）。
+     */
+    private fun overlayFrame(
+        title: String,
+        titleTop: Float,
+        closeId: String? = null,
+        closeAction: VrAction = VrAction.CloseOverlay,
+        closeGlyph: Glyph = Glyph.CHEVRON_LEFT,
+        body: () -> Unit
+    ) {
+        sheetFrame(UiGrid.SHEET_H) {
+            mediumLabel(title, OV_PAD, ovBase(titleTop, 25f), 25f, C_TEXT)
+            if (closeId != null) overlayClose(closeId, closeAction, closeGlyph)
+            body()
         }
-        label(
-            countText,
-            UiGrid.CONTENT_L, 384f, VrTheme.BODY, if (state.filter.isDefault) C_MUTED else C_ACCENT
-        )
-        label(
-            ellipsize("筛选只算这一次，重进 VR 归零 · 排序会记住", 420f, small),
-            UiGrid.CONTENT_R, 414f, VrTheme.META, C_DIM, Paint.Align.RIGHT
-        )
+    }
 
-        button(
-            "closeFilter", "← 回片库", UiGrid.cell(0, 2, UiGrid.BUTTON_Y, UiGrid.H_ROW),
-            VrAction.CloseOverlay
+    /** 稿 `.fx` / `.cab .cabx`：right 32 / top 26 / 70×70 / 圆角 20 / 底色白 14% / 图标 30。 */
+    private fun overlayClose(id: String, action: VrAction, g: Glyph) {
+        val r = RectF(OV_CLOSE_X, OV_CLOSE_T, OV_CLOSE_X + OV_CLOSE, OV_CLOSE_T + OV_CLOSE)
+        VisionShape.drawMatte(
+            canvas, r, 20f,
+            VrTheme.onLight(0x24FFFFFF, 0x12000000), 0, VrTheme.onLight(0x1FFFFFFF, 0x14000000)
         )
-        button(
-            "resetFilter", "恢复默认", UiGrid.cell(2, 2, UiGrid.BUTTON_Y, UiGrid.H_ROW),
-            VrAction.ResetLibraryView
+        glyph(g, r.centerX(), r.centerY(), 30f, C_TEXT)
+        addHit(id, "退出", r, action)
+    }
+
+    /** 稿的扁平底板按钮：圆角 18、底色白 14%、字号 21（动作行 19）。 */
+    private fun ovButton(
+        id: String,
+        text: String,
+        rect: RectF,
+        action: VrAction,
+        size: Float = 21f,
+        enabled: Boolean = true
+    ) {
+        if (enabled) addHit(id, text, rect, action)
+        VisionShape.drawMatte(
+            canvas, rect, 18f,
+            VrTheme.onLight(0x24FFFFFF, 0x0E000000), 0, VrTheme.onLight(0x1FFFFFFF, 0x12000000)
         )
+        centerText(text, rect.centerY() + size * 0.36f, size, if (enabled) C_TEXT else C_MUTED, rect.centerX())
     }
 
     /**
-     * 检索层的一组档位。**形照 visionOS 26 Segmented Control**，不是四个独立按钮。
+     * 稿的「可选项格子」：`.fcell` / `.srow2` / `.sq button` / `.ccard` 共用一套观感
+     * —— 竖向渐变面 + 1px 内描边；选中换成实心 platter（`--gf-sel`）+ 深色字。
      *
-     * 取据：`visionOS 26 (Community).fig` › Segmented Controls 页 › 符号
-     * `Segments=4` = 372×44，段 `Button N` = 88×36，容器内距 4、段间缝 4；
-     * 选中段是**容器里的一块白色 platter**，不是给按钮自己换底色。
+     * [sub] 是 `.fcell s` 那行 13px 小字（格式层「· 建议 ·」）；选中时它在浅底上要转深色。
+     */
+    private fun ovCell(
+        id: String,
+        text: String,
+        rect: RectF,
+        action: VrAction,
+        radius: Float = 18f,
+        size: Float = 19f,
+        selected: Boolean = false,
+        sub: String? = null,
+        align: Paint.Align = Paint.Align.CENTER
+    ) {
+        addHit(id, text, rect, action)
+        if (selected) {
+            fill.color = VrTheme.AccentFill
+            canvas.drawRoundRect(rect, radius, radius, fill)
+        } else {
+            VisionShape.drawMatte(
+                canvas, rect, radius, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
+                VrTheme.onLight(0x1CFFFFFF, 0x14000000)
+            )
+        }
+        val ink = if (selected) VrTheme.OnAccent else C_TEXT
+        val x = if (align == Paint.Align.LEFT) rect.left + 26f else rect.centerX()
+        val base = if (sub == null) rect.centerY() + size * 0.36f else rect.centerY() - 5f
+        mediumLabel(text, x, base, size, ink, align)
+        if (sub != null) {
+            label(
+                sub, x, base + 26f, 13f,
+                if (selected) VrTheme.onLight(0x85000000, 0x94FFFFFF) else C_DIM, align
+            )
+        }
+    }
+
+    /**
+     * 稿 `.flt`：标题 (32,32)、右上 70×70 退出钮 (right 32, top 26)、
+     * 三组 frow（top 92 / 209 / 327 = 17px 组名 + 9 间距 + 70 高分段轨道）、
+     * 命中数 (32,462) 21px、说明 (right 32,496) 17px、两枚 230×70 底钮 (top 536) 左 32 / 左 532。
+     */
+    private fun drawFilter(state: VrUiState) {
+        overlayFrame("筛选与排序", 32f, closeId = "exitFilter", closeAction = VrAction.CloseOverlay) {
+            val sortIndex = state.settings.librarySortIndex
+            filterRow(
+                "时间", 92f, LibraryFilter.TIME_LABELS, state.filter.timeIndex, "filterTime"
+            ) { VrAction.SetFilterTime(it) }
+            filterRow(
+                "长度", 209f, LibraryFilter.LENGTH_LABELS, state.filter.lengthIndex, "filterLength"
+            ) { VrAction.SetFilterLength(it) }
+            filterRow(
+                "排序", 327f, VrSettings.SORT_LABELS, sortIndex, "filterSort"
+            ) { VrAction.SetFilterSort(it) }
+
+            // 命中数是这一层唯一的「结果反馈」：改一档就能看见 340 → 12，
+            // 不用退出去数格子。
+            val total = state.sourceItemCount
+            val base = state.currentStack?.items ?: state.items
+            val hit = state.filter.countIn(base)
+            // 网络片源没有时长（不读文件头），它们不进具体长度档。不写这一句，
+            // 用户选「长片」看到 0 部会以为是筛坏了，而 NAS 上那几部片子其实还在「全部长度」。
+            val unknown = if (state.filter.lengthIndex == 0) 0 else state.filter.unknownLengthCount(base)
+            val countText = buildString {
+                append(if (state.filter.isDefault) "共 $total 部" else "命中 $hit / $total 部")
+                if (unknown > 0) append(" · 另 $unknown 部片长未知")
+            }
+            label(
+                countText, OV_PAD, ovBase(462f, 21f), 21f,
+                if (state.filter.isDefault) C_MUTED else C_ACCENT
+            )
+            label(
+                "筛选只算这一次，重进 VR 归零 · 排序会记住",
+                UiGrid.SHEET_W - OV_PAD, ovBase(496f, 17f), 17f, C_DIM, Paint.Align.RIGHT
+            )
+
+            ovButton(
+                "closeFilter", "← 回片库",
+                RectF(OV_PAD, 536f, OV_PAD + OV_BTN_W, 536f + OV_BTN_H), VrAction.CloseOverlay
+            )
+            ovButton(
+                "resetFilter", "恢复默认",
+                RectF(532f, 536f, 532f + OV_BTN_W, 536f + OV_BTN_H), VrAction.ResetLibraryView
+            )
+        }
+    }
+
+    /**
+     * 稿 `.fseg` 的分段控件：轨道高 70、内距 7.5、缝 7.5、圆角 35；每段圆角 27.5、19px。
+     * 选中段是**轨道里的一块实心 platter**（`--gf-sel`），不是给按钮自己换底色。
      *
-     * 旧实现（alpha18）把四档画成四个独立圆角块、缝 16px，那是自定义按钮行，
-     * 不是 visionOS 的分段控件 —— 组里没有「容器」，选中态也只是换底色，缺少
-     * 「一段被选中」的空间关系。数值换算：44→容器 56、36→段 44、4→6px。
+     * 取据：`visionOS 26 (Community).fig` › Segmented Controls（原型的容器/段/内距关系），
+     * 稿把它放大到凝视可用：容器 70、段 55、内距 7.5。
      */
     private fun filterRow(
         caption: String,
@@ -1616,22 +1710,22 @@ class VrUiLayer(
         idPrefix: String,
         action: (Int) -> VrAction
     ) {
-        // 组名压在档位块上方 18px、用 C_MUTED 而不是 C_DIM：选中档的白底会往外发光，
-        // 8px 时那圈光正好糊在字脚上，字看起来像被压掉一半；C_DIM 又会让它和背景糊在一起。
-        label(caption, UiGrid.CONTENT_L, top - 18f, VrTheme.META, C_MUTED)
+        // `.frow>b{font-size:17;margin-bottom:9}`：组名基线在 top+13，轨道顶在 top+29。
+        label(caption, OV_PAD, ovBase(top, 17f), 17f, C_MUTED)
         val count = minOf(labels.size, 4)
         if (count == 0) return
-        val pad = 6f
-        val gap = 6f
-        val box = RectF(UiGrid.CONTENT_L, top, UiGrid.CONTENT_R, top + UiGrid.H_ROW)
+        val pad = 7.5f
+        val gap = 7.5f
+        val trackTop = top + 29f
+        val box = RectF(OV_PAD, trackTop, OV_PAD + OV_W, trackTop + 70f)
         val trackR = box.height() / 2f
-        fill.color = VrTheme.onLight(0x1AFFFFFF, 0x0A000000)
+        fill.color = VrTheme.onLight(0x21FFFFFF, 0x0A000000)
         canvas.drawRoundRect(box, trackR, trackR, fill)
-        stroke.color = VrTheme.onLight(0x24FFFFFF, 0x1F000000)
+        stroke.color = VrTheme.onLight(0x29FFFFFF, 0x12000000)
         stroke.strokeWidth = 1.5f
         canvas.drawRoundRect(box, trackR, trackR, stroke)
 
-        val segH = UiGrid.H_ROW - pad * 2f
+        val segH = box.height() - pad * 2f
         val segW = (box.width() - pad * 2f - gap * (count - 1)) / count
         val segR = segH / 2f
         // 段内文字单独一支 Paint：label()/button() 共用的 text 会被这里改尺寸/颜色，
@@ -1639,11 +1733,11 @@ class VrUiLayer(
         val segText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             textAlign = Paint.Align.CENTER
-            textSize = VrTheme.LABEL
+            textSize = 19f
         }
         labels.take(count).forEachIndexed { index, text ->
             val left = box.left + pad + index * (segW + gap)
-            val seg = RectF(left, top + pad, left + segW, top + pad + segH)
+            val seg = RectF(left, trackTop + pad, left + segW, trackTop + pad + segH)
             val on = index == selected
             if (on) {
                 fill.color = VrTheme.AccentFill
@@ -1651,10 +1745,10 @@ class VrUiLayer(
             }
             targets += GazeTarget("$idPrefix$index", text, RectF(seg), action(index))
             segText.color = if (on) VrTheme.OnAccent else C_TEXT
-            segText.textSize = VrTheme.LABEL
+            segText.textSize = 19f
             val wide = segText.measureText(text)
             if (wide > seg.width() - 16f) {
-                segText.textSize = (VrTheme.LABEL * (seg.width() - 16f) / wide).coerceAtLeast(VrTheme.TINY)
+                segText.textSize = (19f * (seg.width() - 16f) / wide).coerceAtLeast(14f)
             }
             canvas.drawText(
                 ellipsize(text, seg.width() - 16f, segText),
@@ -2169,85 +2263,84 @@ class VrUiLayer(
      * 3 列 × 2 行 = 6 个目标，仍在「单屏 ≤9」以内。第一个固定是「全部片库」——
      * 不选柜子的时候才是默认视图，用户永远有一条回到全部的近路。
      */
+    /**
+     * 稿 `.cab`：标题 (32,30)、右上 70×70 电源钮、卡片栅格 (32,105) 2 列 448 + 列缝 20、
+     * 行高 138 + 行缝 6、底钮 448×70 (32,556)、说明 (right 32,580) 15px、空态 (32..948,320) 20px。
+     */
     private fun drawCabinets(state: VrUiState) {
-        panel(UiGrid.win(), UiGrid.WIN_R)
-        heading("换片库", UiGrid.TITLE_Y)
-        // 图标按钮是唯一允许的方形例外：56×56，右缘贴内容右缘，垂直对齐标题。
-        iconButton(
-            "exitCabinets", "退出",
-            RectF(UiGrid.CONTENT_R - 56f, 22f, UiGrid.CONTENT_R, 78f),
-            VrAction.Exit, Glyph.POWER
-        )
+        overlayFrame(
+            "换片库", 30f,
+            closeId = "exitCabinets", closeAction = VrAction.Exit, closeGlyph = Glyph.POWER
+        ) {
+            val cabinets = state.cabinets.take(6)
+            if (cabinets.isEmpty()) {
+                centerText(
+                    "还没有片源 · 请回到戴镜前配置添加共享",
+                    ovBase(320f, 20f), 20f, C_MUTED, UiGrid.SHEET_W / 2f
+                )
+                // 2.5.1-alpha21：空态原来直接 return，只剩右上电源钮（那是退出播放器）。
+                // 空库是死路 —— 戴着头显的人第一反应是找「回去」，不是找电源。
+                ovButton(
+                    "closeCabinetsEmpty", "← 回片库",
+                    RectF(OV_PAD, OV_BTN_T, OV_PAD + 448f, OV_BTN_T + OV_BTN_H),
+                    VrAction.CloseCabinets, size = 19f
+                )
+                return@overlayFrame
+            }
 
-        val cabinets = state.cabinets.take(6)
-        if (cabinets.isEmpty()) {
-            centerText("还没有片源 · 请回到戴镜前配置添加共享", 250f, VrTheme.BODY, C_MUTED)
-            // 2.5.1-alpha21：空态原来直接 return，只剩右上电源钮（那是退出播放器）。
-            // 空库是死路 —— 戴着头显的人第一反应是找「回去」，不是找电源。
-            button(
-                "closeCabinetsEmpty", "← 回片库",
-                UiGrid.cell(0, 2, UiGrid.BUTTON_Y, UiGrid.H_ROW), VrAction.CloseCabinets
+            // 稿 `grid-template-columns:repeat(2,448px);gap:6px 20px;grid-auto-rows:138px`。
+            // 384→448 是稿的决定：柜名常常很长（「NAS-客厅」「T7 Shield」），448 一行放得下。
+            for ((slot, cabinet) in cabinets.withIndex()) {
+                val col = slot % 2
+                val row = slot / 2
+                val left = OV_PAD + col * (448f + 20f)
+                val cardTop = 105f + row * (138f + 6f)
+                cabinetCard(
+                    cabinet,
+                    RectF(left, cardTop, left + 448f, cardTop + 138f),
+                    selected = cabinet.sourceId == state.cabinet
+                )
+            }
+
+            ovButton(
+                "closeCabinets", "← 回片库",
+                RectF(OV_PAD, OV_BTN_T, OV_PAD + 448f, OV_BTN_T + OV_BTN_H),
+                VrAction.CloseCabinets, size = 19f
             )
-            return
-        }
-
-        // 19:0x：3 列改成 2 列 × 3 行，每格 2 栏（384×110）。柜名常常很长
-        //（「NAS-客厅」「T7 Shield」），384 宽一行放得下，旧 3 列只有 300 出头要折行。
-        for ((slot, cabinet) in cabinets.withIndex()) {
-            cabinetCard(
-                cabinet,
-                UiGrid.cell(
-                    (slot % 2) * 2, 2,
-                    UiGrid.BODY_TOP + (slot / 2) * (UiGrid.H_BIG + UiGrid.ROW_GAP),
-                    UiGrid.H_BIG
-                ),
-                selected = cabinet.sourceId == state.cabinet
+            label(
+                "凝视一个柜子就切过去 · 每柜的片子不混在一起",
+                UiGrid.SHEET_W - OV_PAD, ovBase(580f, 15f), 15f, C_DIM, Paint.Align.RIGHT
             )
         }
-
-        // 底栏：左边回片库（2 栏），右边一句说明右对齐到内容右缘。
-        button(
-            "closeCabinets", "← 回片库",
-            UiGrid.cell(0, 2, UiGrid.BUTTON_Y, UiGrid.H_ROW), VrAction.CloseCabinets
-        )
-        label(
-            ellipsize("凝视一个柜子就切过去 · 每柜的片子不混在一起", 420f, small),
-            UiGrid.CONTENT_R, 466f, VrTheme.META, C_MUTED, Paint.Align.RIGHT
-        )
     }
 
-    /** 一个柜子：名字 + 部数 + 类型胶囊；当前柜子加一道青色边框。 */
+    /** 稿 `.ccard`：圆角 16、名字 20/600、详情 15、选中整块面提亮 + 1.5px 白环。 */
     private fun cabinetCard(cabinet: Cabinet, rect: RectF, selected: Boolean) {
-        targets += GazeTarget(
-            "cabinet:${cabinet.sourceId}", cabinet.label, RectF(rect),
+        addHit(
+            "cabinet:${cabinet.sourceId}", cabinet.label, rect,
             VrAction.SwitchCabinet(cabinet.sourceId)
         )
-        fill.color = C_POSTER
-        canvas.drawRoundRect(rect, VrTheme.R_BUTTON, VrTheme.R_BUTTON, fill)
-        // 2.5.1：选中的形换成 visionOS 读法 —— **整块面提亮**（白 9% 叠在卡面上），
-        // 不再在左侧画竖条。竖条是 Material/Windows 的选中习惯，visionOS 里
-        // 选中的容器自己是亮的，靠面不靠标记。描边保持 1.5px：加粗会让卡「胀」。
-        if (selected) {
-            fill.color = VrTheme.onLight(0x18FFFFFF, 0x0A000000)
-            canvas.drawRoundRect(rect, VrTheme.R_BUTTON, VrTheme.R_BUTTON, fill)
-        }
-        stroke.color = if (selected) VrTheme.onLight(0xCCFFFFFF, 0xCC14161B) else C_BORDER
-        stroke.strokeWidth = 1.5f
-        canvas.drawRoundRect(rect, VrTheme.R_BUTTON, VrTheme.R_BUTTON, stroke)
+        VisionShape.drawMatte(
+            canvas, rect, 16f,
+            if (selected) VrTheme.onLight(0x30FFFFFF, 0xFFFFFFFF) else VrTheme.CARD_FACE,
+            if (selected) 0 else VrTheme.CARD_LIFT,
+            if (selected) VrTheme.onLight(0xD1FFFFFF, 0xA814161B)
+            else VrTheme.onLight(0x29FFFFFF, 0x1A000000)
+        )
 
-        strong.textSize = VrTheme.ITEM
         val lines = wrapTwoLines(cabinet.label, rect.width() - 52f)
-        val baseY = rect.centerY() - 6f - (lines.size - 1) * 15f
+        // `.ccard` 是 flex column + gap 6：名字行盒 26（20px × 1.3），详情 15px 紧随其下。
+        val bBase = rect.centerY() - if (lines.size > 1) 16f else 6f
         lines.forEachIndexed { index, line ->
-            strongLabel(
-                line, rect.centerX() + 4f, baseY + index * 30f, VrTheme.ITEM, C_TEXT, Paint.Align.CENTER
+            mediumLabel(
+                line, rect.centerX(), bBase + index * 26f, 20f, C_TEXT, Paint.Align.CENTER
             )
         }
         val detail = if (cabinet.chip.isBlank()) "${cabinet.count} 部"
         else "${cabinet.chip} · ${cabinet.count} 部"
         label(
-            detail, rect.centerX() + 4f, baseY + lines.size * 30f + 4f, VrTheme.META,
-            if (selected) C_ACCENT else C_MUTED, Paint.Align.CENTER
+            detail, rect.centerX(), rect.centerY() + 28f, 15f,
+            if (selected) C_TEXT else C_DIM, Paint.Align.CENTER
         )
     }
 
@@ -2838,151 +2931,196 @@ class VrUiLayer(
      * （`state.subtitleTracks`，由 coordinator 打开本页时探测）。没有的轨不画，
      * 不放假选项——按下去什么都不会发生，比没有更糟。
      */
+    /**
+     * 稿 `.subt`：标题 (32,30)、说明 (right 32,40)、列表 (32,105) 916 宽、行 70 + 缝 6、
+     * 动作行 (470) 左右各 450、底钮 230×70 (375,556)。
+     */
     private fun drawSubtitleTracks(state: VrUiState) {
-        panel(UiGrid.win(), UiGrid.WIN_R)
-        heading("字幕轨", UiGrid.TITLE_Y)
-        // alpha9：说明挪到标题右侧。原来它在底部 418f，而浮层底部现在是「动作行」
-        // （369–425），两行会叠在一起。这里按状态换一句话，信息一条不丢。
-        label(
-            when {
-                state.pickedSubtitleName != null -> "当前用你选的字幕：${state.pickedSubtitleName}"
-                !state.allFilesAccess -> "同名读不到时，从文件选一条也行"
-                else -> "「关」等于这一部不看字幕"
-            },
-            UiGrid.CONTENT_R, UiGrid.TITLE_Y, VrTheme.META, C_DIM, Paint.Align.RIGHT
-        )
+        overlayFrame("字幕轨", 30f) {
+            // alpha9：说明挪到标题右侧。原来它在底部 418f，而浮层底部现在是「动作行」
+            // （369–425），两行会叠在一起。这里按状态换一句话，信息一条不丢。
+            label(
+                when {
+                    state.pickedSubtitleName != null -> "当前用你选的字幕：${state.pickedSubtitleName}"
+                    !state.allFilesAccess -> "同名读不到时，从文件选一条也行"
+                    else -> "「关」等于这一部不看字幕"
+                },
+                UiGrid.SHEET_W - OV_PAD, ovBase(40f, 15f), 15f, C_MUTED, Paint.Align.RIGHT
+            )
 
-        val current = state.settings.subtitleTrack
-        val options = buildList {
-            add(VrSettings.SUBTITLE_TRACK_AUTO to "自动（同名 srt / vtt）")
-            add(VrSettings.SUBTITLE_TRACK_OFF to "关")
-            for (ext in state.subtitleTracks) {
-                add(ext to "外挂 ${ext.uppercase()}")
+            val current = state.settings.subtitleTrack
+            val options = buildList {
+                add(VrSettings.SUBTITLE_TRACK_AUTO to "自动（同名 srt / vtt）")
+                add(VrSettings.SUBTITLE_TRACK_OFF to "关")
+                for (ext in state.subtitleTracks) {
+                    add(ext to "外挂 ${ext.uppercase()}")
+                }
             }
-        }
-        // 一行一个，占 4 栏：命中高 56（3.8°），一行就压得准。
-        // 轨道最多 4 项（自动 / 关 / srt / vtt），正好留最后一行给动作。
-        val rows = options.take(4)
-        rows.forEachIndexed { i, (key, name) ->
-            val r = UiGrid.cell(0, 4, UiGrid.BODY_TOP + i * (UiGrid.H_ROW + UiGrid.ROW_GAP), UiGrid.H_ROW)
-            button(
-                "subTrack$key", name, r, VrAction.SetSubtitleTrack(key),
-                highlighted = key == current
-            )
-        }
-        // alpha9 动作行：左「从文件选字幕…」（零权限，和同名无关），
-        // 右「开启所有文件访问」（只在真缺权限时出现）。
-        // 位置钉在第 5 行（369–425）：4 轨时正好接在列表下面，少几轨时也不至于
-        // 漂到面板中间——按钮位置会跳的界面，凝视很难打准。
-        val actTop = UiGrid.BODY_TOP + 5 * (UiGrid.H_ROW + UiGrid.ROW_GAP)
-        if (!state.allFilesAccess) {
-            button(
-                "subPick", "从文件选字幕…",
-                UiGrid.cell(0, 2, actTop, UiGrid.H_ROW), VrAction.PickSubtitleFile
-            )
-            // 手机本地片子的 .srt 是非媒体文件，没有这一项授权，
-            // App 在文件表里连它的行都看不到。
-            button(
-                "subAllFiles", "开「所有文件访问」",
-                UiGrid.cell(2, 2, actTop, UiGrid.H_ROW), VrAction.OpenAllFilesAccess
-            )
-        } else {
-            button(
-                "subPick", "从文件选字幕…（不同名也能用）",
-                UiGrid.cell(0, 4, actTop, UiGrid.H_ROW), VrAction.PickSubtitleFile
-            )
-        }
+            // 一行一个、占满 916（命中高 70 = 4.8°）：轨道最多 4 项（自动 / 关 / srt / vtt），
+            // 正好铺到动作行上方，不挤也不空。
+            val rows = options.take(4)
+            rows.forEachIndexed { i, (key, name) ->
+                val rowTop = 105f + i * (70f + 6f)
+                ovCell(
+                    "subTrack$key", name,
+                    RectF(OV_PAD, rowTop, OV_PAD + OV_W, rowTop + 70f),
+                    VrAction.SetSubtitleTrack(key),
+                    selected = key == current,
+                    align = Paint.Align.LEFT
+                )
+            }
+            // alpha9 动作行：左「从文件选字幕…」（零权限，和同名无关），
+            // 右「开启所有文件访问」（只在真缺权限时出现）。
+            // 位置钉在稿的 470：4 轨时正好接在列表下面，少几轨时也不至于漂到板中间
+            // —— 按钮位置会跳的界面，凝视很难打准。
+            val actTop = 470f
+            if (!state.allFilesAccess) {
+                ovButton(
+                    "subPick", "从文件选字幕…",
+                    RectF(OV_PAD, actTop, OV_PAD + 450f, actTop + OV_BTN_H),
+                    VrAction.PickSubtitleFile, size = 19f
+                )
+                // 手机本地片子的 .srt 是非媒体文件，没有这一项授权，
+                // App 在文件表里连它的行都看不到。
+                ovButton(
+                    "subAllFiles", "开「所有文件访问」",
+                    RectF(498f, actTop, 498f + 450f, actTop + OV_BTN_H),
+                    VrAction.OpenAllFilesAccess, size = 19f
+                )
+            } else {
+                ovButton(
+                    "subPick", "从文件选字幕…（不同名也能用）",
+                    RectF(OV_PAD, actTop, OV_PAD + OV_W, actTop + OV_BTN_H),
+                    VrAction.PickSubtitleFile, size = 19f
+                )
+            }
 
-        button("subTrackBack", "关闭", UiGrid.centered(2, UiGrid.BUTTON_Y, UiGrid.H_ROW), VrAction.CloseOverlay)
+            ovButton(
+                "subTrackBack", "关闭",
+                RectF(OV_CX, OV_BTN_T, OV_CX + OV_BTN_W, OV_BTN_T + OV_BTN_H),
+                VrAction.CloseOverlay
+            )
+        }
     }
 
     /**
      * 2.5.0-alpha2：设置「字幕样式」——长什么样。
      *
-     * 四组选项各占一行、四个等宽按钮（4×184 + 3×16 = 784），点一下就落档；
-     * 选中项高亮。改动即时写进 settings，下层字幕下一帧就变。
+     * 稿 `.styl`：五组 `.sg`（top 105 / 187 / 269 / 351 / 433，行高 70、行距 82）——
+     * 左边 230 宽的组名（15px，`em` 是 13px 的当前值），右边 `.sq` 三格 211 + 缝 16。
+     * 底注 (512) 14px 居中、底钮 230×70 (375,548)。
      */
     private fun drawSubtitleStyle(state: VrUiState) {
-        panel(UiGrid.win(), UiGrid.WIN_R)
-        heading("字幕样式", UiGrid.TITLE_Y)
-        label("改完立刻生效 · 只管外观", UiGrid.CONTENT_R, UiGrid.TITLE_Y, VrTheme.META, C_DIM, Paint.Align.RIGHT)
+        overlayFrame("字幕样式", 30f) {
+            label(
+                "改完立刻生效 · 只管外观",
+                UiGrid.SHEET_W - OV_PAD, ovBase(40f, 15f), 15f, C_MUTED, Paint.Align.RIGHT
+            )
 
-        val s = state.settings
-        data class Group(val title: String, val labels: Array<String>, val index: Int, val key: String)
+            val s = state.settings
+            data class Group(val title: String, val labels: Array<String>, val index: Int, val key: String)
 
-        val groups = listOf(
-            Group("字号", VrSettings.SUBTITLE_SIZE_LABELS, s.subtitleSizeIndex, "subSize"),
-            Group("颜色", VrSettings.SUBTITLE_COLOR_LABELS, s.subtitleColorIndex, "subColor"),
-            Group("底衬", VrSettings.SUBTITLE_BG_LABELS, s.subtitleBgIndex, "subBg"),
-            Group("位置", VrSettings.SUBTITLE_POS_LABELS, s.subtitlePosIndex, "subPos")
-        )
-        groups.forEachIndexed { gi, g ->
-            val top = 92f + gi * 68f
-            label(g.title, UiGrid.CONTENT_L, top + 34f, VrTheme.META, C_DIM)
-            val cells = UiGrid.row(1, 4, top, UiGrid.H_ROW, g.labels.size, 1)
-            g.labels.forEachIndexed { i, name ->
-                button("${g.key}$i", name, cells[i], VrAction.Adjust(g.key, i - g.index),
-                    highlighted = i == g.index)
+            val groups = listOf(
+                Group("字号", VrSettings.SUBTITLE_SIZE_LABELS, s.subtitleSizeIndex, "subSize"),
+                Group("颜色", VrSettings.SUBTITLE_COLOR_LABELS, s.subtitleColorIndex, "subColor"),
+                Group("底衬", VrSettings.SUBTITLE_BG_LABELS, s.subtitleBgIndex, "subBg"),
+                Group("位置", VrSettings.SUBTITLE_POS_LABELS, s.subtitlePosIndex, "subPos")
+            )
+            // `.sq{grid-template-columns:repeat(3,211px);gap:16}`，起点 = 32 + 230 = 262。
+            val qLeft = OV_PAD + 230f
+            val qW = 665f
+            groups.forEachIndexed { gi, g ->
+                val rowTop = 105f + gi * 82f
+                label(g.title, OV_PAD, rowTop + 40f, 15f, C_MUTED)
+                val n = g.labels.size.coerceAtLeast(1)
+                val cellW = (qW - 16f * (n - 1)) / n
+                g.labels.forEachIndexed { i, name ->
+                    val left = qLeft + i * (cellW + 16f)
+                    ovCell(
+                        "${g.key}$i", name,
+                        RectF(left, rowTop, left + cellW, rowTop + 70f),
+                        VrAction.Adjust(g.key, i - g.index),
+                        selected = i == g.index
+                    )
+                }
             }
+
+            // 2.5.0-alpha8 / alpha9：第五行「时间」——字幕整体挪 0.5s 一档。
+            // 到头的一侧不画按钮（按了也不会有变化，等于假选项），改写一句「到底」；
+            // 当前值挪进左侧标签的第二行（稿 `.sg>b em` 就是这行 13px）。
+            val delay = s.subtitleDelayMs
+            val rowTop = 105f + groups.size * 82f
+            label("时间", OV_PAD, rowTop + 34f, 15f, C_MUTED)
+            label("当前 ${VrSettings.subtitleDelayLabel(delay)}", OV_PAD, rowTop + 53f, 13f, C_DIM)
+            val n = 3
+            val cellW = (qW - 16f * (n - 1)) / n
+            val cells = (0 until n).map { i ->
+                val left = qLeft + i * (cellW + 16f)
+                RectF(left, rowTop, left + cellW, rowTop + 70f)
+            }
+            if (delay > -VrSettings.SUBTITLE_DELAY_LIMIT_MS) {
+                ovCell(
+                    "subDelayEarly", "早 0.5s", cells[0],
+                    VrAction.AdjustSubtitleDelay(-1)
+                )
+            } else {
+                ovButton("subDelayEarlyOff", "−5s 到底", cells[0], VrAction.AdjustSubtitleDelay(-1), enabled = false)
+            }
+            if (delay < VrSettings.SUBTITLE_DELAY_LIMIT_MS) {
+                ovCell(
+                    "subDelayLate", "晚 0.5s", cells[1],
+                    VrAction.AdjustSubtitleDelay(1)
+                )
+            } else {
+                ovButton("subDelayLateOff", "+5s 到底", cells[1], VrAction.AdjustSubtitleDelay(1), enabled = false)
+            }
+            ovCell("subDelayZero", "归零", cells[2], VrAction.SetSubtitleDelay(0))
+
+            centerText(
+                "「晚」= 字幕推后出现，用于字幕总是抢在说话前头；「早」相反",
+                ovBase(512f, 14f), 14f, C_MUTED, UiGrid.SHEET_W / 2f
+            )
+            ovButton(
+                "subStyleBack", "关闭",
+                RectF(OV_CX, 548f, OV_CX + OV_BTN_W, 548f + OV_BTN_H),
+                VrAction.CloseOverlay
+            )
         }
-        // 2.5.0-alpha8：第五行「时间」——字幕整体挪 0.5s 一档。
-        // 与前四行不同，它是无级挪动而不是择档；到头的一侧不画按钮（按了也不会有变化，
-        // 等于假选项），改写一句「到底」。
-        //
-        // alpha9 修溢出：原来这行排 4 格（早 / 当前值 / 晚 / 归零），
-        // `row(1, 4, …, 4, 1)` 从第 1 栏（x=320）起铺 4×184+3×16=784，终点 1104，
-        // 越过面板右缘 924 整整 180 —— 实拍里「归零」只剩半个「归」字压在被裁的边上。
-        // 现在排 3 格（早 / 晚 / 归零），正好 320..904 落在内容区右缘；
-        // 当前值挪进左侧标签，读数反而比原来那个不可点的小格子更靠前。
-        val delay = s.subtitleDelayMs
-        val delayTop = 92f + groups.size * 68f
-        val delayH = 44f
-        label(
-            "时间 · ${VrSettings.subtitleDelayLabel(delay)}",
-            UiGrid.CONTENT_L, delayTop + 22f, VrTheme.META, C_DIM
-        )
-        val dCells = UiGrid.row(1, 4, delayTop, delayH, 3, 1)
-        if (delay > -VrSettings.SUBTITLE_DELAY_LIMIT_MS) {
-            button("subDelayEarly", "早 0.5s", dCells[0], VrAction.AdjustSubtitleDelay(-1))
-        } else {
-            label("−5s 到底", dCells[0].centerX(), delayTop + 28f, VrTheme.META, C_DIM, Paint.Align.CENTER)
-        }
-        if (delay < VrSettings.SUBTITLE_DELAY_LIMIT_MS) {
-            button("subDelayLate", "晚 0.5s", dCells[1], VrAction.AdjustSubtitleDelay(1))
-        } else {
-            label("+5s 到底", dCells[1].centerX(), delayTop + 28f, VrTheme.META, C_DIM, Paint.Align.CENTER)
-        }
-        button("subDelayZero", "归零", dCells[2], VrAction.SetSubtitleDelay(0))
-        centerText(
-            "「晚」= 字幕推后出现，用于字幕总是抢在说话前头；「早」相反",
-            424f, VrTheme.TINY
-        )
-        button("subStyleBack", "关闭", UiGrid.centered(2, UiGrid.BUTTON_Y, UiGrid.H_ROW), VrAction.CloseOverlay)
     }
 
-    // ── 格式确认（V2.5：六项三列两行，2D 世界锁定银幕正式可选） ──────────
+    // ── 格式确认（六项三列两行，2D 世界锁定银幕正式可选） ──────────────
+    /**
+     * 稿 `.fmt`：标题 (32,24)、说明 (128) 居中 15px、格栅 (32,175) 4 列 217 + 列缝 16、
+     * 行高 120 + 行缝 6、底钮 230×70 (375,556)。格内 19/600 + 13px 的「· 建议 ·」。
+     */
     private fun drawFormat(state: VrUiState) {
-        panel(UiGrid.win(), UiGrid.WIN_R)
-        heading("确认视频格式 · 自动识别已高亮", UiGrid.TITLE_Y)
-        centerText(
-            "2D 银幕会像真实银幕一样固定在世界里，转头能看到边缘",
-            102f, VrTheme.META
-        )
-        // 19:0x 规范：1 栏格 184×96，4 栏 × 3 行，行距 5；首行 120，末行下沿 418。
-        // 十二项（10 + 鱼眼 Mono/SBS）正好铺满 4×3，不再出现「最后一行只剩两格」。
-        VrFormat.QUICK_CHOICES.forEachIndexed { i, format ->
-            val r = UiGrid.cell(
-                i % 4, 1,
-                120f + (i / 4) * (UiGrid.H_FMT + UiGrid.ROW_GAP),
-                UiGrid.H_FMT
+        overlayFrame("确认视频格式 · 自动识别已高亮", 24f) {
+            centerText(
+                "2D 银幕会像真实银幕一样固定在世界里，转头能看到边缘",
+                ovBase(128f, 15f), 15f, C_MUTED, UiGrid.SHEET_W / 2f
             )
-            button(
-                "fmt$i", format.shortLabel, r, VrAction.SetFormat(format),
-                highlighted = sameFormat(format, state.suggestedFormat),
-                sub = if (sameFormat(format, state.suggestedFormat)) "· 建议 ·" else null
+            // 十二项（10 + 鱼眼 Mono/SBS）正好铺满 4×3，不出现「最后一行只剩两格」。
+            VrFormat.QUICK_CHOICES.forEachIndexed { i, format ->
+                val col = i % 4
+                val row = i / 4
+                val left = OV_PAD + col * (217f + 16f)
+                val cellTop = 175f + row * (120f + 6f)
+                val sug = sameFormat(format, state.suggestedFormat)
+                ovCell(
+                    "fmt$i", format.shortLabel,
+                    RectF(left, cellTop, left + 217f, cellTop + 120f),
+                    VrAction.SetFormat(format),
+                    radius = 20f, size = 19f,
+                    selected = sug,
+                    sub = if (sug) "· 建议 ·" else null
+                )
+            }
+            ovButton(
+                "fmtBack", "返回",
+                RectF(OV_CX, OV_BTN_T, OV_CX + OV_BTN_W, OV_BTN_T + OV_BTN_H),
+                VrAction.CloseOverlay
             )
         }
-        button("fmtBack", "返回", UiGrid.centered(2, UiGrid.BUTTON_Y, UiGrid.H_ROW), VrAction.CloseOverlay)
     }
 
     /**
