@@ -124,8 +124,14 @@ if rb:
        f"「回到播放」大按钮压住了准星原点（{cx:.0f},{cy:.0f}）：进片库 1.2 秒会被自动弹回播放")
 
 # --- 3. 播放页：可见的「片库」键 ------------------------------------------
-ok('toolButton("tLib"' in layer and "VrAction.Back" in layer,
-   "播放页没有「片库」键（回片库只剩隐藏手势）")
+# 2.5.2-alpha9：播放控制台换成稿的浮条（`.posw`），键名从 toolButton("tLib")
+# 变成 posButton("pLib")。判据只认「有一枚可见、id 是 pLib/tLib 的键发 Back」，
+# 不认具体是哪个画法 —— 否则每次换控制台形态都要改门禁，红项就不再指向真问题。
+ok(
+    ('posButton("pLib", "片库"' in layer or 'toolButton("tLib"' in layer)
+    and "VrAction.Back" in layer,
+    "播放页没有「片库」键（回片库只剩隐藏手势）",
+)
 ok('"tExit"' not in layer,
    "播放页还留着「退出」键（alpha2 起退出走片库左栏，避免误触整段退出）")
 

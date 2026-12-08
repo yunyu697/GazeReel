@@ -435,15 +435,25 @@ class VrUiLayer(
     private var hitDx = 0f
     private var hitDy = 0f
 
-    /** 注册凝视目标：矩形先按当前坐标系换算回画布。 */
-    private fun addHit(id: String, name: String, rect: RectF, action: VrAction) {
+    /**
+     * 注册凝视目标：矩形先按当前坐标系换算回画布。
+     *
+     * [repeatable] 为 true 表示按住可连发（播放页的双翼快退快进用它）。
+     */
+    private fun addHit(
+        id: String,
+        name: String,
+        rect: RectF,
+        action: VrAction,
+        repeatable: Boolean = false
+    ) {
         targets += GazeTarget(
             id, name,
             RectF(
                 rect.left * hitScale + hitDx, rect.top * hitScale + hitDy,
                 rect.right * hitScale + hitDx, rect.bottom * hitScale + hitDy
             ),
-            action
+            action, repeatable
         )
     }
 
@@ -480,6 +490,8 @@ class VrUiLayer(
     private var gazeCursor: PointF? = null
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** 播放控制台浮条的外投影专用：drawGlass 的模糊半径跟着圆角走，这里要自己定。 */
+    private val barShadow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = C_TEXT; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD
@@ -2658,234 +2670,236 @@ class VrUiLayer(
         // 现在面板统一到 2.4×1.2（每度 14.8px @115%），板宽收到 760px（约 51°）、
         // 高放到 268px，按钮拆成两行：运输一行、工具一行。目标数仍是 11 个，
         // 只是不再挤在一条横条里；每个命中区都 ≥6° 宽、≥4° 高。
-        val x0 = 132f
-        val y0 = 240f
-        val x1 = 892f
-        val y1 = 508f
-        // 控制台底板：这原来是 `0xF2101013` 的近纯黑 + 1.5px #303036 灰描边，
-        // 也就是「黑底描灰边」——山寨感最重的一处，它和背景黑到分不开，
-        // 只剩一圈灰线在提醒「这里有个面板」。现在走同一套玻璃材质：
-        // 比环境亮的灰玻璃、留 13% 透光、顶部迎光带、底部内阴影、外面一层投影。
-        val consoleRect = RectF(x0, y0, x1, y1)
-        // veil 走 GlassTune：真机定透光率时用 settings 热改，不用重装（release 包恒为常量）。
-        val veil = GlassTune.veil ?: VrTheme.PANEL_VEIL
-        VisionShape.drawGlass(
-            canvas, consoleRect, 22f,
-            veil, VrTheme.GLASS_TOP, VrTheme.GLASS_BOTTOM,
-            VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM, VrTheme.PANEL_SHADOW,
-            backdrop = backdrop
-        )
+        // ── 控制台：稿 `.posw`（visionOS 26 浮条），1280×720 窗口坐标 + DS=0.8 ──
+        //
+        // 2.5.2-alpha8 之前这一层是「824×488 画布单位的一块 760×268 板 + 运输行 + 工具行」，
+        // 与稿的「一条进度轨 + 一根浮条 + 右上时间」根本不是同一个东西。稿的数值全部落在
+        // 1280×720 窗口里，所以整段推进 [winFrame]（只 scale 0.8、不平移），源码里的
+        // 214 / 1066 / 504 / 546 就是稿上的数字；命中区由 [addHit] 换回画布坐标。
+        winFrame { drawConsole(state) }
+    }
 
-        // 2026-12-05：板顶那行「格式 · 步长」删掉了。它是规格信息，却挤在标题位、
-        // 8px 灰字，实机上读不出，只把面板顶压得很噪。格式与步长移到设置页的
-        // 「播放」分组（只读卡片），控制台从此只剩时间。
-        // 缓冲中不能跟着走：缓冲和卡死在 VR 里画面一样，必须当场可见 ——
-        // 并进时间行，用强调色，不再单独占一行。
-        val buffering = state.buffering
-        // 步长仍然要：板下那排「后退 / 前进」的无障碍名与动作都按它算。
+    /**
+     * 窗口坐标系：稿 1280×720 → 画布 1024×576，唯一换算 DS=0.8，**无平移**。
+     *
+     * 与 [sheetFrame] 的区别只有一处：设置页/浮层是「画布里的 980×640 面板」，
+     * 要先把原点挪到面板左上角；播放页的控制台是**整窗**的东西（`.posw` 直接写在
+     * 1280×720 的 `.win` 里），所以只需要缩放。
+     */
+    private fun winFrame(body: () -> Unit) {
+        canvas.save()
+        canvas.scale(UiGrid.DS, UiGrid.DS)
+        val s = hitScale
+        val dx = hitDx
+        val dy = hitDy
+        hitScale = UiGrid.DS
+        hitDx = 0f
+        hitDy = 0f
+        body()
+        hitScale = s
+        hitDx = dx
+        hitDy = dy
+        canvas.restore()
+    }
+
+    /**
+     * 控制台本体（稿坐标）。数值出处 `GazeReel-界面.html` 420–460 行：
+     * `.posprog` 214 起 / 852 宽 / top 504 / h16 / r8 / 轨道白 24% / 缓冲白 34% / 已播纯白；
+     * `.posknob` 22 白圆；`.postc` right 214 / top 462 / 15px；
+     * `.posbar` 214/546 / 852×88 / r44 / 灰 30% / 内描边 10% / 顶边迎光 22%；
+     * `.posseek` 68 高 / r34 / margin 0 28；`.posbtn` 44 圆钮 / 图标 22 / `.posplay` 68 / 图标 28。
+     *
+     * 取的是 `body[data-seek="wing"]` 那一档（852 宽）：用户已定「播放键居中 + 左右各 4 枚 +
+     * 双翼快退快进」；solo 档是 628 宽、没有双翼。
+     */
+    private fun drawConsole(state: VrUiState) {
         val step = state.settings.seekStepSeconds
-
-        val barL = x0 + 32f
-        val barR = x1 - 32f
-        val barY = 322f
-        label(
-            formatTime(state.positionMs), barL, 292f, VrTheme.BODY,
-            if (buffering) C_ACCENT else C_MUTED
-        )
-        if (buffering) {
-            label("缓冲中", barL + 56f, 292f, VrTheme.META, C_ACCENT)
-        }
-        label(formatTime(state.durationMs), barR, 292f, VrTheme.BODY, C_DIM, Paint.Align.RIGHT)
-
         val played = if (state.durationMs > 0L) {
             (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
         } else 0f
-        // 19:2x：缓冲段。设计稿里有、我们一直缺的一段 —— 没有它，SMB 上「卡住了」
-        // 和「正在读」在画面上完全一样。恒定画在已播段之下、轨道之上：
-        // 淡强调色 39%（0x63），比轨道亮、比已播段暗，一眼能分出三层。
-        // 缓冲位置可能落后于播放头（回退 seek 后重建缓冲），所以下限钳到 played，
-        // 免得出现「已播段比缓冲段还长」这种自相矛盾的画面。
         val buffered = if (state.durationMs > 0L && state.bufferedMs > 0L) {
             (state.bufferedMs.toFloat() / state.durationMs).coerceIn(played, 1f)
         } else played
-        // visionOS 皮肤：轨道从 8px 收到 3px，全圆角；8px 粗轨在 51° 宽的面板里
-        // 像一条「进度条组件」，细轨才是「内容与时间」的关系。
-        fill.color = 0x55FFFFFF
-        canvas.drawRoundRect(RectF(barL, barY - 2f, barR, barY + 2f), 2f, 2f, fill)
-        if (buffered > played) {
-            // 用设计稿里现成的 `VrTheme.AccentCache`（0x63FFC96B，同色 39% 不透明）。
-            // 这个 token 从 01 批起就定义着，一直没人用 —— 就是缺这一段。
-            // 缓冲段用白色 22%，不用强调色：强调色只留给「已播」，两层颜色才分得开。
-            fill.color = 0x38FFFFFF
+
+        val progL = 214f
+        val progR = 1066f
+        val progT = 504f
+        val progH = 16f
+        fill.color = 0x3DFFFFFF
+        canvas.drawRoundRect(RectF(progL, progT, progR, progT + progH), 8f, 8f, fill)
+        if (buffered > 0f) {
+            fill.color = 0x57FFFFFF
             canvas.drawRoundRect(
-                RectF(barL, barY - 2f, barL + (barR - barL) * buffered, barY + 2f), 2f, 2f, fill
+                RectF(progL, progT, progL + (progR - progL) * buffered, progT + progH), 8f, 8f, fill
             )
         }
         if (played > 0f) {
-            fill.color = C_ACCENT
+            fill.color = 0xFFFFFFFF.toInt()
             canvas.drawRoundRect(
-                RectF(barL, barY - 2f, barL + (barR - barL) * played, barY + 2f), 2f, 2f, fill
+                RectF(progL, progT, progL + (progR - progL) * played, progT + progH), 8f, 8f, fill
             )
         }
-        // 播放头：12px 白圆 + 一圈 1.5px 的深色描边。裸白圆在亮画面上会「化」进背景，
-        // 描边是让它永远有边界的唯一办法（visionOS 的播放头也带这圈分离线）。
-        val knobX = barL + (barR - barL) * played
-        fill.color = 0x66000000
-        canvas.drawCircle(knobX, barY, 8.2f, fill)
-        fill.color = 0xFFFFFFFF.toInt()
-        canvas.drawCircle(knobX, barY, 6.8f, fill)
 
-        // alpha35：整条轨道只注册一个目标，动作是 SeekAt —— 具体 fraction 在
-        // 确认那一刻由 resolveAction() 按真实凝视 x 换算，和 played 条用同一条映射。
-        // 命中区高 20px（约 1.35°）：横条本身够长，压准主要靠水平方向；垂直收窄
-        // 到 ±10 是为了与运输行（上沿 360）留出 10px —— 原来 ±16 会顶到 356，
-        // 与运输键重叠，拖进度会先命中「上一部」。
-        pendingSeekLeft = barL
-        pendingSeekRight = barR
-        targets += GazeTarget(
-            "seekBar",
-            "跳到凝视的位置",
-            RectF(barL, barY - 10f, barR, barY + 10f),
-            VrAction.SeekAt
+        // 滑块：22 白圆（稿 `.posknob` 22×22，top 501 → 圆心 = 轨心 512）+ 0.5px 深色环。
+        // 裸白圆在亮画面上会「化」进背景，那圈 0.5px 是让它永远有边界的唯一办法；
+        // 稿还有 `0 4px 12px rgba(0,0,0,.46)` 的下投影，落成一圈下移的柔影。
+        val knobX = progL + (progR - progL) * played
+        val knobCy = progT + progH / 2f
+        fill.color = 0x3D000000
+        canvas.drawCircle(knobX, knobCy + 4f, 13f, fill)
+        fill.color = 0x1A000000
+        canvas.drawCircle(knobX, knobCy, 11.5f, fill)
+        fill.color = 0xFFFFFFFF.toInt()
+        canvas.drawCircle(knobX, knobCy, 11f, fill)
+
+        // 时间：`.postc` right 214 / top 462 / 15px / rgba(255,255,255,.80)。
+        // 15px 行高 1 → 基线落在 462 + 12 ≈ 474。稿把已播与总长合成一条
+        // 「12:41 / 48:20」，不再是左右各一个时间码 —— 左边那个位置留给下面的「缓冲中」。
+        label(
+            "${formatTime(state.positionMs)} / ${formatTime(state.durationMs)}",
+            progR, 474f, 15f, 0xCCFFFFFF.toInt(), Paint.Align.RIGHT
         )
-        // 凝视轨道时把「会跳到哪儿」画在准星正下方：所见即所得，不用猜。
+        // 稿里没有「缓冲中」，但 VR 里缓冲和卡死在画面上一模一样，这条信息不能删：
+        // 放在同一基线的左端（与进度轨起点对齐），强调色，不和时间串抢位置。
+        if (state.buffering) label("缓冲中", progL, 474f, 15f, C_ACCENT)
+
+        val barT = 546f
+        val barB = 634f
+        val barCy = (barT + barB) / 2f
+        // 浮条：灰 30% 玻璃（稿 `.posbar` 的 `rgba(128,128,128,.30)`）+ 1px 内描边 +
+        // 顶边迎光。只铺这条 852×88，不铺整窗底。
+        //
+        // 四个通道对着稿的 box-shadow 逐条取：
+        //   `inset 0 1px 0 rgba(255,255,255,.22)` → rimTop 0x38（22%），1.2px 实高光；
+        //   `inset 0 0 0 1px rgba(255,255,255,.10)` → rimBottom 0x1A（10%），内描边；
+        //   环境光衰减给 0：`drawGlass` 自己已经压了 6% 的整面提亮（LIFT），
+        //   再叠一层 8% 的顶部渐变就会超过稿。实测稿的条在纯黑上是 rgb(45,48,52)，
+        //   30% + LIFT 正好落在这一档；先前给 0xD9FFFFFF 时实测翻到 ~#999。
+        //
+        // 外投影不走 drawGlass：它按 `radius*2+10` 定模糊半径，88 高的胶囊会拿到
+        // 98px 的模糊 —— 实测落成一大团黑晕，比稿的 `0 20px 48px -18px` 重一个量级。
+        // 这里自己画一条紧的，并且**先挖掉条身再画**（同 CSS `box-shadow` 不画到元素底下）。
+        val barRect = RectF(214f, barT, 1066f, barB)
+        canvas.save()
+        canvas.clipOutPath(
+            android.graphics.Path().apply {
+                addRoundRect(barRect, 44f, 44f, android.graphics.Path.Direction.CW)
+            }
+        )
+        barShadow.color = 0x66000000
+        barShadow.maskFilter = android.graphics.BlurMaskFilter(30f, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        canvas.drawRoundRect(
+            RectF(barRect.left, barRect.top + 16f, barRect.right, barRect.bottom + 16f), 44f, 44f, barShadow
+        )
+        barShadow.maskFilter = null
+        canvas.restore()
+
+        VisionShape.drawGlass(
+            canvas, barRect, 44f,
+            veil = 0x4D808080.toInt(), ambientTop = 0x00000000, innerBottom = 0x1F000000,
+            rimTop = 0x38FFFFFF, rimBottom = 0x1AFFFFFF, shadow = 0,
+            backdrop = backdrop
+        )
+
+        // 双翼胶囊：宽 = 44 + 8 + 68 + 8 + 44 = 172，以播放键（640）为中心 → 554..726。
+        //
+        // `stroke` 是全局共用的 Paint，别处会把它的 style 改成 FILL 且不还原
+        // （1402 / 1511 行）。这里必须先声明成 STROKE —— 否则这条描边会把整只胶囊
+        // 填成 16% 白，实测胶囊底色 103（稿 67）。
+        val seekL = 554f
+        val seekR = 726f
+        fill.color = 0x1AFFFFFF
+        canvas.drawRoundRect(RectF(seekL, barCy - 34f, seekR, barCy + 34f), 34f, 34f, fill)
+        stroke.style = Paint.Style.STROKE
+        stroke.color = 0x29FFFFFF
+        stroke.strokeWidth = 1f
+        canvas.drawRoundRect(RectF(seekL, barCy - 34f, seekR, barCy + 34f), 34f, 34f, stroke)
+
+        // 左组按「从播放键往外」排：上一个 / 格式 / 音量 / 亮度（素材组反向，位置同稿）。
+        // 键心间距 80 = 44 圆钮 + 稿的 wing 档 `gap 36`（`body[data-seek="wing"] .posgrp{gap:36px}`）。
+        // 数值取自 1:1 渲染图 `design-play.png` 实测：键心 264.5 / 345 / 424.5 / 503。
+        val leftCenters = floatArrayOf(504f, 424f, 344f, 264f)
+        posButton("pPrev", "上一个文件", leftCenters[0], barCy, Glyph.PREV, VrAction.Previous)
+        posButton("pFmt", "格式", leftCenters[1], barCy, Glyph.FRAME, VrAction.OpenFormat)
+        posButton("pVol", "音量", leftCenters[2], barCy, Glyph.SPEAKER, VrAction.Adjust("volume", 1))
+        posButton("pLum", "亮度", leftCenters[3], barCy, Glyph.SUN, VrAction.Adjust("brightness", 1))
+
+        // 双翼：快退 / 快进并入播放键胶囊，不新增独立按钮位。
+        wingButton(
+            "rew", "快退 ${VrSettings.seekStepLabel(step)}", seekL + 22f, barCy,
+            Glyph.SEEK_BACK, VrAction.SeekBy(-step)
+        )
+        wingButton(
+            "fwd", "快进 ${VrSettings.seekStepLabel(step)}", seekR - 22f, barCy,
+            Glyph.SEEK_FORWARD, VrAction.SeekBy(step)
+        )
+
+        // 播放键：68 白圆，整条控制台上唯一的纯白块（稿 `.posplay`）。
+        // 键形跟意图 wantPlay 走、不跟 isPlaying 走：缓冲时 isPlaying=false，翻回三角形
+        // 会让「想继续看」变成「再点一下暂停」。
+        addHit(
+            "transportPlay", if (state.wantPlay) "暂停" else "播放",
+            RectF(640f - 38f, barCy - 40f, 640f + 38f, barCy + 40f), VrAction.TogglePlay
+        )
+        fill.color = 0xFFFFFFFF.toInt()
+        canvas.drawCircle(640f, barCy, 34f, fill)
+        glyph(if (state.wantPlay) Glyph.PAUSE else Glyph.PLAY, 640f, barCy, 28f, 0x0A0C10, 2.6f)
+
+        // 右组：下一个 / 字幕 / 片库 / 设置。片库与设置都在条里，播放页不再有隐藏出口。
+        // 键心 776 / 856 / 936 / 1016（同样 80 间距，实测 778 / 856.5 / 936.5 / 1016.5）。
+        val rightCenters = floatArrayOf(776f, 856f, 936f, 1016f)
+        posButton("pNext", "下一个文件", rightCenters[0], barCy, Glyph.NEXT, VrAction.Next)
+        posButton("pSub", "字幕", rightCenters[1], barCy, Glyph.CC, VrAction.OpenSubtitleTracks)
+        posButton("pLib", "片库", rightCenters[2], barCy, Glyph.GRID, VrAction.Back)
+        posButton("pSet", "设置", rightCenters[3], barCy, Glyph.SLIDERS, VrAction.OpenSettings)
+
+        // 进度轨命中：整条只注册一个目标，具体 fraction 在确认那一刻由 resolveAction()
+        // 按真实凝视 x 换算。pendingSeek 存的是**画布**坐标（那边拿 gazePoint 的 x 比），
+        // 所以这里乘回 DS。命中高 56（稿 `.poshit` 496–552），与浮条上沿 546 有 6px 交叠，
+        // 但那条带子在 546 之前只有进度轨与浮条本体的空白，不会抢到按钮。
+        pendingSeekLeft = progL * UiGrid.DS
+        pendingSeekRight = progR * UiGrid.DS
+        addHit("seekBar", "跳到凝视的位置", RectF(progL, 496f, progR, 552f), VrAction.SeekAt)
         if (activeGazeTargetId == "seekBar") {
-            gazeCursor?.x?.let { x ->
-                val at = x.coerceIn(barL, barR)
-                stroke.color = C_ACCENT
-                stroke.strokeWidth = 2.5f
-                canvas.drawLine(at, barY - 18f, at, barY + 18f, stroke)
+            gazeCursor?.x?.let { canvasX ->
+                val at = (canvasX / UiGrid.DS).coerceIn(progL, progR)
+                stroke.color = 0xFFFFFFFF.toInt()
+                stroke.strokeWidth = 2f
+                canvas.drawLine(at, progT - 8f, at, progT + progH + 8f, stroke)
             }
         }
-
-        // 运输行：命中区 80×80（5.4°×5.4°），图标 32px。
-        //
-        // 15:0x 修一个会直接导致误触的排布问题：这块板竖向只有 268px，却要放
-        // 「进度条 / 运输行 / 工具行」三层。上一版的数值是进度条命中 324–356、
-        // 运输命中 355–445、工具命中 446–508 —— 也就是说**进度条与运输键重叠 12px，
-        // 运输与工具只隔 1px**。凝视压准本来就有抖动，这种间距下「想拖进度」会先
-        // 命中「上一部」，「想点格式」会先命中「前进」。三层各让出 10px（约 0.68°），
-        // 顺序从下往上：进度 330–350 / 运输 360–440 / 工具 450–508。
-        val ty = 400f
-        val playX = 512f
-        transportButton("prev", "上一部", 248f, ty, Glyph.PREV, VrAction.Previous)
-        transportButton(
-            "rew", "后退 ${VrSettings.seekStepLabel(step)}", 380f, ty,
-            Glyph.SEEK_BACK, VrAction.SeekBy(-step), repeatable = true
-        )
-        // 播放键是整条控制台唯一的强调色块：位置固定、形状固定，不用找。
-        // 19:2x：键形跟**意图**（`wantPlay`）走，不跟 `isPlaying` 走。
-        // 缓冲时 `isPlaying` 是 false，旧写法会把键翻回三角形；用户再按一下
-        // 反而把 `playWhenReady` 翻成 false —— 「想继续看，结果暂停了」。
-        fill.color = C_ACCENT
-        canvas.drawCircle(playX, ty, 34f, fill)
-        glyph(
-            if (state.wantPlay) Glyph.PAUSE else Glyph.PLAY,
-            playX, ty, 22f, 0xF0101013.toInt(), 3.4f
-        )
-        targets += GazeTarget(
-            "transportPlay",
-            if (state.wantPlay) "暂停" else "播放",
-            RectF(playX - 40f, ty - 40f, playX + 40f, ty + 40f), VrAction.TogglePlay
-        )
-        transportButton(
-            "fwd", "前进 ${VrSettings.seekStepLabel(step)}", 644f, ty,
-            Glyph.SEEK_FORWARD, VrAction.SeekBy(step), repeatable = true
-        )
-        transportButton("next", "下一部", 776f, ty, Glyph.NEXT, VrAction.Next)
-
-        // 工具行：图标 23px + 标签 17px 竖排，命中区 90×58。
-        //
-        // 2.5.0-alpha2（控制台 B 版）：5 键 → **6 键**，按操作频次排。
-        //
-        // 2.5.1（用户反馈「没有返回片库的入口 + 按钮标签不好看」）：
-        // ① 第 6 键从「退出」改成「片库」。旧注释写着「长按触发键 = 回片库」，
-        //    但那条说明原本挂在板顶状态行上，状态行早被删掉——于是「回片库」
-        //    只剩一条没人知道的隐藏手势，用户看到的就是**播放页没有出口**。
-        //    改用可见按钮：片库是播放页最高频的去处，退出整机则退回片库左栏
-        //    「退出」两步可达，且不会误触把 VR 关掉。
-        // ② 六项标签全部两字（「字幕轨」缩成「字幕」），等宽才排得齐。
-        // ③ 图标与标签的间距从 18px 收到 8px，标签加 0.4px 字距并把字色提亮
-        //    到 #E0E0E5：原来 17px 的 #C9C9C9 贴在图标下方，远看是一行糊灰点。
-        // ④ 「设置 | 片库」之间加一条 1px 竖分隔：前四项是调节与面板，最后一项
-        //    是导航，visionOS 用分隔线表达这种分组。
-        // 2.5.1：六项不再顶到面板两端。原来是 176…848，两端命中区正好压在
-        // 板缘（x0=132 / x1=892）上，胶囊底与 22px 圆角挤在一起——「片库」
-        // 看着像贴在角上。现在两端各留 56px，中心 188…836、间距 129.6。
-        val toolCenters = floatArrayOf(188f, 317.6f, 447.2f, 576.8f, 706.4f, 836f)
-        toolButton("tVol", "音量", toolCenters[0], Glyph.SPEAKER, VrAction.Adjust("volume", 1))
-        toolButton("tBri", "亮度", toolCenters[1], Glyph.SUN, VrAction.Adjust("brightness", 1))
-        toolButton("tSub", "字幕", toolCenters[2], Glyph.CC, VrAction.OpenSubtitleTracks)
-        toolButton("tFmt", "格式", toolCenters[3], Glyph.FRAME, VrAction.OpenFormat)
-        toolButton("tSet", "设置", toolCenters[4], Glyph.SLIDERS, VrAction.OpenSettings)
-        stroke.color = 0x1FFFFFFF
-        stroke.strokeWidth = 1f
-        canvas.drawLine(771.2f, 450f, 771.2f, 500f, stroke)
-        toolButton("tLib", "片库", toolCenters[5], Glyph.GRID, VrAction.Back)
     }
 
-    /** 运输键：只有图标，命中区 80×80px（5.4°×5.4° @ 2.4m 面板）。 */
-    private fun transportButton(
+    /** `.posbtn`：44 可见圆钮 / 图标 22 / 命中 60×80（横向到键距中线相切、纵向满 80）。 */
+    private fun posButton(
         id: String,
         name: String,
         cx: Float,
         cy: Float,
         kind: Glyph,
-        action: VrAction,
-        repeatable: Boolean = false
+        action: VrAction
     ) {
-        targets += GazeTarget(
-            id, name, RectF(cx - 40f, cy - 40f, cx + 40f, cy + 40f), action, repeatable
-        )
-        glyph(kind, cx, cy, 32f, C_TEXT, 3.2f)
+        addHit(id, name, RectF(cx - 30f, cy - 40f, cx + 30f, cy + 40f), action)
+        // 选中/凝视态：淡白圆底。visionOS 的键永远有「容器变亮」这一步，
+        // 只改图标颜色在暗场里分不出「选中」和「亮图标」。
+        if (activeGazeTargetId == id) {
+            fill.color = 0x29FFFFFF
+            canvas.drawCircle(cx, cy, 22f, fill)
+        }
+        glyph(kind, cx, cy, 22f, 0xFFFFFFFF.toInt(), 2.6f)
     }
 
-    /**
-     * 工具键：图标 + 标签竖排，命中区 90×58px。
-     *
-     * 15:0x 之前是 66×58 + 标签 15px，命中区只有 3.1°×2.7°，凝视压准都费劲；
-     * 标签 15px 在 1.8m 面板上更是只有 0.71°。现在跟着面板一起放大。
-     *
-     * 命中区上沿从 446 提到 450，是为了与运输行（下沿 440）留出 10px 间隔 ——
-     * 原来只隔 1px，准星在交界处抖一下就会从「前进」跳到「格式」。
-     */
-    private fun toolButton(
+    /** `.psk`：双翼 44×68 / 图标 26 / 命中 52×80；按住可连发（与原来 transportButton 一致）。 */
+    private fun wingButton(
         id: String,
         name: String,
         cx: Float,
+        cy: Float,
         kind: Glyph,
-        action: VrAction,
-        active: Boolean = false
+        action: VrAction
     ) {
-        // 2.5.1：整行上移 2px、胶囊底收进 4px（原 450..508 与板底 y1=508 平齐，
-        // 选中态的胶囊底会被板缘切掉一条）。
-        targets += GazeTarget(id, name, RectF(cx - 45f, 440f, cx + 45f, 504f), action)
-        // 2.5.1：选中项加一块淡白胶囊底（白 16%）。visionOS 的 tab 选中永远有
-        // 「容器变亮」这一步，只把图标文字改色在暗场里分不出「选中」和「亮图标」。
-        if (active) {
-            fill.color = 0x29FFFFFF
-            canvas.drawRoundRect(
-                RectF(cx - 44f, 441f, cx + 44f, 503f), 16f, 16f, fill
-            )
-        }
-        val color = if (active) C_ACCENT else C_TEXT
-        // 2.5.1-alpha3：标签数值取自 visionOS 26 kit。
-        // 出处：hig-visionos（visionOS 26 (Community).fig）/ FRAME "Tab Bar" [3:70967]
-        // → SYMBOL "State=Idle" [121:91558]，实测：
-        //   tab 单元 126×44、r=100 胶囊、stackSpacing 4、padding 竖直 10
-        //   Symbol TEXT：44×24，fs=19，SF Pro Medium，lh=24，ls=0
-        //   Label  TEXT：50×24，fs=19，SF Pro Medium，lh=24，ls=0
-        // 取三条：标签 **19 / Medium / 字距 0**（原来自己加的 0.4 与 kit 不符）。
-        // 不取的两条：①图标不跟 19——kit 的 19 是 SF Symbol 的光学尺寸（图形占满
-        // em box），Lucide 在 24 视口里只画到 18/24，同数字号会轻一档，所以图标
-        // 维持 23（≈19×1.33 的补偿）；②横排 gap 4 换成竖排 6（贴太近字顶会啃图标）。
-        // 竖向预算：图标 22 + gap 8 + 字身 19 = 49，单元 64（440..504）上下留 8/5。
-        // gap 给 8 而不是 kit 的 4：kit 是横排（图标在左、字在右），换成竖排后
-        // 汉字 em box 上方自带留白，行盒间隔 4 会让字顶「啃」到图标底边。
-        glyph(kind, cx, 459f, 22f, color, 2.8f)
-        medium.textSize = VrTheme.LABEL
-        medium.color = if (active) C_TEXT else 0xFFE0E0E5.toInt()
-        canvas.drawText(name, cx, 495f, medium)
+        addHit(id, name, RectF(cx - 26f, cy - 40f, cx + 26f, cy + 40f), action, repeatable = true)
+        glyph(kind, cx, cy, 26f, 0xFFFFFFFF.toInt(), 2.6f)
     }
 
     /** 字幕画在控制台上方，不与 300px 起的面板重叠；半透明底保证亮画面下可读。 */
