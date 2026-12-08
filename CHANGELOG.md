@@ -9,6 +9,38 @@
 
 ---
 
+## 2.5.2 · 环境改直选（2026-12-09 起）
+
+### alpha14 — 2026-12-09
+
+**背景从「按档翻」改成一行四格直选**
+
+- 用户裁决原话：「环境卡按档分本来就是个很蠢的设计，应该列出所有的让用户直接选想要的」。
+  原「环境」「全景图」两张循环卡各自 `(i+1) % n`，卡面只写当前值，四档要连点三次才回到原档。
+- `PanoSky.backdrops()` 出选项表（起居厅 / 放映厅 / 夜露天台 / 暗室），`backdropOf()` 反解当前项；
+  `VrAction.PickBackdrop(i)` → `VrCoordinator.pickBackdrop()` 直接落 `settings`；设置页第 1 页两分支
+  都换成一行 `背景` + 四格胶囊，选中格 AccentFill 实心。
+- 原「影院」档并入「放映厅」：alpha13 已把影院档固定图换成 `pano_cinema`，两格点下去画面完全一样，
+  留着只会让人以为点了没反应。旧存档 `CINEMA` 由 `backdropOf()` 映射到「放映厅」格。
+
+**修：外部打开首帧方幕**
+
+- `VrUiState.eyeAspect()` 在尺寸未到位时返回 `1f`，语义本是「鱼眼不做圆度补偿」；幕面拿它当画幅，
+  于是 40° 档建出 `2.05×2.05 m` 方幕（实张角 `23.1°`），且格式确认卡停着时不重建。
+- 新增 `VrUiState.screenAspect()`：有真尺寸走 `eyeAspect()`，否则 `BOX_ASPECT` 16:9；`screenAspect`
+  进 `VrRenderer` 几何签名。实测同一场景变 `幕 3.64×2.05 m 实张角 40.0°`。
+
+**诊断（不影响使用）**
+
+- `toggleOption()` 给九个布尔键补 `开关 <key> → 开/关`：原来一行日志都没有，无头巡检只能比截图颜色。
+- `openAdjustTrack()` 对未知键不再静默，日志列出合法键；实测片库态下发 `adjust:ipd` 打出
+  `adjust:ipd 无此档位 —— 只认 screenSpan/contentZoom/fisheyeFov/fisheyeCircle/uiScale/seekStep`。
+
+**发布**：`v2.5.2-alpha14`（`ce25270` + 版本提交 `67dd4c8`），包 18,398,792 B，
+sha256 `b2465f23…ba7da`，清单 2 条镜像；六条地址（3 清单 + 3 包体）字节数与摘要一致。
+升级路径实测（emulator-5554，alpha13 覆盖装 alpha14 保留存档）：旧值 `DARK_ROOM` 落「暗室」格高亮，
+点「放映厅」→ 全景换成空场影厅，重启后仍是「放映厅」。
+
 ## 2.5.1 · 向 visionOS 26 收敛（进行中）
 
 > 主题：把 VR 内界面从「看着像」推到「按规范取值」，并在实机使用中逐条收掉
