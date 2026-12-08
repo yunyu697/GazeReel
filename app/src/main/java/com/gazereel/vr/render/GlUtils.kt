@@ -20,8 +20,12 @@ object Shaders {
         uniform vec4 uEyeRegion;
         uniform float uContentZoom;
         out vec2 vUv;
+        // 2.5.2-alpha11：圆角裁切要按**幕面**坐标算，不能按 vUv ——
+        // vUv 已经被 uEyeRegion 切过一半，用它算等于左右眼各切一半的角。
+        out vec2 vPlane;
         void main() {
             gl_Position = uMvp * aPosition;
+            vPlane = aTexCoord;
             // 2.3.0：这里**不再有 uSTMatrix**。视频帧已经在上游被 [VideoFrame] 拷成普通纹理，
             // 且写进去的朝向就是画面坐标（v=0 底边）。几何 UV 因此可以逐位直接用：
             // 少一次矩阵就少一处「方向到底谁说了算」，真机上「上下反」正是这样来的。
@@ -43,15 +47,38 @@ object Shaders {
         #version 300 es
         precision mediump float;
         in vec2 vUv;
+        in vec2 vPlane;
         uniform sampler2D uVideo;
         // PRD FR-12：戴镜状态下调节画面亮度，只作用于视频层，UI 文字保持原对比度。
         uniform float uBrightness;
+        // 2.5.2-alpha11：幕面的圆角。稿 `GazeReel-界面.html` 第 98 行
+        // `.win{...border-radius:46px}` 是 1280 宽窗口，46/1280 = 3.594%；
+        // 这里换算成**米**再进来 —— 用米才能保证竖屏窄幕上也是正圆角，
+        // 用 UV 比例会把角压成扁椭圆（弧长与半径不是一回事）。
+        // uCornerR <= 0 表示不做裁切（球面 / 180 / 鱼眼没有幕面）。
+        uniform float uCornerR;
+        uniform vec2 uPlaneSize;
         out vec4 fragColor;
+
+        // 圆角矩形的有向距离（米，原点在幕心）。四角用同一半径，与稿一致。
+        float roundDist(vec2 p, vec2 halfSize, float r) {
+            vec2 q = abs(p) - (halfSize - vec2(r));
+            return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+        }
+
         void main() {
             // PRD 6.1 第 4 条：每眼取对应半区。切半幅已经在顶点着色器里做完，
             // 这里直接采样，避免「在哪一层切」被写错两次。
             vec4 color = texture(uVideo, vUv);
-            fragColor = vec4(color.rgb * uBrightness, color.a);
+            float a = 1.0;
+            if (uCornerR > 0.0) {
+                vec2 p = (vPlane - vec2(0.5)) * uPlaneSize;
+                float d = roundDist(p, uPlaneSize * 0.5, uCornerR);
+                // 一个像素宽的过渡：VR 里这条边被放大 2 倍以上看过，硬切会出锯齿梯田。
+                float w = max(fwidth(d), 1e-5);
+                a = 1.0 - smoothstep(-w, w, d);
+            }
+            fragColor = vec4(color.rgb * uBrightness, color.a * a);
         }
     """.trimIndent()
 

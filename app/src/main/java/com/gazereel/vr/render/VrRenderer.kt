@@ -125,6 +125,14 @@ class VrRenderer(
     // 而是整幅几何不换 —— 圆盘把全画幅片子的四角留黑，且边缘被拉成条纹。
     private var lastFisheyeFullFrame: Boolean? = null
     private var lastLayout: com.gazereel.vr.core.StereoLayout? = null
+    /**
+     * 2.5.2-alpha11：当前幕面的物理尺寸（米）。圆角裁切要按米算（见 GlUtils 的
+     * `uCornerR` 注释），而尺寸本来只在重建几何那一段算过一次 —— 存下来，
+     * 绘制时不再自己按张角+画幅重算一遍（两处各算一份迟早分叉）。
+     * 0 表示这一帧没有幕面（球面 / 180 / 鱼眼），圆角整套跳过。
+     */
+    private var screenWidthM: Float = 0f
+    private var screenHeightM: Float = 0f
     private var loggedStMatrix = false
     private var width = 1
     private var height = 1
@@ -327,7 +335,11 @@ class VrRenderer(
             } else {
                 ProjectionMesh.spanOfScreen(screenSpanDeg, fisheyeAspect)
             }
-            val screenText = if (state.format.projection == Projection.PLANE_2D) {
+            // alpha11：幕面尺寸留给绘制用（圆角按米算）。
+            val isPlane = state.format.projection == Projection.PLANE_2D
+            screenWidthM = if (isPlane) screenSize.width else 0f
+            screenHeightM = if (isPlane) screenSize.height else 0f
+            val screenText = if (isPlane) {
                 "幕 ${"%.2f".format(screenSize.width)}×${"%.2f".format(screenSize.height)} m " +
                     "实张角 ${"%.1f".format(actualSpan)}° " +
                     (if (screenCurved) "曲面" else "平面") + " "
@@ -348,7 +360,10 @@ class VrRenderer(
                     "${fmt(0.5f * left.yScale + left.yOffset)}) " +
                     "右=(${fmt(0.5f * right.xScale + right.xOffset)}," +
                     "${fmt(0.5f * right.yScale + right.yOffset)}) · " +
-                    "STx=${fmt(stMatrix[0])} STdx=${fmt(stMatrix[12])}"
+                    "STx=${fmt(stMatrix[0])} STdx=${fmt(stMatrix[12])}" +
+                    // alpha11：圆角要能在日志里核到具体数，不能只在截图上「看着像」。
+                    if (isPlane) " 圆角 ${"%.2f".format(screenWidthM * CORNER_FRAC)} m" +
+                        "（稿 46/1280 = ${"%.2f".format(CORNER_FRAC * 100)}%）" else ""
             )
         }
 
@@ -528,8 +543,17 @@ class VrRenderer(
             // 一直留着（`forget()` 只在 onSurfaceCreated 调用），于是从播放退回片库时，
             // 最后一帧会继续画在半透明面板背后——实测空片库页背后杵着一张定格的测试网格。
             if (state.screen == VrScreen.PLAYER && videoFrame.textureId != 0) videoGeometry?.let { geometry ->
+                // 2.5.2-alpha11：幕面圆角。四个角要"透"出后面的环境，所以这一段**必须在
+                // 混合打开的状态下画** —— 本帧此前混合是关的（Cardboard 的 beginFrame 会重置），
+                // 直接用 GL_ONE / 1-SRC_ALPHA 那套预乘约定会让半透明的角比周围亮一档，
+                // 这里临时换成标准 alpha 混合，画完立刻还原成"关"。
+                // 先取程序再开混合：`?: return@let` 若发生在 glEnable 之后，
+                // 混合状态就被留在"开"上，下一眼的场景会按 alpha 混一遍。
+                val prog = videoProgram ?: return@let
+                GLES20.glEnable(GLES20.GL_BLEND)
+                GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
                 drawGeometry(
-                    program = videoProgram ?: return@let,
+                    program = prog,
                     geometry = geometry,
                     samplerUnit = GLES20.GL_TEXTURE0,
                     bindTexture = { GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, videoFrame.textureId) },
@@ -544,6 +568,15 @@ class VrRenderer(
                             program.uniform("uBrightness"),
                             (settings.current.brightness / 70f).coerceIn(0.14f, 1.45f)
                         )
+                        // alpha11：圆角半径（米）+ 幕面尺寸（米）。球面 / 180 / 鱼眼没有幕面，
+                        // screenWidthM 是 0 —— 着色器见到 0 就整段跳过，不吃任何分支。
+                        GLES20.glUniform2f(
+                            program.uniform("uPlaneSize"), screenWidthM, screenHeightM
+                        )
+                        GLES20.glUniform1f(
+                            program.uniform("uCornerR"),
+                            if (screenWidthM > 0f) screenWidthM * CORNER_FRAC else 0f
+                        )
                         // 18:2x：内容远近感只在球面生效。2D 银幕已经由「银幕宽度」
                         // 调张角，再叠一层 UV 缩放会变成裁画面，两个设置互相打架。
                         // 19:0x：鱼眼同理，而且更硬 —— 鱼眼的 UV 是投影反算出来的，
@@ -557,6 +590,7 @@ class VrRenderer(
                         )
                     }
                 )
+                GLES20.glDisable(GLES20.GL_BLEND)
             }
 
             // 2.5.2-alpha1：**UI 是唯一带半透明的层，混合必须在这里重新声明**。
@@ -1014,5 +1048,15 @@ class VrRenderer(
 
         /** UI 位图的兜底刷新间隔：render 内部有淡出 / 超时动画，不能完全停更。 */
         private const val UI_MAX_INTERVAL_MS = 200L
+
+        /**
+         * 2.5.2-alpha11：视频幕面的圆角比例。
+         *
+         * 出处是稿 `GazeReel-界面.html` 第 98 行 `.win{left:320px;top:180px;
+         * width:1280px;height:720px;border-radius:46px}` —— 46 / 1280 = 3.594%。
+         * 为什么按**宽度**取比例而不是直接写死米数：幕宽本身随「幕张角 + 片源画幅」变
+         * （70° 的 16:9 是 6.11 m，竖屏会窄到 1.9 m），稿上那个 46px 是跟着窗口一起缩的。
+         */
+        private const val CORNER_FRAC = 46f / 1280f
     }
 }
