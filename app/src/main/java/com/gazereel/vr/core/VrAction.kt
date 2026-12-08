@@ -141,6 +141,17 @@ sealed class VrAction {
      */
     object DismissRefusal : VrAction()
     data class ToggleOption(val key: String) : VrAction()
+    /**
+     * 2.5.2-alpha14：**背景直选**。
+     *
+     * 原来「环境」与「全景图」两张卡都是「点一下换下一个」的索引档：四档背景 + 两张图，
+     * 想回到某一档得点 3~5 次，屏幕上还只看得见当前值 —— 用户原话「按档分本来就是个
+     * 很蠢的设计，应该列出所有的让用户直接选想要的」。所以改成选项表，一档一格。
+     *
+     * [index] 是 [com.gazereel.vr.render.PanoSky.backdrops] 的下标，不是环境序号：
+     * 表里前两项是「全景」档下的两张图，后三项是固定铺图的档。
+     */
+    data class PickBackdrop(val index: Int) : VrAction()
 
     /**
      * V2.8：片库整页翻。

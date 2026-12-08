@@ -1170,6 +1170,7 @@ class VrCoordinator(
                 RunLog.append("fmt", "拒绝卡已收起 · 按 2D 银幕原样显示")
             }
             is VrAction.ToggleOption -> toggleOption(action.key)
+            is VrAction.PickBackdrop -> pickBackdrop(action.index)
             VrAction.StartIpdTuning -> startIpdTuning()
             VrAction.StopIpdTuning -> stopIpdTuning()
             VrAction.ToggleIpdMode -> toggleIpdMode()
@@ -1821,8 +1822,17 @@ class VrCoordinator(
      * 现在一次凝视落位。
      */
     private fun openAdjustTrack(key: String) {
-        val steps = VrSettings.indexedSteps(key) ?: return
-        val value = indexedValueOf(key, settings.current) ?: return
+        // 2026-12-09（全功能巡检）：`adjust:<key>` 打错一个字母，这里原来直接 return，
+        // 日志里只剩「浮层直达 adjust:ipd」一句，之后什么都没有 —— 看起来像「点了没反应」。
+        // 补一行明确拒绝，把「键名不对」和「真没生效」区分开。
+        val steps = VrSettings.indexedSteps(key) ?: run {
+            RunLog.append("debug", "adjust:$key 无此档位 —— 只认 screenSpan/contentZoom/fisheyeFov/fisheyeCircle/uiScale/seekStep")
+            return
+        }
+        val value = indexedValueOf(key, settings.current) ?: run {
+            RunLog.append("debug", "adjust:$key 有档位表但没有当前值")
+            return
+        }
         showAdjust(
             next = settings.current,
             key = key,
@@ -2133,6 +2143,32 @@ class VrCoordinator(
         )
     }
 
+    /**
+     * 2.5.2-alpha14：**背景直选**（设置「画面」页那一行五格）。
+     *
+     * 走的是和循环卡完全相同的 `settings.update` 路径，只是从「+1」换成「落到第 i 项」。
+     * 日志写清楚「落到哪一档、哪张图」—— 巡检时一行就能核出点中的是哪格，
+     * 不用再从截图里数格子。
+     */
+    private fun pickBackdrop(index: Int) {
+        val item = com.gazereel.vr.render.PanoSky.backdrops().getOrNull(index) ?: run {
+            RunLog.append("debug", "背景直选下标越界：$index")
+            return
+        }
+        val next = settings.update { cur ->
+            cur.copy(
+                environment = item.second.ordinal,
+                panoIndex = if (item.third >= 0) item.third else cur.panoIndex
+            )
+        }
+        uiState = uiState.copy(settings = next)
+        RunLog.append(
+            "gl",
+            "背景 → ${item.first}（直选 ${index + 1}/${com.gazereel.vr.render.PanoSky.backdrops().size} · " +
+                "档 ${item.second.label}" + (if (item.third >= 0) " · 图 ${item.third + 1}" else "") + "）"
+        )
+    }
+
     private fun toggleOption(key: String) {
         if (key == "lockView") {
             toggleViewLock()
@@ -2203,6 +2239,24 @@ class VrCoordinator(
                     else -> "空间音频已关"
                 }
             )
+        }
+        // 2026-12-09（全功能巡检）：其余布尔开关原来一行日志都不留 —— 模拟器上「点没点上」
+        // 只能靠截图比开关颜色，验一个开关成本极高且不可追溯。这里补一条统一日志：
+        // 只记「哪个开关 → 什么状态」，不重复上面几条已经写得更细的（幕面 / 环境 / 全景 / 空间音频）。
+        val boolState: Boolean? = when (key) {
+            "autoNext" -> next.autoNext
+            "autoFade" -> next.autoFade
+            "subtitles" -> next.subtitlesEnabled
+            "cursor" -> next.cursorEnabled
+            "wakeZone" -> next.wakeZoneEnabled
+            "fisheyeFullFrame" -> next.fisheyeFullFrame
+            "shakePage" -> next.shakePage
+            "nodPlay" -> next.nodPlay
+            "nodConfirmFormat" -> next.nodConfirmFormat
+            else -> null
+        }
+        if (boolState != null) {
+            RunLog.append("ui", "开关 $key → ${if (boolState) "开" else "关"}")
         }
     }
 

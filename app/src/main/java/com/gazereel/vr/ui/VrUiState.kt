@@ -9,6 +9,7 @@ import com.gazereel.vr.data.db.PlayProgressEntity
 import com.gazereel.vr.player.SubtitleCue
 import com.gazereel.vr.render.Environment
 import com.gazereel.vr.render.PanoSky
+import com.gazereel.vr.render.ProjectionMesh
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -1043,6 +1044,22 @@ data class VrUiState(
         if (w <= 0 || h <= 0) return 1f
         return w.toFloat() / h.toFloat()
     }
+
+    private fun hasVideoSize(): Boolean {
+        if (videoWidth > 0 && videoHeight > 0) return true
+        val item = currentItem() ?: return false
+        return item.width > 0 && item.height > 0
+    }
+
+    /**
+     * 2.5.2-alpha14：**幕面画幅**。与 [eyeAspect] 分开，只为「尺寸还没到」这一种情况。
+     *
+     * [eyeAspect] 拿不到尺寸时返回 1.0，语义是「不做圆度补偿」，对鱼眼是对的；
+     * 幕面照着 1.0 建出来却是一块方幕（40° 档 → 2.05×2.05 m、实张角 23.1°），
+     * 外部打开的新片首帧会糊一脸，而且格式确认卡停着时不会重建，一直方着。
+     * 幕面宁可先按 16:9 建：标准片源本来就是 16:9，真值到了也只是长度变一点。
+     */
+    fun screenAspect(): Float = if (hasVideoSize()) eyeAspect() else ProjectionMesh.BOX_ASPECT
 
     /** 当前在看的这一叠；没进叠时为 null。 */
     val currentStack: MediaStack? get() = stacks.firstOrNull { it.key == activeStack }

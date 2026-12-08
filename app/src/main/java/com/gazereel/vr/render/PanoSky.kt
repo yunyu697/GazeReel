@@ -271,6 +271,44 @@ class PanoSky(private val assets: AssetManager) {
         fun pickIndexOf(index: Int): Int = index.coerceIn(0, PICK_COUNT - 1)
 
         /**
+         * 2.5.2-alpha14：**背景选项表 —— 一次直选，不再「点一下换下一个」**。
+         *
+         * 用户的判断：「环境卡按档分本来就是个很蠢的设计，应该列出所有的让用户直接选
+         * 想要的」。原设计里「环境」四档 + 「全景图」两张图各是一张循环卡，想回某一档
+         * 要点 3~5 次，而且卡上只写当前值，用户不知道总共几档。
+         *
+         * 对用户来说这本来就是同一件事 ——「换背景」。所以合成一张表。
+         *
+         * **为什么只有四格、且没有「影院」**：alpha13 把影院档的固定图换成了
+         * pano_cinema（放映厅那张实拍）。若两格都留，用户会看到「影院」和「放映厅」
+         * 选了之后画面一模一样 —— 两个名字、一个结果，比原来循环卡更费解。
+         * 所以影院档并入「放映厅」这一格（`backdropOf` 里把 CINEMA 映射过去），
+         * 表里只留四种**看起来确实不同**的背景。`pano = -1` 表示不动用户选的图。
+         */
+        fun backdrops(): List<Triple<String, Environment, Int>> = listOf(
+            Triple("起居厅", Environment.PANO, 0),
+            Triple("放映厅", Environment.PANO, 1),
+            Triple("夜露天台", Environment.ROOFTOP, -1),
+            Triple("暗室", Environment.DARK_ROOM, -1)
+        )
+
+        /**
+         * 当前背景在选项表里的下标；存档值落不到表里时退回 0（起居厅），不崩。
+         *
+         * 影院档固定铺的就是放映厅那张图，所以它落在「放映厅」格上 —— 用户从这里
+         * 看到的画面与切之前完全一致，不会出现「点了没反应」的错觉。
+         */
+        fun backdropOf(env: Environment, panoIndex: Int): Int {
+            val list = backdrops()
+            val exact = when (env) {
+                Environment.PANO -> list.indexOfFirst { it.second == env && it.third == pickIndexOf(panoIndex) }
+                Environment.CINEMA -> list.indexOfFirst { it.second == Environment.PANO && it.third == 1 }
+                else -> list.indexOfFirst { it.second == env }
+            }
+            return if (exact < 0) 0 else exact
+        }
+
+        /**
          * 球半径 6 m。**不能随手写 100**：官方 SDK 的每眼投影矩阵远平面没有 100 m，
          * 半径超出远平面时整颗球会被裁掉，画面表现是「什么都没画」，日志里一个错都没有
          * （alpha28 首版就是 100 m，白拍了两轮）。6 m 仍在 70° 幕（约 2.8 m）之后，

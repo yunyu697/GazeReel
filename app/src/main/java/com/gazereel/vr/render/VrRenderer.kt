@@ -326,13 +326,14 @@ class VrRenderer(
             // **全景片没有幕**：180/360/220/270 是绕眼的内翻球面、鱼眼是反畸变圆盘，
             // 它们不吃「幕张角」。这里原来不分投影一律印「幕 X×Y m」，180° 片会印出
             // 一块并不存在的幕 —— 日志里出现假数字比不印更糟，所以非 2D 一律显式写明。
-            val screenSize = if (screenCurved) ProjectionMesh.curvedSize(screenSpanDeg, fisheyeAspect)
-                             else ProjectionMesh.screenSize(screenSpanDeg, fisheyeAspect)
+            val screenAspect = state.screenAspect()
+            val screenSize = if (screenCurved) ProjectionMesh.curvedSize(screenSpanDeg, screenAspect)
+                             else ProjectionMesh.screenSize(screenSpanDeg, screenAspect)
             val actualSpan = if (screenCurved) {
                 // 弧面的「宽」是弧长，张角 = 弧长 / 半径；平面幕才有 tan 关系。
                 (Math.toDegrees((screenSize.width / ProjectionMesh.SCREEN_DISTANCE).toDouble())).toFloat()
             } else {
-                ProjectionMesh.spanOfScreen(screenSpanDeg, fisheyeAspect)
+                ProjectionMesh.spanOfScreen(screenSpanDeg, screenAspect)
             }
             // alpha11：幕面尺寸留给绘制用（圆角按米算）。
             val isPlane = state.format.projection == Projection.PLANE_2D
@@ -948,6 +949,8 @@ class VrRenderer(
         // 19:1x：第 2 页要显示「眼画幅 2.00:1 · 已按短边补偿」，尺寸是入库后才有的，
         // 不进签名就会出现「补偿生效了、那行字还写着 1.00:1」。
         h = 31 * h + (state.eyeAspect() * 1000f).toInt()
+        // alpha14：幕面画幅另有一条兜底路径（尺寸未到时按 16:9），也要进签名。
+        h = 31 * h + (state.screenAspect() * 1000f).toInt()
         h = 31 * h + state.page
         h = 31 * h + state.selectedIndex
         h = 31 * h + state.format.hashCode()

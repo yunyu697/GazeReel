@@ -3339,6 +3339,61 @@ class VrUiLayer(
         sheetRow(id, card.title, card.value, card.on, rect, card.action, card.enabled, card.cta, selected)
     }
 
+    /**
+     * 2.5.2-alpha14：设置「画面」页的**背景直选行** —— 一行五格，选中格实心、其余描边。
+     *
+     * 用户原话：「环境卡按档分本来就是个很蠢的设计，应该列出所有的让用户直接选想要的」。
+     * 所以这里不再有「换下一个」的循环卡：五档背景全摆出来，点哪格就是哪格，
+     * 一眼也知道一共几档。格子文案用**用户看到的背景名**（起居厅 / 放映厅 / 影院 /
+     * 夜露天台 / 暗室），不暴露「前两格其实是同一个全景档」这种内部账。
+     */
+    private fun sheetBackdropRow(state: VrUiState, rect: RectF) {
+        VisionShape.drawMatte(
+            canvas, rect, 16f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
+            VrTheme.onLight(0x1A000000, 0x14000000)
+        )
+        label("背景", rect.left + 24f, rect.centerY() + 7f, 20f, C_TEXT)
+        val items = PanoSky.backdrops()
+        val selected = PanoSky.backdropOf(state.settings.envInView, state.settings.panoIndex)
+        val gap = 8f
+        val left = rect.left + 24f + 74f
+        val right = rect.right - 24f
+        val n = items.size
+        val w = (right - left - gap * (n - 1)) / n
+        val h = 44f
+        val top = rect.centerY() - h / 2f
+        val segText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            textAlign = Paint.Align.CENTER
+            textSize = 18f
+        }
+        items.forEachIndexed { i, item ->
+            val l = left + i * (w + gap)
+            val seg = RectF(l, top, l + w, top + h)
+            val on = i == selected
+            if (on) {
+                fill.color = VrTheme.AccentFill
+                canvas.drawRoundRect(seg, 22f, 22f, fill)
+            } else {
+                VisionShape.drawMatte(
+                    canvas, seg, 22f, VrTheme.CARD_FACE, 0,
+                    VrTheme.onLight(0x1FFFFFFF, 0x14000000)
+                )
+            }
+            addHit("bd$i", item.first, seg, VrAction.PickBackdrop(i))
+            segText.color = if (on) VrTheme.OnAccent else C_TEXT
+            segText.textSize = 18f
+            val wide = segText.measureText(item.first)
+            if (wide > seg.width() - 12f) {
+                segText.textSize = (18f * (seg.width() - 12f) / wide).coerceAtLeast(13f)
+            }
+            canvas.drawText(
+                ellipsize(item.first, seg.width() - 12f, segText),
+                seg.centerX(), seg.centerY() + 6.5f, segText
+            )
+        }
+    }
+
     /** 稿 `.srow.act`：居中一行动作，19px。 */
     private fun sheetActRow(id: String, text: String, rect: RectF, action: VrAction) {
         addHit(id, text, rect, action)
@@ -3404,19 +3459,6 @@ class VrUiLayer(
         val sphereZoom = !widthApplies && !fishActive
         var last = 2
 
-        val pano = CardSpec(
-            "全景图",
-            String.format(
-                Locale.US, "%s · %d / %d",
-                VrSettings.panoLabel(s.panoIndex), s.panoIndex + 1, PanoSky.PICK_COUNT
-            ),
-            null, VrAction.ToggleOption("panoImage")
-        )
-        val env = CardSpec(
-            "环境", s.envInView.label, null,
-            VrAction.ToggleOption("environment")
-        )
-
         if (widthApplies) {
             sheetCard(
                 "setView0",
@@ -3431,7 +3473,7 @@ class VrUiLayer(
                 UiGrid.srowLocal(1, 0)
             )
             // 只读：角度换算成米。数字全部来自 ProjectionMesh（唯一真相源），这里只做格式化。
-            val aspect = state.eyeAspect()
+            val aspect = state.screenAspect()
             val screenSize = if (s.screenCurved) ProjectionMesh.curvedSize(s.screenSpanDeg, aspect)
                              else ProjectionMesh.screenSize(s.screenSpanDeg, aspect)
             sheetCard(
@@ -3446,17 +3488,14 @@ class VrUiLayer(
                 ),
                 UiGrid.srowLocal(0, 1, span = 2)
             )
-            // 2.5.2-alpha13：原来这一格是「影厅 · 保留 / 已收起」（读 SceneRoom.ceilingFor
-            // 算出的厅高）。四档环境改成摄影全景后没有厅可讲，这一格删掉；
-            // 环境卡与全景图卡并到同一行，页高不变。
-            sheetCard("setView0e", env, UiGrid.srowLocal(0, 2))
-            // 全景图常驻：任何档都画，点它先切到全景再换图 —— 一张卡就是「换背景」的全部入口。
-            sheetCard("setPanoPick", pano, UiGrid.srowLocal(1, 2))
+            // 2.5.2-alpha14：原来这里是「环境」+「全景图」两张循环卡（点一下换下一个）。
+            // 用户判死：「按档分本来就是个很蠢的设计，应该列出所有的让用户直接选想要的」。
+            // 现在合成一行五格直选 —— 5 档背景一眼看全，点哪格就是哪格，不再猜还有几档。
+            sheetBackdropRow(state, UiGrid.srowLocal(0, 2, span = 2))
             last = 3
         } else if (sphereZoom) {
             // 球面档把「在哪儿看」提到第一行：默认档位下背景才是这一页的头等事。
-            sheetCard("setView0e", env, UiGrid.srowLocal(0, 0))
-            sheetCard("setPanoPick", pano, UiGrid.srowLocal(1, 0))
+            sheetBackdropRow(state, UiGrid.srowLocal(0, 0, span = 2))
             sheetCard(
                 "setView1",
                 CardSpec("画面缩放 · 球面", VrSettings.contentScaleLabel(s.contentScalePercent), null,
