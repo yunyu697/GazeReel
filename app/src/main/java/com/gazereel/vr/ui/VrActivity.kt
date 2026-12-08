@@ -473,6 +473,16 @@ class VrActivity : AppCompatActivity() {
             }
         }
 
+        // 2.5.2-alpha4：`blur:<0|1|2>` —— 玻璃背板模糊的取证开关。0 = 整段跳过。
+        // 面板底把背景压到 ~14%，单看一张图分不清「糊了」还是「只是被压暗了」，
+        // 只有同机同态开/关两张相减，才能证明模糊真的发生、遮罩边界对得上。
+        tokens.firstOrNull { it.substringBefore(':', it) == "blur" }?.let { token ->
+            token.substringAfter(':', "").toFloatOrNull()?.let { v ->
+                VrRenderer.debugBlurScale = v.coerceIn(-1f, 3f)
+                RunLog.append(this, "debug", "玻璃模糊取证 blur:$v")
+            }
+        }
+
         // 2.5.1-alpha15：`spatial:<0|1>` —— 空间音频卡在设置首页最后一行，瞄不到。
         // 走的是和卡片同一个 toggle 路径，日志里同时写「意愿」与「实际」。
         tokens.firstOrNull { it.substringBefore(':', it) == "spatial" }?.let { token ->

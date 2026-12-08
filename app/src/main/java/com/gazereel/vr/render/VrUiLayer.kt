@@ -401,6 +401,22 @@ class VrUiLayer(
      */
     var backdrop: Bitmap? = null
 
+    /**
+     * 本帧真正画出来的面板形状（**画布坐标**，含圆角半径），供 GL 端做 backdrop blur 的遮罩。
+     *
+     * 为什么不在 GL 端另写一份面板几何：面板有三套写法（片库是 1280 设计空间 + 0.64375
+     * 缩放、浮层是 `UiGrid.panel()`、播放控制台又是一套）。谁画谁负责记录，GL 只读结果，
+     * 就不会出现「模糊范围」和「面板位置」各写一遍、改一处漏一处。
+     */
+    data class PanelShape(
+        val left: Float, val top: Float, val right: Float, val bottom: Float, val radius: Float
+    )
+
+    var panelShape: PanelShape? = null
+        private set
+
+    private val maskTmp = android.graphics.RectF()
+
     private val targets = mutableListOf<GazeTarget>()
 
     /**
@@ -575,6 +591,8 @@ class VrUiLayer(
         cursor: PointF? = null
     ): Bitmap {
         bitmap.eraseColor(Color.TRANSPARENT)
+        // 本帧没有面板就不能再拿上一帧的矩形去模糊（否则「浮层收起」后会糊一块空气）。
+        panelShape = null
         // alpha3 / 15:0x：逻辑坐标仍是 1024×512，位图是 2 倍。每帧重置再缩放，
         // 不依赖上一帧残留的矩阵（Canvas 的 matrix 跨帧保留，漏重置就会越缩越小）。
         canvas.setMatrix(null)
@@ -3527,6 +3545,28 @@ class VrUiLayer(
 
     // ── 绘制辅助 ───────────────────────────────────────────────────────
     private fun panel(rect: RectF, radius: Float = VrTheme.R_PANEL) {
+        // 先把「这一帧的面板在画布上的真实形状」记下来：GL 端的 backdrop blur 只认这个矩形。
+        // 必须走 canvas.matrix 反算 —— 片库那层外面套了 translate(COL_L, LIB_OY) 和
+        // scale(0.64375)，直接把局部 rect 传出去会偏 100px、小 36%。
+        val m = android.graphics.Matrix()
+        canvas.getMatrix(m)
+        val v = FloatArray(9)
+        m.getValues(v)
+        // MSCALE_X = v[0]、MSKEW_Y = v[3]；片库那层是纯各向同性缩放，两者长度就是这个 scale。
+        val scale = kotlin.math.hypot(v[0], v[3])
+        maskTmp.set(rect)
+        m.mapRect(maskTmp)
+        // mapRect 出来的是**位图**坐标（render() 开头 canvas.scale(TEX_SCALE=2) 也在矩阵里），
+        // 而 GL 端 uCanvas 用的是 1024×512 画布坐标 —— 少除这一次 2，遮罩会大一倍，
+        // 把 quad 四周留白一起糊成「模糊方框」。radius 同理：canvas scale × 2 换回画布 px。
+        maskTmp.set(
+            maskTmp.left / TEX_SCALE, maskTmp.top / TEX_SCALE,
+            maskTmp.right / TEX_SCALE, maskTmp.bottom / TEX_SCALE
+        )
+        panelShape = PanelShape(
+            maskTmp.left, maskTmp.top, maskTmp.right, maskTmp.bottom,
+            radius * if (scale > 0f) scale / TEX_SCALE else 1f
+        )
         // V2.50：面板一度是不透明实底 0xEE/#19191A，怕亮场景里透出视频压对比度。
         // visionOS 皮肤（2026-12-05 重做）：玻璃必须透出**被模糊过的**背景 ——
         // 直接透原始画面会出现格子线穿堂（alpha13% 实测），有背板之后这个问题消失。

@@ -89,7 +89,7 @@ object Shaders {
     """.trimIndent()
 
     /**
-     * 同一个拷贝片元着色器，只换 external 扩展的声明写法。
+     * 同一条拷贝片元着色器，只换 external 扩展的声明写法。
      *
      * GLSL ES 3.00 规范要求 `GL_OES_EGL_image_external_essl3`，但不少驱动也接受
      * 2.0 时代的 `GL_OES_EGL_image_external`；反过来也有只认前者的机型。
@@ -102,6 +102,95 @@ object Shaders {
         ),
         BLIT_FRAGMENT
     )
+
+    /**
+     * 全屏三角形。不带 VBO / 不带属性：三个顶点由 `gl_VertexID` 现算，
+     * 只用来跑「读一张纹理、写一张小纹理」的后期 pass（模糊的 H / V 两趟）。
+     */
+    val FULLSCREEN_VERTEX = """
+        #version 300 es
+        out vec2 vUv;
+        void main() {
+            vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+            vUv = p;
+            gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+        }
+    """.trimIndent()
+
+    /**
+     * 可分离高斯的一趟（9 tap）。权重是 σ≈1.69·step 的离散高斯：
+     * 0.227 / 0.1945 / 0.1218 / 0.0540 / 0.0162，和为 1。
+     * 两趟（H、V）跑两次 = σ 再乘 √2 —— 用迭代换更大的核，比一次拉 15 tap 便宜。
+     */
+    val BLUR_FRAGMENT = """
+        #version 300 es
+        precision mediump float;
+        in vec2 vUv;
+        uniform sampler2D uSrc;
+        uniform vec2 uStep;
+        out vec4 fragColor;
+        void main() {
+            vec4 c = texture(uSrc, vUv) * 0.2270;
+            c += (texture(uSrc, vUv + uStep) + texture(uSrc, vUv - uStep)) * 0.1945;
+            vec2 s2 = uStep * 2.0;
+            c += (texture(uSrc, vUv + s2) + texture(uSrc, vUv - s2)) * 0.1218;
+            vec2 s3 = uStep * 3.0;
+            c += (texture(uSrc, vUv + s3) + texture(uSrc, vUv - s3)) * 0.0540;
+            vec2 s4 = uStep * 4.0;
+            c += (texture(uSrc, vUv + s4) + texture(uSrc, vUv - s4)) * 0.0162;
+            fragColor = c;
+        }
+    """.trimIndent()
+
+    /**
+     * 玻璃背板：把模糊后的帧缓冲按**面板圆角矩形**贴回去（CSS `backdrop-filter` 语义）。
+     *
+     * 为什么在 GL 里做而不是在 Canvas 里：面板背后的东西是三维场景（厅 / 全景 / 视频），
+     * 位图阶段根本拿不到它。之前 `GlassBackdrop` 用视频缩略图放大来「假装模糊」，
+     * 片库和设置页背后是全景，没有视频帧，于是那两页照样是清晰背景透上来。
+     *
+     * 遮罩用画布像素空间算（`uRect` 就是面板在 1024×512 画布里的 l/t/r/b），
+     * 边缘 1px 内做 0.5-δ 的软过渡，避免圆角一圈出现阶梯。
+     */
+    val PANEL_BLUR_FRAGMENT = """
+        #version 300 es
+        precision mediump float;
+        in vec2 vUv;
+        uniform sampler2D uBlur;
+        uniform vec2 uEyeOrigin;
+        uniform vec2 uEyeSize;
+        uniform vec2 uCanvas;
+        uniform vec4 uRect;
+        uniform float uRadius;
+        uniform float uAlpha;
+        uniform float uSaturate;
+        uniform float uDiagTint;
+        out vec4 fragColor;
+
+        float sdRoundRect(vec2 p, vec4 r, float rad) {
+            vec2 halfSize = (r.zw - r.xy) * 0.5;
+            vec2 c = r.xy + halfSize;
+            vec2 d = abs(p - c) - halfSize + vec2(rad);
+            return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - rad;
+        }
+
+        void main() {
+            vec2 px = vUv * uCanvas;
+            float s = sdRoundRect(px, uRect, uRadius);
+            float m = clamp(0.5 - s, 0.0, 1.0);
+            if (m <= 0.001) discard;
+            vec2 uv = (gl_FragCoord.xy - uEyeOrigin) / uEyeSize;
+            vec4 b = texture(uBlur, uv);
+            // uDiagTint=1 时整块遮罩涂成品红：只为证明「遮罩画到了哪儿」，
+            // 用来区分「pass 没画」和「模糊纹理是空的」这两种都表现为「没变化」的故障。
+            if (uDiagTint > 0.5) { fragColor = vec4(1.0, 0.0, 1.0, 1.0); return; }
+            // 设计稿是 `blur(34px) saturate(1.45)`：模糊之后还要把背景的饱和度抬一档，
+            // 少了这一步玻璃会偏灰（背板本身是中性色，压过之后整个面板发闷）。
+            float l = dot(b.rgb, vec3(0.2126, 0.7152, 0.0722));
+            b.rgb = clamp(mix(vec3(l), b.rgb, uSaturate), 0.0, 1.0);
+            fragColor = vec4(b.rgb, m * uAlpha);
+        }
+    """.trimIndent()
 
     val UI_VERTEX = """
         #version 300 es
@@ -393,6 +482,13 @@ class GlProgram(vertexSource: String, fragmentSource: String) {
             }
             throw last ?: IllegalStateException("拷贝着色器编译失败")
         }
+
+        /** 可分离高斯的一趟（全屏三角形，无顶点缓冲）。 */
+        fun blur(): GlProgram = GlProgram(Shaders.FULLSCREEN_VERTEX, Shaders.BLUR_FRAGMENT)
+
+        /** 玻璃背板：模糊纹理 + 面板圆角遮罩。 */
+        fun panelBlur(): GlProgram =
+            GlProgram(Shaders.UI_VERTEX, Shaders.PANEL_BLUR_FRAGMENT)
     }
 }
 

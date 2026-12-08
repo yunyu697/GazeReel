@@ -5,6 +5,7 @@ import android.graphics.PointF
 import android.graphics.SurfaceTexture
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
+import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import android.os.SystemClock
@@ -67,6 +68,15 @@ class VrRenderer(
 
     private var videoProgram: GlProgram? = null
     private var uiProgram: GlProgram? = null
+    // 2.5.2-alpha4：玻璃背板模糊。两张 1/4 纹理 + 两个 FBO，两只眼各跑一遍。
+    private var blurProgram: GlProgram? = null
+    private var panelBlurProgram: GlProgram? = null
+    private var blurTexA = 0
+    private var blurTexB = 0
+    private var blurFboA = 0
+    private var blurFboB = 0
+    private var blurW = 0
+    private var blurH = 0
     private var videoTextureId = 0
     /** 2.3.0：解码器外部纹理 → 普通 2D 帧纹理。视频着色器只认后者。 */
     private val videoFrame = VideoFrame()
@@ -557,6 +567,23 @@ class VrRenderer(
             // 用户看到的「片库背面一圈黑框」就是这条：不是谁故意画的黑边，是 52% 黑
             // 的 box-shadow 丢了 alpha。实测（起居厅全景，亮墙 100,92,81 作底）：
             // 关掉混合时投影环是 (0,0,0) 且宽 46px；开机前 dump 里同一位置 alpha 只有 65/255。
+            // 2.5.2-alpha4：**先糊背景，再叠面板**。
+            //
+            // 顺序不能反：CSS 的 backdrop-filter 是把「背后那块」先模糊掉，再由面板的
+            // rgba(128,128,128,.26) 盖上去；若先画面板半透明底再模糊，糊的是「合成后的
+            // 像素」，背景的细节已经被 26% 底折射过一次，观感会钝成一层灰雾。
+            // 遮罩只吃面板本人（`panelShape` 由绘制端每帧记录），quad 四周留白保持清晰。
+            val shape = uiLayer.panelShape
+            val geometry = uiGeometry
+            if (shape != null && geometry != null) {
+                val fboId = IntArray(1)
+                GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, fboId, 0)
+                blurBackdropForPanel(
+                    fboId[0], viewport[0], viewport[1], viewport[2], viewport[3],
+                    shape, geometry, uiMvpMatrix
+                )
+            }
+
             GLES20.glEnable(GLES20.GL_BLEND)
             GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
             uiGeometry?.let { geometry ->
@@ -623,6 +650,183 @@ class VrRenderer(
         videoWidth = width
         videoHeight = height
         videoFrame.ensureSize(width, height)
+    }
+
+    /**
+     * 2.5.2-alpha4：**玻璃背板的真模糊**。
+     *
+     * 设计稿面板是 `background: rgba(128,128,128,.26)` + `backdrop-filter: blur(40px) saturate(1.5)`。
+     * 应用只做了 26% 的底，没有 blur —— 于是背景（厅 / 全景 / 视频）以**清晰**形态透上来。
+     * 同一套坐标、同一套颜色，看着也不像稿，差的就是这一层：玻璃是模糊出来的，不是调出来的。
+     *
+     * 做法（每只眼、每帧，全部在 GL 里）：
+     * 1. 把该眼当前帧缓冲 `glBlitFramebuffer` 到 1/4 尺寸的 A（线性采样顺带先降一次采样）；
+     * 2. A → B 跑水平 9 tap，B → A 跑垂直 9 tap，重复两轮（σ 相当于 untouched 的 2·√2）；
+     * 3. 用面板圆角遮罩（`VrUiLayer.panelShape`，画布坐标）把这层模糊贴回原帧缓冲，
+     *    之后 UI 纹理照旧叠在上面 —— 面板的 26% 底是**画在模糊之上的**，与 CSS 语义一致。
+     *
+     * 为什么遮罩要精确到面板本身而不是整个 quad：quad 四周还有 20~40 画布像素的留白，
+     * 连留白一起糊会露出一个「模糊的方框」，比不糊更假。
+     */
+    private fun blurBackdropForPanel(
+        srcFbo: Int,
+        vx: Int, vy: Int, vw: Int, vh: Int,
+        shape: VrUiLayer.PanelShape,
+        geometry: ProjectionMesh.Geometry,
+        mvpUi: FloatArray
+    ) {
+        val program = blurProgram ?: GlProgram.blur().also { blurProgram = it }
+        val panelProgram = panelBlurProgram ?: GlProgram.panelBlur().also { panelBlurProgram = it }
+        ensureBlurTargets(vw, vh)
+        // 取证开关：0 = 整段跳过（与 alpha3 的行为一致，用来做同机差分）。
+        // 负数 = 诊断态：遮罩涂品红，用来判断「pass 没画下来」还是「纹理是空的」。
+        val gain = debugBlurScale
+        if (gain == 0f) return
+
+        // 1/4 缓冲尺寸对齐到 4 的倍数，避免每帧因奇偶抖动重分配。
+        val qw = blurW
+        val qh = blurH
+        if (qw <= 0 || qh <= 0) return
+
+        GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, srcFbo)
+        GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, blurFboA)
+        GLES30.glBlitFramebuffer(
+            vx, vy, vx + vw, vy + vh,
+            0, 0, qw, qh,
+            GLES20.GL_COLOR_BUFFER_BIT, GLES20.GL_LINEAR
+        )
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, blurFboA)
+
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glViewport(0, 0, qw, qh)
+        // 一次性诊断：blit 是否被拒（ES3 的 glBlitFramebuffer 不允许缩放，src/dst 矩形
+        // 尺寸必须一致 —— 这里正是「1200×1080 → 300×270」，若模拟器严格实现就是
+        // GL_INVALID_OPERATION，A 纹理里全是未定义内容）。只记一次，别刷爆日志。
+        if (!blurDiagShown) {
+            blurDiagShown = true
+            RunLog.append(
+                "gl",
+                "模糊诊断: rect=${shape.left},${shape.top},${shape.right},${shape.bottom} " +
+                    "r=${shape.radius} 视口=${vw}×${vh} 1/4=${qw}×${qh} " +
+                    "blitErr=0x${Integer.toHexString(GLES20.glGetError())} srcFbo=$srcFbo"
+            )
+        }
+        program.use()
+        GLES20.glUniform1i(program.uniform("uSrc"), 0)
+
+        // 目标 σ 照设计稿实数值来：`.win` 是 `blur(34px) saturate(1.45)`，窗口宽 1280。
+        // 也就是说模糊半径 = 窗口宽的 34/1280 = 2.66%。应用里片库面板宽 824 画布 px
+        // 对应同一个 1280 窗口 ⇒ σ_canvas = 824 × 2.66% ≈ 21.9 画布 px。
+        // 换到 1/4 缓冲：1 画布 px = vw/1024 屏幕 px，1 个 1/4 纹理 px = 4 屏幕 px。
+        // 一次 9 tap（步长 s）的 σ = 1.689·s；跑两轮 H/V（4 次 1 维）⇒ σ = 3.378·s。
+        val sigmaCanvas = 824f * (34f / 1280f) * kotlin.math.abs(gain)
+        val sigmaQuarter = (sigmaCanvas * (vw.toFloat() / VrUiLayer.W.toFloat()) / 4f)
+            .coerceIn(1.5f, 12f)
+        val step = sigmaQuarter / 3.378f
+        val stepU = step / qw
+        val stepV = step / qh
+
+        for (round in 0 until 2) {
+            // H：A → B
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, blurFboB)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, blurTexA)
+            GLES20.glUniform2f(program.uniform("uStep"), stepU, 0f)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
+
+            // V：B → A
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, blurFboA)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, blurTexB)
+            GLES20.glUniform2f(program.uniform("uStep"), 0f, stepV)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
+        }
+
+        // 贴回原帧缓冲：只改面板矩形内的像素。
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, srcFbo)
+        GLES20.glViewport(vx, vy, vw, vh)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFuncSeparate(
+            GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA,
+            GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA
+        )
+        drawGeometry(
+            program = panelProgram,
+            geometry = geometry,
+            samplerUnit = GLES20.GL_TEXTURE0,
+            bindTexture = { GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, blurTexA) },
+            samplerName = "uBlur",
+            mvpMatrix = mvpUi,
+            beforeDraw = { p ->
+                GLES20.glUniform2f(p.uniform("uEyeOrigin"), vx.toFloat(), vy.toFloat())
+                GLES20.glUniform2f(p.uniform("uEyeSize"), vw.toFloat(), vh.toFloat())
+                GLES20.glUniform2f(p.uniform("uCanvas"), VrUiLayer.W.toFloat(), VrUiLayer.H.toFloat())
+                GLES20.glUniform4f(
+                    p.uniform("uRect"),
+                    shape.left, shape.top, shape.right, shape.bottom
+                )
+                GLES20.glUniform1f(p.uniform("uRadius"), shape.radius)
+                GLES20.glUniform1f(p.uniform("uAlpha"), 1f)
+                GLES20.glUniform1f(p.uniform("uSaturate"), 1.45f)
+                GLES20.glUniform1f(p.uniform("uDiagTint"), if (gain < 0f) 1f else 0f)
+            }
+        )
+    }
+
+    private var blurDiagShown = false
+
+    /** 惰性分配 1/4 模糊缓冲（A/B 两张纹理 + 两个 FBO）。尺寸变化时重建。 */
+    private fun ensureBlurTargets(vw: Int, vh: Int) {
+        val w = (vw / 4).coerceAtLeast(8)
+        val h = (vh / 4).coerceAtLeast(8)
+        if (w == blurW && h == blurH) return
+        releaseBlurTargets()
+        blurW = w
+        blurH = h
+        val texIds = IntArray(2)
+        GLES20.glGenTextures(2, texIds, 0)
+        blurTexA = texIds[0]
+        blurTexB = texIds[1]
+        for (id in texIds) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
+            GLES20.glTexImage2D(
+                GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0,
+                GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null
+            )
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        }
+        val fboIds = IntArray(2)
+        GLES20.glGenFramebuffers(2, fboIds, 0)
+        blurFboA = fboIds[0]
+        blurFboB = fboIds[1]
+        for (i in 0..1) {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fboIds[i])
+            GLES20.glFramebufferTexture2D(
+                GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D,
+                if (i == 0) blurTexA else blurTexB, 0
+            )
+        }
+        RunLog.append("gl", "玻璃模糊缓冲 $w×$h（视口 ${vw}×${vh}，1/4）")
+    }
+
+    private fun releaseBlurTargets() {
+        if (blurFboA != 0 || blurFboB != 0) {
+            val f = intArrayOf(blurFboA, blurFboB)
+            GLES20.glDeleteFramebuffers(2, f, 0)
+            blurFboA = 0
+            blurFboB = 0
+        }
+        if (blurTexA != 0 || blurTexB != 0) {
+            val t = intArrayOf(blurTexA, blurTexB)
+            GLES20.glDeleteTextures(2, t, 0)
+            blurTexA = 0
+            blurTexB = 0
+        }
+        blurW = 0
+        blurH = 0
     }
 
     /**
@@ -779,6 +983,10 @@ class VrRenderer(
         // 场景层的程序与顶点缓冲随 GL 上下文一起丢弃，重建时 ensureXxx 会重新生成。
         scene.release()
         pano.release()
+        // 2.5.2-alpha4：玻璃模糊的 1/4 纹理与 FBO 同理，随上下文丢弃。
+        runCatching { releaseBlurTargets() }
+        blurProgram = null
+        panelBlurProgram = null
         composer = null
     }
 
@@ -792,6 +1000,17 @@ class VrRenderer(
 
     companion object {
         private const val STRIDE = 5 * 4   // pos(3) + uv(2) floats
+
+        /**
+         * 2.5.2-alpha4：玻璃模糊的取证开关。默认 1 = 开。
+         *
+         * `0` 表示整段 blur pass 跳过 —— 用来做「开 / 关」同机同态的差分截图：
+         * 面板底是把背景压到 ~14% 的，单看一张图分不清「糊了」还是「只是被压暗了」，
+         * 两张相减才知道模糊到底有没有生效、遮罩边界对不对。只有 debuggable 包的
+         * `gazereel.debug.overlay` 会改它。
+         */
+        @Volatile
+        var debugBlurScale = 1f
 
         /** UI 位图的兜底刷新间隔：render 内部有淡出 / 超时动画，不能完全停更。 */
         private const val UI_MAX_INTERVAL_MS = 200L
