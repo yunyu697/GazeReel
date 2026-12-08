@@ -14,13 +14,71 @@ import android.graphics.RectF
  * 组件只有三档高度。`tools/check_ui_grid.py` 会扫源码，浮层里再出现四个纯数字的
  * `RectF(...)` 或不在字号阶梯里的字号，直接失败。
  *
- * 画布 1024×512（纹理 ×2）。所有数值是**画布单位**，不是 dp。
+ * 画布 1024×576（纹理 ×2）。所有数值是**画布单位**，不是 dp。
+ *
+ * **v3：画布改成设计稿的 0.8 倍。** 稿面窗口是 1280×720（16:9），v2 的画布是 1024×512
+ * （2:1），两者比例不同 —— 片库贴在 2:1 画布里的 824×488 面板上，宽高比 1.689，
+ * 和稿的 1.778 差一截，于是「同一个 20px」在片库是一套、在设置页是另一套。
+ * v3 把画布定为 `1280×0.8 = 1024`、`720×0.8 = 576`，**唯一的换算就是 [DS]=0.8**，
+ * 面板 = 整个画布（[win]），物理尺寸跟着改成 2.4×1.35 m（16:9），一个稿面像素
+ * 在 140% 缩放、2 m 处 ≈ 1.5°。按稿面数值画的屏（片库、设置）从此 1:1。
  */
 object UiGrid {
 
     // ── 画布与安全区 ────────────────────────────────────────────────
     const val CANVAS_W = 1024f
-    const val CANVAS_H = 512f
+    const val CANVAS_H = 576f
+
+    // ── 设计稿坐标系（v3）────────────────────────────────────────────
+    /** 稿面 1280×720 → 画布 1024×576 的**唯一**换算。 */
+    const val DS = 0.8f
+    /** 窗口 = 整张画布。稿 `.win{width:1280;height:720;border-radius:46}` × 0.8。 */
+    const val WIN_W = 1024f
+    const val WIN_H = 576f
+    /** 窗口圆角：稿 46 × 0.8 = 36.8。 */
+    const val WIN_R = 46f * DS
+
+    fun win(): RectF = RectF(0f, 0f, WIN_W, WIN_H)
+
+    /** 稿面矩形（1280×720 空间）→ 画布矩形。 */
+    fun ds(l: Float, t: Float, r: Float, b: Float): RectF =
+        RectF(l * DS, t * DS, r * DS, b * DS)
+
+    /** 稿面矩形（左上 + 宽高）→ 画布矩形。 */
+    fun dsRect(l: Float, t: Float, w: Float, h: Float): RectF =
+        ds(l, t, l + w, t + h)
+
+    // ── 浮层 = 稿里的「面板」：980×640 @ (150,40)，圆角 30 ─────────────────
+    // 稿 `.setp` / `.flt` / `.fmt` / `.subt` / `.styl` / `.cab` 同一组数值。
+    const val SHEET_L = 150f
+    const val SHEET_T = 40f
+    const val SHEET_W = 980f
+    const val SHEET_H = 640f
+    const val SHEET_R = 30f
+    /** 稿 `.seth{height:64}` / `.settabs{left:32;top:74}` / `.setgrid{left:32;top:130}`。 */
+    const val SHEET_HEAD = 64f
+    const val SHEET_PAD = 32f
+    const val TABS_T = 74f
+    const val TAB_W = 120f
+    const val TAB_H = 32f
+    const val TABS_H = 40f
+    /** 稿 `.setgrid{width:916;repeat(2,450px);column-gap:16;row-gap:8;rows 68}`。 */
+    const val SROW_T = 130f
+    const val SROW_W = 450f
+    const val SROW_H = 68f
+    const val SROW_DX = 466f
+    const val SROW_DY = 76f
+
+    fun sheet(h: Float = SHEET_H): RectF =
+        RectF(SHEET_L, SHEET_T, SHEET_L + SHEET_W, SHEET_T + h)
+
+    /** 稿面设置行：第 [col] 列（0/1）、第 [row] 行、占 [span] 列。 */
+    fun srow(col: Int, row: Int, span: Int = 1, top: Float = 0f, h: Float = SROW_H): RectF {
+        val l = SHEET_L + SHEET_PAD + col * SROW_DX
+        val t = SHEET_T + SROW_T + top + row * SROW_DY
+        val w = span * SROW_W + (span - 1) * 16f
+        return RectF(l, t, l + w, t + h)
+    }
 
     /** 任何内容都不越过这一圈。 */
     const val SAFE = 20f
@@ -65,26 +123,25 @@ object UiGrid {
     const val TITLE_Y = 50f
     /** 首行内容上沿。 */
     const val BODY_TOP = 64f
-    /** 底部按钮行上沿；下沿 = 490，距面板底 10。 */
-    const val BUTTON_Y = 434f
-    const val BUTTON_B = BUTTON_Y + H_ROW           // 490
+    /** 底部按钮行上沿；下沿 = 554，距窗口底 22（稿 `.pager{bottom:22}`）。 */
+    const val BUTTON_Y = 498f
+    const val BUTTON_B = BUTTON_Y + H_ROW           // 554
     /** 最后一行卡片的下沿上限（再往下就压按钮了）。 */
-    const val BODY_BOTTOM_MAX = 425f
+    const val BODY_BOTTOM_MAX = 489f
 
     // ── 视带（v2，见 `UI_GRID.md` 章节十一）──────────────────────────
     /**
-     * 画布 → 仰角。面板 2.4×1.2m，`uiScale = 140%`（2.5.2-alpha3 起的默认）时
-     * 1024×512 对应 **79.9°×45.4°**，所以 1px ≈ 0.078°（横）/ 0.0886°（纵）、80px ≈ 7.1°。
-     * v2 之后「这条该放多低」不再靠估：连续调节条只准落在带 2，靠的就是这两个常数。
+     * 画布 → 仰角。窗口 2.4×1.35 m、`uiScale = 140%`（2.5.2-alpha3 起的默认）时
+     * 1024×576 对应 **79.9°×50.6°**，所以 1px ≈ 0.078°（横）/ 0.0879°（纵）。
      * 注意：这里是**固定口径**，不跟用户改缩放联动 —— 视带是「行在面板内的相对位置」，
      * 换算成绝对仰角只用于「会不会低到需要抬头」这一个人体工学判断，取默认档即可。
      */
-    fun degOf(y: Float): Float = 22.7f - y * 45.4f / CANVAS_H
+    fun degOf(y: Float): Float = 25.3f - y * 50.6f / CANVAS_H
 
     /** 带 2 上沿 = −6.00°：视线中心 ±6° 的下界，调节条从这里起。 */
-    const val BAND2_TOP = 345f
-    /** 带 3 上沿 = −11.99°：页脚按钮行，只放「退出本层」。与 [BUTTON_Y] 同值。 */
-    const val BAND3_TOP = 434f
+    const val BAND2_TOP = 356f
+    /** 带 3 上沿 ≈ −18.45°：页脚按钮行，只放「退出本层」。与 [BUTTON_Y] 同值。 */
+    const val BAND3_TOP = 498f
 
     /** 调节条轨道高与命中高。命中 30px ≈ 2.0°，低于它凝视压不准。 */
     const val SLIDER_H = 8f

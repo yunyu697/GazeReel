@@ -142,8 +142,9 @@ def main():
         last = max(r[3] for r in rects)
         print(f"  卡片 {len(rects)} 个 · 末行下沿 {last:.0f} · 按钮顶 {btn_y:.0f}")
         for b in buttons:
-            if b[3] > c["PANEL_B"] - 8:
-                print(f"  FAIL 按钮越出面板 {b}")
+            # v3：面板 = 整个窗口（1024×576），页脚贴窗口底 22。
+            if b[3] > c["CANVAS_H"] - 8:
+                print(f"  FAIL 按钮越出窗口 {b}")
                 ok = False
 
     # ── 出图：四页竖排，每页带栏线 ──────────────────────────────────

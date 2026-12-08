@@ -77,10 +77,23 @@ def main():
     ck("面板水平居中", abs(c["PANEL_L"] - (c["CANVAS_W"] - c["PANEL_W"]) / 2) < 0.01)
     ck("面板垂直居中", abs(c["PANEL_T"] - (c["CANVAS_H"] - c["PANEL_H"]) / 2) < 0.01)
     ck("面板下沿 = 上沿 + 高", abs(c["PANEL_B"] - (c["PANEL_T"] + c["PANEL_H"])) < 0.01)
-    ck("按钮下沿不越面板（留 ≥8）", c["BUTTON_B"] <= c["PANEL_B"] - 8,
-       f"{c['BUTTON_B']} > {c['PANEL_B'] - 8}")
+    # v3（2026-12-08）：面板 = 整个窗口（1024×576），页脚贴窗口底 22 ——
+    # 稿 `.pager{bottom:22}`。判据从「不越 824×488 面板」改成「不越窗口」。
+    ck("按钮下沿不越窗口（留 ≥8）", c["BUTTON_B"] <= c["CANVAS_H"] - 8,
+       f"{c['BUTTON_B']} > {c['CANVAS_H'] - 8}")
     ck("最后一行卡片下沿在按钮上方", c["BODY_BOTTOM_MAX"] < c["BUTTON_Y"])
     ck("内容区不越安全区", c["CONTENT_L"] >= c["SAFE"] and c["CONTENT_R"] <= c["CANVAS_W"] - c["SAFE"])
+    # v3：画布必须是稿面 1280×720 的同一个 0.8 —— 横竖两个方向都不许各算一套。
+    ck("窗口宽 = 1280 × DS", abs(c["WIN_W"] - 1280 * c["DS"]) < 0.01,
+       f"{c['WIN_W']} vs {1280 * c['DS']}")
+    ck("窗口高 = 720 × DS", abs(c["WIN_H"] - 720 * c["DS"]) < 0.01,
+       f"{c['WIN_H']} vs {720 * c['DS']}")
+    ck("画布 = 窗口", abs(c["CANVAS_W"] - c["WIN_W"]) < 0.01 and abs(c["CANVAS_H"] - c["WIN_H"]) < 0.01)
+    ck("窗口圆角 = 稿 46 × DS", abs(c["WIN_R"] - 46 * c["DS"]) < 0.01)
+    ck("浮层面板 = 稿 980×640 @ (150,40)", abs(c["SHEET_W"] - 980) < 0.01 and abs(c["SHEET_H"] - 640) < 0.01
+       and abs(c["SHEET_L"] - 150) < 0.01 and abs(c["SHEET_T"] - 40) < 0.01)
+    ck("设置行 = 稿 450×68，列距 466", abs(c["SROW_W"] - 450) < 0.01 and abs(c["SROW_H"] - 68) < 0.01
+       and abs(c["SROW_DX"] - 466) < 0.01)
 
     print("\n── 二、浮层不许裸坐标 ──")
     overlays = ["drawSettings", "drawFormat", "drawCabinets", "drawMessage",
@@ -98,8 +111,9 @@ def main():
         ck(f"{name} 无四个纯数字的 RectF", not hits, f"{hits[:2]}")
 
     print("\n── 三、面板统一 ──")
+    # v3：全窗浮层画 `UiGrid.win()`（0,0,1024,576）+ 稿面圆角 `WIN_R`。
     for name in ("drawSettings", "drawFormat", "drawCabinets"):
-        ck(f"{name} 用 UiGrid.panel()", "panel(UiGrid.panel())" in function_body(src, name))
+        ck(f"{name} 画整窗", "panel(UiGrid.win(), UiGrid.WIN_R)" in function_body(src, name))
 
     print("\n── 四、字号只在阶梯上 ──")
     allowed = {14, 15, 17, 19, 21, 26, 30, 40, 44, 60}

@@ -57,7 +57,8 @@ class VrUiLayer(
 
     companion object {
         const val W = 1024
-        const val H = 512
+        /** v3：画布 = 设计稿 1280×720 的 0.8 倍，16:9（见 `UiGrid` 顶部注释）。 */
+        const val H = 576
 
         /**
          * alpha3 / 15:0x：位图绘制倍率（逻辑坐标不变，只提分辨率）。
@@ -127,12 +128,15 @@ class VrUiLayer(
          */
     // ── 片库版式：**稿面原值直落**（`output/design-compare/GazeReel-界面.html`）──
     //
-    // 稿 `.win{width:1280;height:720;border-radius:46}`。上一版把稿面数值乘成
-    // 「画布单位」再四舍五入（×0.64375 → 卡 145×108、图区 72），二次换算的偏差
-    // 全落在卡片内部。现在整屏先在 1280×720 的设计坐标系里画，只有一次
-    // canvas.scale(824/1280) 落位：屏幕上的每个坐标就是稿上的那个数。
-    private val LIB_S = 824f / 1280f
-    private val LIB_OY = (UiGrid.CANVAS_H - 720f * LIB_S) / 2f
+    // 稿 `.win{width:1280;height:720;border-radius:46}`。
+    //
+    // 2.5.2-alpha5（v3）：画布已经改成设计稿的 0.8 倍（1024×576，`UiGrid.DS`），
+    // 片库这层**不再有自己的一套缩放**——下面每个坐标就是稿面上那个数，
+    // 全局那一次 `canvas.scale(DS)` 落在 `render()` 之前，和别的屏共享同一个比例。
+    // 原来这里是 824/1280=0.64375 加一个垂直居中量，那正是「同为 20px、片库却比
+    // 设置页小 1.6 倍」的来源。
+    private val LIB_S = UiGrid.DS
+    private val LIB_OY = 0f
 
     // 稿 `.grid{left:36;top:92;width:948;columns:repeat(4,225px);rows:168px;gap:14px 16px}`
     // 在 `.content{left:260}` 里 → 格左 296 / 537 / 778 / 1019。
@@ -146,16 +150,16 @@ class VrUiLayer(
     // --fs-meta:15 / --lh-row:26）。`.sh b` 单独写死 26，`.pn` 实测 16，
     // 角标 11.5（`.dur` / `.badge`）、列表角标 10.5、`不支持` 11。
     //
-    // 2.5.2-alpha3：**实机量出来的字阶修正**，不是凭手感。口径与算法：
-    //   面板 2.4×1.2 m、距眼 2 m、`uiScale` k ⇒ 1024 画布 ↔ `2·atan(1.2k/2)`。
-    //   k=115% 时 69.2°，**1 画布 px = 0.0674°**；片库这层还叠了 `LIB_S=0.64375`，
-    //   于是稿面 20px 行名只有 12.9 画布 px = **0.87°**，而设置页正文 21px = 1.42°。
-    //   同一台机器上两页字号差 1.6 倍，观感就是「片库看不清、设置还行」。
-    //   目标：片库行名 ≥1.35°、次要信息 ≥1.0°，与设置页对齐后再留一档余量。
-    //   k 提到 140% 后 1 画布 px = 0.078°（面板 79.9° 宽，已到纸盒视场上限），
-    //   行名 29 设计 px → 18.7 画布 px = 1.46°；标题按行盒高度只提 1.25，避免压行。
-    private val LIB_TYPE_BOOST_BODY = 1.45f
-    private val LIB_TYPE_BOOST_HEAD = 1.25f
+    // 2.5.2-alpha5：**字阶回到稿面原值，取消 alpha3 的两档放大。**
+    //
+    // alpha3 放大是因为当时片库叠了 0.64375 的二次缩小：稿面 20px 行名只剩
+    // 12.9 画布 px = 0.87°，而设置页正文 21px = 1.42°，同机两页差 1.6 倍。
+    // v3 把画布本身改成 1280×720 的 0.8 倍之后，这个缩小不存在了：
+    //   画布 px = 2.4 m × 140% / 1024 = 3.281 mm；稿面 20px = 16 画布 px
+    //   = 52.5 mm，2 m 处 **1.50°**（alpha3 的 1.46° 是同量级，放大档没必要留）。
+    // 副信息 15px = 1.13°、标题 25px = 1.88°，与设置页（稿面 20/18）同一把尺子。
+    private val LIB_TYPE_BOOST_BODY = 1f
+    private val LIB_TYPE_BOOST_HEAD = 1f
 
     private val LIB_FS_HEAD = 26f * LIB_TYPE_BOOST_HEAD
     private val LIB_FS_TITLE = 25f * LIB_TYPE_BOOST_HEAD
@@ -168,7 +172,7 @@ class VrUiLayer(
 
     /** 设计坐标 → 画布坐标；只用于命中区注册，不动任何一个像素。 */
     private fun libHit(l: Float, t: Float, r: Float, b: Float): RectF =
-        RectF(COL_L + l * LIB_S, LIB_OY + t * LIB_S, COL_L + r * LIB_S, LIB_OY + b * LIB_S)
+        RectF(l * LIB_S, LIB_OY + t * LIB_S, r * LIB_S, LIB_OY + b * LIB_S)
 
     /**
      * 稿面行盒 → 基线。
@@ -349,16 +353,17 @@ class VrUiLayer(
         val k = state.settings.uiScalePercent / 100f
         // alpha3 / 15:0x：**所有界面统一到 2.4×1.2**，不再让播放页/设置页用 1.8×0.9。
         //
-        // 旧值 1.8×0.9 是「控制台只占画面下方一条」留下的。问题是同一张 1024×512
-        // 画布铺到更小的平面上，每度像素从 16.5 涨到 21.1 —— 也就是说**同样的字号
+        // 旧值 1.8×0.9 是「控制台只占画面下方一条」留下的。问题是同一张画布
+        // 铺到更小的平面上，每度像素变大 —— 也就是说**同样的字号
         // 在控制台上比片库小 22%**。而控制台字号本来就比片库小（15 vs 25），
         // 两者相乘差到 2 倍以上，真机反馈就是「片库调大有用，控制台和设置还是看不清」。
         //
-        // 尺寸统一之后，「1024px 画布 = 约 69°（115% 时）」这一条对四个界面同时成立，
-        // VrTheme 里那句「字号可以 1:1 搬」的换算前提才真正对得上。
-        // 代价是控制条的角度变大，所以 drawPlayer() 同步把板宽收窄到 760px（约 51°）。
+        // 2.5.2-alpha5（v3）：画布从 1024×512（2:1）换成 1024×576（16:9，稿面 1280×720
+        // 的 0.8 倍），**宽不变、高从 1.2 m 变成 1.35 m**，这样画布像素在横竖两个方向
+        // 都是 2.34 mm、比例 1.778 与稿 `.win` 一致。代价只有一个：窗口在竖向上多占
+        // 12.5% 的视场（45.4° → 50.6°，140% 时），换来的是稿面数值能 1:1 落地。
         val w = 2.4f * k
-        val h = 1.2f * k
+        val h = 1.35f * k
         // alpha35 / 02：「戴稳了？」改成**头锁定层**，不再每帧跟着视线重建世界 quad。
         //
         // 旧做法是主线程每帧把当前视线写进 armPromptYaw/Pitch，GL 线程再据此重建
@@ -1157,7 +1162,8 @@ class VrUiLayer(
         val page = state.page.coerceIn(0, pageCount - 1)
 
         canvas.save()
-        canvas.translate(COL_L, LIB_OY)
+        // v3：不再有额外的横向偏移 —— 稿面 0..1280 就是画布 0..1024。
+        canvas.translate(0f, LIB_OY)
         canvas.scale(LIB_S, LIB_S)
 
         // 稿 `.win`：1280×720、圆角 46。
@@ -1514,7 +1520,7 @@ class VrUiLayer(
      * 这一层里只有「当前值 / 其它值」两种状态，多一种表示法就是多一次误读。
      */
     private fun drawFilter(state: VrUiState) {
-        panel(UiGrid.panel())
+        panel(UiGrid.win(), UiGrid.WIN_R)
         heading("筛选与排序", UiGrid.TITLE_Y)
         // 图标按钮是唯一允许的方形例外（与换片库层同一处约定），右缘贴内容右缘。
         iconButton(
@@ -2141,7 +2147,7 @@ class VrUiLayer(
      * 不选柜子的时候才是默认视图，用户永远有一条回到全部的近路。
      */
     private fun drawCabinets(state: VrUiState) {
-        panel(UiGrid.panel())
+        panel(UiGrid.win(), UiGrid.WIN_R)
         heading("换片库", UiGrid.TITLE_Y)
         // 图标按钮是唯一允许的方形例外：56×56，右缘贴内容右缘，垂直对齐标题。
         iconButton(
@@ -2810,7 +2816,7 @@ class VrUiLayer(
      * 不放假选项——按下去什么都不会发生，比没有更糟。
      */
     private fun drawSubtitleTracks(state: VrUiState) {
-        panel(UiGrid.panel())
+        panel(UiGrid.win(), UiGrid.WIN_R)
         heading("字幕轨", UiGrid.TITLE_Y)
         // alpha9：说明挪到标题右侧。原来它在底部 418f，而浮层底部现在是「动作行」
         // （369–425），两行会叠在一起。这里按状态换一句话，信息一条不丢。
@@ -2874,7 +2880,7 @@ class VrUiLayer(
      * 选中项高亮。改动即时写进 settings，下层字幕下一帧就变。
      */
     private fun drawSubtitleStyle(state: VrUiState) {
-        panel(UiGrid.panel())
+        panel(UiGrid.win(), UiGrid.WIN_R)
         heading("字幕样式", UiGrid.TITLE_Y)
         label("改完立刻生效 · 只管外观", UiGrid.CONTENT_R, UiGrid.TITLE_Y, VrTheme.META, C_DIM, Paint.Align.RIGHT)
 
@@ -2933,7 +2939,7 @@ class VrUiLayer(
 
     // ── 格式确认（V2.5：六项三列两行，2D 世界锁定银幕正式可选） ──────────
     private fun drawFormat(state: VrUiState) {
-        panel(UiGrid.panel())
+        panel(UiGrid.win(), UiGrid.WIN_R)
         heading("确认视频格式 · 自动识别已高亮", UiGrid.TITLE_Y)
         centerText(
             "2D 银幕会像真实银幕一样固定在世界里，转头能看到边缘",
@@ -2965,7 +2971,7 @@ class VrUiLayer(
      * 但格子是 2 列 × 5 行、每格 336×68（20.3°×4.1°），一格一个目标。
      */
     private fun drawSettings(state: VrUiState) {
-        panel(UiGrid.panel())
+        panel(UiGrid.win(), UiGrid.WIN_R)
         // 19:0x 规范：浮层标题居中、基线 50；右上说明右对齐到内容右缘 904。
         // 旧版标题左缘 178、说明右缘 846，两处都不在栅格上，换个浮层又变成别的数。
         heading(
