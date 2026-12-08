@@ -117,3 +117,10 @@
 - 入口链路：`pLib` 回片库、`pSet` 开设置、`pSub` 开字幕轨浮层、`transportPlay` 切意图。
 - 播放页打开通道：`content://media/external/video/media/<id>` + `pm grant READ_MEDIA_VIDEO`
   + `--grant-read-uri-permission`；`file://` 与 `-e gazereel.clip` 都进不了播放页。
+- **外部打开必须先按掉格式确认卡**：设置里「点头确认建议格式」默认是开的，于是
+  `openExternal` 只把 `overlay` 摆成 `FORMAT`、**不调 `startPlayback()`**。此时画面全黑、
+  进度写着 `00:00 / 00:00`，而 `run_log.txt` 里只有 `[play] external open …` 和
+  `[fmt] … → 2D 银幕`，**没有 `state=BUFFERING`** —— 这一段曾被当成「解码没起来」查了两轮。
+  取证时在启动命令后追加 `--es gazereel.debug.overlay "confirm"`（`debugConfirmFormat()`
+  会轮询到 `pendingOpen` 就位再采用建议，实测第 2 次探测、1 秒内起播）：
+  `[play] state=BUFFERING → READY → 开始出帧` 三行齐了才截图。
