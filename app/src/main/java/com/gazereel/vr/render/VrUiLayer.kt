@@ -3059,11 +3059,40 @@ class VrUiLayer(
     private fun sheetVeil(): Int =
         if (VrTheme.mode == VrTheme.MODE_LIGHT) VrTheme.PANEL_VEIL_LIT else 0x99383B40.toInt()
 
+    /**
+     * 设置页的背景压暗（稿 `.win` 里那层 `.dim`，实测 11,14,17）。
+     *
+     * 2026-12-08：**不能画成一块圆角黑板**。稿的 `.win` 就是整块屏幕，黑底铺满、看不出边；
+     * 而 app 的 UI 面片（1024×576）比眼睛视野小，一块 radius 36.8 的近黑圆角矩形悬在房间里，
+     * 透视下就是「又一道黑框」（用户原话）。现在改成四条渐变带：**在面片最外沿衰减到全透明**，
+     * 没有边也没有角，暗场自己淡进房间；板四周的对比度不变 —— 板顶 40 / 侧 150 之外才开始淡。
+     */
+    private fun sheetScrim() {
+        val base = VrTheme.onLight(0xFF0B0E11, 0xFFE9EBEF)
+        val clear = base and 0x00FFFFFF
+        val w = UiGrid.CANVAS_W.toFloat()
+        val h = UiGrid.CANVAS_H.toFloat()
+        val fx = UiGrid.SHEET_L * UiGrid.DS      // 120 画布 px = 稿 150：左右淡出带宽
+        val fy = UiGrid.SHEET_T * UiGrid.DS      //  32 画布 px = 稿  40：上下淡出带宽
+        fill.color = base
+        fill.shader = null
+        // 中央实底只铺在板覆盖区内，避免和两侧渐变带叠出横向断层
+        canvas.drawRect(fx, fy, w - fx, h - fy, fill)
+        // 上 / 下：只在中段做竖向渐变（两侧留给左右带），接缝处两边都是实色
+        fill.shader = LinearGradient(0f, 0f, 0f, fy, clear, base, Shader.TileMode.CLAMP)
+        canvas.drawRect(fx, 0f, w - fx, fy, fill)
+        fill.shader = LinearGradient(0f, h - fy, 0f, h, base, clear, Shader.TileMode.CLAMP)
+        canvas.drawRect(fx, h - fy, w - fx, h, fill)
+        // 左 / 右：全高渐变，不参与上下的接缝
+        fill.shader = LinearGradient(0f, 0f, fx, 0f, clear, base, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, fx, h, fill)
+        fill.shader = LinearGradient(w - fx, 0f, w, 0f, base, clear, Shader.TileMode.CLAMP)
+        canvas.drawRect(w - fx, 0f, w, h, fill)
+        fill.shader = null
+    }
+
     private fun drawSettings(state: VrUiState) {
-        // 稿 `.win` 里的 `.dim`：片库被压成近黑，屏幕上只剩那张板在发亮（实测 11,14,17）。
-        // 所以这里不画整窗玻璃 —— 整窗玻璃会和板抢亮度，叠出来是两块一样灰的面。
-        fill.color = VrTheme.onLight(0xFF0B0E11, 0xFFE9EBEF)
-        canvas.drawRoundRect(UiGrid.win(), UiGrid.WIN_R, UiGrid.WIN_R, fill)
+        sheetScrim()
         sheetFrame(sheetH(state)) {
             sheetHeader(state.settingsPage)
             sheetTabs(state.settingsPage)
