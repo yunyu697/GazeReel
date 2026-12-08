@@ -217,7 +217,7 @@ class PanoSky(private val assets: AssetManager) {
          */
         val PANOS = arrayOf(
             Pano("pano/pano_lounge.jpg", "起居厅"),
-            Pano("pano/pano_360.jpg", "影院厅")
+            Pano("pano/pano_360.jpg", "放映厅")
         )
 
         /** 主用图；`ASSET` 保留给旧的引用点，指向清单第 0 张。 */

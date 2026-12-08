@@ -503,8 +503,13 @@ data class VrSettings(
         /** 曲面默认开：用户采纳的方向就是曲面幕，装上即见，不必先去设置里找。 */
         const val SCREEN_CURVE_DEFAULT = true
 
-        /** alpha14：环境默认影院（与 alpha13 逐位一致，升级不改变任何人的观感）。 */
-        const val ENVIRONMENT_DEFAULT = 0
+        /**
+         * alpha14：环境默认影院。
+         * 2.5.2-alpha10：改成**全景**（[Environment.PANO] 的序号 3）—— 用户明确
+         * 「这张背景图太丑了，重新生成一张」，丑的那张就是程序化影院厅；
+         * 现在默认直接落在新生成的 360 全景上（见 `PanoSky.PANOS`），三档房间仍可选。
+         */
+        const val ENVIRONMENT_DEFAULT = 3
 
         fun environmentLabel(index: Int): String = Environment.of(index).label
 
@@ -524,7 +529,8 @@ data class VrSettings(
          * 上传），所以序号表在 `PanoSky.PANOS` 里，这里只负责名字，避免出现第二份清单。
          */
         fun panoLabel(index: Int): String = PanoSky.labelOf(index)
-        const val PANO_DEFAULT = 0
+        /** 2.5.2-alpha10：默认落在第 1 张「放映厅」—— 即用户要求重做的那张背景。 */
+        const val PANO_DEFAULT = 1
 
         /** alpha15：空间音频默认开；不支持的系统由 SpatialAudio 回读为关。 */
         const val SPATIAL_AUDIO_DEFAULT = true
