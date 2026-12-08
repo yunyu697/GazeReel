@@ -19,6 +19,7 @@ import com.gazereel.vr.core.VrHeadsetProvider
 import com.gazereel.vr.core.eyeTextureRegion
 import com.gazereel.vr.data.RunLog
 import com.gazereel.vr.input.SettingsRepository
+import com.gazereel.vr.ui.ThemeStore
 import com.gazereel.vr.ui.VrScreen
 import com.gazereel.vr.ui.VrUiState
 import java.nio.ByteBuffer
@@ -363,7 +364,8 @@ class VrRenderer(
                     "STx=${fmt(stMatrix[0])} STdx=${fmt(stMatrix[12])}" +
                     // alpha11：圆角要能在日志里核到具体数，不能只在截图上「看着像」。
                     if (isPlane) " 圆角 ${"%.2f".format(screenWidthM * CORNER_FRAC)} m" +
-                        "（稿 46/1280 = ${"%.2f".format(CORNER_FRAC * 100)}%）" else ""
+                        "（稿 46/1280 = ${"%.2f".format(CORNER_FRAC * 100)}%）" +
+                        " 内描边 设计 ${"%.1f".format(screenWidthM * EDGE_FRAC * 1000f)} mm（不足两像素时抬到两设备像素）" else ""
             )
         }
 
@@ -577,6 +579,21 @@ class VrRenderer(
                             program.uniform("uCornerR"),
                             if (screenWidthM > 0f) screenWidthM * CORNER_FRAC else 0f
                         )
+                        // alpha12：稿 `.win::after` 的内描边。1.6px / 1280 换算成米；
+                        // 两套停靠档照抄稿的两个分支 —— 亮色主题那条更亮（.95 起），
+                        // 不是把暗色那一组按比例提亮，暗场里 .68 起的高光会糊成一片白。
+                        GLES20.glUniform1f(
+                            program.uniform("uEdgeW"),
+                            if (screenWidthM > 0f) screenWidthM * EDGE_FRAC else 0f
+                        )
+                        val edgeLit = state.look == ThemeStore.LIGHT
+                        if (edgeLit) {
+                            GLES20.glUniform4f(program.uniform("uEdgeStops"), 0.95f, 0.55f, 0.75f, 0.30f)
+                            GLES20.glUniform2f(program.uniform("uEdgePos"), 0.40f, 0.60f)
+                        } else {
+                            GLES20.glUniform4f(program.uniform("uEdgeStops"), 0.68f, 0.26f, 0.38f, 0.08f)
+                            GLES20.glUniform2f(program.uniform("uEdgePos"), 0.37f, 0.57f)
+                        }
                         // 18:2x：内容远近感只在球面生效。2D 银幕已经由「银幕宽度」
                         // 调张角，再叠一层 UV 缩放会变成裁画面，两个设置互相打架。
                         // 19:0x：鱼眼同理，而且更硬 —— 鱼眼的 UV 是投影反算出来的，
@@ -1058,5 +1075,18 @@ class VrRenderer(
          * （70° 的 16:9 是 6.11 m，竖屏会窄到 1.9 m），稿上那个 46px 是跟着窗口一起缩的。
          */
         private const val CORNER_FRAC = 46f / 1280f
+
+        /**
+         * 2.5.2-alpha12：幕面内描边的宽度比例。
+         *
+         * 出处同上一条 `.win::after{padding:1.6px}` —— 1.6 / 1280 = 0.125%。
+         * 为什么也是按米：描边要跟着幕一起缩，竖屏窄幕上才还是「一根发丝」。
+         */
+        private const val EDGE_FRAC = 1.6f / 1280f
     }
 }
+
+
+
+
+

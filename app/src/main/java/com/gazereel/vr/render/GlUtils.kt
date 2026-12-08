@@ -58,6 +58,13 @@ object Shaders {
         // uCornerR <= 0 表示不做裁切（球面 / 180 / 鱼眼没有幕面）。
         uniform float uCornerR;
         uniform vec2 uPlaneSize;
+        // 2.5.2-alpha12：稿 `.win::after` 那条 1.6px 内描边
+        // （`padding:1.6px` + 135deg 白色渐变 + 只留边框的 xor 蒙版）。
+        // 同样按**米**进来：1.6 / 1280 = 0.125%，70° 16:9 幕宽时约 7.6 mm，
+        // 屏上大约一个像素，靠 smoothstep 抗锯齿才不会断成虚线。
+        uniform float uEdgeW;        // 描边宽度（米），0 表示不画
+        uniform vec4 uEdgeStops;     // 四个停靠点的 alpha：0 / p1 / p2 / 1
+        uniform vec2 uEdgePos;       // p1、p2 的位置（0..1）
         out vec4 fragColor;
 
         // 圆角矩形的有向距离（米，原点在幕心）。四角用同一半径，与稿一致。
@@ -66,17 +73,44 @@ object Shaders {
             return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
         }
 
+        // 稿上的渐变只有四个停靠点，段内线性 —— 就按段内线性插，不做 gamma 修正：
+        // CSS 的渐变也是按 sRGB 数值线性插的，这里跟着它。
+        float edgeStop(float g, vec4 s, vec2 pos) {
+            if (g <= pos.x) return mix(s.x, s.y, g / max(pos.x, 1e-4));
+            if (g <= pos.y) return mix(s.y, s.z, (g - pos.x) / max(pos.y - pos.x, 1e-4));
+            return mix(s.z, s.w, (g - pos.y) / max(1.0 - pos.y, 1e-4));
+        }
+
         void main() {
             // PRD 6.1 第 4 条：每眼取对应半区。切半幅已经在顶点着色器里做完，
             // 这里直接采样，避免「在哪一层切」被写错两次。
             vec4 color = texture(uVideo, vUv);
             float a = 1.0;
-            if (uCornerR > 0.0) {
-                vec2 p = (vPlane - vec2(0.5)) * uPlaneSize;
-                float d = roundDist(p, uPlaneSize * 0.5, uCornerR);
-                // 一个像素宽的过渡：VR 里这条边被放大 2 倍以上看过，硬切会出锯齿梯田。
-                float w = max(fwidth(d), 1e-5);
-                a = 1.0 - smoothstep(-w, w, d);
+            vec2 p = (vPlane - vec2(0.5)) * uPlaneSize;
+            if (uPlaneSize.x > 0.0 && (uCornerR > 0.0 || uEdgeW > 0.0)) {
+                float d = roundDist(p, uPlaneSize * 0.5, max(uCornerR, 0.0));
+                if (uCornerR > 0.0) {
+                    // 一个像素宽的过渡：VR 里这条边被放大 2 倍以上看过，硬切会出锯齿梯田。
+                    float w = max(fwidth(d), 1e-5);
+                    a = 1.0 - smoothstep(-w, w, d);
+                }
+                if (uEdgeW > 0.0) {
+                    // 只在幕内侧一条 W 宽：d 从 0（正好在边上）到 -W（内界）。
+                    // **不小于两个设备像素**：稿的 1.6px 是 1280 宽窗口里的，按比例落到
+                    // 本机幕面（约 827 设备像素宽）只有 1.03 像素，正好压在圆角那层
+                    // 一像素抗锯齿上 —— 实测那一行像素与内侧一像素**完全一致**（描边被吃掉）。
+                    // 用 fwidth 把"一像素"换算成米，取两像素宽，既保住发丝观感，又不至于
+                    // 在真机高 ppd 屏上粗成一道白框。
+                    float px = max(fwidth(d), 1e-5);
+                    float W = max(uEdgeW, px * 2.0);
+                    float cover = smoothstep(0.0, 1.0, clamp(1.0 + d / W, 0.0, 1.0));
+                    // 135deg：稿上是「左上暗 → 右下亮」，所以按 (x - y) 的对角投影推进。
+                    // 注意不能直接写 0.5 + x/W + y/H —— 那样只在一条轴上变化，
+                    // 左上角会停在中段，稿上最亮的那一头就丢了。
+                    float g = clamp(0.5 + 0.5 * (p.x / uPlaneSize.x - p.y / uPlaneSize.y), 0.0, 1.0);
+                    float s = edgeStop(g, uEdgeStops, uEdgePos) * cover;
+                    color.rgb = mix(color.rgb, vec3(1.0), clamp(s, 0.0, 1.0));
+                }
             }
             fragColor = vec4(color.rgb * uBrightness, color.a * a);
         }
