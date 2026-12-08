@@ -72,11 +72,33 @@ object UiGrid {
     fun sheet(h: Float = SHEET_H): RectF =
         RectF(SHEET_L, SHEET_T, SHEET_L + SHEET_W, SHEET_T + h)
 
-    /** 稿面设置行：第 [col] 列（0/1）、第 [row] 行、占 [span] 列。 */
+    /** 稿面设置行（**全稿坐标**）：第 [col] 列（0/1）、第 [row] 行、占 [span] 列。 */
     fun srow(col: Int, row: Int, span: Int = 1, top: Float = 0f, h: Float = SROW_H): RectF {
         val l = SHEET_L + SHEET_PAD + col * SROW_DX
         val t = SHEET_T + SROW_T + top + row * SROW_DY
         val w = span * SROW_W + (span - 1) * 16f
+        return RectF(l, t, l + w, t + h)
+    }
+
+    /**
+     * 稿面设置行（**面板局部**）：原点在面板左上角。
+     *
+     * 绘制时画布已经被 translate(SHEET_L×DS, SHEET_T×DS) + scale(DS) 推到面板坐标系里，
+     * 那时用的就是这一个 —— 数值与稿的 CSS 逐项相同（左 32 / 上 130 / 行 76 / 列 466），
+     * 而 [srow] 是同一行的全稿坐标版，留给「和整窗比位置」的校验用。
+     */
+    fun srowLocal(col: Int, row: Int, span: Int = 1, top: Float = 0f, h: Float = SROW_H): RectF {
+        val l = SHEET_PAD + col * SROW_DX
+        val t = SROW_T + top + row * SROW_DY
+        val w = span * SROW_W + (span - 1) * 16f
+        return RectF(l, t, l + w, t + h)
+    }
+
+    /** 稿 `.srow.act.wide{width:360;justify-self:center}`：整行居中、固定 360 宽。 */
+    fun srowActWide(row: Int, h: Float = SROW_H): RectF {
+        val w = 360f
+        val l = (SHEET_W - w) / 2f
+        val t = SROW_T + row * SROW_DY
         return RectF(l, t, l + w, t + h)
     }
 

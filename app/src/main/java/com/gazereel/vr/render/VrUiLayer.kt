@@ -425,6 +425,29 @@ class VrUiLayer(
     private val targets = mutableListOf<GazeTarget>()
 
     /**
+     * 面板局部稿面坐标 → 画布坐标的换算（v3）。
+     *
+     * 平时是恒等（1:1、偏移 0）；只有 [sheetFrame] 里改成 DS=0.8 + 面板原点偏移，
+     * 那段里画的数字都是稿面像素（32 / 130 / 466 / 68），命中的矩形却必须回到
+     * 画布 1024×576 才能和凝视落点比。
+     */
+    private var hitScale = 1f
+    private var hitDx = 0f
+    private var hitDy = 0f
+
+    /** 注册凝视目标：矩形先按当前坐标系换算回画布。 */
+    private fun addHit(id: String, name: String, rect: RectF, action: VrAction) {
+        targets += GazeTarget(
+            id, name,
+            RectF(
+                rect.left * hitScale + hitDx, rect.top * hitScale + hitDy,
+                rect.right * hitScale + hitDx, rect.bottom * hitScale + hitDy
+            ),
+            action
+        )
+    }
+
+    /**
      * render() 在 GL 线程写、输入层在主线程读的一帧快照。
      *
      * alpha35：**目标列表与进度条轨道范围必须一起发布**。先写一版用两个
@@ -2970,403 +2993,224 @@ class VrUiLayer(
      * 压准都难，更别说停 600ms。所以这里取它的**视觉语言**（分组、卡片、右对齐值/开关），
      * 但格子是 2 列 × 5 行、每格 336×68（20.3°×4.1°），一格一个目标。
      */
+    // ══ 设置面板（v3）══════════════════════════════════════════════════════
+    // 稿 `.setp`：980×640 @ (150,40)、圆角 30。页眉 64（标题 25 / 说明 15 / 完成 88×40
+    // @ right 32 top 12）、页签 (32,74) 四个 120×32、行区 (32,130) 2 列 450 列距 466
+    // 行高 68 行距 8、提示条 left/right 32 高 32 font 15。
+    //
+    // 每页高度：稿 p0 640、p1/p2 530、p3 454。本机 p1/p2 的行数比稿多（p2 多「外观」一格、
+    // 鱼眼四支预设收成 2×2），530 装不下，所以 p1/p2 按 640 画 —— 全文件只这一处偏离稿面，
+    // 理由是行数，不是审美。
+    //
+    // 提示条的位置沿用稿自己的规矩：`top = 面板高 - 88`（442=530-88、366=454-88 都是这条）。
+    // 球面档没有提示（稿 `body[data-br="setp1s"] .setn.n1{display:none}`，源码那句也是 null）。
+
+    /**
+     * 稿 `.setp` 每页高度。稿自己的算术是 `提示条上沿 = 板高 - 88` 且 `提示条 = 末行下沿 + 16`，
+     * 也就是**板高 = 末行下沿 + 104**（p1/p2 426→530、p3 350→454 都是这条）。
+     * 页 0 没有提示条，末行 578 + 62 = 640。
+     *
+     * 本机 p1/p2 的行数比稿多一行（p2 多「外观」、鱼眼四支预设收成 2×2），末行 502 → 606。
+     * 球面档只有 3 行，板就收到 454 —— 不硬撑到 640，否则下半屏是一片空板。
+     */
+    private fun sheetH(state: VrUiState): Float = when (state.settingsPage) {
+        0 -> 640f
+        1 -> if (state.format.projection == Projection.FISHEYE ||
+                 state.format.projection == Projection.PLANE_2D) 606f else 454f
+        2 -> 606f
+        else -> 454f
+    }
+
+    /**
+     * 把画布推进「面板局部稿面坐标系」：原点 = 面板左上角，1 单位 = 1 个稿面像素。
+     *
+     * 为什么不逐项乘 DS：稿里的 32 / 130 / 466 / 68 都是稿面像素，源码里逐项 ×0.8 之后就
+     * 再也对不上稿上的数字（25.6 / 104 / 372.8），「和稿一样吗」只能靠猜。这里让**画布自己
+     * 缩放**，源码里写的数字就是稿上的数字，可以一项一项对。
+     *
+     * 命中区必须换回画布坐标（凝视判定用的是 1024×576 画布），所以 [hitScale]、
+     * [hitDx]、[hitDy] 在这段里同步改掉，由 [addHit] 负责换算。
+     */
+    private fun sheetFrame(h: Float, body: () -> Unit) {
+        canvas.save()
+        canvas.translate(UiGrid.SHEET_L * UiGrid.DS, UiGrid.SHEET_T * UiGrid.DS)
+        canvas.scale(UiGrid.DS, UiGrid.DS)
+        val s = hitScale
+        val dx = hitDx
+        val dy = hitDy
+        hitScale = UiGrid.DS
+        hitDx = UiGrid.SHEET_L * UiGrid.DS
+        hitDy = UiGrid.SHEET_T * UiGrid.DS
+        panel(RectF(0f, 0f, UiGrid.SHEET_W, h), UiGrid.SHEET_R, sheetVeil())
+        body()
+        hitScale = s
+        hitDx = dx
+        hitDy = dy
+        canvas.restore()
+    }
+
+    /**
+     * 稿 `.setp` 的底色：比窗口底亮一档。
+     *
+     * 实测稿面：窗外 11,14,17 / 板内 38,41,45。直接用 PANEL_VEIL_LIT（0x991E2128）
+     * 画出来是 18,20,24 —— 和窗底差 7，板就糊进背景里了。按 0x99 的透光反解，
+     * 底色要 0x383B40 才落在 38,41,45 上。
+     */
+    private fun sheetVeil(): Int =
+        if (VrTheme.mode == VrTheme.MODE_LIGHT) VrTheme.PANEL_VEIL_LIT else 0x99383B40.toInt()
+
     private fun drawSettings(state: VrUiState) {
-        panel(UiGrid.win(), UiGrid.WIN_R)
-        // 19:0x 规范：浮层标题居中、基线 50；右上说明右对齐到内容右缘 904。
-        // 旧版标题左缘 178、说明右缘 846，两处都不在栅格上，换个浮层又变成别的数。
-        heading(
+        // 稿 `.win` 里的 `.dim`：片库被压成近黑，屏幕上只剩那张板在发亮（实测 11,14,17）。
+        // 所以这里不画整窗玻璃 —— 整窗玻璃会和板抢亮度，叠出来是两块一样灰的面。
+        fill.color = VrTheme.onLight(0xFF0B0E11, 0xFFE9EBEF)
+        canvas.drawRoundRect(UiGrid.win(), UiGrid.WIN_R, UiGrid.WIN_R, fill)
+        sheetFrame(sheetH(state)) {
+            sheetHeader(state.settingsPage)
+            sheetTabs(state.settingsPage)
             when (state.settingsPage) {
-                1 -> "画面调节"
-                2 -> "界面与手势"
-                3 -> "触发键手势"
-                else -> "设置"
-            },
-            UiGrid.TITLE_Y
-        )
+                1 -> sheetScreenPage(state)
+                2 -> sheetGesturePage(state)
+                3 -> sheetBindingPage(state)
+                else -> sheetHomePage(state)
+            }
+        }
+    }
+
+    /** 页眉：标题左对齐 32、说明紧跟 14、完成胶囊 right 32 / top 12 / 88×40 / 圆角 100。 */
+    private fun sheetHeader(page: Int) {
+        val title = when (page) {
+            1 -> "画面调节"
+            2 -> "界面与手势"
+            3 -> "触发键手势"
+            else -> "设置"
+        }
+        mediumLabel(title, UiGrid.SHEET_PAD, 45f, 25f, C_TEXT)
         label(
-            "凝视一格即可调整", UiGrid.CONTENT_R, UiGrid.TITLE_Y,
-            VrTheme.META, C_DIM, Paint.Align.RIGHT
+            "凝视一格即可调整",
+            UiGrid.SHEET_PAD + medium.measureText(title) + 14f,
+            45f, 15f, C_DIM
         )
+        val done = RectF(
+            UiGrid.SHEET_W - UiGrid.SHEET_PAD - 88f, 12f,
+            UiGrid.SHEET_W - UiGrid.SHEET_PAD, 52f
+        )
+        VisionShape.drawGlass(
+            canvas, done, 20f, VrTheme.BTN_BOTTOM, 0x12FFFFFF, 0x24000000,
+            VrTheme.BTN_RIM_TOP, VrTheme.BTN_RIM_BOTTOM, 0
+        )
+        centerText("完成", done.centerY() + 6f, 18f, C_TEXT, done.centerX())
+        addHit("setDone", "完成", done, VrAction.CloseOverlay)
+    }
 
-        if (state.settingsPage == 2) {
-            // V2.5：第 3 页。手势拆成三个独立开关，另把手机端早就有的
-            // 界面大小 / 步长 / 重定倒计时搬进来 —— 两端写同一份存储，都能改。
-            val s = state.settings
-            settingCard(
-                "setUi0",
-                CardSpec("界面大小", VrSettings.uiScaleLabel(s.uiScalePercent), null,
-                    VrAction.OpenAdjust("uiScale")),
-                UiGrid.cell(0, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
+    /** 页签：一条 488 宽的轨道 + 四个 120×32 的胶囊；选中那块是实心浅色、字翻深色。 */
+    private fun sheetTabs(page: Int) {
+        val track = RectF(
+            UiGrid.SHEET_PAD, UiGrid.TABS_T,
+            UiGrid.SHEET_PAD + UiGrid.TAB_W * 4 + 8f, UiGrid.TABS_T + UiGrid.TABS_H
+        )
+        VisionShape.drawMatte(
+            canvas, track, UiGrid.TABS_H / 2f, VrTheme.CARD_FACE, 0,
+            VrTheme.onLight(0x1A000000, 0x14000000)
+        )
+        val labels = arrayOf("设置", "画面", "界面", "按键")
+        for (i in labels.indices) {
+            val r = RectF(
+                track.left + 4f + i * UiGrid.TAB_W, UiGrid.TABS_T + 4f,
+                track.left + 4f + (i + 1) * UiGrid.TAB_W, UiGrid.TABS_T + 4f + UiGrid.TAB_H
             )
-            settingCard(
-                "setUi1",
-                CardSpec("快退/快进步长", VrSettings.seekStepLabel(s.seekStepSeconds), null,
-                    VrAction.OpenAdjust("seekStep")),
-                UiGrid.cell(2, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
-            )
-            settingCard(
-                "setUi2",
-                CardSpec("重定倒计时", "${VrSettings.alignSeconds(s.alignCountdownMs)} 秒", null,
-                    VrAction.Adjust("alignCount", 1)),
-                UiGrid.cell(0, 2, 125f, UiGrid.H_ROW)
-            )
-            settingCard(
-                "setG0",
-                CardSpec("摇头翻页", null, s.shakePage, VrAction.ToggleOption("shakePage")),
-                UiGrid.cell(2, 2, 125f, UiGrid.H_ROW)
-            )
-            settingCard(
-                "setG1",
-                CardSpec("点头播放 / 暂停", null, s.nodPlay, VrAction.ToggleOption("nodPlay")),
-                UiGrid.cell(0, 2, 186f, UiGrid.H_ROW)
-            )
-            settingCard(
-                "setG2",
-                CardSpec("点头确认建议格式", null, s.nodConfirmFormat,
-                    VrAction.ToggleOption("nodConfirmFormat")),
-                UiGrid.cell(2, 2, 186f, UiGrid.H_ROW)
-            )
-            // 2.5.0-alpha2：主题进 VR。原来这里只有手机端三键，戴镜后想换得摘手机出来；
-            // 现在 VR 里也能切，强调色立刻跟着变，面板与文字不动。
-            settingCard(
-                "setTheme",
-                CardSpec("主题", com.gazereel.vr.ui.ThemeStore.labelOf(state.themeId), null,
-                    VrAction.CycleTheme),
-                UiGrid.cell(0, 2, 247f, UiGrid.H_ROW)
-            )
-            // 2.5.1-alpha22：明暗独占一格，与「主题」成一对 ——
-            // 用户在稿上验过的就是这个组合：配色四支 + 明暗两档，互相不牵制。
-            settingCard(
-                "setLook",
-                CardSpec("外观", com.gazereel.vr.ui.ThemeStore.labelOfLook(state.look), null,
-                    VrAction.CycleLook),
-                UiGrid.cell(2, 2, 247f, UiGrid.H_ROW)
-            )
-            // alpha11：触发键三个手势的绑定单独一页 —— 这一页已经是满的，
-            // 三行选择器再塞进来会压到说明与页脚，而绑定本身需要一句「为什么」。
-            settingCard(
-                "setBindEnter",
-                CardSpec(
-                    "触发键手势",
-                    "单击 · ${s.clickBinding.label}",
-                    null, VrAction.SettingsPage(3)
-                ),
-                UiGrid.cell(0, 3, 308f, UiGrid.H_ROW)
-            )
-            // 2.5.1-alpha16：三句压成一句。删掉的两句是纯解释层 ——
-            // 「强调色跟着主题走」讲的是设计约束、「与手机端是同一份值」讲的是存储实现，
-            // 都不影响这一页怎么点。留下的这句是唯一「不读会做错」的：以为关掉手势会
-            // 连带停掉凝视，于是不敢关。
-            settingNote(372f, "三个手势各自独立 · 关一个不影响其它")
-
-            // alpha8：页脚统一为四页签 + 完成，任意页可直跳。
-            settingsFooter(2)
-            return
+            if (i == page) {
+                fill.color = VrTheme.AccentFill
+                canvas.drawRoundRect(r, r.height() / 2f, r.height() / 2f, fill)
+                centerText(labels[i], r.centerY() + 6f, 17f, VrTheme.OnAccent, r.centerX())
+            } else {
+                centerText(labels[i], r.centerY() + 6f, 17f, C_MUTED, r.centerX())
+            }
+            addHit("setTab$i", labels[i], r, VrAction.SettingsPage(i))
         }
+    }
 
-        if (state.settingsPage == 3) {
-            // alpha11：触发键三个手势各绑什么。
-            //
-            // 纸盒里只有一块触控片，单击 / 双击 / 长按就是它全部的表达力；
-            // 所以这里不预设「哪个手势该干什么」，只保证三件事：
-            // 三行都能改、破坏性动作只出现在长按那一行的候选里、改完立刻生效。
-            val s = state.settings
-            settingCard(
-                "setBindClick",
-                CardSpec("单击", s.clickBinding.label, null, VrAction.CycleBinding("click")),
-                UiGrid.cell(0, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
+    /**
+     * 一格：稿 `.srow` 450×68 圆角 16、内边距 24、名字 20 / 值 18。
+     *
+     * [selected] 是鱼眼预设那一组要的「当前档」标记 —— 稿里没画选中态，
+     * 但这四支是四选一，不给标记等于四张一样的卡。
+     */
+    private fun sheetRow(
+        id: String,
+        title: String,
+        value: String?,
+        on: Boolean?,
+        rect: RectF,
+        action: VrAction,
+        enabled: Boolean = true,
+        cta: Boolean = false,
+        selected: Boolean = false
+    ) {
+        if (enabled) addHit(id, title, rect, action)
+        if (selected) {
+            fill.color = VrTheme.AccentFill
+            canvas.drawRoundRect(rect, 16f, 16f, fill)
+        } else {
+            VisionShape.drawMatte(
+                canvas, rect, 16f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
+                VrTheme.onLight(0x1A000000, 0x14000000)
             )
-            settingCard(
-                "setBindDouble",
-                CardSpec("双击", s.doubleBinding.label, null, VrAction.CycleBinding("double")),
-                UiGrid.cell(2, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
-            )
-            // alpha9：长按不再是「可绑定项」。用户指出长按的语义是返回（从哪进来回哪去），
-            // 而这是一条页面规则、不是个人偏好 —— 留着可改会让「我绑成长按退出」变成
-            // 一次盲退。这里改成只读行：看得见它是什么，点不出任何动作。
-            settingCard(
-                "setBindLong",
-                CardSpec("长按", "返回进入点 · 固定", null, VrAction.BackToOrigin, enabled = false),
-                // 恢复默认移走后，右半边空着会让「长按」像半张卡；让它独占整行，
-                // 值的右边界与上两行对齐。
-                UiGrid.cell(0, 3, 125f, UiGrid.H_ROW)
-            )
-            // 恢复默认单独一行、居中：原来它和「长按」同一行，
-            // 读起来像长按那一项的第四个值。
-            button(
-                "setBindReset", "恢复默认",
-                UiGrid.centered(2, 350f, UiGrid.H_ROW),
-                VrAction.ResetBindings
-            )
-            // 2.5.1-alpha16：这一页原来是五句说明书（怎么换、长按不参与、默认值三条、
-            // 单击延迟、长按三层语义）。卡面已经把「当前绑的是什么」写全了，默认值句是重复表达；
-            // 长按三层语义是解释层。只留一句真正会让人误判成卡顿的：单击那 0.3 秒。
-            settingNote(196f, "单击会晚 0.3 秒生效 · 要先排除双击")
-
-            // alpha8：页脚统一为四页签 + 完成，任意页可直跳。
-            settingsFooter(3)
-            return
         }
-
-        if (state.settingsPage == 1) {
-            // 19:0x：按栅格重排。四项参数两列两行（各 2 栏），下面是四支鱼眼预设（各 1 栏）。
-            val s = state.settings
-            // 2.5.2-alpha1：厅在不在，只算一次、放在这一页顶层。
-            // alpha29 把它写在 2D 分支里，环境卡搬出来之后就够不到了 —— 于是「厅收起时
-            // 显示全景」这件事没法只写一份。现在这里是唯一一处，卡片与说明都读它。
-            val hallKept = VrSettings.hallKept(s.screenCurved, s.screenSpanDeg)
-            // alpha9：按投影类型只画适用的项 —— 用户的原话是「根据格式来直接让不适用的
-            // 项目不显示或者不可操作」。继续把「250% 暗场」摆在一个 180° 球面片底下，
-            // 等于让人对着一个不生效的数字找变化。现在：2D 片只剩银幕宽度、球面片只剩画面缩放、
-            // 鱼眼片只剩鱼眼四项 —— 不适用的一律不出现。
-            val widthApplies = state.format.projection == Projection.PLANE_2D
-            val fishActive = state.format.projection == Projection.FISHEYE
-            val sphereZoomApplies = !widthApplies && !fishActive
-            if (widthApplies) {
-                // 2.5.1-alpha10：2D 片这里从「一个百分比」变成「张角 + 幕面」两件事。
-                // 张角决定多大，幕面决定「挂在厅里」还是「绕着脸铺开」；
-                // 第三行只读地把它们换算成米，避免用户对着一串角度猜画面尺寸。
-                settingCard(
-                    "setView0",
-                    CardSpec(
-                        "银幕张角 · 2D",
-                        VrSettings.screenSpanLabel(s.screenSpanDeg),
-                        null,
-                        // alpha8：点一下直接开轨道，凝视落档；四档一次到位。
-                        VrAction.OpenAdjust("screenSpan")
-                    ),
-                    UiGrid.cell(0, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
-                )
-                settingCard(
-                    "setView0b",
-                    CardSpec(
-                        "幕面",
-                        VrSettings.screenCurveLabel(s.screenCurved),
-                        null,
-                        VrAction.ToggleOption("screenCurve")
-                    ),
-                    UiGrid.cell(2, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
-                )
-                // 只读：把角度换算成米。数字全部来自 ProjectionMesh（唯一真相源），
-                // 这里只做格式化 —— 在 UI 里再推一遍几何就会变成第二份。
-                //
-                // 标题必须跟着幕面变：曲面量的是「弧长」，平面量的是「宽」，
-                // 同一个「幕面 7.85 m」在两态下不是同一根线段，写同一个词等于骗人。
-                //
-                // alpha13：**数值要跟着当前片子的画幅走**，并且顺带把画幅写出来 ——
-                // 竖屏片进来时这块幕会真的变窄，用户看到的「2.22 × 3.94 m · 9:16」
-                // 就是他在画面里量到的那块幕，而不是一句与实际无关的 16:9 规格。
-                val aspect = state.eyeAspect()
-                val screenSize = if (s.screenCurved) ProjectionMesh.curvedSize(s.screenSpanDeg, aspect)
-                                 else ProjectionMesh.screenSize(s.screenSpanDeg, aspect)
-                settingCard(
-                    "setView0c",
-                    CardSpec(
-                        if (s.screenCurved) "弧长 × 高 · 5 m" else "宽 × 高 · 5 m",
-                        String.format(
-                            Locale.US, "%.2f × %.2f m · %s",
-                            screenSize.width, screenSize.height,
-                            ProjectionMesh.aspectLabel(aspect)
-                        ),
-                        null,
-                        VrAction.Back,
-                        enabled = false
-                    ),
-                    UiGrid.cell(0, 4, 125f, UiGrid.H_ROW)
-                )
-                // 2.5.1-alpha10：第四行给出「厅还在不在」的结论。
-                // 这一页只剩三张卡，底下会空掉一大块；而「换档」与「厅消失」是同一件事的两面，
-                // 摆在同一屏里最直接 —— 不必先读下面两句说明再自己推。
-                settingCard(
-                    "setView0d",
-                    CardSpec(
-                        "影厅",
-                        if (hallKept) String.format(
-                            Locale.US, "保留 · %.1f m", SceneRoom.ceilingFor(s.screenSpanDeg, aspect)
-                        ) else "已收起",
-                        null,
-                        VrAction.Back,
-                        enabled = false
-                    ),
-                    // alpha14：与「环境」并排 —— 这两张回答的是同一个问题
-                    //（「你现在到底坐在哪儿」），并排读最省一次转头；
-                    // 半宽也把画布正中 (512, 256) 让开，准星不会落在任何一张上。
-                    UiGrid.cell(0, 2, 186f, UiGrid.H_ROW)
-                )
-                // 2.5.1-alpha14：环境 —— 「在哪儿看」的第三件事（前两件是多大、平还是曲）。
-                // **位置不能压画布正中**：准星静止时钉在 (512, 256)，整行四栏的卡会被
-                // 一眼瞪到就直接切档（实测 15:50:36 一开设置页就把环境从「天台」切回「影院」）。
-                // 所以它只占右半两栏（x 520~904），把正中让开；左半留给「影厅」。
-            }
-            // 2.5.1-alpha29：**「环境」与「全景图」不再挂在「2D 平面幕」这一支里**。
-            //
-            // alpha28 之前它们只随 2D 卡片出现，而设置页第一页是按**当前片的投影**排的：
-            // 片库里没有 2D 片在播（format 是默认的 360°），于是整组 2D 卡片（含环境）都不出现 ——
-            // 用户在片库里打开设置，根本找不到「环境」这一项，背景只能一直是黑的
-            //（用户 2026-12-07：“背景是黑的，你测试过没有”）。环境是「你在哪儿」，
-            // 不是「这块幕多宽」，与投影无关，必须常驻。
-            // 2.5.2-alpha2：**球面档把「环境 / 全景图」提到第一行**。
-            //
-            // 用户 2026-12-08 的原话是「背景还是错的，设置项也没有」——默认档位（曲面 70°）
-            // 背景就是全景，可这两张卡原来压在 y=247/186 的第二三行，顶上先摆着一张
-            // 「画面缩放 · 球面」，翻进「画面」页第一眼看到的不是背景。默认档位下
-            // 环境与全景图才是这一页的头等事，所以第一行给它们，缩放下移一行。
-            val sphereTop = sphereZoomApplies
-            val envCell = when {
-                widthApplies -> UiGrid.cell(2, 2, 186f, UiGrid.H_ROW)
-                sphereTop -> UiGrid.cell(0, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
-                else -> UiGrid.cell(0, 2, 247f, UiGrid.H_ROW)
-            }
-            val panoCell = when {
-                widthApplies -> UiGrid.cell(0, 2, 247f, UiGrid.H_ROW)
-                sphereTop -> UiGrid.cell(2, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
-                else -> UiGrid.cell(2, 2, 247f, UiGrid.H_ROW)
-            }
-            // 2.5.2-alpha1：**厅收起时，这张卡就写「全景」，并且只读。**
-            //
-            // alpha28 的错法是把「不可改」表达成「灰着的影院」：显示值和画面是两件事，
-            // 用户看到的是一张点不动的假卡片（他 2026-12-07 的原话就是“背景是黑的”）。
-            // 现在的规矩：卡片显示的就是这一刻真正在用的那一档（[VrSettings.envInView]），
-            // 厅收起时只有全景可用，所以只剩一个值 —— 一个值的选项不是选项，直接不给点击，
-            // 而不是给一张点了没反应的灰卡。存下来的偏好不动，展平回 70° 以内影院自己回来。
-            settingCard(
-                "setView0e",
-                CardSpec(
-                    "环境",
-                    s.envInView.label,
-                    null,
-                    VrAction.ToggleOption("environment"),
-                    enabled = hallKept
-                ),
-                envCell
-            )
-            // 2.5.1-alpha29：全景图 —— 只在「这一刻真的用全景」时出现（别的档位这张卡指的东西
-            // 不存在，出现就是一张点了没反应的灰卡）。两张随包内置图轮换，不做上传。
-            // 2.5.2-alpha1：判据从「存的档位」改成「在用的档位」：默认就是曲面 70°=厅收起，
-            // 按旧判据这张卡在新装用户眼前根本不出现，等于两张图白带。
-            // 2.5.2-alpha2：**常驻**。2026-12-08 的复现里设备停在「平面 70°」（厅保留），
-            // 旧判据下这张卡整张不存在，用户的原话就是「设置项也没有」。现在任何档都画，
-            // 点它先切到全景再换图（见 VrCoordinator 的 `panoImage`）—— 一张卡就是
-            // 「把背景换成内置全景图」这件事的全部入口。
-            settingCard(
-                "setPanoPick",
-                CardSpec(
-                    "全景图",
-                    // 名字后面带「1 / 2」，否则换了一圈也看不出还有几张。
-                    String.format(
-                        Locale.US, "%s · %d / %d",
-                        VrSettings.panoLabel(s.panoIndex),
-                        s.panoIndex + 1, PanoSky.count()
-                    ),
-                    null,
-                    VrAction.ToggleOption("panoImage")
-                ),
-                panoCell
-            )
-            if (sphereZoomApplies) {
-                settingCard(
-                    "setView1",
-                    CardSpec("画面缩放 · 球面", VrSettings.contentScaleLabel(s.contentScalePercent), null,
-                        VrAction.OpenAdjust("contentZoom")),
-                    // 2.5.2-alpha2：环境/全景图占掉第一行后，缩放顺次下移到第二行。
-                    UiGrid.cell(0, 4, 125f, UiGrid.H_ROW)
-                )
-            }
-            if (fishActive) {
-            settingCard(
-                "setFishFov",
-                CardSpec("鱼眼张角", "${s.fisheyeFovDeg}°", null,
-                    VrAction.OpenAdjust("fisheyeFov")),
-                UiGrid.cell(0, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
-            )
-            // 19:2x：全画幅时画面圆不起作用，这里直接写「不计」而不是继续显示一个假数字。
-            settingCard(
-                "setFishCircle",
-                CardSpec(
-                    "鱼眼画面圆",
-                    if (s.fisheyeFullFrame) "不计" else "${s.fisheyeCirclePercent}%",
-                    null, VrAction.OpenAdjust("fisheyeCircle")
-                ),
-                UiGrid.cell(2, 2, UiGrid.BODY_TOP, UiGrid.H_ROW)
-            )
-            // 19:2x：画幅形态是**模式开关**，不是第七个旋钮 —— 单占一格，
-            // 与「恢复默认」配成一行，用户不用去猜「圆 100% 是不是就等于全画幅」。
-            settingCard(
-                "setFishFrame",
-                CardSpec("鱼眼全画幅", null, s.fisheyeFullFrame,
-                    VrAction.ToggleOption("fisheyeFullFrame")),
-                UiGrid.cell(0, 2, 125f, UiGrid.H_ROW)
-            )
-            button(
-                "fishReset", "恢复 200° · 圆形", UiGrid.cell(2, 2, 125f, UiGrid.H_ROW),
-                VrAction.ResetFisheye
-            )
-            FisheyePreset.entries.forEachIndexed { i, preset ->
-                button(
-                    "fishPreset$i", preset.label, UiGrid.cell(i, 1, 186f, UiGrid.H_ROW),
-                    VrAction.ApplyFisheye(preset),
-                    highlighted = s.fisheyeFovDeg == preset.fovDeg && !s.fisheyeFullFrame
-                )
-            }
-            }
-            // 2.5.1-alpha16：「画面调节」原来摊两句原理 —— 张角是什么、曲率几何、
-            // 眼画幅怎么补偿。实拍里就是一片压在卡片下方的 15–17px 灰字（用户的原话：
-            // 「说明性的内容太多了，显得很乱」）。DPP §7.5 CL4：解释层不上默认面，
-            // 只留「不读会做错」的后果。于是收成一行，且只讲改这一项会失去什么。
-            settingNote(
-                304f,
-                when {
-                    // 2.5.1-alpha29：厅收起不再等于「背景是黑的」—— 现在背景走全景。
-                    // 2.5.2-alpha1：说明跟着卡片改口径 —— 卡上写着「环境 全景」且不可点，
-                    // 这句话要回答的是「为什么只有全景」，而不是「为什么环境不能改」。
-                    widthApplies && s.screenCurved -> "曲面档没有影厅 · 环境只给全景"
-                    widthApplies && s.screenSpanDeg > VrSettings.ROOM_MAX_SPAN_DEG ->
-                        "已超 70° · 影厅收起，环境只给全景"
-                    // 平面幕能到 70° 就停，是因为再大幕框会穿天花板 —— 这是唯一需要预先知道的后果。
-                    widthApplies -> "70° 是上限 · 再大影厅就收起"
-                    // 鱼眼：圆外不采样是操作前提（圆调小才看得到四边）。
-                    fishActive && !s.fisheyeFullFrame -> "圆外不采样 · 画面有黑边就把画面圆调小"
-                    else -> null
-                }
-            )
-            // 第 2 页原来只提供「← 返回设置」：必须回第 1 页才能再进别的页。
-            // alpha8：页脚统一成四页签 + 完成，任意页都能一眼跳到另一页（见 settingsFooter）。
-            // 「清除格式记忆」搬到正文最后一行 —— 它是这一页独有的动作，
-            // 混进页签行会让人以为每页都有。
-            button(
-                "clearMem", "清除格式记忆",
-                UiGrid.centered(2, 372f, 44f),
-                VrAction.ClearFormatMemory
-            )
-            settingsFooter(1)
-            return
+        val ink = if (selected) VrTheme.OnAccent else if (enabled) C_TEXT else C_MUTED
+        label(title, rect.left + 24f, rect.centerY() + 7f, 20f, ink)
+        val valueColor = when {
+            selected -> VrTheme.OnAccent
+            !enabled -> C_MUTED
+            cta -> C_ACCENT
+            else -> C_MUTED
         }
+        if (on != null) {
+            // 稿 `.swt{width:52;height:30}`：胶囊底 + 26 的圆钮，开时钮右移 22。
+            val w = 52f
+            val h = 30f
+            val left = rect.right - 24f - w
+            val top = rect.centerY() - h / 2f
+            fill.color = if (on) C_ACCENT else VrTheme.onLight(0xFF3A3A40, 0xFFCFD4DC)
+            canvas.drawRoundRect(RectF(left, top, left + w, top + h), h / 2f, h / 2f, fill)
+            fill.color = if (on) VrTheme.onLight(0xFF101013, 0xFFFFFFFF)
+                         else VrTheme.onLight(0xFF9E9EA6, 0xFF8A9099)
+            canvas.drawCircle(if (on) left + 37f else left + 15f, rect.centerY(), 13f, fill)
+        } else if (value != null) {
+            label(value, rect.right - 24f, rect.centerY() + 6f, 18f, valueColor, Paint.Align.RIGHT)
+        }
+    }
 
+    private fun sheetCard(id: String, card: CardSpec, rect: RectF, selected: Boolean = false) {
+        sheetRow(id, card.title, card.value, card.on, rect, card.action, card.enabled, card.cta, selected)
+    }
+
+    /** 稿 `.srow.act`：居中一行动作，19px。 */
+    private fun sheetActRow(id: String, text: String, rect: RectF, action: VrAction) {
+        addHit(id, text, rect, action)
+        VisionShape.drawMatte(
+            canvas, rect, 16f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
+            VrTheme.onLight(0x1A000000, 0x14000000)
+        )
+        centerText(text, rect.centerY() + 7f, 19f, C_TEXT, rect.centerX())
+    }
+
+    /** 稿 `.setn`：left/right 32、高 32、圆角 10、内边距 14、15px。 */
+    private fun sheetNote(text: String?, top: Float) {
+        if (text == null) return
+        val r = RectF(UiGrid.SHEET_PAD, top, UiGrid.SHEET_W - UiGrid.SHEET_PAD, top + 32f)
+        VisionShape.drawMatte(
+            canvas, r, 10f, VrTheme.CARD_FACE, 0, VrTheme.onLight(0x1A000000, 0x14000000)
+        )
+        label(text, r.left + 14f, top + 21f, 15f, C_MUTED)
+    }
+
+    // ── 页 0 · 设置 ────────────────────────────────────────────────────
+    // 11 格 = 6 行（末行左格是「空间音频」，右格留给「瞳距 · 边看边调」这一行动作）。
+    private fun sheetHomePage(state: VrUiState) {
         val s = state.settings
-
-        // 2.5.0-alpha2：按操作频率重排，并砍掉三件重复/不该在这的：
-        //
-        // 1. **音量 / 亮度**整行删除。控制台的「音量 / 亮度」键才是唯一入口
-        //    （音量与系统刻度绝对同步，两边各留一套只会再次分叉）；
-        // 2. **重定正前方**删除。凝视这个按钮时头必然低下去了，被记下的方向就偏了；
-        //    现在只剩两条不瞄准的路：长按触发键 = 回片库、双击 = 重定，控制台顶行也写着；
-        // 3. **字幕**总开关改成「字幕样式」。开/关归控制台的「字幕轨」（选轨那份里有「关」），
-        //    设置这里只管长什么样 —— 两条路各管一件事，不重复。
-        //
-        // 8 格 = 2 列 × 4 行（每格 2 栏 384×56），末行下沿 303，按钮行仍在 434。
-        // 2.5.1-alpha11：倍速与音轨进这一页，8 格变 10 格 = 5 行，末行下沿 364；
-        // 「瞳距 · 边看边调」顺次下移到 372（高 48），仍在正文区里（≤425）。
-        // 两格新项排在最后一行而不是塞进中间：前面 6 格的相对位置不动，
-        // 肌肉记忆还管用；音轨按片变、倍速跨片留，都属于「开片前后顺手拨一下」。
-        // 2.5.1-alpha16：「设备有这个能力、但系统总闸没开」是唯一需要给出路的一态。
-        // 2.5.1-alpha17：这条出路**不跳系统设置**——Cardboard 里离开本页就是退出 VR，
-        // 用户得把手机取出来。这里只把「要取出手机、去哪儿开」写在卡片值和一句 VR 内提示里，
-        // 什么时候退出由用户决定（见 `VrCoordinator.hintSoundNeedsPhone`）。
         val spatialNeedsSystem = SpatialAudio.available && !SpatialAudio.systemEnabled
         val cards = listOf(
-            CardSpec(
-                "字幕样式", VrSettings.subtitleStyleLabel(s), null, VrAction.OpenSubtitleStyle
-            ),
+            CardSpec("字幕样式", VrSettings.subtitleStyleLabel(s), null, VrAction.OpenSubtitleStyle),
             CardSpec("锁定视角", null, s.lockView, VrAction.ToggleOption("lockView")),
             CardSpec("自动连播", null, s.autoNext, VrAction.ToggleOption("autoNext")),
             CardSpec("自动淡出", null, s.autoFade, VrAction.ToggleOption("autoFade")),
@@ -3380,16 +3224,6 @@ class VrUiLayer(
                 VrSettings.audioTrackLabel(state.audioTracks, state.audioTrackIndex),
                 null, VrAction.CycleAudioTrack
             ),
-            // 2.5.1-alpha15：空间音频（固定声场，visionOS 清单第 4 条）。
-            //
-            // 值直接读 `SpatialAudio.statusLabel()`，不读设置里的布尔 ——
-            // 用「意愿」当显示值就会出现「开关是开的、其实系统没开」这种界面谎话。
-            // 不支持时整张卡按只读处理（`enabled = available`），标题保留：
-            // 用户需要知道「这台设备没有这个能力」，而不是这一项凭空消失。
-            // 2.5.1-alpha16：系统未开启时，值直接写成下一步动作（「未开启 · 去设置」），
-            // 2.5.1-alpha17：改成「未开启 · 手机里开」——值本身就说清这不是本机能开的开关，
-            // 动作停在 VR 内给一句提示；只有这三态里的「未开启」给强调色。
-            // 「本机不支持」仍只读（点也开不出来）。
             CardSpec(
                 "空间音频",
                 if (spatialNeedsSystem) "未开启 · 手机里开" else SpatialAudio.statusLabel(),
@@ -3400,93 +3234,186 @@ class VrUiLayer(
                 cta = spatialNeedsSystem
             )
         )
-        // 2.5.0-alpha2：8 格 = 4 行 × 2 列，每格 2 栏（384×56），行距 5；
-        // 末行下沿 303（原来 11 格要 6 行到 425）。空出来的 345–434 正好是带 2，
-        // 目前没有连续条要放，留着给以后（比如进度预览条），不塞临时按钮。
         cards.forEachIndexed { i, card ->
-            settingCard(
-                "set$i", card,
-                UiGrid.cell(
-                    (i % 2) * 2, 2,
-                    UiGrid.BODY_TOP + (i / 2) * (UiGrid.H_ROW + UiGrid.ROW_GAP),
-                    UiGrid.H_ROW
+            sheetCard("set$i", card, UiGrid.srowLocal(i % 2, i / 2))
+        }
+        sheetActRow("ipdTune", "瞳距 · 边看边调", UiGrid.srowLocal(1, 5), VrAction.StartIpdTuning)
+    }
+
+    // ── 页 1 · 画面调节 ─────────────────────────────────────────────────
+    // 按当前片的投影只排适用的项（2D / 球面 / 鱼眼三态），末尾一行是这一页独有的动作。
+    private fun sheetScreenPage(state: VrUiState) {
+        val s = state.settings
+        val hallKept = VrSettings.hallKept(s.screenCurved, s.screenSpanDeg)
+        val widthApplies = state.format.projection == Projection.PLANE_2D
+        val fishActive = state.format.projection == Projection.FISHEYE
+        val sphereZoom = !widthApplies && !fishActive
+        var last = 2
+
+        val pano = CardSpec(
+            "全景图",
+            String.format(
+                Locale.US, "%s · %d / %d",
+                VrSettings.panoLabel(s.panoIndex), s.panoIndex + 1, PanoSky.count()
+            ),
+            null, VrAction.ToggleOption("panoImage")
+        )
+        val env = CardSpec(
+            "环境", s.envInView.label, null,
+            VrAction.ToggleOption("environment"), enabled = hallKept
+        )
+
+        if (widthApplies) {
+            sheetCard(
+                "setView0",
+                CardSpec("银幕张角 · 2D", VrSettings.screenSpanLabel(s.screenSpanDeg), null,
+                    VrAction.OpenAdjust("screenSpan")),
+                UiGrid.srowLocal(0, 0)
+            )
+            sheetCard(
+                "setView0b",
+                CardSpec("幕面", VrSettings.screenCurveLabel(s.screenCurved), null,
+                    VrAction.ToggleOption("screenCurve")),
+                UiGrid.srowLocal(1, 0)
+            )
+            // 只读：角度换算成米。数字全部来自 ProjectionMesh（唯一真相源），这里只做格式化。
+            val aspect = state.eyeAspect()
+            val screenSize = if (s.screenCurved) ProjectionMesh.curvedSize(s.screenSpanDeg, aspect)
+                             else ProjectionMesh.screenSize(s.screenSpanDeg, aspect)
+            sheetCard(
+                "setView0c",
+                CardSpec(
+                    if (s.screenCurved) "弧长 × 高 · 5 m" else "宽 × 高 · 5 m",
+                    String.format(
+                        Locale.US, "%.2f × %.2f m · %s",
+                        screenSize.width, screenSize.height, ProjectionMesh.aspectLabel(aspect)
+                    ),
+                    null, VrAction.Back, enabled = false
+                ),
+                UiGrid.srowLocal(0, 1, span = 2)
+            )
+            sheetCard(
+                "setView0d",
+                CardSpec(
+                    "影厅",
+                    if (hallKept) String.format(
+                        Locale.US, "保留 · %.1f m", SceneRoom.ceilingFor(s.screenSpanDeg, aspect)
+                    ) else "已收起",
+                    null, VrAction.Back, enabled = false
+                ),
+                UiGrid.srowLocal(0, 2)
+            )
+            sheetCard("setView0e", env, UiGrid.srowLocal(1, 2))
+            // 全景图常驻：任何档都画，点它先切到全景再换图 —— 一张卡就是「换背景」的全部入口。
+            sheetCard("setPanoPick", pano, UiGrid.srowLocal(0, 3, span = 2))
+            last = 4
+        } else if (sphereZoom) {
+            // 球面档把「在哪儿看」提到第一行：默认档位下背景才是这一页的头等事。
+            sheetCard("setView0e", env, UiGrid.srowLocal(0, 0))
+            sheetCard("setPanoPick", pano, UiGrid.srowLocal(1, 0))
+            sheetCard(
+                "setView1",
+                CardSpec("画面缩放 · 球面", VrSettings.contentScaleLabel(s.contentScalePercent), null,
+                    VrAction.OpenAdjust("contentZoom")),
+                UiGrid.srowLocal(0, 1, span = 2)
+            )
+            last = 2
+        } else {
+            sheetCard(
+                "setFishFov",
+                CardSpec("鱼眼张角", "${s.fisheyeFovDeg}°", null, VrAction.OpenAdjust("fisheyeFov")),
+                UiGrid.srowLocal(0, 0)
+            )
+            sheetCard(
+                "setFishCircle",
+                CardSpec(
+                    "鱼眼画面圆",
+                    if (s.fisheyeFullFrame) "不计" else "${s.fisheyeCirclePercent}%",
+                    null, VrAction.OpenAdjust("fisheyeCircle")
+                ),
+                UiGrid.srowLocal(1, 0)
+            )
+            sheetCard(
+                "setFishFrame",
+                CardSpec("鱼眼全画幅", null, s.fisheyeFullFrame,
+                    VrAction.ToggleOption("fisheyeFullFrame")),
+                UiGrid.srowLocal(0, 1)
+            )
+            sheetActRow("fishReset", "恢复 200° · 圆形", UiGrid.srowLocal(1, 1), VrAction.ResetFisheye)
+            FisheyePreset.entries.forEachIndexed { i, preset ->
+                sheetCard(
+                    "fishPreset$i",
+                    CardSpec(preset.label, null, null, VrAction.ApplyFisheye(preset)),
+                    UiGrid.srowLocal(i % 2, 2 + i / 2),
+                    selected = s.fisheyeFovDeg == preset.fovDeg && !s.fisheyeFullFrame
                 )
-            )
+            }
+            last = 4
         }
 
-        // 2.5.1-alpha8：8 格占满 4 行到下沿 303，空出来的 345–434 原来是留白。
-        // 2.5.1-alpha11：10 格到 364，这颗按钮顺次下移到 372（高 48，下沿 420，
-        // 仍压在按钮行 434 之上）；高度收 8px 是为了不与页签行贴边。
-        // 「瞳距 · 边看边调」从页脚搬到这里独占整行（784 宽）：它是这一页唯一的
-        // 「边看边改」动作，比挤在 1/4 格里好瞄，也给页脚腾出四个页签的位置。
-        //
-        // 2.5.1-alpha15：第 11 格（空间音频）把卡片排到第 6 行（369–425），
-        // 瞳距随之从整行收到右半两栏、与第 11 格并排 —— 两半都占 384，
-        // 中间 504–520 的缝正好让开画布正中 (512, 256)，准星不会落在任何一颗上。
-        button(
-            "ipdTune", "瞳距 · 边看边调", UiGrid.cell(2, 2, 369f, UiGrid.H_ROW),
-            VrAction.StartIpdTuning
+        sheetActRow("clearMem", "清除格式记忆", UiGrid.srowActWide(last), VrAction.ClearFormatMemory)
+        // 稿：球面档没有这句（源码那句也是 null）。
+        sheetNote(
+            when {
+                widthApplies && s.screenCurved -> "曲面档没有影厅 · 环境只给全景"
+                widthApplies && s.screenSpanDeg > VrSettings.ROOM_MAX_SPAN_DEG ->
+                    "已超 70° · 影厅收起，环境只给全景"
+                widthApplies -> "70° 是上限 · 再大影厅就收起"
+                fishActive && !s.fisheyeFullFrame -> "圆外不采样 · 画面有黑边就把画面圆调小"
+                else -> null
+            },
+            sheetH(state) - 88f
         )
-        // alpha8：页脚统一为四页签 + 完成。原来这里是「关闭 / 瞳距边调 / 画面 / 手势」，
-        // 去别的页得先回来再进，两层；现在四页在同一行，点一下就到。
-        settingsFooter(0)
     }
 
-    /**
-     * 2.5.1-alpha8：设置四个页签 + 完成，占据原来每页的页脚行（434…490）。
-     *
-     * 用户的原话是「设置做层级太难操作了」。结构上是 0 → 1 → 0 → 2 的往返：
-     * 每一项都要先回首页才能换页，而 VR 里每次转身/凝视都是成本。
-     * 页签把四页压成同一层——**当前页高亮**，其它三页一眼可见可点。
-     *
-     * 五格等分 784（5×144 + 4×16），最后一格是「完成」，闭合出口一点没少。
-     */
-    /**
-     * 2.5.1-alpha16：设置页**每页最多一条**常驻提示（DPP §7.5 CL4）。
-     *
-     * 历史：alpha9 起为了「界面上看不出为什么」一路往上加说明 —— 张角定义、曲率几何、
-     * 眼画幅补偿、手势默认值、长按三层语义，四页摊开是 10 行 15–17px 灰字。
-     * 用户的原话是「说明性的内容太多了，显得很乱」。
-     *
-     * 现在的口径：
-     * 1. 只留「不读会做错」的后果（改了会失去什么 / 为什么灰掉 / 为什么慢半拍）；
-     * 2. 原理、几何、默认值、当前值复述一律不上默认面（CL2 解释层、CL4）；
-     * 3. 每页只有这一个位置 —— 页眉、卡片下方不再各自冒说明。
-     *
-     * 玻璃面板（86% 透光）会把字吃掉，所以仍要铺一块哑光底再写字。
-     *
-     * **文字必须靠左**：面板平面是下倾的，眼睛直视前方时准星落在画布正中偏下 ——
-     * 正是「卡片排完、按钮还没到」这条空带。居中的说明句会被准星圆环正正压住
-     * （alpha16 第一批实拍就是「70° 是上限 ⊙再大影厅就收起」，中间两个字被吃掉）。
-     * 靠左之后文字收在左边三分之一，准星落在右边空处，读和瞄互不打扰。
-     */
-    private fun settingNote(top: Float, text: String?) {
-        if (text == null) return
-        VisionShape.drawMatte(
-            canvas, RectF(UiGrid.CONTENT_L, top, UiGrid.CONTENT_R, top + 34f),
-            VrTheme.R_CARD, VrTheme.CARD_FACE, VrTheme.CARD_LIFT, VrTheme.onLight(0x1A000000, 0x14000000)
+    // ── 页 2 · 界面与手势 ────────────────────────────────────────────────
+    // 9 格 = 5 行：末行左格是通往第 4 页的「触发键手势」。
+    private fun sheetGesturePage(state: VrUiState) {
+        val s = state.settings
+        val cards = listOf(
+            CardSpec("界面大小", VrSettings.uiScaleLabel(s.uiScalePercent), null,
+                VrAction.OpenAdjust("uiScale")),
+            CardSpec("快退 / 快进步长", VrSettings.seekStepLabel(s.seekStepSeconds), null,
+                VrAction.OpenAdjust("seekStep")),
+            CardSpec("重定倒计时", "${VrSettings.alignSeconds(s.alignCountdownMs)} 秒", null,
+                VrAction.Adjust("alignCount", 1)),
+            CardSpec("摇头翻页", null, s.shakePage, VrAction.ToggleOption("shakePage")),
+            CardSpec("点头播放 / 暂停", null, s.nodPlay, VrAction.ToggleOption("nodPlay")),
+            CardSpec("点头确认建议格式", null, s.nodConfirmFormat,
+                VrAction.ToggleOption("nodConfirmFormat")),
+            CardSpec("主题", com.gazereel.vr.ui.ThemeStore.labelOf(state.themeId), null,
+                VrAction.CycleTheme),
+            CardSpec("外观", com.gazereel.vr.ui.ThemeStore.labelOfLook(state.look), null,
+                VrAction.CycleLook),
+            CardSpec("触发键手势", "单击 · ${s.clickBinding.label}", null, VrAction.SettingsPage(3))
         )
-        label(text, UiGrid.CONTENT_L + 24f, top + 23f, VrTheme.META, C_MUTED)
-    }
-
-    private fun settingsFooter(page: Int) {
-        val labels = arrayOf("设置", "画面", "界面", "按键")
-        val w = 144f
-        for (i in labels.indices) {
-            val left = UiGrid.CONTENT_L + i * (w + UiGrid.GUTTER)
-            button(
-                "setTab$i", labels[i],
-                RectF(left, UiGrid.BUTTON_Y, left + w, UiGrid.BUTTON_B),
-                VrAction.SettingsPage(i),
-                highlighted = page == i
-            )
+        cards.forEachIndexed { i, card ->
+            sheetCard("setUi$i", card, UiGrid.srowLocal(i % 2, i / 2))
         }
-        val left = UiGrid.CONTENT_L + labels.size * (w + UiGrid.GUTTER)
-        button(
-            "setTabDone", "完成",
-            RectF(left, UiGrid.BUTTON_Y, left + w, UiGrid.BUTTON_B),
-            VrAction.CloseOverlay
+        sheetNote("三个手势各自独立 · 关一个不影响其它", sheetH(state) - 88f)
+    }
+
+    // ── 页 3 · 触发键手势 ────────────────────────────────────────────────
+    private fun sheetBindingPage(state: VrUiState) {
+        val s = state.settings
+        sheetCard(
+            "setBindClick",
+            CardSpec("单击", s.clickBinding.label, null, VrAction.CycleBinding("click")),
+            UiGrid.srowLocal(0, 0)
         )
+        sheetCard(
+            "setBindDouble",
+            CardSpec("双击", s.doubleBinding.label, null, VrAction.CycleBinding("double")),
+            UiGrid.srowLocal(1, 0)
+        )
+        // 长按 = 返回进入点，是页面规则不是偏好：只读行，看得见点不动。
+        sheetCard(
+            "setBindLong",
+            CardSpec("长按", "返回进入点 · 固定", null, VrAction.BackToOrigin, enabled = false),
+            UiGrid.srowLocal(0, 1, span = 2)
+        )
+        sheetActRow("setBindReset", "恢复默认", UiGrid.srowActWide(2), VrAction.ResetBindings)
+        sheetNote("单击会晚 0.3 秒生效 · 要先排除双击", 366f)
     }
 
     private data class CardSpec(
@@ -3494,63 +3421,14 @@ class VrUiLayer(
         val value: String?,
         val on: Boolean?,
         val action: VrAction,
-        /**
-         * alpha9：只读行（例如「长按 = 返回进入点 · 固定」）。
-         *
-         * 关掉之后不注册凝视目标、标题降到次级色 —— 看得见规则，点不出动作。
-         * 用「显示但不生效」而不是「整行删掉」，是因为这条规则本身需要被读到：
-         * alpha2 的教训就是规则只活在注释里，注释一删就没人知道有这个手势。
-         */
+        /** 只读行（例如「长按 = 返回进入点 · 固定」）：不注册凝视目标，标题降到次级色。 */
         val enabled: Boolean = true,
-        /**
-         * 2.5.1-alpha16：值是**下一步动作**而不是状态（目前只有空间音频的
-         * 「未开启 · 去设置」）。用强调色写，和灰色的只读状态值分开 ——
-         * 不然同一行灰字，用户分不清哪张卡点了有事发生。
-         */
+        /** 值是**下一步动作**而不是状态（空间音频「未开启 · 手机里开」），用强调色写。 */
         val cta: Boolean = false
     )
 
-    /** 一格设置：左边名字、右边值或开关；整格就是一个凝视目标。 */
-    private fun settingCard(id: String, card: CardSpec, rect: RectF) {
-        if (card.enabled) targets += GazeTarget(id, card.title, RectF(rect), card.action)
-        // visionOS 皮肤（2026-12-05 重做）：设置列表属于内容层，必须哑光——
-        // 不做镜面、不做外投影、不加边线，只靠「比窗口面亮一档」+ 顶部一丝暗示。
-        // 上一版给它加了 1px 亮边和顶部提亮，一眼就是安卓卡片。
-        VisionShape.drawMatte(
-            canvas, rect, VrTheme.R_CARD,
-            VrTheme.CARD_FACE, VrTheme.CARD_LIFT, VrTheme.onLight(0x1A000000, 0x14000000)
-        )
-        // 15:0x：16px → 21px。18:5x 卡片高从 68 压到 56（11 格要 6 行），
-        // 21px 仍居中，上下各留 17px，不贴边；56px ≈ 3.8°，高于凝视命中下限。
-        label(card.title, rect.left + UiGrid.PAD, rect.centerY() + 8f, VrTheme.BODY,
-            if (card.enabled) C_TEXT else C_MUTED)
-        val value = card.value
-        val on = card.on
-        if (on != null) {
-            // 开关也从 46×20 放到 58×26：旧尺寸在 1.8m 面板上只有 2.8°×1.2°，
-            // 看不出是「开」还是「关」，更别说确认自己点中了。
-            val pillW = 58f
-            val pillH = 26f
-            val pillLeft = rect.right - UiGrid.PAD - pillW
-            fill.color = if (on) C_ACCENT else VrTheme.onLight(0xFF3A3A40, 0xFFCFD4DC)
-            canvas.drawRoundRect(
-                RectF(pillLeft, rect.centerY() - pillH / 2f, pillLeft + pillW, rect.centerY() + pillH / 2f),
-                pillH / 2f, pillH / 2f, fill
-            )
-            fill.color = if (on) VrTheme.onLight(0xFF101013, 0xFFFFFFFF) else VrTheme.onLight(0xFF9E9EA6, 0xFF8A9099)
-            canvas.drawCircle(
-                if (on) pillLeft + pillW - 13f else pillLeft + 13f, rect.centerY(), 9f, fill
-            )
-        } else if (value != null) {
-            label(
-                value, rect.right - UiGrid.PAD, rect.centerY() + 8f, VrTheme.BODY,
-                if (card.cta) C_ACCENT else C_MUTED, Paint.Align.RIGHT
-            )
-        }
-    }
-
     // ── 绘制辅助 ───────────────────────────────────────────────────────
-    private fun panel(rect: RectF, radius: Float = VrTheme.R_PANEL) {
+    private fun panel(rect: RectF, radius: Float = VrTheme.R_PANEL, veilBase: Int? = null) {
         // 先把「这一帧的面板在画布上的真实形状」记下来：GL 端的 backdrop blur 只认这个矩形。
         // 必须走 canvas.matrix 反算 —— 片库那层外面套了 translate(COL_L, LIB_OY) 和
         // scale(0.64375)，直接把局部 rect 传出去会偏 100px、小 36%。
@@ -3580,7 +3458,7 @@ class VrUiLayer(
         //
         // 2.5.1：分场景。片库/设置没有视频垫底，透到的是纯黑，25% 透光的板等于
         // 「不存在」；这两页用 PANEL_VEIL_LIT（#36363C）让板自己立起来。
-        val base = if (isLitScene()) VrTheme.PANEL_VEIL_LIT else VrTheme.PANEL_VEIL
+        val base = GlassTune.veil ?: veilBase ?: if (isLitScene()) VrTheme.PANEL_VEIL_LIT else VrTheme.PANEL_VEIL
         VisionShape.drawGlass(
             canvas, rect, radius,
             GlassTune.veil ?: base,

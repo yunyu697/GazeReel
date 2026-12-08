@@ -111,12 +111,19 @@ def main():
         ck(f"{name} 无四个纯数字的 RectF", not hits, f"{hits[:2]}")
 
     print("\n── 三、面板统一 ──")
-    # v3：全窗浮层画 `UiGrid.win()`（0,0,1024,576）+ 稿面圆角 `WIN_R`。
-    for name in ("drawSettings", "drawFormat", "drawCabinets"):
+    # v3：全窗浮层画 `UiGrid.win()`（0,0,1024,576）+ 稿面圆角 `WIN_R`；
+    # 设置页已迁到稿里的 `.setp`（980×640 面板，画在 sheetFrame 里）。
+    for name in ("drawFormat", "drawCabinets"):
         ck(f"{name} 画整窗", "panel(UiGrid.win(), UiGrid.WIN_R)" in function_body(src, name))
+    ck("drawSettings 走稿面面板 sheetFrame", "sheetFrame(" in function_body(src, "drawSettings"))
+    ck("drawSettings 面板圆角 = 稿 30", "UiGrid.SHEET_R" in src)
+    ck("设置行一律 srowLocal", "srowLocal(" in function_body(src, "sheetHomePage")
+       and "UiGrid.cell(" not in function_body(src, "sheetHomePage"))
 
     print("\n── 四、字号只在阶梯上 ──")
-    allowed = {14, 15, 17, 19, 21, 26, 30, 40, 44, 60}
+    # 稿 `body[data-type="cc"]` 的字阶：25 / 20 / 18 / 15。设置面板整块画在稿面坐标里，
+    # 所以这三档（18/20/25）是**稿的**数值，不是随手加的新档。
+    allowed = {14, 15, 17, 18, 19, 20, 21, 25, 26, 30, 40, 44, 60}
     bad = []
     for m in re.finditer(r"textSize = (\d+(?:\.\d+)?)f", src):
         v = float(m.group(1))
@@ -127,7 +134,7 @@ def main():
 
     print("\n── 五、组件化 ──")
     ck("UiGrid 被浮层实际引用", src.count("UiGrid.") >= 20, f"仅 {src.count('UiGrid.')} 处")
-    ck("设置卡片走 settingCard()", "private fun settingCard(" in src)
+    ck("设置卡片走 sheetCard()", "private fun sheetCard(" in src)
     ck("按钮统一走 button()", "private fun button(" in src)
 
     print("\n── 六、落格不出内容区 ──")
@@ -172,8 +179,42 @@ def main():
     bad = [(ln, r) for ln, l, r, t, b in resolved if r > c["CONTENT_R"] + 0.01 or l < c["CONTENT_L"] - 0.01]
     ck("任何卡不越内容区左右界", not bad, "、".join(f"L{ln} 右沿 {r:g}" for ln, r in bad[:4]))
 
-    ck("落格解算覆盖 ≥ 一半", len(resolved) * 2 >= len(resolved) + len(skipped),
-       f"解出 {len(resolved)} / 跳过 {len(skipped)}：{'、'.join(skipped[:5])}")
+    # 2026-12-08：设置页改走「面板局部稿面坐标」后不再用 UiGrid.cell()，改用 srowLocal(col,row,...)。
+    # 只有 col/row 两参需要解算（top/h 常写成 SROW_T+row*76 之类的表达式），col 只能落 0/1，
+    # 否则第 3 栏会顶出 980 面板右沿；`i % 2` 是循环展开，可证在 0/1 内，算已解出。
+    srows, srow_skip = [], []
+    for m in re.finditer(r"srowLocal\(", src):
+        i, depth, start = m.end(), 1, m.end()
+        while i < len(src) and depth:
+            depth += {"(": 1, ")": -1}.get(src[i], 0)
+            i += 1
+        args = [a.strip() for a in re.split(r",(?![^()]*\))", src[start:i - 1])]
+        line = src[: m.start()].count("\n") + 1
+        if len(args) < 2:
+            srow_skip.append(f"L{line}:{len(args)}参")
+            continue
+        col_tok = args[0]
+        if re.fullmatch(r"i\s*%\s*2", col_tok):
+            srows.append((line, 0.5, None))     # 0.5 = 「恒在 0/1 内」的哨兵，不参与越界判定
+            continue
+        try:
+            col = float(col_tok.rstrip("f"))
+        except ValueError:
+            srow_skip.append(f"L{line}:col={col_tok}")
+            continue
+        try:
+            row = float(args[1].rstrip("f"))
+        except ValueError:
+            row = None
+        srows.append((line, col, row))
+    bad2 = [(ln, cl) for ln, cl, _ in srows if cl not in (0.0, 1.0, 0.5)]
+    ck("设置行只落 0/1 两栏", not bad2, "、".join(f"L{ln} 第 {cl:g} 栏" for ln, cl in bad2[:4]))
+    ck("设置行栏号全部可解算", not srow_skip, "、".join(srow_skip[:4]))
+
+    total = len(resolved) + len(srows)
+    ck("落格解算覆盖 ≥ 一半", total * 2 >= total + len(skipped) + len(srow_skip),
+       f"解出 {total}（cell {len(resolved)} + srowLocal {len(srows)}）"
+       f" / 跳过 {len(skipped) + len(srow_skip)}：{'、'.join((skipped + srow_skip)[:5])}")
 
     print("\n结论：" + ("全部通过" if ok else "存在 FAIL"))
     return 0 if ok else 1
