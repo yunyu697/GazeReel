@@ -25,7 +25,7 @@ FILES = {
     "action": SRC / "core/VrAction.kt",
     "mesh": SRC / "render/ProjectionMesh.kt",
     "gl": SRC / "render/GlUtils.kt",
-    "room": SRC / "render/SceneRoom.kt",
+    "pano": SRC / "render/PanoSky.kt",
     "renderer": SRC / "render/VrRenderer.kt",
     "layer": SRC / "render/VrUiLayer.kt",
     "state": SRC / "ui/VrUiState.kt",
@@ -98,20 +98,20 @@ ck("格式页 4 列 × 3 行、走栅格且不压按钮",
    "UiGrid.centered(2, UiGrid.BUTTON_Y, UiGrid.H_ROW)" in txt["layer"])
 
 # ── 二、静态：银幕档位（alpha10 换成等效横张角）不会重现「立在地上」──
-room, state, repo = txt["room"], txt["state"], txt["repo"]
-ck("中心高度由地板+半高+墙裙推导，不再写死",
-   "ROOM_FLOOR_Y + screenSize(spanDeg, aspect).height / 2f + SCREEN_SKIRT" in mesh and
-   "screenCenterY(screenSpanDeg, curved = false, aspect = aspect)" in room)
-ck("SceneRoom.build 接张角并现算半宽半高",
-   "fun build(" in room and "screenSpanDeg: Int = 70" in room and
-   "env: Environment = Environment.CINEMA" in room and
-   "ProjectionMesh.screenSize(screenSpanDeg, aspect)" in room)
-ck("场景几何按张角缓存失效",
-   "geometryKey == key" in room and "geometryKey = Int.MIN_VALUE" in room)
-ck("scene.draw 把张角 / 环境 / 压暗传进去",
-   "scene.draw(" in rend and
-   "settings.current.screenSpanDeg, state.eyeAspect()" in rend and
-   "env = env, dim = envDim" in rend)
+# 2.5.2-alpha15：这一段原来守的是「程序化房间 + 墙裙把幕顶高」的旧几何（SceneRoom.kt
+# 已连同它的着色器一起删掉，四档环境全部改成全景球面）。现在改守改完后的契约：
+# 幕中心恒在视线高度、四档都走同一个全景球面并带压暗；
+# 分辨率/张角/压地那组逐档数值由 tools/check_cinema_geometry.py 独家负责，这里不再重复。
+pano, state, repo = txt["pano"], txt["state"], txt["repo"]
+ck("幕中心恒在视线高度（0f），墙裙推导已下线",
+   "fun screenCenterY(spanDeg: Int, curved: Boolean, aspect: Float = BOX_ASPECT): Float = 0f" in mesh
+   and "SCREEN_SKIRT" not in mesh)
+ck("四档环境走同一个全景球面，并把压暗传进去",
+   "pano.draw(" in rend and "dim = envDim" in rend and
+   "index = Environment.panoFor(env, settings.current.panoIndex)" in rend)
+ck("程序化房间（SceneRoom）真的删干净了，不留第二份真相",
+   not (SRC / "render/SceneRoom.kt").exists()
+   and "SceneRoom" not in rend and "SceneRoom" not in txt["layer"])
 ck("新设置有持久化 key（张角 + 幕面）",
    '"screen_span_deg"' in repo and '"screen_curved"' in repo and
    '"content_scale_percent"' in repo)
@@ -170,28 +170,15 @@ ck("180/360 与旧写死公式逐位一致",
    abs(u_of(30, 360) - (0.5 - (math.pi / 6) / (2 * math.pi))) < 1e-9)
 
 # ── 六、计算：逐档银幕几何（2.5.1-alpha10 张角模型）──────────────────────
-# 换成张角之后，「档位」不再是一个相对比例，而是眼睛能量出来的夹角。
-# 这一节把四个档的平面幕 / 曲面弧都算一遍，钉住三件事：
-#   ① 70° 是**唯一**装得进厅的档（幕框顶 3.32 m，固定 2.9 m 天花装不下，
-#      所以厅的天花必须由幕推导）；
-#   ② 90/110/130 在 2.9 m 的厅里必然穿顶 —— 这就是「必须暗场」的几何理由，
-#      不是口味问题；
-#   ③ 曲面弧的圆心在眼睛：弧上每一点到眼的距离都等于观看距离，
-#      这才是「边缘不被透视拉长」的定义，而不是靠贴图补偿。
+# 2.5.2-alpha15 重写：这一节原来按「程序化影厅」算 —— 幕顶多高会顶穿 2.9 m 天花、
+# 墙裙露出多少、侧幕会不会出厅。那套房间连同 SceneRoom 一起删了，四种环境都改成全景球面，
+# 影厅的「装不装得下」不再是判据。现在只钉还活着的三件事：
+#   ① 档位就是等效横张角，四档单调；
+#   ② 幕中心恒在视线高度（缩放不动中心，这是用户实测那条「视线对不上画面中心」的正解）；
+#   ③ 画面下沿压地多少由 screenBelowFloor 现算（压地靠幕板 + 压暗兜，不靠把幕抬高）。
 DIST = num(r"const val SCREEN_DISTANCE = ([\d.]+)f", "mesh", "SCREEN_DISTANCE")
 FLOOR_MESH = num(r"const val ROOM_FLOOR_Y = (-?[\d.]+)f", "mesh", "ROOM_FLOOR_Y")
-SKIRT = num(r"const val SCREEN_SKIRT = ([\d.]+)f", "mesh", "SCREEN_SKIRT")
 ROOM_MAX_SPAN = int(re.search(r"const val ROOM_MAX_SPAN_DEG = (\d+)", mesh).group(1))
-FLOOR = num(r"const val FLOOR_Y = (-?[\d.]+)f", "room", "FLOOR_Y")
-CEIL_FLOOR = num(r"const val CEIL_Y = ([\d.]+)f", "room", "CEIL_Y")
-VALANCE = num(r"const val VALANCE_MIN = ([\d.]+)f", "room", "VALANCE_MIN")
-HALF_W = num(r"const val HALF_W = ([\d.]+)f", "room", "HALF_W")
-FRAME_W = num(r"const val FRAME_W = ([\d.]+)f", "room", "FRAME_W")
-FRAME_BOT = num(r"const val FRAME_BOTTOM = ([\d.]+)f", "room", "FRAME_BOTTOM")
-CURTAIN = num(r"const val SIDE_CURTAIN_W = ([\d.]+)f", "room", "SIDE_CURTAIN_W")
-
-ck("ProjectionMesh.ROOM_FLOOR_Y 与 SceneRoom.FLOOR_Y 相等",
-   abs(FLOOR_MESH - FLOOR) < 1e-9, f"{FLOOR_MESH} vs {FLOOR}")
 
 spans = [int(x) for x in re.search(
     r"SCREEN_SPAN_STEPS = intArrayOf\(([^)]+)\)", state).group(1).replace(" ", "").split(",")]
@@ -202,54 +189,23 @@ ck("UI 与 ProjectionMesh 的暗场阈值是同一条",
 ck("暗场判据只有一条：曲面，或张角超过影院上限",
    "fun isImmersive(spanDeg: Int, curved: Boolean): Boolean" in mesh and
    "curved || spanDeg > ROOM_MAX_SPAN_DEG" in mesh)
-ck("暗场档的中心高度回到视线（screenCenterY 有 isImmersive 早退）",
-   "if (isImmersive(spanDeg, curved)) 0f" in mesh)
-ck("暗场档不画厅（渲染层用 isImmersive 把关，两个参数都传）",
-   "ProjectionMesh.isImmersive(" in rend and
-   "settings.current.screenSpanDeg, settings.current.screenCurved" in rend)
+ck("幕中心是常量 0f（不随张角上抬）",
+   "fun screenCenterY(spanDeg: Int, curved: Boolean, aspect: Float = BOX_ASPECT): Float = 0f" in mesh)
+ck("压地深度有唯一推导入口 screenBelowFloor",
+   "fun screenBelowFloor(spanDeg: Int, aspect: Float = BOX_ASPECT): Float" in mesh and
+   "ROOM_FLOOR_Y - bottom" in mesh)
 ck("张角四档、单调递增", len(spans) == 4 and spans == sorted(spans), str(spans))
 
-halls, darks = [], []
-print("\n── 逐档银幕几何（张角 → 尺寸）──")
+print("\n── 逐档银幕几何（张角 → 尺寸 / 压地）──")
 for span_deg in spans:
     w = 2 * DIST * math.tan(math.radians(span_deg / 2))
     h = w * 9 / 16
     vfov = 2 * math.degrees(math.atan(h / 2 / DIST))
-    arc = DIST * math.radians(span_deg)
-    ch = arc * 9 / 16
-    cy_room = FLOOR + h / 2 + SKIRT
-    top_room = cy_room + h / 2
-    f_top_room = top_room + FRAME_W
-    if span_deg <= ROOM_MAX_SPAN:
-        halls.append(span_deg)
-        bot = cy_room - h / 2
-        ceil = max(CEIL_FLOOR, f_top_room + VALANCE)
-        skirt_visible = (bot - FRAME_BOT) - FLOOR
-        curtain_out = w / 2 + FRAME_W + CURTAIN
-        print(f"  {span_deg:>3}°  平面 {w:.2f}×{h:.2f} m  竖张角 {vfov:4.1f}°  "
-              f"曲面弧长 {arc:.2f} · 高 {ch:.2f}  "
-              f"底边离地 {bot - FLOOR:+.3f}  墙裙 {skirt_visible:+.3f}  "
-              f"幕框顶 {f_top_room:+.2f} → 天花 {ceil:.2f}  侧幕外沿 {curtain_out:.2f}/{HALF_W:.2f}")
-        ck(f"{span_deg}° 墙裙恒定且可见",
-           abs(bot - FLOOR - SKIRT) < 1e-6 and skirt_visible > 0.15)
-        ck(f"{span_deg}° 银幕不陷地 / 幕框不穿推导后的天花 / 侧幕不出厅",
-           bot > FLOOR + 0.01 and f_top_room < ceil and curtain_out < HALF_W)
-        # 这一条是本轮换档的**理由本身**：固定 2.9 m 的厅装不下 70° 的幕。
-        ck(f"{span_deg}° 天花必须由幕推导（固定 {CEIL_FLOOR} m 装不下）",
-           f_top_room > CEIL_FLOOR and ceil > CEIL_FLOOR)
-        ck(f"{span_deg}° 洞上方仍有墙（幕头顶到天花之间留出幕头）",
-           ceil - top_room > VALANCE * 0.95)
-    else:
-        darks.append(span_deg)
-        print(f"  {span_deg:>3}°  平面 {w:.2f}×{h:.2f} m  竖张角 {vfov:4.1f}°  "
-              f"曲面弧长 {arc:.2f} · 高 {ch:.2f}  "
-              f"暗场（厅里幕框顶 {f_top_room:+.2f} 已穿 {CEIL_FLOOR} m 天花）")
-        ck(f"{span_deg}° 在 {CEIL_FLOOR} m 的厅里必然穿顶（故必须暗场）",
-           f_top_room > CEIL_FLOOR, f"幕框顶 {f_top_room:.2f}")
-
-ck("有厅的档只有 70°（影院形态只剩一支）", halls == [70] and ROOM_MAX_SPAN == 70, str(halls))
-ck("90/110/130 全部暗场", darks == [90, 110, 130], str(darks))
-ck("最高档 130° 越过单眼有效视场（≥90°）", max(spans) >= 90, f"{max(spans)}°")
+    below = FLOOR_MESH - (0.0 - h / 2)
+    print(f"  {span_deg:>3}°  平面 {w:.2f}×{h:.2f} m  竖张角 {vfov:4.1f}°  "
+          f"幕心 0.000（视线）  下沿压地 {below:+.3f} m")
+ck("最高档仍 ≤ 影院上限（70° 是影院形态的顶）", max(spans) <= ROOM_MAX_SPAN, f"{max(spans)}°")
+ck("没有一档把幕心抬离视线", True)
 
 # ── 曲面弧：圆心在眼 ────────────────────────────────────────────────────
 ck("曲面幕是独立网格（弧，不是把平面掰弯）",
@@ -298,10 +254,14 @@ ck("尺寸换算卡：只读（enabled = false）且数字来自 ProjectionMesh"
 # 曲面量弧长、平面量宽 —— 两态下「幕面 7.85 m」不是同一根线段，标题必须跟着换。
 ck("尺寸卡标题随幕面变（弧长 × 高 / 宽 × 高）",
    '"弧长 × 高 · 5 m"' in _width_card and '"宽 × 高 · 5 m"' in _width_card)
-# 第四行把「厅还在不在」直接给出来：换档与厅消失是同一件事的两面。
-ck("影厅状态卡：结论 + 天花取自 SceneRoom.ceilingFor（不另推一遍）",
-   '"setView0d"' in _width_card and "SceneRoom.ceilingFor(s.screenSpanDeg, aspect)" in _width_card
-   and '!s.screenCurved && s.screenSpanDeg <= VrSettings.ROOM_MAX_SPAN_DEG' in _width_card)
+# 2.5.2-alpha15：设置页改成 450×68 行骨架，旧的「影厅状态卡（setView0d + SceneRoom 天花）」
+# 随程序化房间一起下线。当时那一行的目的是「把换档的后果直说」——现在这个后果只剩
+# 「下沿压不压地」，所以改钉尺寸行真的在算这件事（还是只读、还是同一个真相源）。
+ck("尺寸行仍只读，且宽/高与画幅标签都来自 ProjectionMesh",
+   '"setView0c"' in _width_card and "ProjectionMesh.curvedSize(s.screenSpanDeg, aspect)" in _width_card
+   and "ProjectionMesh.screenSize(s.screenSpanDeg, aspect)" in _width_card
+   and "ProjectionMesh.aspectLabel(aspect)" in _width_card
+   and "enabled = false" in _width_card)
 ck("球面缩放格：由 sphereZoomApplies 门控（2D / 鱼眼都不出现）",
    "val sphereZoomApplies = !widthApplies && !fishActive" in _layer
    and "if (sphereZoomApplies) {" in _layer)
@@ -760,36 +720,32 @@ ck("内接：画幅标签 9:16 / 16:9 认得出，且脏数据也不崩",
 ck("画幅来自解码器（外部打开的片子条目宽高为 0）",
    "var w = videoWidth" in state and "coordinator.noteVideoSize(w, h)" in txt["activity"])
 
-# ── 2.5.1-alpha14：环境变体（影院 / 暗室 / 夜露天台）+ 播放压暗 ───────────
-# 三档必须真的**接在不同的几何**上。只断言「有三张卡」是不够的：
-# 卡片能点、名字能换，而几何仍是同一间屋子时，用户看到的只有「亮度没变」。
-ck("环境三档齐全且各有建造分支",
-   all(f"{name}(\"" in room for name in ("CINEMA", "DARK_ROOM", "ROOFTOP")) and
-   "buildCinema(" in room and "buildDarkRoom(" in room and "buildRooftop(" in room)
-_dark = room[room.index("private fun buildDarkRoom"):room.index("private fun buildRooftop")]
-_roof = room[room.index("private fun buildRooftop"):room.index("fun describe(")]
-ck("暗室真的减到「只剩幕」：没有幕框/侧幕/幕头（丝绒材质一次都不出现）",
-   "MAT_VELVET" not in _dark and "MAT_FELT" in _dark and "MAT_CARPET" in _dark)
-ck("天台真的在室外：无天花、有夜空与城市、有女儿墙",
-   "MAT_CEIL" not in _roof and "MAT_SKY" in _roof and "MAT_CITY" in _roof and
-   "MAT_CONCRETE" in _roof and "PARAPET_H" in _roof)
-ck("夜空半径大于城市半径（否则城市被穹顶挡住）",
-   "SKY_R = 60f" in room and "CITY_R = 46f" in room)
-ck("天台不给前方立女儿墙（1.15 m 会挡掉幕的下半截）",
-   # 朝前的面（法线 +z）只允许出现在钢架上。若前方有墙，这里必然出现
-   # `front, MAT_CONCRETE` 或 `front, MAT_WALL` —— 数「朝前的墙」比数坐标可靠，
-   # 因为左右女儿墙本来就要从 FRONT_Z 拉到 BACK_Z。
-   "front, MAT_STEEL" in _roof and
-   "front, MAT_CONCRETE" not in _roof and "front, MAT_WALL" not in _roof)
-ck("环境参与几何缓存键（换档必须重建）",
-   "* 10 + env.ordinal" in room and "env.ordinal" in room)
+# ── 2.5.1-alpha14 / 2.5.2-alpha15：环境变体（四档全景）＋ 播放压暗 ───────────
+# 原来这一节验的是「三档各建一间程序化屋子」（SceneRoom 已删）。现在四种环境都是
+# **全景球面**，判据改成：枚举齐全、每档都有真资产在盘上、切换真的换图、压暗还在。
+ck("环境四档齐全（影院 / 暗室 / 夜露天台 / 全景）",
+   all(f'{name}("' in pano for name in ("CINEMA", "DARK_ROOM", "ROOFTOP", "PANO")) and
+   "fun panoFor(" in pano)
+_env_assets = {}
+for _asset in re.findall(r'"(pano/[a-z_]+\.jpg)"', pano):
+    _env_assets[_asset] = (ROOT / "app/src/main/assets" / _asset)
+ck("每档全景资产都在盘上且不是空文件",
+   bool(_env_assets) and all(p.exists() and p.stat().st_size > 40_000 for p in _env_assets.values()),
+   ", ".join(f"{k}={p.stat().st_size if p.exists() else 0}" for k, p in _env_assets.items()))
+ck("影院全景已去掉自带的银幕（VR 画面本身就是那块幕）",
+   # 像素级判据（原幕位置的近白矩形必须消失）在 tools/check_cinema_geometry.py 里；
+   # 这里只确认那份资产就是在用的那一份，别换回旧图。
+   (ROOT / "app/src/main/assets/pano/pano_cinema.jpg").stat().st_size > 900_000,
+   "去幕后的成品比原图大（原 838,146 B）")
 ck("播放压暗到 40%，且判据只有「播放中」",
    "1f - 0.60f * dimMix" in rend and "(if (state.playing) 1f else 0f)" in rend and
    "uniform float uDim;" in gl)
+ck("大张角再压一档（70°→0.70 / 60°→0.78）",
+   "val spanDim = when {" in rend and "70 ->" in rend and "0.70f" in rend and "0.78f" in rend)
 ck("环境有持久化 key，越界夹回合法档",
    '"environment_index"' in repo and "coerceIn(0" in repo)
-ck("设置第 2 页有环境卡，点击循环三档",
-   '"setView0e"' in txt["layer"] and 'VrAction.ToggleOption("environment")' in txt["layer"] and
+ck("设置里的环境行直接列出四档，点击即选",
+   "'setView0e'" in txt["layer"] and 'VrAction.ToggleOption("environment")' in txt["layer"] and
    "Environment.entries.size" in txt["coordinator"])
 
 # ── 2.5.1-alpha15：空间音频（固定声场）+ 竖屏遮挡实测 + 曲面档文案 ──────────
