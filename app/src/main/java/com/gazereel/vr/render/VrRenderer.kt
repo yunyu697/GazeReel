@@ -132,6 +132,13 @@ class VrRenderer(
      */
     private var screenWidthM: Float = 0f
     private var screenHeightM: Float = 0f
+    /**
+     * 2.5.2-alpha15：**幕板**。画面后面那块比画面大一圈的深色板（见 `ProjectionMesh.screenBacking`）。
+     * 只在「平面 2D 幕」有；曲面幕与球面/鱼眼没有直边可框，留空。
+     */
+    private var backingGeometry: ProjectionMesh.Geometry? = null
+    /** 幕板用的 1×1 深色纹理；几何里 UV 全取 (0.5,0.5)，采到的永远是这一像素。 */
+    private var backingTextureId = 0
     private var loggedStMatrix = false
     private var width = 1
     private var height = 1
@@ -308,6 +315,14 @@ class VrRenderer(
             )
             lastProjection = state.format.projection
             lastLayout = state.format.layout
+            // 幕板：只在平面 2D 幕上做。边框按幕宽 3% 给（40° 约 11 cm、70° 约 21 cm），
+            // 下限 8 cm —— 小幕上细到看不见就等于没做，大幕上再粗就成了电视机框。
+            backingGeometry = if (state.format.projection == Projection.PLANE_2D && !screenCurved) {
+                val border = (ProjectionMesh.screenWidth(screenSpanDeg) * 0.03f).coerceAtLeast(0.08f)
+                mesh.screenBacking(screenSpanDeg, fisheyeAspect, border)
+            } else {
+                null
+            }
             lastFovDegrees = fovDeg
             lastScreenSpanDeg = screenSpanDeg
             lastScreenCurved = screenCurved
@@ -471,7 +486,19 @@ class VrRenderer(
             )
         }
         dimMix += ((if (state.playing) 1f else 0f) - dimMix) * 0.12f
-        val envDim = 1f - 0.60f * dimMix
+        // 2.5.2-alpha15：大张角时环境再压一档。
+        //
+        // 中心回到眼高后，60°/70° 的画面下沿必然低过全景图里的地平线（几何必然，
+        // 见 `ProjectionMesh.screenBelowFloor`）。厅若还亮着，画面那条硬边就会读成
+        // 「从地板上挖了个口」；压暗后观众的注意力在画面上，边界退成一块深色幕板。
+        // 只压环境，画面本身不吃这一档（画面亮度仍是用户设置的 `uBrightness`）。
+        val spanDim = when {
+            !state.playing -> 1f
+            screenSpanDeg >= 70 -> 0.70f
+            screenSpanDeg >= 60 -> 0.78f
+            else -> 1f
+        }
+        val envDim = (1f - 0.60f * dimMix) * spanDim
 
         for (eye in listOf(Eye.LEFT, Eye.RIGHT)) {
             val viewport = targets.viewportOf(eye)
@@ -551,6 +578,33 @@ class VrRenderer(
                 val prog = videoProgram ?: return@let
                 GLES20.glEnable(GLES20.GL_BLEND)
                 GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                // 2.5.2-alpha15：**先画幕板，再画画面** —— 画面永远压在板上，板只在四周
+                // 露出一圈深色边。这一步不解掉「画面压地」（那是几何必然），解的是「画面像
+                // 从场景里挖了个洞」：有框的幕读起来是挂着的屏幕，无框的硬边读起来是缺口。
+                backingGeometry?.let { bg ->
+                    ensureBackingTexture()
+                    if (backingTextureId != 0) {
+                        drawGeometry(
+                            program = prog,
+                            geometry = bg,
+                            samplerUnit = GLES20.GL_TEXTURE0,
+                            bindTexture = {
+                                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, backingTextureId)
+                            },
+                            samplerName = "uVideo",
+                            beforeDraw = { program ->
+                                // 整块板 = 一个像素的颜色：不裁角、不描边、不加高光、不吃亮度与缩放。
+                                GLES20.glUniform4f(program.uniform("uEyeRegion"), 0f, 0f, 1f, 1f)
+                                GLES20.glUniform1f(program.uniform("uBrightness"), 1f)
+                                GLES20.glUniform2f(program.uniform("uPlaneSize"), 0f, 0f)
+                                GLES20.glUniform1f(program.uniform("uCornerR"), 0f)
+                                GLES20.glUniform1f(program.uniform("uEdgeW"), 0f)
+                                GLES20.glUniform1f(program.uniform("uGlowH"), 0f)
+                                GLES20.glUniform1f(program.uniform("uContentZoom"), 1f)
+                            }
+                        )
+                    }
+                }
                 drawGeometry(
                     program = prog,
                     geometry = geometry,
@@ -857,6 +911,32 @@ class VrRenderer(
     }
 
     private var blurDiagShown = false
+
+    /**
+     * 2.5.2-alpha15：幕板用的 1×1 深色纹理（#090A0D）。
+     *
+     * 不为「纯色四边形」另写一套着色器：视频那支的 UV 与圆角/描边/高光都能被参数关掉，
+     * 把 UV 钉在 (0.5,0.5)、采一张 1×1 图，出来的就是纯色。少一支程序，少一处状态漂移。
+     */
+    private fun ensureBackingTexture() {
+        if (backingTextureId != 0) return
+        val ids = IntArray(1)
+        GLES20.glGenTextures(1, ids, 0)
+        backingTextureId = ids[0]
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, backingTextureId)
+        val px = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+        px.put(9.toByte()).put(10.toByte()).put(13.toByte()).put(255.toByte())
+        px.position(0)
+        GLES20.glTexImage2D(
+            GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 1, 1, 0,
+            GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, px
+        )
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        RunLog.append("gl", "幕板纹理就绪 1×1 #090A0D tex=$backingTextureId")
+    }
 
     /** 惰性分配 1/4 模糊缓冲（A/B 两张纹理 + 两个 FBO）。尺寸变化时重建。 */
     private fun ensureBlurTargets(vw: Int, vh: Int) {

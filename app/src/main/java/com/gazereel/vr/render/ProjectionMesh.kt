@@ -540,6 +540,37 @@ class ProjectionMesh {
         return toGeometry(out)
     }
 
+    /**
+     * 2.5.2-alpha15：**幕板**（画面后面那块略大的深色底）。
+     *
+     * 实机反馈的「像插进了天花板/地板」，中心回到视线高度后仍然能感觉到：画面本身就是
+     * 一块硬边的四边形，边缘直接切在全景图的座椅/天花上，读起来像"挖了个洞"。
+     * 真实的幕是**装在框上**的，所以这里补一块比画面大一圈的深色板：
+     * 中心与画面严格同高（缩放时一起缩放、中心不动），只往后让 1 cm 避免 z-fighting。
+     *
+     * UV 全部取 (0.5,0.5)：调用方会绑一张 1×1 的深色纹理，采样到的永远是那一个像素，
+     * 于是整块板就是纯色 —— 不需要为「纯色四边形」再写一套着色器。
+     * 圆角/内描边/顶部高光在调用方一律按 0 传，着色器整段跳过。
+     *
+     * @param border 边框宽度（米），由调用方按幕宽的比例给，小幕别细到看不见、大幕别粗成电视框。
+     */
+    fun screenBacking(spanDeg: Int, aspect: Float, border: Float): Geometry {
+        val size = screenSize(spanDeg, aspect)
+        val behind = SCREEN_DISTANCE + 0.01f
+        val w = size.width + border * 2f
+        val h = size.height + border * 2f
+        val z = -behind
+        val out = mutableListOf<Float>()
+        fun quad(x: Float, y: Float) = out.apply {
+            add(x); add(y); add(z); add(0.5f); add(0.5f)
+        }
+        val l = -w / 2f; val r = w / 2f
+        val b = -h / 2f; val t = h / 2f
+        quad(l, b); quad(r, b); quad(l, t)
+        quad(l, t); quad(r, b); quad(r, t)
+        return toGeometry(out)
+    }
+
     private fun plane(
         distance: Float,
         width: Float,

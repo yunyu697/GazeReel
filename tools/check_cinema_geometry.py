@@ -130,6 +130,21 @@ def main() -> int:
     ck("50° 基本贴地（不超过 0.1 m）", abs(below50) <= 0.1, f"{below50:+.3f}")
     ck("60° 明确压地（需要遮罩接住）", below60 > 0.1, f"{below60:+.3f}")
 
+    print("\n── 幕板（画面后那块深色底）──")
+    # 2.5.2-alpha15：画面硬边直接切在座椅上，读起来像"从场景里挖了个洞"。
+    # 解的不是压地（那是几何必然），是"无框"：补一块比画面大一圈、同中心的深色板。
+    ck("几何层有幕板构造函数", "fun screenBacking(" in mesh_src)
+    ck("幕板以画面中心为心（上下对称）", "val b = -h / 2f; val t = h / 2f" in mesh_src)
+    ck("幕板往后让 1 cm（避 z-fighting）", "SCREEN_DISTANCE + 0.01f" in mesh_src)
+    ck("渲染层按平面 2D 幕才建幕板",
+       "ProjectionMesh.screenBacking(" in render_src and "PLANE_2D && !screenCurved" in render_src)
+    ck("边框按幕宽比例给（下限 8 cm）",
+       "* 0.03f).coerceAtLeast(0.08f)" in render_src)
+    ck("幕板不吃亮度/圆角/高光",
+       'program.uniform("uPlaneSize"), 0f, 0f' in render_src)
+    ck("大张角压暗环境（60°/70°）",
+       "screenSpanDeg >= 70 -> 0.70f" in render_src and "screenSpanDeg >= 60 -> 0.78f" in render_src)
+
     print("\n── 暗场 / 厅（一个判据）──")
     ck("判据是「曲面 或 张角过大」", "curved || spanDeg > ROOM_MAX_SPAN_DEG" in mesh_src)
     ck("暗场档画面中心同样在视线高度",
