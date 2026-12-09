@@ -366,6 +366,9 @@ class VrActivity : AppCompatActivity() {
     /** `gaze:x;y` 在 boot() 之前到达时的暂存落点，建好探测器再交过去。 */
     private var pendingDebugGaze: android.graphics.PointF? = null
 
+    /** `gazeseq:a>b` 的第二步：看过空白之后要钉住的目标点（取证用）。 */
+    private var pendingGazeSeq: android.graphics.PointF? = null
+
     /** `arm:1` 同理：coordinator 建好之后再上膛。 */
     private var pendingArmGaze = false
 
@@ -465,6 +468,25 @@ class VrActivity : AppCompatActivity() {
                     applyPoint(android.graphics.PointF(x, y))
                     RunLog.append(this, "debug", "准星钉在 ($xs, $ys)")
                 }
+            }
+        }
+        // 2026-12-09：`gazeseq:x1;y1>x2;y2` —— 先看一眼空白、再钉到目标。
+        //
+        // 为什么要两步：浮层刚出现时探测器会进 `mustClear`（`GazeDetector:302`：
+        // 「视線本来就压在按钮上，必须先看过一次空白处」）。用一个静止落点取证，
+        // 这条闸门永远过不去 —— 屏上不会有一点 illumination。这里只在 debuggable 上
+        // 生效，作用是让「蓄力到底长什么样」在自动化里有覆盖，不绕过任何业务动作。
+        tokens.firstOrNull { it.substringBefore(':', it) == "gazeseq" }?.let { token ->
+            val v = token.substringAfter(':', "")
+            val a = v.substringBefore('>', "")
+            val b = v.substringAfter('>', "")
+            val p1 = a.split(';').mapNotNull { it.trim().toFloatOrNull() }
+            val p2 = b.split(';').mapNotNull { it.trim().toFloatOrNull() }
+            if (p1.size == 2 && p2.size == 2) {
+                pendingDebugGaze = android.graphics.PointF(p1[0], p1[1])
+                pendingGazeSeq = android.graphics.PointF(p2[0], p2[1])
+                if (::gaze.isInitialized) gaze.debugPoint = pendingDebugGaze
+                RunLog.append(this, "debug", "准星两步：(${p1[0]},${p1[1]}) → (${p2[0]},${p2[1]})")
             }
         }
         if (tokens.any { it == "arm:1" || it == "arm" }) {
@@ -734,6 +756,15 @@ class VrActivity : AppCompatActivity() {
                     coordinator.handle(VrAction.OpenSettings, InputChannel.SYSTEM)
                     if (page != 0) {
                         coordinator.handle(VrAction.SettingsPage(page), InputChannel.SYSTEM)
+                    }
+                    // `gazeseq` 第二步：浮层开出来 400ms 后把落点钉到目标上。
+                    // 放在这里而不是 onCreate，是因为「空白闸门」只有在浮层出现那一刻
+                    // 才被置位（`GazeDetector:302`）——早钉晚钉都不对，必须卡在开屏之后。
+                    pendingGazeSeq?.let { p2 ->
+                        handler.postDelayed({
+                            gaze.debugPoint = p2
+                            RunLog.append(this@VrActivity, "debug", "准星第二步落到 (${p2.x}, ${p2.y})")
+                        }, 400L)
                     }
                     RunLog.append(
                         this@VrActivity, "debug",

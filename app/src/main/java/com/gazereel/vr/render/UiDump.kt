@@ -35,11 +35,18 @@ object UiDump {
         val file = target ?: return
         if (SystemClock.elapsedRealtime() < dueAt) return
         target = null
-        runCatching {
+        val res = runCatching {
             file.parentFile?.mkdirs()
             FileOutputStream(file).use { out ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
         }
+        // 取证通道也要能被观测：落盘失败走 runCatching 静默，外面只会看到"文件没更新"。
+        android.util.Log.w(
+            "GZPROOF",
+            "dump " + (if (res.isSuccess) "ok" else "FAIL " + res.exceptionOrNull()) +
+                " " + file.absolutePath + " " + bitmap.width + "x" + bitmap.height +
+                " len=" + file.length()
+        )
     }
 }
