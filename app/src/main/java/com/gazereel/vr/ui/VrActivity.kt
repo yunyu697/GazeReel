@@ -409,6 +409,9 @@ class VrActivity : AppCompatActivity() {
                 when (token.substringAfter(':', "")) {
                     "list" -> coordinator.debugSetLibraryView(list = true)
                     "grid" -> coordinator.debugSetLibraryView(list = false)
+                    "poster" -> coordinator.debugSetLibraryView(poster = true)
+                    "grid-poster" -> coordinator.debugSetLibraryView(poster = false)
+                    "poster-stacks" -> coordinator.debugSetLibraryView(poster = true, stacks = true)
                     "stacks" -> coordinator.debugSetLibraryView(stacks = true)
                     "items" -> coordinator.debugSetLibraryView(stacks = false)
                     "list-stacks" -> coordinator.debugSetLibraryView(list = true, stacks = true)

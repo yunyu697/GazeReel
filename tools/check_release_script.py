@@ -34,6 +34,7 @@
      bash -n 查不出这类问题）
 """
 
+import os
 import re
 import shutil
 import subprocess
@@ -214,11 +215,30 @@ def main() -> int:
 
     print()
     print("=== 13. 语法 ===")
-    bash = shutil.which("bash")
+    # Windows 上 `which("bash")` 会先命中 `C:\Windows\System32\bash.exe`，那是
+    # WSL 的启动器：跑起来先吐一串 WSL NAT 警告，还会把 `/c/...` 路径按 Linux
+    # 解释。必须优先用 Git 自带的 bash，否则语法检查变成在 WSL 里查一个不存在
+    # 的文件。找不到 Git bash 就整支跳过，绝不用 System32 那个。
+    bash = None
+    for cand in (r"C:\Program Files\Git\bin\bash.exe", r"C:\Program Files\Git\usr\bin\bash.exe"):
+        if os.path.exists(cand):
+            bash = cand
+            break
+    if bash is None:
+        w = shutil.which("bash")
+        if w and "system32" not in w.lower():
+            bash = w
     if bash:
-        r = subprocess.run([bash, "-n", str(SCRIPT)], capture_output=True, text=True)
+        # Windows 上的 bash 会把诊断信息按本地代码页（GBK）吐到 stderr，
+        # 默认 utf-8 解码会直接抛 UnicodeDecodeError 把整支断言带崩；
+        # 用 errors="replace" 只降级成乱码，不影响 returncode 判语法。
+        r = subprocess.run(
+            [bash, "-n", str(SCRIPT)], capture_output=True, text=True,
+            encoding="utf-8", errors="replace"
+        )
         syntax_ok = r.returncode == 0
-        print(f"bash -n 解析通过  {'OK' if syntax_ok else 'FAIL ' + r.stderr.strip()[:120]}")
+        detail = (r.stderr or r.stdout or "").strip()[:120]
+        print(f"bash -n 解析通过  {'OK' if syntax_ok else 'FAIL ' + detail}")
         ok &= syntax_ok
     else:
         print("bash -n 解析  跳过（本机无 bash）")

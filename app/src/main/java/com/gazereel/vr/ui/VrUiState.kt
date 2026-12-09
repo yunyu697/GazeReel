@@ -809,7 +809,14 @@ data class VrUiState(
     val look: String = "dark",
     /** 2.5.1-alpha25：片库视图。false = 4 列海报格（稿默认），true = 2 列列表（稿 .vs 的另一档）。 */
     val libraryList: Boolean = false,
-    /** 18:2x：设置浮层页码。第 1 页 11 格排满，两项新参数放第 2 页，不压字号。 */
+    /**
+     * 2.5.2-alpha15：片库第三档「海报墙」——竖版 2:3 卡、封面铺满卡面。
+     *
+     * 与 [libraryList] 互斥（切到海报墙时自动把列表关掉）。为什么不换成三值枚举：
+     * `libraryList` 已经被渲染层、调试通道、UiSnapshot 十几处读着，改类型是纯风险；
+     * 两档互斥 + 一个新位，绘制侧 `when` 出来就是三路。
+     */
+    val libraryPoster: Boolean = false,    /** 18:2x：设置浮层页码。第 1 页 11 格排满，两项新参数放第 2 页，不压字号。 */
     val settingsPage: Int = 0,
     val items: List<MediaItemEntity> = emptyList(),
     /**
@@ -1128,5 +1135,10 @@ data class VrUiState(
         // 选择列表视图时一页仍是 12 条（2 列 × 3 行只会用到 6 格，其余留白），
         // 翻页口径不随视图变，避免切视图时页码跳。
         const val PAGE_SIZE = 12
+        /**
+         * 2.5.2-alpha15：海报墙一页的列数。12 / 6 = 2 行，与另两档同为 [PAGE_SIZE] 格，
+         * 所以切视图不跳页。列数放这里而不是渲染层常量：分页计算（行数）要用到它。
+         */
+        const val WALL_COLS = 6
     }
 }

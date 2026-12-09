@@ -110,7 +110,14 @@ def main() -> int:
     ok &= mapped
 
     # 3) 键形看 wantPlay
-    player = snippet(ui, r"private fun drawPlayer\(state: VrUiState\).*?\n    \}", "drawPlayer")
+    # 2.5.2-alpha13：播放页在渲染层拆成两层 —— `drawPlayer` 只剩环境/遮罩/窗口框，
+    # 控制台本体（进度三层、播放键、时间码）搬进了 `drawConsole`。断言的语义是
+    # 「控制台里」，不是「某个函数里」，所以两段切片拼起来判，别跟着函数搬家改判据。
+    player = (
+        snippet(ui, r"private fun drawPlayer\(state: VrUiState\).*?\n    \}", "drawPlayer")
+        + "\n"
+        + snippet(ui, r"private fun drawConsole\(state: VrUiState\).*?\n    \}", "drawConsole")
+    )
     glyph_from_want = "if (state.wantPlay) Glyph.PAUSE else Glyph.PLAY" in player
     label_from_want = 'if (state.wantPlay) "暂停" else "播放"' in player
     print(f"播放键的图形看 wantPlay  {'OK' if glyph_from_want else 'FAIL 又用 playing 了'}")
@@ -122,10 +129,11 @@ def main() -> int:
           f"{'OK' if not leftover else 'FAIL 键形仍会被缓冲翻面'}")
     ok &= not leftover
 
-    # 4) 三层顺序与颜色
-    i_track = player.find("0xFF3A3A40")
-    i_cache = player.find("VrTheme.AccentCache")
-    i_played = player.find("fill.color = C_ACCENT", i_cache if i_cache > 0 else 0)
+    # 4) 三层顺序与颜色（稿 `.posprog`：轨道 `rgba(255,255,255,.24)` /
+    #    缓冲 `.34` / 已播纯白。alpha13 之前这里判的是旧主题色 `0xFF3A3A40`）
+    i_track = player.find("fill.color = 0x3DFFFFFF")
+    i_cache = player.find("fill.color = 0x57FFFFFF")
+    i_played = player.find("fill.color = 0xFFFFFFFF.toInt()", i_cache if i_cache > 0 else 0)
     ordered = 0 < i_track < i_cache and i_cache < i_played
     print(f"绘制顺序 轨道 → 缓冲 → 已播  {'OK' if ordered else 'FAIL 层序不对会盖错'}")
     ok &= ordered
@@ -136,8 +144,9 @@ def main() -> int:
     print(f"缓冲位置钳到 >= played  {'OK' if clamp else 'FAIL 回退 seek 后会倒挂'}")
     ok &= bool(clamp)
 
-    # 6) 「缓冲中」
-    buf_text = 'if (state.buffering) append(" · 缓冲中")' in player
+    # 6) 「缓冲中」：稿面没有这条，是 VR 里「缓冲 vs 卡死」分不出来的补救，
+    #    所以判据是「只在 buffering 时才画」，落点是进度轨左端的 15px 标签。
+    buf_text = 'if (state.buffering) label("缓冲中"' in player
     print(f"「缓冲中」只在 buffering 时出现  {'OK' if buf_text else 'FAIL'}")
     ok &= buf_text
 
@@ -146,7 +155,9 @@ def main() -> int:
     leave_body = co[co.find(leave): co.find(leave) + 1200]
     leave_ok = "if (uiState.wantPlay) player.pause()" in leave_body
     ret = co[co.find("fun onReturnForeground()"):]
-    ret_body = ret[:1200]
+    # 2.5.1-alpha8 起这个函数先处理权限刷新、再处理空间音频，提示语被推到了
+    # 1500 字以后 —— 窗口要按「函数体长度」而不是固定 1200 取。
+    ret_body = ret[:ret.find("fun ", 10) if ret.find("fun ", 10) > 0 else len(ret)]
     ret_ok = "!uiState.wantPlay" in ret_body and "!uiState.playing" not in ret_body
     print(f"离开前台按意图暂停  {'OK' if leave_ok else 'FAIL 缓冲时会漏暂停'}")
     print(f"回到前台按意图提示  {'OK' if ret_ok else 'FAIL 缓冲时会错说已暂停'}")

@@ -146,6 +146,21 @@ class VrUiLayer(
     private val LIB_LIST_LEFT = floatArrayOf(296f, 778f)
     private val LIB_LIST_TOP = floatArrayOf(92f, 182f, 272f, 362f, 452f, 542f)
 
+    // 2.5.2-alpha15：第三档「海报墙」——竖版 2:3 海报卡，6 列 × 2 行 = 12，
+    // 与另两档同为 PAGE_SIZE 12（切视图页码不跳）。
+    //
+    // 数值怎么来的（稿里没有这一档，全部按已有栅格派生，不是手感）：
+    //   · 栏宽 948（`.grid` left:36 width:948）；卡宽 = (948 - 5×12) / 6 = 148；
+    //   · 高 = 148 × 1.5 = 222（真海报是 2:3，见 `.th` 112 的 16:9 卡已不再复用）；
+    //   · 间距 12 与列表档行距 8 / 卡距 16 同一量级；6 张：296 + 5×160 = 1096，
+    //     右缘 1096 + 148 = 1244，正好落在 `.grid` 的 948 右边界；
+    //   · 纵向：带区 92 → 640（页脚 654 起），2×222 + 20 = 464，余 84 上下各 42
+    //     → 首行 134，次行 376。
+    private val LIB_WALL_LEFT = floatArrayOf(296f, 456f, 616f, 776f, 936f, 1096f)
+    private val LIB_WALL_TOP = floatArrayOf(134f, 376f)
+    private const val LIB_WALL_W = 148f
+    private const val LIB_WALL_H = 222f
+
     // 稿字阶（`body[data-type="cc"]`：--fs-title:25 / --fs-row:20 / --fs-sub:20 /
     // --fs-meta:15 / --lh-row:26）。`.sh b` 单独写死 26，`.pn` 实测 16，
     // 角标 11.5（`.dur` / `.badge`）、列表角标 10.5、`不支持` 11。
@@ -1424,9 +1439,11 @@ class VrUiLayer(
         )
 
         // 稿 `.vs` / `.lv`：两条 90 宽胶囊（4 + 40 + 2 + 40 + 4），高 44，间距 16，右缘 1244。
-        libPill(1048f)
-        libraryTool("libViewList", "list", 1052f, active = state.libraryList, action = VrAction.ToggleLibraryView)
-        libraryTool("libViewGrid", "grid4", 1094f, active = !state.libraryList, action = VrAction.ToggleLibraryView)
+        libPill(1006f, 132f)
+        libraryTool("libViewList", "list", 1010f, active = state.libraryList, action = VrAction.ToggleLibraryView)
+        libraryTool("libViewGrid", "grid4", 1052f, active = !state.libraryList && !state.libraryPoster, action = VrAction.ToggleLibraryView)
+        // 2.5.2-alpha15：第三档「海报墙」。1408 行起是竖版 2:3 卡网格。
+        libraryTool("libViewWall", "wall", 1094f, active = state.libraryPoster, action = VrAction.ToggleLibraryPoster)
         libPill(1154f)
         libraryTool("libLookDark", "moon", 1158f, active = state.look != ThemeStore.LIGHT, action = VrAction.CycleLook)
         libraryTool("libLookLight", "sun", 1200f, active = state.look == ThemeStore.LIGHT, action = VrAction.CycleLook)
@@ -1482,7 +1499,14 @@ class VrUiLayer(
                 val hover = activeGazeTargetId == "stack:" + st.key
                 // 集合也要跟着视图档走：之前这里不判 libraryList，
                 // 切到列表后集合仍铺四列卡面，看起来像没切换。
-                if (state.libraryList) {
+                if (state.libraryPoster) {
+                    // 集合卡在「海报墙」档不换形态：`stackCard` 是 225×168 的横版构图
+                    // （缩略图 + 集合名 + 计数三处定位都按 225 算），塞进 148×222 会脱框。
+                    // 集合这一层本来就没有竖版海报，硬造一款只会多一套要维护的数值。
+                    val left = LIB_LEFT[slot % 4]
+                    val top = LIB_TOP[slot / 4]
+                    stackCard(st, RectF(left, top, left + 225f, top + 168f), hover = hover)
+                } else if (state.libraryList) {
                     val left = LIB_LIST_LEFT[slot % 2]
                     val top = LIB_LIST_TOP[slot / 2]
                     stackRow(st, RectF(left, top, left + 466f, top + 82f), hover = hover)
@@ -1503,7 +1527,18 @@ class VrUiLayer(
                     item.durationMs.takeIf { d -> d > 0L }?.let { d -> (r.positionMs.toFloat() / d).coerceIn(0f, 1f) }
                 }
                 val badge = resume?.let { "续 " + formatTime(it.positionMs) }
-                if (state.libraryList) {
+                if (state.libraryPoster) {
+                    val left = LIB_WALL_LEFT[slot % VrUiState.WALL_COLS]
+                    val top = LIB_WALL_TOP[slot / VrUiState.WALL_COLS]
+                    wallCard(
+                        id = id, item = item,
+                        rect = RectF(left, top, left + LIB_WALL_W, top + LIB_WALL_H),
+                        action = VrAction.OpenMedia(item.id), badge = badge,
+                        unsupported = mediaKeyOf(item) in state.unsupportedKeys,
+                        current = item.id == state.currentMediaId,
+                        hover = activeGazeTargetId == id, progress = ratio
+                    )
+                } else if (state.libraryList) {
                     val left = LIB_LIST_LEFT[slot % 2]
                     val top = LIB_LIST_TOP[slot / 2]
                     cellRow(
@@ -1551,12 +1586,18 @@ class VrUiLayer(
         canvas.restore()
     }
 
-    /** 稿 `.vs` / `.lv` 胶囊底：90×44、圆角 999、`rgba(0,0,0,.20)` + 顶部内亮线。 */
-    private fun libPill(left: Float) {
+    /**
+     * 稿 `.vs` / `.lv` 胶囊底：圆角 999、`rgba(0,0,0,.20)` + 顶部内亮线。
+     *
+     * 稿里两组都是 90 宽（两枚 40 键）；2.5.2 加了第三档「海报墙」后，
+     * 视图组是 4 + 40 + 2 + 40 + 2 + 40 + 4 = 132，所以宽度必须参数化，
+     * 否则第三个键会浮在胶囊外面。
+     */
+    private fun libPill(left: Float, width: Float = 90f) {
         fill.color = VrTheme.onLight(0x33000000, 0x0E0A0E16)
-        canvas.drawRoundRect(RectF(left, 24f, left + 90f, 68f), 22f, 22f, fill)
+        canvas.drawRoundRect(RectF(left, 24f, left + width, 68f), 22f, 22f, fill)
         fill.color = VrTheme.onLight(0x24FFFFFF, 0xE6FFFFFF)
-        canvas.drawRoundRect(RectF(left + 4f, 24.5f, left + 86f, 25.5f), 0.5f, 0.5f, fill)
+        canvas.drawRoundRect(RectF(left + 4f, 24.5f, left + width - 4f, 25.5f), 0.5f, 0.5f, fill)
     }
 
     /** 稿 `.vs b` / `.lv b`：40×36、圆角 999，选中白底深图标，图标 19。 */
@@ -1650,6 +1691,17 @@ class VrUiLayer(
                         )
                     }
                 }
+            }
+            // 2.5.2-alpha15：第三档「海报墙」——两块竖版 2:3 面板（6.6×12，y5..17，
+            // 左 4 / 右 13.4），与 grid4 的四块方片区分开：一眼是「竖着的」。
+            "wall" -> {
+                stroke.strokeWidth = 1.8f * k
+                canvas.drawRoundRect(
+                    RectF(x(4f), y(5f), x(10.6f), y(17f)), 1.8f * k, 1.8f * k, stroke
+                )
+                canvas.drawRoundRect(
+                    RectF(x(13.4f), y(5f), x(20f), y(17f)), 1.8f * k, 1.8f * k, stroke
+                )
             }
             // 稿 `.lv b svg`：`M19.4 14.6A8 8 0 0 1 9.4 4.6a8.2 8.2 0 1 0 10 10z`。
             // 两段圆弧的圆心/角度是按 SVG 的 rx,ry,large-arc,sweep 解出来的：
@@ -4065,6 +4117,120 @@ class VrUiLayer(
      * 命中区始终用**名义 rect**，不随悬停放大：否则准星一压上去目标就挪位，
      * 凝视进度会在临界处反复归零。放大只改绘制。
      */
+    /**
+     * 2.5.2-alpha15：海报墙一格 —— 148×222（2:3），**封面铺满整张卡**。
+     *
+     * 和 [cellPoster] 的根本区别：那张卡是「16:9 缩略图 + 56 文字区」的横版构图，
+     * 一张竖版海报塞进 112 高的图区只能裁掉上下大半；这里整张卡就是海报，
+     * 片名压一条底部渐变压在黑边上（海报墙上信息的常规读法）。
+     *
+     * 封面来源不分贵贱，一律走 [drawPosterInto]：用户刮削出的 `xxx-poster.jpg`、
+     * 同目录 `poster.jpg|folder.jpg|cover.jpg`、生成封面、抽帧兜底，`PosterRepository`
+     * 早就把这一条链算完写进 `item.posterPath` 了，这里只消费结果、不重新找文件。
+     * 没有封面时才退到 [drawIdentity]（拍摄时间 / 播放三角），绝不空卡。
+     */
+    private fun wallCard(
+        id: String,
+        item: MediaItemEntity,
+        rect: RectF,
+        action: VrAction,
+        badge: String?,
+        unsupported: Boolean = false,
+        current: Boolean,
+        hover: Boolean,
+        progress: Float? = null
+    ) {
+        targets += GazeTarget(
+            id, prettyName(item.title), libHit(rect.left, rect.top, rect.right, rect.bottom), action
+        )
+        // 悬停放大 1.04 与另两档同比例，命中区仍用名义 rect（否则准星一压目标就挪位）。
+        val k = if (hover) 1.04f else 1f
+        val box = RectF(
+            rect.centerX() - rect.width() * k / 2f, rect.centerY() - rect.height() * k / 2f,
+            rect.centerX() + rect.width() * k / 2f, rect.centerY() + rect.height() * k / 2f
+        )
+        val radius = 16f
+
+        // 卡底：先铺一层近黑，兜住「封面比卡窄」时的边（cover 裁切理论上不留边，
+        // 但生成封面是 16:9 的，竖着摆一定上下补黑）。
+        fill.color = VrTheme.CARD_FACE
+        canvas.drawRoundRect(box, radius, radius, fill)
+        fill.color = 0xFF12141A.toInt()
+        canvas.drawRoundRect(box, radius, radius, fill)
+        if (!drawPosterInto(item, box, radius)) drawIdentity(item, box)
+
+        // 底部渐变压字：0 → 55% 黑，只压最后 68px，海报主体不被糊掉。
+        val scT = box.bottom - 68f
+        scrimPaint.shader = LinearGradient(
+            0f, scT, 0f, box.bottom, 0x00000000, 0x8C000000.toInt(), Shader.TileMode.CLAMP
+        )
+        canvas.save()
+        val clipCard = Path()
+        clipCard.addRoundRect(box, radius, radius, Path.Direction.CW)
+        canvas.clipPath(clipCard)
+        canvas.drawRect(RectF(box.left, scT, box.right, box.bottom), scrimPaint)
+        canvas.restore()
+        scrimPaint.shader = null
+
+        // 片名：15px（稿字阶 --fs-meta 那一档），单行省略，两行时第二行留给时长。
+        small.textSize = LIB_FS_META
+        small.color = 0xFFFFFFFF.toInt()
+        small.textAlign = Paint.Align.LEFT
+        canvas.drawText(
+            ellipsize(prettyName(item.title), box.width() - 20f, small),
+            box.left + 10f, box.bottom - 14f, small
+        )
+        if (item.durationMs > 0L) {
+            small.textSize = LIB_FS_BAD
+            small.color = 0xB3FFFFFF.toInt()
+            canvas.drawText(formatTime(item.durationMs), box.left + 10f, box.bottom - 3f, small)
+        }
+
+        // 续播角标与进度：位置对齐全尺寸卡（左上 8 / 顶 8），条宽跟卡走。
+        if (badge != null) {
+            small.textSize = LIB_FS_TAG
+            small.textAlign = Paint.Align.LEFT
+            val w = small.measureText(badge) + 14f
+            fill.color = VrTheme.onLight(0xFF3574D9, 0xFF2F6FD0)
+            canvas.drawRoundRect(
+                RectF(box.left + 8f, box.top + 8f, box.left + 8f + w, box.top + 27f), 5f, 5f, fill
+            )
+            small.color = 0xFFFFFFFF.toInt()
+            canvas.drawText(badge, box.left + 15f, box.top + 22f, small)
+        }
+        if (progress != null) {
+            fill.color = 0x38FFFFFF
+            canvas.drawRect(RectF(box.left, box.bottom - 3f, box.right, box.bottom), fill)
+            fill.color = C_ACCENT
+            canvas.drawRect(
+                RectF(box.left, box.bottom - 3f, box.left + box.width() * progress.coerceIn(0f, 1f), box.bottom), fill
+            )
+        }
+
+        if (current) {
+            // 与 4 列海报格同一套「当前片」标记（稿 `.cell[data-on]` 外描边 + 辉光），
+            // 半径跟着 16 圆角走：16 + 1。
+            stroke.color = 0x2E3C84F6
+            stroke.strokeWidth = 6f
+            canvas.drawRoundRect(
+                RectF(box.left - 3f, box.top - 3f, box.right + 3f, box.bottom + 3f), 19f, 19f, stroke
+            )
+            stroke.color = C_ACCENT
+            stroke.strokeWidth = 2f
+            canvas.drawRoundRect(
+                RectF(box.left - 1f, box.top - 1f, box.right + 1f, box.bottom + 1f), 17f, 17f, stroke
+            )
+        }
+        if (unsupported) {
+            small.textSize = LIB_FS_BAD
+            small.textAlign = Paint.Align.CENTER
+            small.color = 0xD9FFFFFF.toInt()
+            canvas.drawText("不支持", box.centerX(), box.top + 18f, small)
+            small.textAlign = Paint.Align.LEFT
+        }
+        small.color = C_MUTED
+    }
+
     /** 稿 `[data-view="list"] .cell`：466×82 圆角 14、padding 0 16、`.th` 100×56 圆角 9。 */
     private fun cellRow(
         id: String,

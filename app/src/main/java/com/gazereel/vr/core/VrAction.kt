@@ -380,6 +380,14 @@ sealed class VrAction {
     object CycleLook : VrAction()
     /** 2.5.1-alpha25：片库视图在「4 列海报格 / 2 列列表」之间切（稿 .vs 那一组）。 */
     object ToggleLibraryView : VrAction()
+    /**
+     * 2.5.2-alpha15：片库第三档「海报墙」（竖版 2:3 封面墙）。
+     *
+     * 与 [ToggleLibraryView] 分开两支而不是合成一个 `SetLibraryView(mode)`：片库
+     * 工具栏是三个各自高亮的图标键，点谁就进谁，不是循环按钮 —— 合成一支的话，
+     * 用户点「列表」时如果当前正是列表，会莫名其妙跳到海报墙。
+     */
+    object ToggleLibraryPoster : VrAction()
 
     /**
      * V2.9：把凝视「上膛」。

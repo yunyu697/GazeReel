@@ -124,8 +124,21 @@ class VrCoordinator(
      */
     private fun toggleLibraryView() {
         val next = !uiState.libraryList
-        uiState = uiState.copy(libraryList = next)
+        // 两档互斥：进列表就把海报墙关掉，否则三档会同时亮两个键。
+        uiState = uiState.copy(libraryList = next, libraryPoster = false)
         RunLog.append("ui", "片库视图 → ${if (next) "列表" else "海报格"}")
+    }
+
+    /**
+     * 2.5.2-alpha15：第三档「海报墙」。
+     *
+     * 与列表互斥。切换不动页码（PAGE_SIZE 三档都是 12：4×3 卡 / 2×6 行 / 6×2 海报墙），
+     * 所以切视图时页码不跳，用户不会因为换了个排法就「回到第 1 页」。
+     */
+    private fun toggleLibraryPoster() {
+        val next = !uiState.libraryPoster
+        uiState = uiState.copy(libraryPoster = next, libraryList = false)
+        RunLog.append("ui", "片库视图 → ${if (next) "海报墙" else "海报格"}")
     }
 
     /**
@@ -134,8 +147,9 @@ class VrCoordinator(
      * 侧栏在左、开关在右上，模拟器的准星钉死在画布中心，靠凝视进不去这两种视图；
      * 没有这条通道，「集合 + 列表」这个组合根本拍不出来。
      */
-    fun debugSetLibraryView(list: Boolean? = null, stacks: Boolean? = null) {
-        if (list != null) uiState = uiState.copy(libraryList = list)
+    fun debugSetLibraryView(list: Boolean? = null, stacks: Boolean? = null, poster: Boolean? = null) {
+        if (list != null) uiState = uiState.copy(libraryList = list, libraryPoster = false)
+        if (poster != null) uiState = uiState.copy(libraryPoster = poster, libraryList = false)
         if (stacks != null) {
             // 落成字段而不是一次性 copy：`loadItems()` 每次都会按真实目录重算集合，
             // 早先直接改 uiState 的结果是——token 应用时片子还没到，或者刚到就被
@@ -145,7 +159,8 @@ class VrCoordinator(
             if (rawItems.isNotEmpty()) loadItems(rawItems)
         }
         RunLog.append(
-            "ui", "debug 片库视图 → ${if (uiState.libraryList) "列表" else "海报格"} · " +
+            "ui", "debug 片库视图 → " +
+                "${if (uiState.libraryPoster) "海报墙" else if (uiState.libraryList) "列表" else "海报格"} · " +
                 "${if (uiState.showingStacks) "集合" else "片子"}"
         )
     }
@@ -1041,6 +1056,7 @@ class VrCoordinator(
             VrAction.CycleTheme -> cycleTheme()
             VrAction.CycleLook -> cycleLook()
             VrAction.ToggleLibraryView -> toggleLibraryView()
+            VrAction.ToggleLibraryPoster -> toggleLibraryPoster()
             VrAction.Back -> back()
             // 2.5.1-alpha9：长按专用 —— 先回到「进入当前页的地方」，没有上一层才退出。
             VrAction.BackToOrigin -> backToOrigin()
