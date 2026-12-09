@@ -4,8 +4,10 @@
 数字取自同一点位的实测像素，环境同为起居厅，可比。
 """
 from PIL import Image, ImageDraw, ImageFont
+from pathlib import Path
 
-D = r"C:\Users\Tyler Zhang\WorkBuddy\2026-11-10-02-48-29\cardboard-vr-player\output\parity"
+REPO = Path(__file__).resolve().parents[2]
+D = str(REPO / "output" / "parity")
 OUT = D + r"\fix2-bg-before-after.png"
 F = r"C:\Windows\Fonts\msyh.ttc"
 

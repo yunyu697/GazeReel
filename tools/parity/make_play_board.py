@@ -2,8 +2,10 @@
 """播放页控制台对照板：左稿右 app（dump 2048×1152 → 1280×720），逐项 Δ。"""
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+from pathlib import Path
 
-D = r"C:\Users\Tyler Zhang\WorkBuddy\2026-11-10-02-48-29"
+REPO = Path(__file__).resolve().parents[2]
+D = str(REPO.parent)
 DES = D + r"\output\parity\design-play.png"
 APP = D + r"\cardboard-vr-player\output\parity\alpha9-dump-play.png"
 OUT = D + r"\cardboard-vr-player\output\parity\alpha9-play-console.png"

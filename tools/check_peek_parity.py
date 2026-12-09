@@ -20,9 +20,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 UI = ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt"
-DEFAULT_DRAFT = Path(
-    r"C:\Users\Tyler Zhang\WorkBuddy\2026-11-10-02-48-29\output\design-compare\GazeReel-界面.html"
-)
+# 设计稿在仓库上一级的 output/design-compare/，按仓库根推出来，不写死谁的机器。
+DEFAULT_DRAFT = ROOT.parent / "output" / "design-compare" / "GazeReel-界面.html"
 
 ok = True
 

@@ -10,9 +10,13 @@
 from PIL import Image
 import numpy as np
 from collections import deque
+from pathlib import Path
 
-D = r"C:\Users\Tyler Zhang\WorkBuddy\2026-11-10-02-48-29\output\parity"
-OD = r"C:\Users\Tyler Zhang\WorkBuddy\2026-11-10-02-48-29\cardboard-vr-player\output\parity"
+# 仓库根 = tools/parity/ 往上两级；对照图在仓库 output/parity，稿面在仓库上一级 output/parity。
+REPO = Path(__file__).resolve().parents[2]
+BASE = REPO.parent
+D = str(BASE / "output" / "parity")
+OD = str(REPO / "output" / "parity")
 
 
 def regions(a, thr=200, min_area=400):

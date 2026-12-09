@@ -6,9 +6,11 @@
 每行下方写该屏的实测偏差（锚点 L/T/W/H）。
 """
 import os
+from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-WORK = r"C:\Users\Tyler Zhang\WorkBuddy\2026-11-10-02-48-29"
+REPO = Path(__file__).resolve().parents[2]
+WORK = str(REPO.parent)
 D = os.path.join(WORK, "output", "parity")
 OD = os.path.join(WORK, "cardboard-vr-player", "output", "parity")
 OUT = os.path.join(OD, "alpha8-ovl-parity.png")

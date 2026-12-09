@@ -24,10 +24,11 @@ from PIL import Image, ImageChops, ImageDraw
 ROOT = Path(__file__).resolve().parent.parent
 RES = ROOT / "app" / "src" / "main" / "res"
 BRANDING = ROOT / "branding"
-SOURCE_SVG = Path(
-    r"C:\Users\Tyler Zhang\WorkBuddy AI\2026-11-08-22-44-23"
-    r"\vr-icons-svg\stereo-cyan-dark.svg"
-)
+# 源图与 branding/gazereel-icon.svg 逐字节相同（sha256 DA65B776…3C25），
+# 直接读仓库内那份，别再指向谁的机器上的临时工作区。
+SOURCE_SVG = BRANDING / "gazereel-icon.svg"
+if not SOURCE_SVG.exists():
+    raise SystemExit(f"缺少图标源图：{SOURCE_SVG}")
 
 # 源图配色（stereo-cyan-dark）
 BG = (13, 21, 38)          # #0D1526

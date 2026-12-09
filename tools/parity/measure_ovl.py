@@ -8,8 +8,10 @@
 from PIL import Image
 import numpy as np
 from collections import deque
+from pathlib import Path
 
-D = r"C:\Users\Tyler Zhang\WorkBuddy\2026-11-10-02-48-29\cardboard-vr-player\output\parity"
+REPO = Path(__file__).resolve().parents[2]
+D = str(REPO / "output" / "parity")
 S = 1.6  # dump(2048) → 稿面(1280)
 
 def bright_regions(path, thr=200, min_area=400):

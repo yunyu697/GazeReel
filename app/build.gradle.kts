@@ -76,6 +76,12 @@ android {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // 2026-12-10：这一行曾经缺着，`assembleRelease` 打出来的包**没有任何签名块**
+            // （apksigner 报 Missing META-INF/MANIFEST.MF），装到机器上就是「无法安装」。
+            // alpha 阶段 release 与 debug 必须同一把钥匙，才能覆盖安装。
+            if (alphaKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
     }
 
