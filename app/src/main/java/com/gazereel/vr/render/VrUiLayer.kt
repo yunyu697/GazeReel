@@ -521,6 +521,12 @@ class VrUiLayer(
     private val barShadow = Paint(Paint.ANTI_ALIAS_FLAG)
     /** 稿 `.peek` 的投影：`0 16px 36px -14px rgba(0,0,0,.70)`，28 圆角给前者会糊成一团。 */
     private val pillShadow = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** 稿 `.ring`：控制台键外面那圈蓄力弧（inset −7 / 2.2 → 2.8 描边）。 */
+    private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xF0FFFFFF.toInt()
+        strokeWidth = 2.2f
+    }
     /** 调节浮层的进出场（稿 `.peek`：opacity .16s ease-out + translateY 4→0）。 */
     private var adjKeyLast: String? = null
     private var adjFeedbackRef: AdjustFeedback? = null
@@ -535,6 +541,14 @@ class VrUiLayer(
     private var fillAnimAt = 0L
     /** 本帧凝视进度，供滑块充能（稿 `.pk-knob` 的 `--p` → 6px 环）。 */
     private var gazeHoldProgress = 0f
+
+    /* ── 稿 1288：浮条「悬停 150ms 浮出 / 离开 600ms 收起」 ───────────────── */
+    /** 当前处在打开态的浮条键：`volume` / `brightness`；null = 没开。 */
+    private var peekKey: String? = null
+    /** 准星进入该键的时刻，用来判 150ms 的悬停阈值。 */
+    private var peekSinceAt = 0L
+    /** 准星离开后的收起时刻（600ms 后才真收）；0 = 还在悬停。 */
+    private var peekHideAt = 0L
 
     /**
      * 2026-12-09：凝视 = **目标自己被照亮**，不再是围绕准星的进度环。
@@ -569,6 +583,12 @@ class VrUiLayer(
     /** 稿 `.gz.fade{transition:opacity .3s}`。 */
     private val GAZE_FADE_MS = 300L
 
+    /** 稿 1288：浮条「悬停按钮 150ms 浮出（不走凝视确认）」。 */
+    private val PEEK_HOVER_MS = 150L
+
+    /** 稿 1288：浮条「离开 600ms 才收起」。 */
+    private val PEEK_LEAVE_MS = 600L
+
     /** 蓄力光层专用笔：不复用 fill/stroke，免得污染后续绘制。 */
     private val liftFill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val liftGlow = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -577,6 +597,18 @@ class VrUiLayer(
     private val PROG_T = 504f
     private val VOL_BTN_X = 344f
     private val LUM_BTN_X = 264f
+
+    /**
+     * 浮条锚点全部从稿推出来，别再手写魔法数：
+     * `.posbtn` 44×44 圆心在控制条中线（[BAR_CY]=590）→ 键顶 568；
+     * `.peek{bottom:calc(100% + 58px)}` → 浮条底 510；`.peek` 高 56 → 顶 454。
+     */
+    private val BAR_CY = 590f
+    private val POS_BTN_R = 22f
+    private val PEEK_W = 280f
+    private val PEEK_H = 56f
+    private val PEEK_GAP = 58f
+    private val PEEK_TOP = BAR_CY - POS_BTN_R - PEEK_GAP - PEEK_H  // 454
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = C_TEXT; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD
@@ -625,7 +657,12 @@ class VrUiLayer(
             if (snap.adjKey.isEmpty() || snap.adjRight <= snap.adjLeft) return VrAction.SetAdjust("", 0f)
             val x = gazePoint(rotation, state).x
             val f = ((x - snap.adjLeft) / (snap.adjRight - snap.adjLeft)).coerceIn(0f, 1f)
-            return VrAction.SetAdjust(snap.adjKey, f)
+            // 2026-12-10：稿 1288 对音量 / 亮度浮条的要求是「读数即预览 → 原地停 1.2s
+            // 才落值」。确认那一刻只送预览位置，落值交给协调器计时；档位型设置项
+            // （银幕张角 / 鱼眼…）不动，仍是「凝视即落档」。
+            return if (snap.adjKey == "volume" || snap.adjKey == "brightness")
+                VrAction.PreviewAdjust(snap.adjKey, f)
+            else VrAction.SetAdjust(snap.adjKey, f)
         }
         if (action !== VrAction.SeekAt) return action
         // 一次拿到同一帧的轨道范围；不能用两个独立字段，见 UiTargets 的注释。
@@ -855,6 +892,12 @@ class VrUiLayer(
 
         // V2.46 / P0：统一提示层压在所有界面之上，包括「控制台已淡出」的播放页。
         drawMessage(state)
+
+        // 2026-12-10：**稿 1288 的浮条打开方式**。音量 / 亮度键在稿里不是「按一下 +1 档」，
+        // 而是「准星停在键上 150ms 就浮出浮条（不走凝视确认），滑到条上再在原地充能
+        // 1.2s 落值，离开 600ms 收起」。这一层画在 UI 画布坐标上，与落值后的浮条
+        // 同一张皮、同一个锚点（进度轨上沿 −12），只多一条「预览」的来源。
+        if (adjust == null) drawPeekHover(state)
 
         // 目标与轨道范围一次发布：输入层不会读到「新目标 + 旧轨道」的半帧状态。
         snapshot = UiTargets(
@@ -1304,7 +1347,7 @@ class VrUiLayer(
         hitDx = pillLeft * UiGrid.DS
         hitDy = (pillTop + dy) * UiGrid.DS
 
-        if (isIpd) drawIpdCapsule(feedback, fraction, pillLeft) else drawPeekPill(feedback, fraction, pillLeft)
+        if (isIpd) drawIpdCapsule(feedback, fraction, pillLeft) else drawPeekPill(fraction, pillLeft, feedback.key)
         // 一行诊断：浮条真的被画到时记一次几何，方便「读日志核对」而不必只信截图。
         adjDrawSeq++
         if (loggedAdjKey != feedback.key) {
@@ -1327,7 +1370,90 @@ class VrUiLayer(
      *
      * 坐标系是胶囊局部（0..280 × 0..56），调用方已经把画布 translate 到这里。
      */
-    private fun drawPeekPill(feedback: AdjustFeedback, fraction: Float, left: Float) {
+    /** 音量 / 亮度键与浮条键名的对应（稿 1292–1299 的两个 `.posbtn[data-peek]`）。 */
+    private fun peekKeyOf(id: String): String? = when (id) {
+        "pVol" -> "volume"
+        "pLum" -> "brightness"
+        else -> null
+    }
+
+    /**
+     * 稿 `GazeReel-界面.html:1288` 的浮条打开规则，逐字：
+     *
+     * > 悬停按钮 150ms 浮出（不走凝视确认）→ 10 档，每档凝视 1.2s 才落值，读数即预览
+     * > → 离开 600ms 才收起；命中区连到按钮顶，防中途失焦
+     *
+     * 这里只做「打开 / 收起」与预览读数：准星压住 `pVol` / `pLum` 满 150ms 就画，
+     * 移到浮条自己的轨道（`adjTrack`）也保持打开（否则滑上去一半它就消失），
+     * 离开后 600ms 才真收；收起同样走稿 `.peek` 的 `opacity .16s ease-out`。
+     */
+    private fun drawPeekHover(state: VrUiState) {
+        if (state.screen != VrScreen.PLAYER || state.overlay != VrOverlay.NONE) return
+        val now = gazeFrameNow
+        val hoverKey = peekKeyOf(activeGazeTargetId ?: "")
+        if (hoverKey != null) {
+            if (peekKey != hoverKey) {
+                peekKey = hoverKey
+                peekSinceAt = now
+            }
+            peekHideAt = 0L
+            if (now - peekSinceAt < PEEK_HOVER_MS) return
+        } else if (activeGazeTargetId == "adjTrack" && peekKey != null) {
+            // 命中区连到按钮顶：滑到浮条自己身上仍然算「还在这一条里」。
+            peekHideAt = 0L
+        } else {
+            val key = peekKey ?: return
+            if (peekHideAt == 0L) peekHideAt = now + PEEK_LEAVE_MS
+            if (now >= peekHideAt) {
+                peekKey = null
+                peekHideAt = 0L
+                return
+            }
+            if (peekKey != key) return
+        }
+        val key = peekKey ?: return
+        val cx = if (key == "volume") VOL_BTN_X else LUM_BTN_X
+        val fraction = when (key) {
+            "volume" -> state.settings.volume / 100f
+            else -> state.settings.brightness / 100f
+        }.coerceIn(0f, 1f)
+        val pillW = PEEK_W
+        val pillTop = PEEK_TOP
+        val left = cx - pillW / 2f
+        // 进场：稿 `.peek{opacity .16s ease-out; transform:translate(-50%,4px) → translate(-50%,0)}`；
+        // 收起：同一条 transition 反向走完 600ms 的最后一段。
+        val t = when {
+            peekHideAt > 0L -> ((peekHideAt - now).toFloat() / PEEK_LEAVE_MS).coerceIn(0f, 1f)
+            else -> ((now - peekSinceAt - PEEK_HOVER_MS).toFloat() / 160f).coerceIn(0f, 1f)
+        }
+        val k = 1f - (1f - t) * (1f - t) * (1f - t)
+        val alpha = (k * 255f).toInt().coerceIn(0, 255)
+        val dy = 4f * (1f - k)
+        val layer = canvas.saveLayerAlpha(
+            RectF(
+                (left - 8f) * UiGrid.DS, (pillTop + dy - 30f) * UiGrid.DS,
+                (left + pillW + 8f) * UiGrid.DS, (pillTop + 56f + dy + 34f) * UiGrid.DS
+            ),
+            alpha
+        )
+        canvas.save()
+        canvas.translate(left * UiGrid.DS, (pillTop + dy) * UiGrid.DS)
+        canvas.scale(UiGrid.DS, UiGrid.DS)
+        val svScale = hitScale
+        val svDx = hitDx
+        val svDy = hitDy
+        hitScale = UiGrid.DS
+        hitDx = left * UiGrid.DS
+        hitDy = (pillTop + dy) * UiGrid.DS
+        drawPeekPill(fraction, left, key)
+        canvas.restore()
+        hitScale = svScale
+        hitDx = svDx
+        hitDy = svDy
+        canvas.restoreToCount(layer)
+    }
+
+    private fun drawPeekPill(fraction: Float, left: Float, key: String) {
         // 稿 `0 16px 36px -14px rgba(0,0,0,.70)`：紧一点、只往下，别用 drawGlass 的
         // 模糊半径（它按圆角算，28 圆角会给到 66px，落成一团黑晕）。
         pillShadow.color = 0x59000000
@@ -1401,11 +1527,12 @@ class VrUiLayer(
         label(value, 264f, 34.5f, 18f, 0xFFFFFFFF.toInt(), Paint.Align.RIGHT, shadow = true)
 
         // 命中区：整条轨道（含胶囊内上下余量）→ AdjustAt，落档按准星 x 连续换算。
-        // 向下只探 10（稿 `.peek::before` 探 34，会盖住进度轨）。
+        // 向下探 34：稿 `.peek::before{inset -18px -30px -34px -30px}`，正好把命中区连到
+        // 控制条顶（510 + 34 = 544 ≈ 546），准星从浮条滑到按键中途不会丢。
         pendingAdjLeft = (left + 16f) * UiGrid.DS
         pendingAdjRight = (left + 224f) * UiGrid.DS
-        pendingAdjKey = feedback.key
-        addHit("adjTrack", "凝视这一档落档", RectF(16f - 30f, 24f - 18f, 224f + 30f, 56f + 10f), VrAction.AdjustAt)
+        pendingAdjKey = key
+        addHit("adjTrack", "凝视这一档落档", RectF(16f - 30f, 24f - 18f, 224f + 30f, 56f + 34f), VrAction.AdjustAt)
         // 满格不再补一颗 r17 的大白盘：稿的峰值就是上面那圈 6px spread 走到头。
     }
 
@@ -3334,8 +3461,11 @@ class VrUiLayer(
         val leftCenters = floatArrayOf(504f, 424f, 344f, 264f)
         posButton("pPrev", "上一个文件", leftCenters[0], barCy, Glyph.PREV, VrAction.Previous)
         posButton("pFmt", "格式", leftCenters[1], barCy, Glyph.FRAME, VrAction.OpenFormat)
-        posButton("pVol", "音量", leftCenters[2], barCy, Glyph.SPEAKER, VrAction.Adjust("volume", 1))
-        posButton("pLum", "亮度", leftCenters[3], barCy, Glyph.SUN, VrAction.Adjust("brightness", 1))
+        // 2026-12-10：稿 1288 —— 这两个键**不改值**，它们的职责是「悬停 150ms 把浮条浮出来」，
+        // 值由浮条轨道在 1.2s 驻留后落。原来这里是 `Adjust("volume", 1)`：按一下就
+        // +1 档、浮条落值后才闪一下，与稿的「预览 → 驻留 → 落值」完全不是一件事。
+        posButton("pVol", "音量", leftCenters[2], barCy, Glyph.SPEAKER, VrAction.PeekAdjust("volume"))
+        posButton("pLum", "亮度", leftCenters[3], barCy, Glyph.SUN, VrAction.PeekAdjust("brightness"))
 
         // 双翼：快退 / 快进并入播放键胶囊，不新增独立按钮位。
         wingButton(
@@ -3379,6 +3509,17 @@ class VrUiLayer(
     }
 
     /** `.posbtn`：44 可见圆钮 / 图标 22 / 命中 60×80（横向到键距中线相切、纵向满 80）。 */
+    /**
+     * 控制台键（稿 `.posbtn`，44 圆钮 / 图标 22 / 命中 60×80）。
+     *
+     * 2026-12-10：**凝视动效补回稿里的那圈环**。稿 465–475 行写得很清楚：
+     * `.ring{inset:-7; opacity:0 → :hover 1, .2s}`、圆
+     * `stroke-dasharray:100; stroke-dashoffset:calc(100 - var(--p)*100)`（从 12 点顺时针
+     * 画到 p）、`.done{transform:scale(1.05)}` + 描边 2.8 纯白；
+     * `.posbtn:hover{background:rgba(255,255,255,.10)}`。
+     * 这里原来只有一个「进度到 97% 才突然出现」的 22 半径白圆底 —— 既没有蓄力弧，
+     * 也没有满格那一顿，用户在真机上看到的就是「按了半天没有任何反应」。
+     */
     private fun posButton(
         id: String,
         name: String,
@@ -3387,12 +3528,32 @@ class VrUiLayer(
         kind: Glyph,
         action: VrAction
     ) {
-        addHit(id, name, RectF(cx - 30f, cy - 40f, cx + 30f, cy + 40f), action)
-        // 选中/凝视态：淡白圆底。visionOS 的键永远有「容器变亮」这一步，
-        // 只改图标颜色在暗场里分不出「选中」和「亮图标」。
-        if (gazeHot(id)) {
-            fill.color = 0x29FFFFFF
-            canvas.drawCircle(cx, cy, 22f, fill)
+        // 命中区 = 看见的那颗键：`.posbtn` 44 + `.ring` 外扩 7 → 58。原来写 60×80（竖着
+        // 比键高一截），准星在键上下空白处也会蓄力 —— 用户说的「命中区对不上」就是这里。
+        addHit(id, name, RectF(cx - 29f, cy - 29f, cx + 29f, cy + 29f), action)
+        val power = gazePower(id)
+        val done = gazeDoneId == id && gazeFrameNow - gazeDoneAt < GAZE_HOLD_MS
+        val peekOpen = peekKey != null && peekKey == peekKeyOf(id)
+        val r = POS_BTN_R * (if (done) 1.05f else 1f)
+        // `.posbtn:hover` / `.posbtn.peek-open`：10% 白底；浮条打开时再加一圈强调色。
+        if (power > 0.001f || done || peekOpen) {
+            fill.color = 0x1AFFFFFF
+            canvas.drawCircle(cx, cy, r, fill)
+        }
+        if (peekOpen && power <= 0.001f) {
+            arcPaint.color = 0xCC3C84F6.toInt()
+            arcPaint.strokeWidth = 2f
+            canvas.drawCircle(cx, cy, r + 7f, arcPaint)
+        }
+        // 蓄力弧：`--p` 直接用凝视进度（稿 `p = pow(t,1.8)` 由输入层给），
+        // 满格那一顿 `.done` 里描边变 2.8 纯白、整圈仍在。
+        if (power > 0.001f || done) {
+            arcPaint.color = if (done) 0xFFFFFFFF.toInt() else 0xF0FFFFFF.toInt()
+            arcPaint.strokeWidth = if (done) 2.8f else 2.2f
+            canvas.drawArc(
+                RectF(cx - r - 7f, cy - r - 7f, cx + r + 7f, cy + r + 7f),
+                -90f, 360f * (if (done) 1f else power), false, arcPaint
+            )
         }
         glyph(kind, cx, cy, 22f, 0xFFFFFFFF.toInt(), 2.6f)
     }
@@ -4428,7 +4589,18 @@ class VrUiLayer(
         canvas.drawRoundRect(box, radius, radius, fill)
         fill.color = 0xFF12141A.toInt()
         canvas.drawRoundRect(box, radius, radius, fill)
-        if (!drawPosterInto(item, box, radius)) drawIdentity(item, box)
+        // 2026-12-10：**封面必须整张看得见**。这一档的卡是 176×264（2:3），
+        // 而封面几乎都是 320×180（16:9）：原来走 `drawPosterInto` 的 cover 裁满，
+        // 一张 16:9 的封面塞进 2:3 只剩中间 37% 宽的一条 —— 生成的封面（纯渐变 + 居中
+        // 片名）裁完就是一块没有字的色块，看起来就是「根本没读封面」。
+        // 现在底铺一层压暗的 cover 裁满（补满上下），面上再 contain 整张封面。
+        val poster = item.posterPath.takeIf { it.isNotBlank() }?.let { posterLoader(it) }
+        if (poster == null || poster.width <= 0 || poster.height <= 0) {
+            drawIdentity(item, box)
+        } else {
+            drawCoverBackdrop(poster, box, radius)
+            drawCoverFit(poster, box, radius)
+        }
 
         // 底部渐变压字：0 → 55% 黑，只压最后 68px，海报主体不被糊掉。
         val scT = box.bottom - 68f
@@ -4567,8 +4739,7 @@ class VrUiLayer(
     }
 
     /** 把海报（或生成的封面）裁圆角填进 [box]。没有海报时返回 false，由调用方画身份块。 */
-    private fun drawPosterInto(item: MediaItemEntity, box: RectF, radius: Float): Boolean {
-        val poster = item.posterPath.takeIf { it.isNotBlank() }?.let { posterLoader(it) }
+    private fun drawPosterInto(item: MediaItemEntity, box: RectF, radius: Float): Boolean {        val poster = item.posterPath.takeIf { it.isNotBlank() }?.let { posterLoader(it) }
         if (poster == null || poster.width <= 0 || poster.height <= 0) return false
         canvas.save()
         val clip = Path()
@@ -4584,6 +4755,52 @@ class VrUiLayer(
         canvas.drawBitmap(poster, Rect(0, 0, poster.width, poster.height), dst, bitmapPaint)
         canvas.restore()
         return true
+    }
+
+    /**
+     * 竖版卡（176×264）的**封面底**：整张封面 cover 裁满、压到 55% 亮度。
+     *
+     * 2:3 的卡装 16:9 的封面，cover 裁满只能露出中间一条，上下留两条黑边；
+     * 先把这张封面放大裁满、压暗当底，再由 [drawCoverFit] 把整张摆上去，
+     * 观感是「这一部的封面」而不是「一块没有内容的色块」。
+     */
+    private fun drawCoverBackdrop(poster: Bitmap, box: RectF, radius: Float) {
+        canvas.save()
+        val clip = Path()
+        clip.addRoundRect(box, radius, radius, Path.Direction.CW)
+        canvas.clipPath(clip)
+        val scale = max(box.width() / poster.width, box.height() / poster.height)
+        val dw = poster.width * scale
+        val dh = poster.height * scale
+        bitmapPaint.alpha = 140
+        canvas.drawBitmap(
+            poster, Rect(0, 0, poster.width, poster.height),
+            RectF(
+                box.centerX() - dw / 2f, box.centerY() - dh / 2f,
+                box.centerX() + dw / 2f, box.centerY() + dh / 2f
+            ), bitmapPaint
+        )
+        bitmapPaint.alpha = 255
+        canvas.restore()
+    }
+
+    /** 整张封面按 contain 摆进 [box]：留边由 [drawCoverBackdrop] 补，不再裁掉画面。 */
+    private fun drawCoverFit(poster: Bitmap, box: RectF, radius: Float) {
+        canvas.save()
+        val clip = Path()
+        clip.addRoundRect(box, radius, radius, Path.Direction.CW)
+        canvas.clipPath(clip)
+        val scale = Math.min(box.width() / poster.width, box.height() / poster.height)
+        val dw = poster.width * scale
+        val dh = poster.height * scale
+        canvas.drawBitmap(
+            poster, Rect(0, 0, poster.width, poster.height),
+            RectF(
+                box.centerX() - dw / 2f, box.centerY() - dh / 2f,
+                box.centerX() + dw / 2f, box.centerY() + dh / 2f
+            ), bitmapPaint
+        )
+        canvas.restore()
     }
 
     /** 稿 `.cell`：225×168 圆角 18，`.th` 112 图区 + `.tx` 56 文字区（padding 2 13）。 */

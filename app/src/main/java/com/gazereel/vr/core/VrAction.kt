@@ -77,6 +77,22 @@ sealed class VrAction {
      */
     object AdjustAt : VrAction()
 
+    /**
+     * 2026-12-10：稿 `GazeReel-界面.html:1288` 的浮条规则 ——
+     * 「悬停按钮 150ms 浮出（不走凝视确认）→ 10 档，每档凝视 1.2s 才落值，读数即预览」。
+     *
+     * 原来只有 [Adjust]（按一下键 ±1 档），浮条是**落值之后**才闪一下，
+     * 既没有预览、也没有 1.2s 的停留判据 —— 真机上就是「点一下就变、浮条一闪」。
+     * [PeekAdjust] 只把浮条留在打开态，不动值。
+     */
+    data class PeekAdjust(val key: String) : VrAction()
+
+    /**
+     * 条上凝视的第一段：**只预览**（滑块吸附、读数跟着走），不写设置。
+     * 原地停满 `ADJUST_COMMIT_MS`（1.2s）才由协调器落值 —— 见 [PreviewAdjust]。
+     */
+    data class PreviewAdjust(val key: String, val fraction: Float) : VrAction()
+
     /** 绝对落档：fraction 是本帧轨道位置（0..1），换算成档位由协调器负责。 */
     data class SetAdjust(val key: String, val fraction: Float) : VrAction()
 

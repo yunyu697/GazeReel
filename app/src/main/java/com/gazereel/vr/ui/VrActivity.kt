@@ -221,8 +221,7 @@ class VrActivity : AppCompatActivity() {
 
     private val tick = object : Runnable {
         override fun run() {
-            val now = SystemClock.elapsedRealtime()
-            // V2.28：只保留手动「挪到这里」确认卡的倒计时；自动检测已停用。
+            val now = SystemClock.elapsedRealtime()            // V2.28：只保留手动「挪到这里」确认卡的倒计时；自动检测已停用。
             coordinator.updatePosture(headset.headRotation(), now)
             trackHeadTurn(now)
             gaze.update(now)

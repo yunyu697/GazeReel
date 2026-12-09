@@ -760,8 +760,9 @@ class VrCoordinator(
     }
 
     init {
-        // 上次退出时若锁定视角，重建后仍保持一致。
-        headset.setViewLocked(settings.current.lockView)
+        // 2026-12-10：这里原来调 `setViewLocked(settings.current.lockView)` —— 一旦上次退出时
+        // 是锁定态，重建后**首帧就冻住头追**，准星不动、什么都点不了。锁定视角现在
+        // 只关「自动重定」，不再碰头追（见 toggleViewLock）。
         syncVolumeFromSystem()
     }
 
@@ -1068,7 +1069,21 @@ class VrCoordinator(
                 if (uiState.screen == VrScreen.LIBRARY) flipPage(1) else playRelative(1)
             VrAction.Previous ->
                 if (uiState.screen == VrScreen.LIBRARY) flipPage(-1) else playRelative(-1)
-            is VrAction.SeekTo -> player.seekToFraction(action.fraction)
+            // 2026-12-10：准星停在进度条上不动时，每 0.9s 会再确认一次，于是每秒往回跳一次
+            // （实机日志 `confirm id=seekBar` 连打五条）。稿 1288 的口径是「换点重新计时」，
+            // 原地不动不该重复落值 —— 同一位置（±2%）在 5s 内只落一次。
+            is VrAction.SeekTo -> {
+                val now = SystemClock.elapsedRealtime()
+                if (Math.abs(action.fraction - lastSeekFraction) < 0.02f &&
+                    now - lastSeekAt < SEEK_STICKY_MS
+                ) {
+                    RunLog.append("ui", "进度条原地复确认，不重复落值")
+                } else {
+                    lastSeekFraction = action.fraction
+                    lastSeekAt = now
+                    player.seekToFraction(action.fraction)
+                }
+            }
             // alpha35：输入层必须在 dispatch 前经 VrUiLayer.resolveAction() 把
             // SeekAt 换成带 fraction 的 SeekTo。能走到这里说明有第三条输入通道漏接线，
             // 宁可不跳也不要按猜的位置跳，日志留痕方便定位。
@@ -1218,6 +1233,10 @@ class VrCoordinator(
             // 2.5.0-alpha2：条上凝视落档（绝对位置）。也和 SeekAt 一样，
             // 未经 resolve 就到这里说明输入通道漏接线，宁可不动。
             is VrAction.SetAdjust -> setAdjustGaze(action.key, action.fraction)
+            // 2026-12-10：稿 1288 的两段式。悬停键只把浮条留着；条上第一次确认只送预览，
+            // 原地停满 ADJUST_COMMIT_MS 才落值（见 [previewAdjust] / [tick]）。
+            is VrAction.PeekAdjust -> keepConsoleAlive()
+            is VrAction.PreviewAdjust -> previewAdjust(action.key, action.fraction)
             // 2.5.1-alpha8：设置卡点一下 → 直接出调节轨道，不等一级一级点。
             is VrAction.OpenAdjust -> openAdjustTrack(action.key)
             // 2.5.0-alpha2：AdjustAt 同样只该在 resolve 之后变成 SetAdjust。
@@ -1461,6 +1480,9 @@ class VrCoordinator(
         val pending = pendingOpen ?: return
         pendingOpen = null
         val (item, ref, format) = pending
+        // 换片即重置「进度条原位防抖」，别让上一部的位置吃掉这一部的第一次落值。
+        lastSeekFraction = -1f
+        lastSeekAt = 0L
         // alpha35：播放中的格式确认要靠它落记忆，不能只认 pendingOpen。
         currentRef = ref
         // 这次打开的格式只属于这部片：currentMediaId 是片库页断点与进度归属的依据。
@@ -1495,8 +1517,12 @@ class VrCoordinator(
         // alpha35：正前方已由戴稳后的物理触发键定过时**跳过这一步**。
         // 那条修复的前提（基准定在塞手机那一刻）已经消失，再对齐一次会把
         // 刚定好的方向转走；没经过 ArmGaze 的异常恢复路径仍按旧逻辑兜底。
-        if (forwardAnchored) {
-            RunLog.append("posture", "画面中心对齐 · 正前方已由触发键锚定，跳过二次 recenterYaw")
+        if (forwardAnchored || settings.current.lockView) {
+            RunLog.append(
+                "posture",
+                if (settings.current.lockView) "画面中心对齐 · 视角已锁定，跳过 recenterYaw"
+                else "画面中心对齐 · 正前方已由触发键锚定，跳过二次 recenterYaw"
+            )
         } else {
             val yawBefore = degrees(posture.yawOf(headset.headRotation()))
             headset.recenterYaw()
@@ -1886,6 +1912,18 @@ class VrCoordinator(
      * 所以「看到填充到哪」和「落到哪一档」永远是同一个数。百分比 → 最近档：
      * 音量按 0/11/22…/100 吸档，亮度按 10…100 吸档。
      */
+    /**
+     * 2026-12-10：稿 1288 —— 条上凝视**原地停 1.2s 才落值**。
+     *
+     * 原来这条链路是「确认即落档」（`SetAdjust` 直接写设置），用户看到的是
+     * 「准星刚压上去值就变了」，而且读数没有预览阶段。现在确认只送 [previewAdjust]
+     * 的预览位置：浮条开着、滑块吸附、读数跟着准星走，停满本常量才写设置。
+     */
+    private val ADJUST_COMMIT_MS = 1_200L
+
+    /** 进度条同一位置的落值最短间隔：窄于这个窗口的「原地复确认」直接丢掉。 */
+    private val SEEK_STICKY_MS = 5_000L
+
     private fun setAdjustGaze(key: String, fraction: Float) {
         if (key.isEmpty()) return
         // 2.5.1-alpha8：档位型项（银幕宽度 / 画面缩放 / 鱼眼 / 界面大小 / 步长）
@@ -1905,6 +1943,47 @@ class VrCoordinator(
         }
         keepConsoleAlive()
     }
+
+    /**
+     * 稿 1288 的第一段：**读数即预览**。
+     *
+     * 条上确认只到这里：浮条画成「预览」读数、滑块吸附到准星位置、值一个都不写。
+     * 同一档内（fraction 变化 < 4%）继续计时，换点则重新计时 —— 稿的原话是
+     * 「凝视一开始滑块立刻吸附到目标档，再在原地充能」「换点重新计时」。
+     * 真正的落值在 [tick] 里按 [ADJUST_COMMIT_MS] 判定。
+     */
+    private fun previewAdjust(key: String, fraction: Float) {
+        val f = fraction.coerceIn(0f, 1f)
+        val now = SystemClock.elapsedRealtime()
+        val prev = pendingAdjust
+        if (prev != null && prev.first == key && Math.abs(prev.second - f) < 0.04f) return
+        pendingAdjust = Triple(key, f, now)
+        val percent = Math.round(f * 100f)
+        val detail = when (key) {
+            "volume" -> if (percent == 0) "静音"
+            else VrSettings.levelLabel(VrSettings.stepOf(VrSettings.VOLUME_STEPS, percent))
+            else -> VrSettings.brightnessLabel(VrSettings.brightnessStep(percent))
+        }
+        uiState = uiState.copy(
+            feedback = AdjustFeedback(
+                key = key,
+                label = if (key == "volume") "音量" else "亮度",
+                detail = "$detail · 预览",
+                steps = 10,
+                fraction = f,
+                untilMs = now + ADJUST_ACTIVE_MS,
+                hint = "停 1.2 秒落值 · 换点重新计时"
+            )
+        )
+        RunLog.append("ui", "浮条预览 ← $key ${"%.2f".format(f)}")
+    }
+
+    /** 正在预览、还没落值的那一格；null = 没有待落值的预览。 */
+    private var pendingAdjust: Triple<String, Float, Long>? = null
+
+    /** 上一次真的落过的进度条位置与时刻，用来掐掉「原地复确认」的连环跳。 */
+    private var lastSeekFraction = -1f
+    private var lastSeekAt = 0L
 
     /**
      * 2.5.1-alpha8：打开一个档位项的调节轨道。
@@ -2246,12 +2325,20 @@ class VrCoordinator(
         RunLog.append("ui", "瞳距切到${if (coarse) "粗调 2.0mm" else "微调 0.5mm"}")
     }
 
+    /**
+     * 2026-12-10：「锁定视角」原来直接调 `headset.setViewLocked()` —— 那是**冻结头追输出**。
+     * Cardboard 没有手柄，准星、命中、手势全头追驱动，冻结之后整个界面就动不了，
+     * 用户的原话是「锁定之后直接没法操作了」。这一项现在只做它说得通的那一半：
+     *
+     * **锁住观看方向，不许 App 自动改。** 头追照常（所以还能操作），
+     * 但打开新片时那条自动「把画面中心对齐到当前朝向」的 `recenterYaw()` 不再执行
+     * （见 `startPlayback`），正前方也不会被姿态流程挪走。
+     */
     private fun toggleViewLock() {
         val next = settings.update { it.copy(lockView = !it.lockView) }
-        headset.setViewLocked(next.lockView)
         uiState = uiState.copy(
             settings = next,
-            message = if (next.lockView) "视角已锁定 · 再点一次解锁" else "视角已解锁"
+            message = if (next.lockView) "视角已锁定 · 自动重定已停用（头追照常）" else "视角已解锁 · 换片会重新对齐"
         )
     }
 
@@ -2641,6 +2728,27 @@ class VrCoordinator(
             }
         } else if (feedback == null) {
             adjustHovered = false
+        }
+
+        // 2026-12-10 / 稿 1288：预览停满 1.2s 才落值；准星明确移到浮条以外就作废
+        // （「换点重新计时」由 [previewAdjust] 处理；「离开」在这里作废）。
+        pendingAdjust?.let { pending ->
+            val key = pending.first
+            val fraction = pending.second
+            val at = pending.third
+            val fb = uiState.feedback
+            val leftThePill = hoverId != null && !hoverId.startsWith("adj")
+            when {
+                fb == null || fb.key != key -> pendingAdjust = null
+                leftThePill -> {
+                    pendingAdjust = null
+                    RunLog.append("ui", "浮条预览作废 ← $key（准星已离开浮条）")
+                }
+                now - at >= ADJUST_COMMIT_MS -> {
+                    pendingAdjust = null
+                    setAdjustGaze(key, fraction)
+                }
+            }
         }
 
         val current = uiState
