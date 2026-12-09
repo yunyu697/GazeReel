@@ -894,10 +894,19 @@ class VrActivity : AppCompatActivity() {
         )
 
         stage("renderer")
+        // 2026-12-09：确认事件按序号单向传给绘制层，做稿里那「满格停 200ms + 淡出 300ms」。
+        // 只在这个 GL 线程的 provider 里读，序号变化就转一次，不另开通道。
+        var seenConfirm = 0
         renderer = VrRenderer(
             headset, uiLayer, settings, assets,
             { coordinator.uiState },
-            { gaze.currentId to gaze.progress }
+            {
+                if (gaze.confirmSeq != seenConfirm) {
+                    seenConfirm = gaze.confirmSeq
+                    uiLayer.noteGazeConfirm(gaze.lastConfirmId)
+                }
+                gaze.currentId to gaze.progress
+            }
         )
         renderer.onGlReady = { surface ->
             RunLog.append(this, "gl", "surface ready")

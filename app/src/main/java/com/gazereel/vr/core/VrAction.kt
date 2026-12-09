@@ -439,5 +439,16 @@ data class GazeTarget(
      * 只给**幂等且方向明确**的动作：翻页、快进快退。
      * 「打开一部片」「切开关」绝不能标 —— 多停两秒就会连开两部 / 反复开关。
      */
-    val repeatable: Boolean = false
+    val repeatable: Boolean = false,
+    /**
+     * 2026-12-09：凝视「蓄力」要照亮的是**元素自己那张卡**，不是命中区。
+     *
+     * 命中区常带外扩（见 `libHit` / `adjTrack` 的 padding），拿它去画光层会比卡
+     * 大一圈、看着像描错了对象。这里单独记视觉矩形与圆角；不传就退回 [rect]。
+     *
+     * 口径来自稿 `GazeReel-界面.html` 的 `.gz`：`left/top/width/height` 取元素
+     * bounding box、`border-radius` 取 `borderTopLeftRadius`，与元素完全重合。
+     */
+    val liftRect: RectF? = null,
+    val liftRadius: Float = 0f
 )

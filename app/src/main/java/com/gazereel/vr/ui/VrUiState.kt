@@ -160,7 +160,10 @@ data class LibraryFilter(
 
 /** 戴镜状态下可改的全部参数（PRD 4.4 设置浮层 / FR-12）。 */
 data class VrSettings(
-    val gazeDurationMs: Long = 1_200L,
+    // 2026-12-09：1200 → 900。稿 `GazeReel-界面.html:1795` 的蓄力是
+    // `p = Math.min(1, (now - t0) / 900)`，屏上「凝视时长」也是 900 ms 那一档。
+    // 代码里 1.2 秒是自定的，不是确认过的口径。
+    val gazeDurationMs: Long = 900L,
     val autoNext: Boolean = true,
     val autoFade: Boolean = true,
     /**

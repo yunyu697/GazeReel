@@ -2090,9 +2090,15 @@ class VrCoordinator(
                 )
             }
             "gaze" -> {
-                val next = settings.update {
-                    it.copy(gazeDurationMs = (it.gazeDurationMs + delta * 200L).coerceIn(600L, 2_400L))
-                }
+                // 2026-12-09：稿 `data-lv="600 ms;900 ms;1200 ms"` —— 就这三档，
+                // 一键一格。原来是 600–2400 每 200 一档、共十档，用户点名过
+                // 「VR 内大量档位」这件事；档位多了就是在让人一格一格试。
+                val levels = longArrayOf(600L, 900L, 1_200L)
+                val curIdx = levels.indices.minByOrNull {
+                    Math.abs(levels[it] - settings.current.gazeDurationMs)
+                } ?: 1
+                val nextIdx = (curIdx + delta).coerceIn(0, levels.lastIndex)
+                val next = settings.update { it.copy(gazeDurationMs = levels[nextIdx]) }
                 uiState = uiState.copy(settings = next)
             }
             // 2.5.0-alpha2：字幕样式四项。按钮传的是「目标档 − 当前档」，

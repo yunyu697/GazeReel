@@ -26,8 +26,20 @@ class SettingsRepository(context: Context) {
         }
     }
 
-    private fun load(): VrSettings = VrSettings(
-        gazeDurationMs = prefs.getLong("gaze_ms", 1_200L),
+    private fun load(): VrSettings {
+        // 2026-12-09：凝视时长默认从 1200 收到稿的 **900ms**（`GazeReel-界面.html:1795`
+        // 的 `p = Math.min(1, (now - t0) / 900)`）。旧装机里 `gaze_ms` 躺着 1200 ——
+        // 那是旧默认，不是用户选的；直接继承会让「改完还是 1.2 秒」。用新键
+        // `gaze_ms_v2` 重开一次：只有恰好等于旧默认的折算成 900，用户真调过的
+        // 1.5 / 1.8 秒原样搬过来，不替他把手调过的值改掉。
+        if (!prefs.contains("gaze_ms_v2")) {
+            val legacy = prefs.getLong("gaze_ms", 1_200L)
+            prefs.edit()
+                .putLong("gaze_ms_v2", if (legacy == 1_200L) 900L else legacy)
+                .apply()
+        }
+        return VrSettings(
+        gazeDurationMs = prefs.getLong("gaze_ms_v2", 900L),
         autoNext = prefs.getBoolean("auto_next", true),
         autoFade = prefs.getBoolean("auto_fade", true),
         // V2.5：旧版只有 `gestures` 一个总闸。升级时三个新开关都继承它的值，
@@ -124,7 +136,8 @@ class SettingsRepository(context: Context) {
         // 第 0 档必须仍是文件名升序，那是 alpha35 定的默认。
         librarySortIndex = prefs.getInt("library_sort_index", VrSettings.LIBRARY_SORT_DEFAULT)
             .coerceIn(0, VrSettings.SORT_LABELS.lastIndex)
-    )
+        )
+    }
 
     /** 旧版总闸；只用于升级时的三开关继承值。 */
     private fun legacyGestures(): Boolean = prefs.getBoolean("gestures", true)
@@ -177,7 +190,7 @@ class SettingsRepository(context: Context) {
         val next = transform(current)
         current = next
         prefs.edit()
-            .putLong("gaze_ms", next.gazeDurationMs)
+            .putLong("gaze_ms_v2", next.gazeDurationMs)
             .putBoolean("auto_next", next.autoNext)
             .putBoolean("auto_fade", next.autoFade)
             .putBoolean("gesture_shake_page", next.shakePage)

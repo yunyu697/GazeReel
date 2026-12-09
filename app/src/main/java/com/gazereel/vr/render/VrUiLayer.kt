@@ -1,6 +1,7 @@
 package com.gazereel.vr.render
 
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -459,7 +460,9 @@ class VrUiLayer(
         name: String,
         rect: RectF,
         action: VrAction,
-        repeatable: Boolean = false
+        repeatable: Boolean = false,
+        lift: RectF? = null,
+        liftRadius: Float = 0f
     ) {
         targets += GazeTarget(
             id, name,
@@ -467,7 +470,14 @@ class VrUiLayer(
                 rect.left * hitScale + hitDx, rect.top * hitScale + hitDy,
                 rect.right * hitScale + hitDx, rect.bottom * hitScale + hitDy
             ),
-            action, repeatable
+            action, repeatable,
+            lift?.let {
+                RectF(
+                    it.left * hitScale + hitDx, it.top * hitScale + hitDy,
+                    it.right * hitScale + hitDx, it.bottom * hitScale + hitDy
+                )
+            },
+            liftRadius * hitScale
         )
     }
 
@@ -522,6 +532,33 @@ class VrUiLayer(
     private var fillAnimAt = 0L
     /** 本帧凝视进度，供滑块充能（稿 `.pk-knob` 的 `--p` → 6px 环）。 */
     private var gazeHoldProgress = 0f
+
+    /**
+     * 2026-12-09：凝视 = **目标自己被照亮**，不再是围绕准星的进度环。
+     *
+     * 这一层原来画的是 `r30` 的弧（`drawArc(-90°, 360*progress)`）——那是我们
+     * 自己发明的东西，稿里从来没有。用户指名过：确认过的动效只有「蓄力 + 高亮」。
+     * 稿的写法在 `GazeReel-界面.html`：`.gz` 是一个与元素同尺寸、同圆角的光层，
+     * `opacity:calc(var(--p)/100)`，`--p = pow(t,1.8)*100`、`t` 满格 900ms；
+     * 满格后 `.done` 停在峰值 **200ms**，再 `.fade` 用 **300ms**
+     * `cubic-bezier(.4,0,.65,1)` 退掉。
+     *
+     * 输入层确认那一刻就把 progress 归零（`GazeDetector` 发完动作立刻复位），
+     * 所以「满格那一顿 + 淡出」只能由绘制层自己记住上一个目标来做。
+     */
+    private var gazeDoneId: String? = null
+    private var gazeDoneAt = 0L
+    private var gazeFrameNow = 0L
+
+    /** 稿：满格停在峰值 200ms。 */
+    private val GAZE_HOLD_MS = 200L
+
+    /** 稿 `.gz.fade{transition:opacity .3s}`。 */
+    private val GAZE_FADE_MS = 300L
+
+    /** 蓄力光层专用笔：不复用 fill/stroke，免得污染后续绘制。 */
+    private val liftFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val liftGlow = Paint(Paint.ANTI_ALIAS_FLAG)
 
     /** 播放页控制台的三个锚点：进度轨上沿、音量键心、亮度键心（画布坐标）。 */
     private val PROG_T = 504f
@@ -689,6 +726,15 @@ class VrUiLayer(
         targets.clear()
         activeGazeTargetId = gazeTargetId
         gazeHoldProgress = gazeProgress
+        // 2026-12-09：确认后的「满格一顿 → 淡出」改由输入层的显式事件驱动
+        // （`GazeDetector.confirmSeq` → [noteGazeConfirm]）。原来想靠「上一帧
+        // progress 到 1、这一帧归零」推：progress 一到 1 当帧就被归零，绘制层
+        // 很可能一帧都没见过 1；而「视线移开」输出也是 (null,0)，猜会误判。
+        gazeFrameNow = SystemClock.elapsedRealtime()
+        if (gazeProgress > 0.001f) gazeDoneId = null
+        if (gazeDoneId != null && gazeFrameNow - gazeDoneAt > GAZE_HOLD_MS + GAZE_FADE_MS) {
+            gazeDoneId = null
+        }
         // 2.5.0-alpha2：字幕样式要在 `drawSubtitle` 里读当前设置，而那里只拿到一行文本，
         // 所以每帧把状态挂一下（录制在渲染循环内，跨帧不保留别的语义）。
         currentState = state
@@ -788,6 +834,14 @@ class VrUiLayer(
             pendingAdjLeft, pendingAdjRight, pendingAdjKey
         )
 
+        // 2026-12-09：稿 `.gz` —— 命中项自己渐亮。确认那一刻 id 会立刻变 null，
+        // 所以这里退回 `gazeDoneId`，把「满格停 200ms → 淡出 300ms」画完。
+        val liftId = gazeTargetId ?: gazeDoneId
+        val liftHit = liftId?.let { id -> targets.firstOrNull { it.id == id } }
+        if (liftHit != null && !liftHit.id.startsWith("wakeConsole")) {
+            gazeLift(liftHit)
+        }
+
         // V2.14：光标跟着视线走，不再钉在画布正中。
         // 原来画在 (W/2, H/2)，而控制台的平面在 −13°，准星与真实视线差着十几度，
         // 用户看到的是一个「不动的小圈」，只能靠触发临近的按钮去猜。
@@ -795,27 +849,89 @@ class VrUiLayer(
 
         // 17:6x：唤醒区的环画在独立徽标纹理里（热区在 ±38°，主画布只覆盖 ±16.7°，
         // 在这里画只会被画布边界裁掉 —— 用户看到的「圈被遮挡」就是这个）。
-        if (gazeTargetId != null && gazeProgress > 0f &&
-            !gazeTargetId.startsWith("wakeConsole")
-        ) {
-            val hit = targets.firstOrNull { it.id == gazeTargetId }
-            if (hit != null) {
-                // alpha35：进度环围绕**真实凝视点**，不再围绕目标矩形中心。
-                // 进度条上这条最要命：准星停在条内偏左，环却画在段中心，
-                // 用户以为自己瞄的是环的位置，跳转也按段中心算，两边一起飘。
-                // 现在环、准星、跳转落点三者是同一个 x。
-                val center = gazeCursor ?: PointF(hit.rect.centerX(), hit.rect.centerY())
-                val radius = 30f
-                val oval = RectF(
-                    center.x - radius, center.y - radius,
-                    center.x + radius, center.y + radius
-                )
-                ring.strokeWidth = 8f
-                ring.color = C_ACCENT
-                canvas.drawArc(oval, -90f, 360f * gazeProgress.coerceIn(0f, 1f), false, ring)
-            }
-        }
+        // 2026-12-09：这里原来画的是 `r30` 的进度弧（`drawArc(-90°, 360*progress)`），
+        // 是自创的第二套凝视反馈，稿里没有。已删除，改由下面的 [gazeLift] 按稿
+        // 把**目标自己**照亮（`.gz`：opacity = --p、满格停 200ms、淡出 300ms）。
+        // 唤醒区仍走它自己的徽标纹理，不参加这一层。
         return bitmap
+    }
+
+    /**
+     * 2026-12-09：一个目标此刻的「蓄力亮度」，0..1。
+     *
+     * 口径全部来自稿 `GazeReel-界面.html`（第 1793–1818 行的 `gazeAt`）：
+     * - 蓄力：`p = min(1, (now - t0) / 900)`，亮度 `pow(p, 1.8)`（`gz --p`）；
+     * - 满格：`.done` 停在峰值，`setTimeout(..., 200)`；
+     * - 淡出：`.gz.fade{transition:opacity .3s cubic-bezier(.4,0,.65,1)}` → 300ms。
+     *
+     * Canvas 里读不到 bezier，用 `1 - q^1.6` 近似那条 ease-in；数值只在这两处
+     * 出现（`GAZE_HOLD_MS` / `GAZE_FADE_MS`），换口径只改这三行。
+     */
+    private fun gazePower(id: String?): Float {
+        if (id == null) return 0f
+        if (id == activeGazeTargetId) return gazeHoldProgress.coerceIn(0f, 1f)
+        if (id != gazeDoneId) return 0f
+        val dt = gazeFrameNow - gazeDoneAt
+        if (dt < GAZE_HOLD_MS) return 1f
+        val q = ((dt - GAZE_HOLD_MS).toFloat() / GAZE_FADE_MS).coerceIn(0f, 1f)
+        if (q >= 1f) return 0f
+        return 1f - Math.pow(q.toDouble(), 1.6).toFloat()
+    }
+
+    /**
+     * 输入层刚确认了一个目标（GL 线程从 `GazeDetector.confirmSeq` 转过来）。
+     *
+     * 只记 id 与时刻；收尾动画由 [gazePower] 按 `SystemClock.elapsedRealtime()`
+     * 推。时间取这里而不是输入层那次 `now`，是为了和 `gazeFrameNow` 同一个时钟基准 ——
+     * 两个时钟混用会让那 200ms 变成负数或几百毫秒。
+     */
+    fun noteGazeConfirm(id: String?) {
+        if (id == null) return
+        if (id.startsWith("wakeConsole")) return
+        gazeDoneId = id
+        gazeDoneAt = SystemClock.elapsedRealtime()
+    }
+
+    /**
+     * 「确认了」这一档：稿 `.done` 只发生在满格之后，卡面高亮（`.done .lift{opacity:1}`）
+     * 属于确认反馈，不属于蓄力过程。原来判据是 `activeGazeTargetId == id`——一压上去
+     * 就整块提亮，蓄力的渐变被它挡掉，这也是「看着像有个环在跑」的一半原因。
+     */
+    private fun gazeHot(id: String?): Boolean = id != null && gazePower(id) >= 0.97f
+
+    /**
+     * 稿 `.gz`：与元素同尺寸、同圆角的三层光 —— 外发光 / 主色层 / 卡面提亮，
+     * 每层的强度都乘同一个 `--p`。**不画描边**：稿里那 1px 是 `inset box-shadow`，
+     * 落在元素自己边上；我们用模糊外发光代替，圆角差半像素也看不出来。
+     */
+    private fun gazeLift(target: GazeTarget) {
+        val p = gazePower(target.id)
+        if (p <= 0.002f) return
+        val box = target.liftRect ?: target.rect
+        if (box.width() <= 1f || box.height() <= 1f) return
+        val radius = if (target.liftRadius > 0f) target.liftRadius
+        else Math.min(box.width(), box.height()) * 0.22f
+        // 稿 `.lift` 的 `0 0 44px -2px rgba(255,255,255,.96)`：在 1024×512 画布上
+        // 44 收到 16 的模糊，沿卡外 5px 描一圈再糊出去，才像「光从卡后透出来」；
+        // 直接填一块会在卡内生出一张白板。
+        liftGlow.style = Paint.Style.STROKE
+        liftGlow.strokeWidth = 10f
+        liftGlow.maskFilter = BlurMaskFilter(16f, BlurMaskFilter.Blur.NORMAL)
+        liftGlow.color = ((p * 0.96f * 255f).toInt().coerceIn(0, 255) shl 24) or 0x00FFFFFF
+        canvas.drawRoundRect(
+            RectF(box.left - 5f, box.top - 5f, box.right + 5f, box.bottom + 5f),
+            radius + 5f, radius + 5f, liftGlow
+        )
+        // 稿 `.burn`：`accent 14%` 的底 + `opacity:calc(var(--p)/100*0.55)`
+        liftGlow.maskFilter = null
+        liftGlow.strokeWidth = 0f
+        liftGlow.style = Paint.Style.FILL
+        liftGlow.color = ((p * 0.55f * 0.14f * 255f).toInt().coerceIn(0, 255) shl 24) or
+            (C_ACCENT and 0x00FFFFFF)
+        canvas.drawRoundRect(box, radius, radius, liftGlow)
+        // 稿 `.lift` 的 `background:rgba(255,255,255,.07)`，整体 opacity 仍由 --p 给。
+        liftFill.color = ((p * 0.07f * 255f).toInt().coerceIn(0, 255) shl 24) or 0x00FFFFFF
+        canvas.drawRoundRect(box, radius, radius, liftFill)
     }
 
     /**
@@ -1213,14 +1329,19 @@ class VrUiLayer(
         val knobX = track.left + track.width() * fraction
         val knobY = track.top + 4f
         val charge = if (activeGazeTargetId == "adjTrack") gazeHoldProgress.coerceIn(0f, 1f) else 0f
+        // 2026-12-09：稿 `.pk-knob` 的蓄力是**两件事**同时发生 —— 本体
+        // `transform:scale(1 + p*.18)`，外加 `box-shadow:0 0 0 calc(p*6px)` 那圈淡白。
+        // 原来这里把半径直接撑到 16（+60%），满格再叠一颗 r17 的大白盘，观感是
+        // 「一颗球在膨胀」；稿是「滑块只涨一点点，外面亮一圈」。
         if (charge > 0f) {
             fill.color = 0x26FFFFFF
             canvas.drawCircle(knobX, knobY, 10f + charge * 6f, fill)
         }
+        val knobR = 10f * (1f + charge * 0.18f)
         fill.color = 0x66000000
-        canvas.drawCircle(knobX, knobY + 1f, 10.8f, fill)
+        canvas.drawCircle(knobX, knobY + 1f, knobR + 0.8f, fill)
         fill.color = 0xFFFFFFFF.toInt()
-        canvas.drawCircle(knobX, knobY, 10f, fill)
+        canvas.drawCircle(knobX, knobY, knobR, fill)
 
         // 读数：`.pk-val` 右 16 / 18px / #fff。稿音量读数 60、亮度 80，即百分比整数。
         val value = Math.round(fraction * 100f).toString()
@@ -1232,10 +1353,7 @@ class VrUiLayer(
         pendingAdjRight = (left + 224f) * UiGrid.DS
         pendingAdjKey = feedback.key
         addHit("adjTrack", "凝视这一档落档", RectF(16f - 30f, 24f - 18f, 224f + 30f, 56f + 10f), VrAction.AdjustAt)
-        if (charge >= 1f) {
-            fill.color = 0x8CFFFFFF.toInt()
-            canvas.drawCircle(knobX, knobY, 17f, fill)
-        }
+        // 满格不再补一颗 r17 的大白盘：稿的峰值就是上面那圈 6px spread 走到头。
     }
 
     /**
@@ -1371,6 +1489,12 @@ class VrUiLayer(
      * 所以这里告诉上传层「动画还没走完，请继续画」。
      */
     fun animating(): Boolean {
+        // 2026-12-09：确认后的「停在峰值 200ms + 淡出 300ms」必须每帧重画。
+        // 这段里 `gazeProgress` 已经是 0、uiSignature 也不变，只靠 200ms 兜底
+        // 刷新会只剩两三帧 —— 看着是「闪一下就没了」，不是淡出。
+        if (gazeDoneId != null &&
+            SystemClock.elapsedRealtime() - gazeDoneAt < GAZE_HOLD_MS + GAZE_FADE_MS
+        ) return true
         if (currentState?.feedback == null) return false
         val now = SystemClock.elapsedRealtime()
         return now - adjRevealAt < 220L || now - fillAnimAt < 260L
@@ -1499,7 +1623,7 @@ class VrUiLayer(
         if (state.showingStacks) {
             for (slot in 0 until state.perPage) {
                 val st = state.stacks.getOrNull(start + slot) ?: break
-                val hover = activeGazeTargetId == "stack:" + st.key
+                val hover = gazeHot("stack:" + st.key)
                 // 集合也要跟着视图档走：之前这里不判 libraryList，
                 // 切到列表后集合仍铺四列卡面，看起来像没切换。
                 if (state.libraryPoster) {
@@ -1539,7 +1663,7 @@ class VrUiLayer(
                         action = VrAction.OpenMedia(item.id), badge = badge,
                         unsupported = mediaKeyOf(item) in state.unsupportedKeys,
                         current = item.id == state.currentMediaId,
-                        hover = activeGazeTargetId == id, progress = ratio
+                        hover = gazeHot(id), progress = ratio
                     )
                 } else if (state.libraryList) {
                     val left = LIB_LIST_LEFT[slot % 2]
@@ -1549,7 +1673,7 @@ class VrUiLayer(
                         action = VrAction.OpenMedia(item.id), badge = badge,
                         unsupported = mediaKeyOf(item) in state.unsupportedKeys,
                         current = item.id == state.currentMediaId,
-                        hover = activeGazeTargetId == id, progress = ratio
+                        hover = gazeHot(id), progress = ratio
                     )
                 } else {
                     val left = LIB_LEFT[slot % 4]
@@ -1559,7 +1683,7 @@ class VrUiLayer(
                         action = VrAction.OpenMedia(item.id), badge = badge,
                         unsupported = mediaKeyOf(item) in state.unsupportedKeys,
                         current = item.id == state.currentMediaId,
-                        hover = activeGazeTargetId == id, progress = ratio
+                        hover = gazeHot(id), progress = ratio
                     )
                 }
             }
@@ -1605,9 +1729,12 @@ class VrUiLayer(
 
     /** 稿 `.vs b` / `.lv b`：40×36、圆角 999，选中白底深图标，图标 19。 */
     private fun libraryTool(id: String, icon: String, left: Float, active: Boolean, action: VrAction) {
-        targets += GazeTarget(id, "", libHit(left, 24f, left + 40f, 68f), action)
         val rect = RectF(left, 28f, left + 40f, 64f)
-        val hover = !active && activeGazeTargetId == id
+        targets += GazeTarget(
+            id, "", libHit(left, 24f, left + 40f, 68f), action,
+            liftRect = RectF(rect), liftRadius = 18f
+        )
+        val hover = !active && gazeHot(id)
         if (active || hover) {
             fill.color = if (active) {
                 VrTheme.onLight(0xFFFFFFFF, 0xFF12121A)
@@ -1774,7 +1901,7 @@ class VrUiLayer(
         if (enabled) {
             targets += GazeTarget(id, "", libHit(left, top, left + 44f, top + 44f), action, repeatable = true)
         }
-        fill.color = if (enabled && activeGazeTargetId == id) C_PANEL_HI else VrTheme.CARD_FACE
+        fill.color = if (enabled && gazeHot(id)) C_PANEL_HI else VrTheme.CARD_FACE
         canvas.drawCircle(left + 22f, top + 22f, 22f, fill)
         glyph(
             chevron, left + 22f, top + 22f, 17f,
@@ -2052,7 +2179,7 @@ class VrUiLayer(
      */
     private fun drawResumeRow(state: VrUiState) {
         val cur = state.currentItem()
-        val hover = activeGazeTargetId == "resumePlay"
+        val hover = gazeHot("resumePlay")
         fill.color = if (hover) C_PANEL_HI else VrTheme.CARD_FACE
         canvas.drawRoundRect(RectF(14f, 628f, 246f, 700f), 14f, 14f, fill)
         stroke.color = VrTheme.onLight(0x1AFFFFFF, 0x1A0A0E16)
@@ -2108,7 +2235,7 @@ class VrUiLayer(
         }
 
         targets += GazeTarget(id, caption, RectF(card), action)
-        val hover = activeGazeTargetId == id
+        val hover = gazeHot(id)
         fill.color = if (hover) C_PANEL_HI else C_POSTER
         canvas.drawRoundRect(card, VrTheme.R_CARD, VrTheme.R_CARD, fill)
         stroke.color = if (hover) C_ACCENT else C_BORDER
@@ -2215,14 +2342,17 @@ class VrUiLayer(
         key: String? = null,
         danger: Boolean = false
     ) {
-        if (enabled) targets += GazeTarget(id, name, libHit(14f, top, 246f, top + 56f), action)
+        if (enabled) targets += GazeTarget(
+            id, name, libHit(14f, top, 246f, top + 56f), action,
+            liftRect = RectF(14f, top, 246f, top + 56f), liftRadius = 12f
+        )
         val ink = when {
             !enabled -> VrTheme.onLight(0x61FFFFFF, 0x610A0E16)
             danger -> VrTheme.onLight(0xFFF87171, 0xFFB42318)
             accent -> C_ACCENT
             else -> C_TEXT
         }
-        if (enabled && id == activeGazeTargetId) {
+        if (enabled && gazeHot(id)) {
             fill.color = VrTheme.onLight(0x20FFFFFF, 0x140A0E16)
             canvas.drawRoundRect(RectF(14f, top, 246f, top + 56f), 12f, 12f, fill)
         }
@@ -2256,8 +2386,11 @@ class VrUiLayer(
     ) {
         val rect = RectF(left, top, left + 170f, top + 48f)
         // 2.5.1-alpha12：翻页是「按住不放连续推进」的两个入口（见 GazeRepeat）。
-        if (enabled) targets += GazeTarget(id, text, RectF(rect), action, repeatable = true)
-        val hovered = enabled && activeGazeTargetId == id
+        if (enabled) targets += GazeTarget(
+            id, text, RectF(rect), action, repeatable = true,
+            liftRect = RectF(rect), liftRadius = VrTheme.R_BUTTON
+        )
+        val hovered = enabled && gazeHot(id)
         val ink = if (enabled) C_TEXT else C_DIM
         fill.color = if (hovered) C_PANEL_HI else if (enabled) C_POSTER else C_PANEL
         canvas.drawRoundRect(rect, VrTheme.R_BUTTON, VrTheme.R_BUTTON, fill)
@@ -2277,15 +2410,17 @@ class VrUiLayer(
      * V2.43：卡片缩到 178×100，字号全部按 rect 高度算，不再硬编码绝对行号。
      */
     private fun stackCard(stack: MediaStack, rect: RectF, hover: Boolean = false) {
-        targets += GazeTarget(
-            "stack:${stack.key}", stack.label, RectF(rect), VrAction.OpenStack(stack.key)
-        )
-        val k = if (hover) 1.05f else 1f
+        val lift = gazePower("stack:${stack.key}")
+        val k = 1f + 0.024f * lift
         val w = rect.width() * k
         val h = rect.height() * k
         val box = RectF(
             rect.centerX() - w / 2f, rect.centerY() - h / 2f,
             rect.centerX() + w / 2f, rect.centerY() + h / 2f
+        )
+        targets += GazeTarget(
+            "stack:${stack.key}", stack.label, RectF(rect), VrAction.OpenStack(stack.key),
+            liftRect = RectF(box), liftRadius = VrTheme.R_CARD
         )
         fill.color = C_POSTER
         canvas.drawRoundRect(box, VrTheme.R_CARD, VrTheme.R_CARD, fill)
@@ -3128,7 +3263,7 @@ class VrUiLayer(
         pendingSeekLeft = progL * UiGrid.DS
         pendingSeekRight = progR * UiGrid.DS
         addHit("seekBar", "跳到凝视的位置", RectF(progL, 496f, progR, 552f), VrAction.SeekAt)
-        if (activeGazeTargetId == "seekBar") {
+        if (gazeHot("seekBar")) {
             gazeCursor?.x?.let { canvasX ->
                 val at = (canvasX / UiGrid.DS).coerceIn(progL, progR)
                 stroke.color = 0xFFFFFFFF.toInt()
@@ -3150,7 +3285,7 @@ class VrUiLayer(
         addHit(id, name, RectF(cx - 30f, cy - 40f, cx + 30f, cy + 40f), action)
         // 选中/凝视态：淡白圆底。visionOS 的键永远有「容器变亮」这一步，
         // 只改图标颜色在暗场里分不出「选中」和「亮图标」。
-        if (activeGazeTargetId == id) {
+        if (gazeHot(id)) {
             fill.color = 0x29FFFFFF
             canvas.drawCircle(cx, cy, 22f, fill)
         }
@@ -3517,7 +3652,10 @@ class VrUiLayer(
             VrTheme.BTN_RIM_TOP, VrTheme.BTN_RIM_BOTTOM, 0
         )
         centerText("完成", done.centerY() + 6f, 17f, C_TEXT, done.centerX())
-        addHit("setDone", "完成", done, VrAction.CloseOverlay)
+        addHit(
+            "setDone", "完成", done, VrAction.CloseOverlay,
+            lift = RectF(done), liftRadius = 20f
+        )
     }
 
     /** 页签：一条 492 宽的轨道 + 四个 121×32 的胶囊，顶到页眉那一行（12–52）。 */
@@ -3544,7 +3682,10 @@ class VrUiLayer(
             } else {
                 centerText(labels[i], r.centerY() + 6f, 16f, C_MUTED, r.centerX())
             }
-            addHit("setTab$i", labels[i], r, VrAction.SettingsPage(i))
+            addHit(
+                "setTab$i", labels[i], r, VrAction.SettingsPage(i),
+                lift = RectF(r), liftRadius = 16f
+            )
         }
     }
 
@@ -3625,7 +3766,10 @@ class VrUiLayer(
         cta: Boolean = false,
         selected: Boolean = false
     ) {
-        if (enabled) addHit(id, title, rect, action)
+        if (enabled) addHit(
+            id, title, rect, action,
+            lift = RectF(rect), liftRadius = 14f
+        )
         if (selected) {
             fill.color = VrTheme.AccentFill
             canvas.drawRoundRect(rect, 14f, 14f, fill)
@@ -4069,7 +4213,10 @@ class VrUiLayer(
         sub: String? = null,
         hitRect: RectF? = null
     ) {
-        targets += GazeTarget(id, label, RectF(hitRect ?: rect), action)
+        targets += GazeTarget(
+            id, label, RectF(hitRect ?: rect), action,
+            liftRect = RectF(rect), liftRadius = VrTheme.R_BUTTON
+        )
         // visionOS 皮肤（2026-12-05 重做）：未高亮是「上亮下暗」的玻璃小方，
         // 高亮时才披强调色，并在四周散一圈同色微光——靠光而不是靠描边表示焦点。
         if (highlighted) {
@@ -4159,16 +4306,19 @@ class VrUiLayer(
         hover: Boolean,
         progress: Float? = null
     ) {
-        targets += GazeTarget(
-            id, prettyName(item.title), libHit(rect.left, rect.top, rect.right, rect.bottom), action
-        )
-        // 悬停放大 1.04 与另两档同比例，命中区仍用名义 rect（否则准星一压目标就挪位）。
-        val k = if (hover) 1.04f else 1f
+        // 2026-12-09：放大交给卡自己（稿 `--s`：1 → 1.024），跟着蓄力进度连续走，
+        // 命中区仍用名义 rect（否则准星一压目标就挪位）。
+        val lift = gazePower(id)
+        val k = 1f + 0.024f * lift
         val box = RectF(
             rect.centerX() - rect.width() * k / 2f, rect.centerY() - rect.height() * k / 2f,
             rect.centerX() + rect.width() * k / 2f, rect.centerY() + rect.height() * k / 2f
         )
         val radius = 16f
+        targets += GazeTarget(
+            id, prettyName(item.title), libHit(rect.left, rect.top, rect.right, rect.bottom), action,
+            liftRect = RectF(box), liftRadius = radius
+        )
 
         // 卡底：先铺一层近黑，兜住「封面比卡窄」时的边（cover 裁切理论上不留边，
         // 但生成封面是 16:9 的，竖着摆一定上下补黑）。
@@ -4263,7 +4413,8 @@ class VrUiLayer(
         progress: Float? = null
     ) {
         targets += GazeTarget(
-            id, prettyName(item.title), libHit(rect.left, rect.top, rect.right, rect.bottom), action
+            id, prettyName(item.title), libHit(rect.left, rect.top, rect.right, rect.bottom), action,
+            liftRect = RectF(rect), liftRadius = 14f
         )
         fill.color = if (current) VrTheme.onLight(0x33FFFFFF, 0x1F0A0E16) else VrTheme.CARD_FACE
         canvas.drawRoundRect(rect, 14f, 14f, fill)
@@ -4345,15 +4496,17 @@ class VrUiLayer(
         hover: Boolean,
         progress: Float? = null
     ) {
-        targets += GazeTarget(
-            id, prettyName(item.title), libHit(rect.left, rect.top, rect.right, rect.bottom), action
-        )
-        val k = if (hover) 1.04f else 1f
+        val lift = gazePower(id)
+        val k = 1f + 0.024f * lift
         val box = RectF(
             rect.centerX() - rect.width() * k / 2f, rect.centerY() - rect.height() * k / 2f,
             rect.centerX() + rect.width() * k / 2f, rect.centerY() + rect.height() * k / 2f
         )
         val thB = box.top + 112f
+        targets += GazeTarget(
+            id, prettyName(item.title), libHit(rect.left, rect.top, rect.right, rect.bottom), action,
+            liftRect = RectF(box), liftRadius = 18f
+        )
 
         fill.color = VrTheme.CARD_FACE
         canvas.drawRoundRect(box, 18f, 18f, fill)

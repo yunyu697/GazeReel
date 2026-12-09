@@ -71,6 +71,24 @@ class GazeDetector(
         private set
 
     /**
+     * 2026-12-09：**确认事件的显式出口**。
+     *
+     * 绘制层要做稿里那 200ms 的「满格一顿」+ 300ms 淡出，而这不能靠比较
+     * `progress` 的帧间差值推出来：progress 一到 1，本类当帧就 dispatch
+     * 并把它归零，绘制层很可能一帧都没见过 1；而「视线离开」在输出上
+     * 也是 `(null, 0)`，两者分不开，靠猜会把「看半秒又移开」误判成确认。
+     *
+     * 所以确认那一刻自己记一笔：id + 时刻 + 序号。绘制方按 [confirmSeq]
+     * 是否变化去取，取到就播那段收尾动画。
+     */
+    @Volatile var lastConfirmId: String? = null
+        private set
+    @Volatile var lastConfirmAt: Long = 0L
+        private set
+    @Volatile var confirmSeq: Int = 0
+        private set
+
+    /**
      * V2.33 / B14：准星**原始**落点上的目标 id。
      *
      * 与 [currentId] 不同：这里不受上膛、静默期、`mustLeave` / `mustClear` 影响。
@@ -335,8 +353,17 @@ class GazeDetector(
         // 不必再给 2.6 秒；1.2 秒足够区分「主动去瞄」和「顺手扫过」。
         val holdMs =
             if (hitWake) WAKE_HOLD_MS else settings.current.gazeDurationMs
-        progress = ((now - startedAt).toFloat() / holdMs).coerceIn(0f, 1f)
+        // 2026-12-09：稿 `--p = Math.pow(p, 1.8) * 100`（`GazeReel-界面.html:1796`）。
+        // 线性进度前段涨太快，观感是「一压就满」而不是蓄力。曲线只改亮度曲线，
+        // 不改总时长 —— pow(1f, 1.8) 仍是 1，到时才 dispatch，确认点不挪。
+        val raw = ((now - startedAt).toFloat() / holdMs).coerceIn(0f, 1f)
+        progress = Math.pow(raw.toDouble(), 1.8).toFloat()
         if (progress >= 1f) {
+            // 2026-12-09：先把「刚确认了谁、在哪一刻」记下来再 dispatch ——
+            // 绘制层的 200ms 停顿 + 300ms 淡出从这里起算（见 lastConfirmId 注释）。
+            lastConfirmId = target.id
+            lastConfirmAt = now
+            confirmSeq++
             // alpha35：SeekAt 这类动态动作在确认这一刻按真实落点换成具体值，
             // 凝视与触发键两条通道共用同一个换算点（VrUiLayer.resolveAction）。
             dispatcher.dispatch(
