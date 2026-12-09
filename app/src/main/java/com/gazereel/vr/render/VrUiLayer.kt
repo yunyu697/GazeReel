@@ -496,6 +496,9 @@ class VrUiLayer(
     private val pillShadow = Paint(Paint.ANTI_ALIAS_FLAG)
     /** 调节浮层的进出场（稿 `.peek`：opacity .16s ease-out + translateY 4→0）。 */
     private var adjKeyLast: String? = null
+    private var adjFeedbackRef: AdjustFeedback? = null
+    private var loggedAdjKey: String? = null
+    private var adjDrawSeq = 0
     private var adjSeenAt = 0L
     private var adjRevealAt = 0L
     /** 填充动画（稿 `.peek b`：width .22s ease-out）。 */
@@ -1076,7 +1079,12 @@ class VrUiLayer(
         val pillTop = pillBottom - pillH
 
         // —— 动效 ①：opacity .16s ease-out + translateY 4→0（稿 `.peek` 的 transition）
-        if (adjKeyLast != feedback.key || now - adjSeenAt > 600) {
+        // 12-09：进场锚点只认「换了一条 feedback」，不再用「距上次绘制 > 600ms」猜。
+        // 原来的时间差判据在静止浮层上会自杀：两次绘制相隔超过 600ms（静止时上传层
+        // 本来就稀），每帧都把 adjRevealAt 推到当前时间，revealT 永远 0、alpha 永远 0，
+        // 瞳距胶囊在屏幕和图里都是空的。
+        if (adjFeedbackRef !== feedback) {
+            adjFeedbackRef = feedback
             adjRevealAt = now
             fillAnimFrom = feedback.fraction
             fillAnimAt = now
@@ -1126,6 +1134,15 @@ class VrUiLayer(
         hitDy = (pillTop + dy) * UiGrid.DS
 
         if (isIpd) drawIpdCapsule(feedback, fraction, pillLeft) else drawPeekPill(feedback, fraction, pillLeft)
+        // 一行诊断：浮条真的被画到时记一次几何，方便「读日志核对」而不必只信截图。
+        adjDrawSeq++
+        if (loggedAdjKey != feedback.key) {
+            loggedAdjKey = feedback.key
+            com.gazereel.vr.data.RunLog.append(
+                "ui", "绘浮条 key=${feedback.key} 左=${"%.1f".format(pillLeft)} 上=${"%.1f".format(pillTop)} " +
+                    "宽=${"%.1f".format(pillW)} 高=${"%.1f".format(pillH)} alpha=$alpha revealT=${"%.2f".format(revealT)}"
+            )
+        }
 
         canvas.restore()
         hitScale = svScale
@@ -1327,6 +1344,18 @@ class VrUiLayer(
             p.lineTo(cx + k * gap / 2f - 3f, cy + 6f)
         }
         canvas.drawPath(p, stroke)
+    }
+
+    /**
+     * 12-09：浮条进场/填充是**按帧推进**的（revealK / fillK 都读 SystemClock），
+     * 但上传层只在「签名变了」时才重画。瞳距胶囊这种静止浮层签名一直不变，
+     * 第一帧 alpha=0 之后就再也没有下一帧 —— 屏幕上看不见、转储也是空的。
+     * 所以这里告诉上传层「动画还没走完，请继续画」。
+     */
+    fun animating(): Boolean {
+        if (currentState?.feedback == null) return false
+        val now = SystemClock.elapsedRealtime()
+        return now - adjRevealAt < 220L || now - fillAnimAt < 260L
     }
 
     private fun stateIpdTuning(): Boolean = currentState?.ipdTuning == true

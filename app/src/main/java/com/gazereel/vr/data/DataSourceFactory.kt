@@ -37,7 +37,14 @@ class LocalRandomAccessSource(private val context: Context) : RandomAccessSource
             channel = input.channel
             return if (pfd.statSize > 0) pfd.statSize else input.channel.size()
         }
-        handle = RandomAccessFile(File(ref.path), "r")
+        // 兜底：历史记录（外部打开 / 断点续播）里可能留着整条 `file://` URL，
+        // 直接 new File("file://…") 会 ENOENT，这里把 scheme 剥掉再开。
+        val realPath = if (ref.path.startsWith("file://")) {
+            runCatching { Uri.parse(ref.path).path }.getOrNull() ?: ref.path
+        } else {
+            ref.path
+        }
+        handle = RandomAccessFile(File(realPath), "r")
         return handle!!.length()
     }
 

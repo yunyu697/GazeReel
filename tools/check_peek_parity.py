@@ -134,6 +134,28 @@ def main():
        "LUM_BTN_X" in src and "VOL_BTN_X" in src and
        "pillLeft = anchorX - pillW / 2f" in src)
 
+    # 瞳距胶囊：稿里没有这个形态（稿只有 280×56 那条），尺寸是用户定的「与 .posbar 同料」，
+    # 所以这里对的是**已定稿的本机规格**，作用是回归锁，防以后被顺手改小。
+    print("\n瞳距胶囊（稿中无此形态，用户已定为 620×88 R44，与 .posbar 同料）")
+    ipd_start = src.find("private fun drawIpdCapsule(")
+    ipd_body = src[ipd_start: src.find("private fun ipdKey(", ipd_start)]
+    ipd_checks = [
+        ("胶囊宽 620", "RectF(0f, 0f, 620f, 88f)" in ipd_body, "pillW = if (isIpd) 620f" in src),
+        ("胶囊高 88", "RectF(0f, 0f, 620f, 88f)" in ipd_body, "pillH = if (isIpd) 88f" in src),
+        ("胶囊圆角 44 (.posbar radius)", "620f, 88f), 44f" in ipd_body, True),
+        ("中线 cy = 44", "val cy = 44f" in ipd_body, True),
+        ("轨道 80 → 354（长 274）", "RectF(80f, cy - 4f, 354f, cy + 4f)" in ipd_body, True),
+        ("读数右对齐 430", 'label(feedback.detail, 430f, 50f, 18f' in ipd_body, True),
+        ("四键圆心 48 / 462 / 516 / 570",
+         all(f'"adjIpd{n}", {x}f, cy' in ipd_body
+             for n, x in (("Dec", 48), ("Inc", 462), ("Step", 516), ("Done", 570))), True),
+        ("只有步长键吃 highlight（粗调显示强调环）", "highlight = feedback.coarse" in ipd_body, True),
+        ("键直径 44（半径 22）", "22f" in src[src.find("private fun ipdKey("):], True),
+        ("步长键双箭头 粗调 10 / 微调 4", "gap = if (feedback.coarse) 10f else 4f" in ipd_body, True),
+    ]
+    for name, a, b in ipd_checks:
+        ck(name, bool(a and b))
+
     print("\n稿里有、本机不做（用户已否决）")
     print("  .pk-n 十段刻度：稿有 10 段 `s`，用户否决「浮条分段线」，本机不画。")
 

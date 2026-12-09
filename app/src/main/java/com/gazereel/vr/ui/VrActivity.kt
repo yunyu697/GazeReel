@@ -676,6 +676,10 @@ class VrActivity : AppCompatActivity() {
                         // 界面改了却拍不到「前/后」对照。这里走和那一行完全相同的动作，
                         // 不绕过 PLAYER 前置：不是播放页时它自己会拒绝并写一行日志。
                         if (arg == "ipd") {
+                            // 12-09：姿势提示层（"摆正一下头"）层序比浮条高，`arm:1` 之后
+                            // 检测器一动就会冒出来把胶囊顶掉 —— 落盘图里只剩准星。
+                            // 和 adjust 一样先让它让位。
+                            coordinator.debugPrepAdjust()
                             coordinator.handle(VrAction.StartIpdTuning, InputChannel.SYSTEM)
                             // 12-09：和 adjust 一样顺手落一张平面转储 —— 瞳距胶囊是唯一
                             // 需要「同一屏上量尺寸」的浮层，靠外面掐时间截屏太容易错过。

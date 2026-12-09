@@ -1256,7 +1256,11 @@ class VrCoordinator(
      * 读不到只提示、不崩，也不把用户扔回一个空片库还不说话。
      */
     fun openExternal(uri: Uri) {
-        val path = uri.toString()
+        // 2.5.2-alpha14 修：`file://` 进来时曾经整条 URL 当文件名存（path = uri.toString()），
+        // 试读走 ContentResolver 能过、真正播放时 LocalRandomAccessSource 拿
+        // File("file:///sdcard/…") 必然 ENOENT，表现为「播放没成功 Source error」。
+        // 所以 file: 一律落成真实路径；content: 仍保留整条 URI 交给 ContentResolver。
+        val path = if (uri.scheme == "file") (uri.path ?: uri.toString()) else uri.toString()
         scope.launch {
             val size = withContext(Dispatchers.IO) {
                 runCatching {

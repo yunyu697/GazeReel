@@ -378,7 +378,12 @@ class VrRenderer(
         // 推动淡出动画，200ms 兜底刷新。
         val nowMs = SystemClock.elapsedRealtime()
         val uiKey = uiSignature(state, gazeId, gazeProgress, cursor, nowMs)
-        if (uiKey != lastUiKey || nowMs - lastUiUploadMs >= UI_MAX_INTERVAL_MS) {
+        // 12-09：转储待落盘时必须继续重画，否则静态浮层（瞳距胶囊）签名不变、
+        // 一帧都不再 produce，maybeSave 永远等不到 due 之后的那一次调用，
+        // 落盘就只剩一个准星。只在调试通道生效，正常观看不受影响。
+        if (uiKey != lastUiKey || nowMs - lastUiUploadMs >= UI_MAX_INTERVAL_MS ||
+            uiLayer.animating() || UiDump.active()
+        ) {
             lastUiKey = uiKey
             lastUiUploadMs = nowMs
             val uiBitmap = uiLayer.render(state, gazeId, gazeProgress, cursor)
