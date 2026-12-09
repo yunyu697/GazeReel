@@ -71,14 +71,16 @@ def main() -> int:
     quad_w = grab(r"const val WAKE_QUAD_W = ([\d.]+)f", text, "WAKE_QUAD_W")
     quad_h = grab(r"const val WAKE_QUAD_H = ([\d.]+)f", text, "WAKE_QUAD_H")
 
-    # 影院的「当前正前方」= 银幕中心；centerY 必须和 Kotlin 的 screenCenterY(70°, 平面) 同式。
-    # 2.5.1-alpha10：幕尺寸不再有「5.4 m 基准」，而是由张角现算；有厅的档只有 70°。
+    # 影院的「当前正前方」= 银幕中心；2.5.2-alpha15 起这个中心**恒等于视线高度**：
+    # 不再由「地板 + 半高 + 墙裙」推导（那条推导把 70° 的画面中心推到 +1.24 m，
+    # 实机表现就是「视线落在画面下方约 1/4」，见 check_cinema_geometry）。
     screen_d = grab(r"const val SCREEN_DISTANCE = ([\d.]+)f", mesh, "SCREEN_DISTANCE")
     room_span = grab(r"const val ROOM_MAX_SPAN_DEG = (\d+)", mesh, "ROOM_MAX_SPAN_DEG", int)
-    floor_y = grab(r"const val ROOM_FLOOR_Y = (-?[\d.]+)f", mesh, "ROOM_FLOOR_Y")
-    skirt = grab(r"private const val SCREEN_SKIRT = ([\d.]+)f", mesh, "SCREEN_SKIRT")
+    if not re.search(r"fun screenCenterY\([^)]*\): Float = 0f", mesh):
+        print("  FAIL 银幕中心不再是常量 0（影院轴会跟着漂）")
+        return 1
     screen_w = 2 * screen_d * math.tan(math.radians(room_span / 2))
-    center_y = floor_y + (screen_w * 9 / 16) / 2 + skirt
+    center_y = 0.0
     screen_deg = math.degrees(math.atan2(center_y, screen_d))
     axis = screen_deg
     up, down = axis + span, axis - span
@@ -109,9 +111,13 @@ def main() -> int:
     print(f"wakeAxisDeg 按投影现算影院银幕中心  {'OK' if axis_impl else 'FAIL 轴写死或没跟随幕宽'}")
     ok &= axis_impl
 
-    distinct = abs(axis - base_axis) > 1.0
-    print(f"影院轴 ≠ 基准轴（差 {abs(axis - base_axis):.1f}°）  "
-          f"{'OK' if distinct else 'FAIL 又钉回水平线了'}")
+    # 2.5.2-alpha15：中心回到视线高度后，影院轴与基准轴**必然重合** —— 这正是本次改动的
+    # 目的（视线正对画面中央）。原来那条「影院轴必须比基准轴高 1° 以上」的断言，守的是
+    # 旧几何（幕中心被墙裙顶高），现在反过来：影院轴必须严格等于 0，差一丁点都说明
+    # 有人又把中心推离视线了。
+    distinct = abs(axis) < 1e-6
+    print(f"影院轴 = 视线高度（0°，差 {abs(axis):.2f}°）  "
+          f"{'OK' if distinct else 'FAIL 画面中心又离开视线了'}")
     ok &= distinct
 
     registered = bool(re.search(r"val axis = wakeAxisDeg\(state\)", text))

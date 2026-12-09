@@ -78,7 +78,8 @@ print("── 四、后台按当前页探测 ──")
 check("有 probeUnsupportedForCurrentPage", "fun probeUnsupportedForCurrentPage()" in COORD)
 calls = len(re.findall(r"probeUnsupportedForCurrentPage\(\)", COORD)) - 1
 check("触发点覆盖 载入 / 翻页 / 进叠（3 处）", calls >= 3, f"实际 {calls} 处")
-check("只探当前页 + 下一页（2 页封顶）", "PAGE_SIZE * 2" in COORD)
+check("只探当前页 + 下一页（2 页封顶）",
+      "minOf(all.size, from + per * 2)" in COORD and "val per = uiState.perPage" in COORD)
 check("用 buildRef 构造 MediaRef（主线程先做）", bool(re.search(r"val jobs = batch\.mapNotNull.*buildRef", COORD)))
 check("用 FormatProber.probe（带缓存与超时）", bool(re.search(r"p\.probe\(ref\)", COORD)))
 check("用 DecoderCaps.isUnsupported 判定", "DecoderCaps.isUnsupported(" in COORD)

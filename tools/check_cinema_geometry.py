@@ -137,7 +137,7 @@ def main() -> int:
     ck("幕板以画面中心为心（上下对称）", "val b = -h / 2f; val t = h / 2f" in mesh_src)
     ck("幕板往后让 1 cm（避 z-fighting）", "SCREEN_DISTANCE + 0.01f" in mesh_src)
     ck("渲染层按平面 2D 幕才建幕板",
-       "ProjectionMesh.screenBacking(" in render_src and "PLANE_2D && !screenCurved" in render_src)
+       "mesh.screenBacking(" in render_src and "PLANE_2D && !screenCurved" in render_src)
     ck("边框按幕宽比例给（下限 8 cm）",
        "* 0.03f).coerceAtLeast(0.08f)" in render_src)
     ck("幕板不吃亮度/圆角/高光",

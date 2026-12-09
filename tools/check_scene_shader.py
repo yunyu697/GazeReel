@@ -1,16 +1,22 @@
 """
-在本地真正编译一遍场景着色器 —— 不是「看起来对」，是让 GL 驱动判它能不能过。
+在本地真正编译一遍**环境全景那支着色器** —— 不是「看起来对」，是让 GL 驱动判它能不能过。
 
-为什么需要这一步：GLSL 是**运行时**编译的，`assembleDebug` 通过完全不代表
-着色器能链接。真机上的表现是「场景层静默不画」，在日志里只留下一个
-`disabled = true`，很难从现象倒推。所以交付前必须先在这里编译一次。
+## 为什么换成 PanoSky
 
-做法：从 `GlUtils.kt` 抽出两段三引号源码 → 把 ES 3.0 改写成桌面 GLSL 330
-（`#version`、去掉 precision 语句）→ 用 moderngl 建上下文编译并链接。
+原来的对象是 `SceneRoom` 的程序化房间（`SCENE_VERTEX` / `SCENE_FRAGMENT`，带 aNormal、
+aMat、uLightDir、uLuma）。2.5.2-alpha13 起四档环境全部改成摄影全景，整套房间连同它的
+着色器一起删了 —— 那支脚本从此只能报「没找到 SCENE_VERTEX」，它守的东西已经不存在。
 
-桌面与 ES 的差异只在少数语法，类型系统、函数重载、循环与内建函数一致，
-所以这一步能抓到绝大多数会让真机编译失败的问题（类型不匹配、未声明标识符、
-参数个数、精度以外的语法错误）。
+现在唯一的环境着色器是 `PanoSky` 的 `VERTEX` / `FRAGMENT`（GLSL ES 1.00：attribute /
+varying / texture2D / gl_FragColor）。这里继续让驱动真编一遍，并把**采样约定**钉死：
+正前方 -Z 落在图心 u=0.5，`v = 0.5 - asin(y)/π`（图的上沿是天顶）。这两条改错一个数，
+全景会整体转 90° 或上下颠倒，而日志里什么都不会说。
+
+## 转换
+
+ES 1.00 → 桌面 GLSL 330：`attribute`→`in`、片元 `varying`→`in`、`texture2D`→`texture`、
+`gl_FragColor`→自定义 `out`。桌面与 ES 的类型系统、函数重载、内建函数一致，这一步能抓到
+绝大多数会让真机编译失败的问题（类型不匹配、未声明标识符、参数个数、语法错误）。
 
 运行：python tools/check_scene_shader.py
 """
@@ -21,49 +27,86 @@ import textwrap
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "app/src/main/java/com/gazereel/vr/render/GlUtils.kt"
+SRC = ROOT / "app/src/main/java/com/gazereel/vr/render/PanoSky.kt"
+
+FAILS = []
 
 
-def extract(source: str, name: str) -> str:
-    m = re.search(rf'val {name} = """(.*?)"""', source, re.S)
+def ck(name, cond, detail=""):
+    print(f"  {'OK  ' if cond else 'FAIL'} {name}" + (f"  {detail}" if detail else ""))
+    if not cond:
+        FAILS.append(name)
+
+
+def extract(source, name):
+    m = re.search(rf'private const val {name} = """(.*?)"""', source, re.S)
     if not m:
-        raise SystemExit(f"没找到 {name}")
+        raise SystemExit(f"没找到 PanoSky.{name}")
     return textwrap.dedent(m.group(1)).strip("\n")
 
 
-def to_desktop(glsl: str) -> str:
-    """ES 3.0 → 桌面 GLSL 330。只改版本行与 precision 语句。"""
-    lines = []
+def to_desktop(glsl, stage):
+    """ES 1.00 → 桌面 330。按 stage 区分 attribute/varying 的改写方向。"""
+    body = []
     for line in glsl.splitlines():
         s = line.strip()
         if s.startswith("#version"):
-            lines.append("#version 330 core")
             continue
         if s.startswith("precision ") and s.endswith(";"):
             continue
-        lines.append(line)
-    return "\n".join(lines)
+        body.append(line)
+    text = "\n".join(body)
+    text = re.sub(r"\battribute\b", "in", text)
+    if stage == "fragment":
+        text = re.sub(r"\bvarying\b", "in", text)
+        text = re.sub(r"\btexture2D\b", "texture", text)
+        text = re.sub(r"\bgl_FragColor\b", "fragColor", text)
+        text = "out vec4 fragColor;\n" + text
+    else:
+        text = re.sub(r"\bvarying\b", "out", text)
+    return "#version 330 core\n" + text
 
 
-def main() -> int:
+def main():
     src = SRC.read_text(encoding="utf-8")
-    vs_es = extract(src, "SCENE_VERTEX")
-    fs_es = extract(src, "SCENE_FRAGMENT")
-    vs = to_desktop(vs_es)
-    fs = to_desktop(fs_es)
+    vs_es = extract(src, "VERTEX")
+    fs_es = extract(src, "FRAGMENT")
 
-    import moderngl
+    print("── 源码契约（改错这里，全景会整体转 90°/上下颠倒，日志不会说）──")
+    ck("正前方 -Z 落在图心：u = atan(z, x)/2π + 0.75",
+       "atan(d.z, d.x) * 0.15915494 + 0.75" in fs_es)
+    ck("v = 0.5 - asin(y)/π（图上沿是天顶）",
+       "0.5 - asin(clamp(d.y, -1.0, 1.0)) * 0.31830989" in fs_es)
+    ck("纬度做了 clamp（asin 出界会变 NaN）", "clamp(d.y" in fs_es)
+    ck("顶点位置本身就是方向（不用反算 viewProjection）", "vDir = aPosition" in vs_es)
+    ck("球半径 6 m（幕 2.8 m 之后、SDK 远平面之内）", re.search(r"const val R = 6f", src) is not None)
+    ck("只画一层底：不开深度测试、不写深度",
+       "GLES20.GL_DEPTH_TEST" in src and "glDepthMask(false)" in src)
+    ck("内翻球必须关背面剔除（否则整张图被剔没）",
+       "GLES20.GL_CULL_FACE" in src and "glDisable(GLES20.GL_CULL_FACE)" in src)
+    ck("压暗下限 0.05（uDim 不许到 0，否则环境黑成一片）",
+       "dim.coerceIn(0.05f, 1f)" in src)
+    ck("只认 uMvp / uDim / uPano / aPosition 四个接口",
+       all(n in src for n in ("uMvp", "uDim", "uPano", "aPosition")))
+
+    print("\n── 驱动编译（桌面 330 近似）──")
+    vs = to_desktop(vs_es, "vertex")
+    fs = to_desktop(fs_es, "fragment")
+
+    try:
+        import moderngl
+    except Exception as e:  # noqa: BLE001
+        print(f"  没有 moderngl，跳过编译：{e}")
+        print("\n判定：源码契约通过（未做驱动编译）")
+        return 0 if not FAILS else 1
 
     try:
         ctx = moderngl.create_standalone_context(require=330)
     except Exception as e:  # noqa: BLE001
-        print(f"建 GL 上下文失败（机器没有可用 GL 驱动？）：{e}")
+        print(f"  建 GL 上下文失败（机器没有可用 GL 驱动？）：{e}")
         return 2
 
-    print(f"上下文：{ctx.info.get('GL_VERSION', '?')}")
-
-    # moderngl 5.x 没有单独编译一个 shader 的 API，直接建 program：
-    # 失败时异常文本里带 GLSL 编译日志，足够定位行号。
+    print(f"  上下文：{ctx.info.get('GL_VERSION', '?')}")
     try:
         prog = ctx.program(vertex_shader=vs, fragment_shader=fs)
     except Exception as e:  # noqa: BLE001
@@ -71,30 +114,21 @@ def main() -> int:
         print(e)
         return 1
 
-    print(f"[SHADER] 编译并链接通过 · 顶点 {len(vs.splitlines())} 行 / 片元 {len(fs.splitlines())} 行")
-
-    # 属性与 uniform 必须与 Kotlin 侧的名字逐一对上，否则一律 getAttribLocation = -1。
-    want_attrib = {"aPosition", "aNormal", "aMat"}
-    want_uniform = {"uMvp", "uLightDir", "uLuma"}
-    got_attrib = {n for n in prog if n in want_attrib}
-    got_uniform = {n for n in prog if n in want_uniform}
-
-    print(f"[ATTRIB]  找到 {sorted(got_attrib)}")
-    print(f"[UNIFORM] 找到 {sorted(got_uniform)}")
-
-    ok = True
-    miss_a = want_attrib - got_attrib
-    miss_u = want_uniform - got_uniform
-    if miss_a:
-        print(f"  缺属性：{sorted(miss_a)}  → Kotlin 里 attrib() 会拿到 -1")
-        ok = False
-    if miss_u:
-        print(f"  缺 uniform：{sorted(miss_u)}  → Kotlin 里 uniform() 会拿到 -1")
-        ok = False
+    print(f"  [SHADER] 编译并链接通过 · 顶点 {len(vs.splitlines())} 行 / 片元 {len(fs.splitlines())} 行")
+    got_attrib = {n for n in prog if n in {"aPosition"}}
+    got_uniform = {n for n in prog if n in {"uMvp", "uDim", "uPano"}}
+    print(f"  [ATTRIB]  {sorted(got_attrib)}")
+    print(f"  [UNIFORM] {sorted(got_uniform)}")
+    ck("aPosition 在着色器里存在（否则 attrib() = -1）", got_attrib == {"aPosition"})
+    ck("uMvp / uDim / uPano 三个 uniform 都在",
+       got_uniform == {"uMvp", "uDim", "uPano"})
 
     print()
-    print("着色器可用" if ok else "存在问题，不要交付")
-    return 0 if ok else 1
+    if FAILS:
+        print("判定：有 FAIL，不要交付")
+        return 1
+    print("判定：全部通过")
+    return 0
 
 
 if __name__ == "__main__":
