@@ -70,12 +70,19 @@ def static_checks() -> bool:
 
     print()
     print("三、格式来源：异常自带，不再依赖 currentTracks（alpha2 的坑）")
+    # 2026-12-09：这条判据原来写成「全文件不许出现 player.currentTracks」，
+    # 结果 alpha11 加音轨列表（audioGroups() 正常读 currentTracks 列组）之后
+    # 就成了永久假红 —— 判据要盯的是「出错时别再去问播放器」，不是「别用这个 API」。
+    # 所以收窄到 onPlayerError 这一段函数体。
+    err_start = pc_code.find("override fun onPlayerError")
+    err_end = pc_code.find("override fun ", err_start + 10) if err_start >= 0 else -1
+    err_body = pc_code[err_start: err_end if err_end > 0 else len(pc_code)] if err_start >= 0 else ""
     src = {
         "读 ExoPlaybackException.rendererFormat": "as? ExoPlaybackException" in PC
         and "rendererFormat" in PC,
         "onTracksChanged 暂存轨道": "override fun onTracksChanged" in PC,
         "换片时清掉上一部留档": "lastVideoTrack = null" in PC,
-        "不再读 player.currentTracks 找格式": "player.currentTracks" not in pc_code,
+        "出错时不再读 player.currentTracks 找格式": "player.currentTracks" not in err_body,
         "日志记平台判定 formatSupport": "supportName(exo?.rendererFormatSupport)" in PC,
         "能力超限时标题改口径": "画面超出本机解码上限" in PC and "exceeds" in PC,
     }
