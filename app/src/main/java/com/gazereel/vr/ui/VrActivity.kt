@@ -316,9 +316,16 @@ class VrActivity : AppCompatActivity() {
         // 系统给的 5 秒已经用光，于是抛
         // `ForegroundServiceDidNotStartInTimeException` —— 整个进程被系统带走，
         // 用户看到的正是「点开视频又回到桌面」，且日志里只有一句 CRASH，极易被当成别的问题。
-        startPlaybackService()
+        //
+        // 2.5.2-alpha15：**这段注释原来把结论写反了**。`startForegroundService()` 只是
+        // 排一个消息，真正的 `Service.onCreate` 要等主线程空出来才跑；而紧接着的
+        // `boot()` 在主线程上同步跑完（慢机实测 2 分 30 秒），5 秒窗口在这之前就用光了。
+        // 放在「重活之前」等于把自己钉死在超时上 —— 模拟器三次都是这么崩的（DT-613）。
+        // 现在改成 boot() 返回之后再拉服务：那时主线程已经空出来，服务能立刻挂上前台，
+        // 而保活锁本来就只为「长时间串流」准备，晚这两秒不影响任何功能。
         try {
             boot()
+            startPlaybackService()
             // 外部打开与验收点名的区别：它不经过片库，boot 完就能起播，
             // 不需要等 mediaDao 第一次回调（片库可能是空的，用户就是从别处点进来的）。
             externalUri?.let { coordinator.openExternal(it) }
@@ -334,11 +341,11 @@ class VrActivity : AppCompatActivity() {
     /**
      * 把前台服务拉起来（WifiLock / PARTIAL_WAKE_LOCK 的持有者）。
      *
-     * 为什么单独成函数并且放在 onCreate 最前面：`startForegroundService` 之后，
-     * 系统只给 5 秒让服务调用 `startForeground()`，否则以
-     * `ForegroundServiceDidNotStartInTimeException` 把**整个进程**杀掉。
-     * 服务与 Activity 同进程，它的 onCreate 排在主线程队列里，只要前面压着
-     * 一段重活（GL、Cardboard、ExoPlayer 的初始化），这个窗口就可能用完。
+     * 为什么单独成函数：`startForegroundService` 之后，系统只给 5 秒让服务调用
+     * `startForeground()`，否则以 `ForegroundServiceDidNotStartInTimeException`
+     * 把**整个进程**杀掉。服务与 Activity 同进程，它的 onCreate 排在主线程消息队列里 ——
+     * 所以调用点必须选在主线程**已经空出来**的时候（现在放在 `boot()` 返回之后），
+     * 不能跟着一段同步重活后面。
      *
      * 失败不致命：服务只负责保活与锁，起不来最多是后台被系统回收，不该挡住看片。
      */
