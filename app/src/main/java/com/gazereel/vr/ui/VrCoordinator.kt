@@ -1822,11 +1822,20 @@ class VrCoordinator(
      * 现在一次凝视落位。
      */
     private fun openAdjustTrack(key: String) {
+        // 2026-12-09（浮条按稿重做取证）：音量 / 亮度这两条没有「档位表」，
+        // 它们的值是系统刻度（`VOLUME_STEPS` / `BRIGHTNESS_STEPS`），走的是 adjust()。
+        // 早先 `adjust:volume` 只被当成「键名打错」拒绝 —— 于是没有实体侧键的环境
+        // （模拟器 / 无按键设备）根本截不到这两张浮条。给调试通道补上这条直路。
+        if (key == "volume" || key == "brightness") {
+            adjust(key, 0)
+            RunLog.append("debug", "浮层直达 adjust:$key（系统刻度浮条）")
+            return
+        }
         // 2026-12-09（全功能巡检）：`adjust:<key>` 打错一个字母，这里原来直接 return，
         // 日志里只剩「浮层直达 adjust:ipd」一句，之后什么都没有 —— 看起来像「点了没反应」。
         // 补一行明确拒绝，把「键名不对」和「真没生效」区分开。
         val steps = VrSettings.indexedSteps(key) ?: run {
-            RunLog.append("debug", "adjust:$key 无此档位 —— 只认 screenSpan/contentZoom/fisheyeFov/fisheyeCircle/uiScale/seekStep")
+            RunLog.append("debug", "adjust:$key 无此档位 —— 只认 volume/brightness/screenSpan/contentZoom/fisheyeFov/fisheyeCircle/uiScale/seekStep")
             return
         }
         val value = indexedValueOf(key, settings.current) ?: run {
@@ -1939,6 +1948,10 @@ class VrCoordinator(
         // 这里要自己把淡出计时推后，否则连按音量时控制台会中途消失。
         // 注意用 keepConsoleAlive 而不是 touch：按音量键不该把控制台叫出来。
         keepConsoleAlive()
+        // 2026-12-09：加一行入口日志。音量/亮度浮条是唯一「没有可点入口」的界面，
+        // 模拟器里只能靠实体侧键触发 —— 没有这行就分不清「浮条没画对」和
+        // 「键根本没进应用」。
+        RunLog.append("ui", "调节浮条 ← $key ${if (delta > 0) "+1" else if (delta < 0) "-1" else "0"}")
         when (key) {
             "volume" -> {
                 val steps = VrSettings.VOLUME_STEPS
@@ -2371,6 +2384,26 @@ class VrCoordinator(
     fun debugArmGaze() {
         uiState = uiState.copy(gazeArmed = true, consoleVisible = true)
         RunLog.append("debug", "凝视上膛（调试通道）")
+    }
+
+    /**
+     * 2.5.2-alpha18：调试通道 —— 跳过「戴稳了？」姿势提示层，直接把可交互界面放出来。
+     *
+     * 为什么需要：调节浮层排在 [postureUp] 之后（层序见 VrUiLayer 的 render），
+     * 只要 `gazeArmed && postureCandidate != null`，屏幕上就是那张姿势提示卡，
+     * **浮条本体永远不出现**。无头模拟器没有头姿，`postureCandidate` 又不会自己消失，
+     * 于是「浮条长什么样」在自动化里一直是零覆盖。这里只清这两个状态位，
+     * 不改其他任何东西，也不绕过任何业务动作。
+     */
+    fun debugPrepAdjust() {
+        uiState = uiState.copy(
+            gazeArmed = true,
+            postureCandidate = null,
+            postureYaw = 0f,
+            postureRemainingMs = 0L,
+            consoleVisible = true
+        )
+        RunLog.append("debug", "姿势提示层已让位（调试通道）")
     }
 
     /**

@@ -565,7 +565,8 @@ class VrActivity : AppCompatActivity() {
         // 剩下的 `settings:<page>` / `adjust:<key>` / `longpress` / `ovl:<name>` 一次只会有一条，取第一条。
         val one = tokens.firstOrNull {
             val k = it.substringBefore(':', it)
-            k == "settings" || k == "adjust" || k == "longpress" || k == "confirm" || k == "ovl"
+            k == "settings" || k == "adjust" || k == "longpress" || k == "confirm" || k == "ovl" ||
+                k == "tune"
         } ?: return
         val kind = one.substringBefore(':', one)
         val arg = one.substringAfter(':', if (kind == "settings") "0" else "")
@@ -587,6 +588,17 @@ class VrActivity : AppCompatActivity() {
                 // 点开一部片子 —— 而设置页本身跟播放没有任何关系，这条限制纯属历史遗留。
                 val ready = if (kind == "settings" || kind == "ovl") {
                     st.screen == VrScreen.LIBRARY || (st.screen == VrScreen.PLAYER && !st.buffering)
+                } else if (kind == "confirm") {
+                    // 2.5.2-alpha18：格式确认卡本身就是一层 overlay，`screen` 还停在进入点
+                    // （片库/播放），旧判据「必须是 PLAYER 且出帧」把它挡在门外 —— 于是
+                    // 无头模拟器上任何新片都永远卡这张卡。判据改成「看 overlay 在不在」。
+                    st.overlay == VrOverlay.FORMAT
+                } else if (kind == "adjust") {
+                    // 2.5.2-alpha18：浮层取证不再要求「已经是播放页」。
+                    // 理由：这张浮条是纯 UI 画布上的浮层，形态与数值跟在哪一屏无关；
+                    // 而模拟器上 intent 起播会被格式确认卡挡住（pendingOpen 那条路走不到），
+                    // 结果「浮条本体」永远拍不到。这里放开的是**取证件**，不是用户路径。
+                    true
                 } else {
                     st.screen == VrScreen.PLAYER && !st.buffering
                 }
@@ -598,6 +610,18 @@ class VrActivity : AppCompatActivity() {
                             RunLog.append(
                                 this@VrActivity, "debug",
                                 "格式确认卡已采用建议（出帧后第 $tries 次探测）"
+                            )
+                            return
+                        }
+                        // 2.5.2-alpha18：`--es overlay confirm` 走 intent 起播时 pendingOpen 为 null，
+                        // 上面那条（那条是「从片库点开」的路）会一直返回 false。这里补一步：
+                        // 只要确认卡真的在屏上，就按「就用这个」同一个动作（VrAction.SetFormat +
+                        // 建议格式）按掉它，而不是绕过确认去起播。
+                        if (st.overlay == VrOverlay.FORMAT) {
+                            coordinator.handle(VrAction.SetFormat(st.suggestedFormat), InputChannel.SYSTEM)
+                            RunLog.append(
+                                this@VrActivity, "debug",
+                                "格式确认卡按建议按掉（intent 起播路径，第 $tries 次探测）"
                             )
                             return
                         }
@@ -633,12 +657,37 @@ class VrActivity : AppCompatActivity() {
                         return
                     }
                     if (kind == "adjust") {
+                        // 2.5.2-alpha18：先把姿势提示层让位，再开浮条；开完 0.7 秒自己落盘一张
+                        // 平面转储 —— 不靠外部掐时间，浮条本体（8 秒活口）一定能在图里。
+                        coordinator.debugPrepAdjust()
                         coordinator.handle(VrAction.OpenAdjust(arg), InputChannel.SYSTEM)
+                        com.gazereel.vr.render.UiDump.arm(
+                            java.io.File(getExternalFilesDir(null), "ui-dump.png"), 700
+                        )
                         RunLog.append(
                             this@VrActivity, "debug",
-                            "浮层直达 adjust:$arg（出帧后第 $tries 次探测）"
+                            "浮层直达 adjust:$arg（出帧后第 $tries 次探测，0.7s 后落盘）"
                         )
                         return
+                    }
+                    if (kind == "tune") {
+                        // 2.5.2-alpha15：瞳距调校平时只能「设置页 → 凝视那一行」两步进，
+                        // 而模拟器一条 intent 只认一个 gaze，第二步永远打不出去 ——
+                        // 界面改了却拍不到「前/后」对照。这里走和那一行完全相同的动作，
+                        // 不绕过 PLAYER 前置：不是播放页时它自己会拒绝并写一行日志。
+                        if (arg == "ipd") {
+                            coordinator.handle(VrAction.StartIpdTuning, InputChannel.SYSTEM)
+                            // 12-09：和 adjust 一样顺手落一张平面转储 —— 瞳距胶囊是唯一
+                            // 需要「同一屏上量尺寸」的浮层，靠外面掐时间截屏太容易错过。
+                            com.gazereel.vr.render.UiDump.arm(
+                                java.io.File(getExternalFilesDir(null), "ui-dump.png"), 2000
+                            )
+                            RunLog.append(
+                                this@VrActivity, "debug",
+                                "浮层直达 tune:ipd（出帧后第 $tries 次探测，0.9s 后落盘）"
+                            )
+                            return
+                        }
                     }
                     if (kind == "ovl") {
                         // 2.5.2-alpha8：五个浮层（筛选 / 格式 / 字幕轨 / 字幕样式 / 换片库）
