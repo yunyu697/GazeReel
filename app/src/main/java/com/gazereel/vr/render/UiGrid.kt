@@ -65,9 +65,38 @@ object UiGrid {
     /** 稿 `.setgrid{width:916;repeat(2,450px);column-gap:16;row-gap:8;rows 68}`。 */
     const val SROW_T = 130f
     const val SROW_W = 450f
-    const val SROW_H = 68f
+    const val SROW_H = 64f
     const val SROW_DX = 466f
-    const val SROW_DY = 76f
+    const val SROW_DY = 72f
+
+    /**
+     * 2.5.2-alpha15：设置页的**一条栅格**（一节标题 + 一组行）。
+     *
+     * 用户判「排版很乱」的根子是**没有分区**：11 格平铺，开关、数值、下拉、动作混排，
+     * 谁也读不出「哪几项是一回事」。所以页面先切 2–3 节，节标题 15px 次级色，
+     * 节与节之间 20px 空白；节内行距 72（行高 64 + 缝 8），全页同一条节奏。
+     */
+    const val SC_HEAD = 15f
+    /** 节标题行高：标题基线 = top + 13，下沿 = top + 18。 */
+    const val SC_HEAD_H = 18f
+    /** 节与节之间的空档（上一节末行下沿 → 下一节标题上沿）。 */
+    const val SC_GAP = 20f
+    /** 页眉只留导航条与「完成」，内容从 84 起（页签下沿 52 + 32）。 */
+    const val SC_TOP = 84f
+
+    /**
+     * 在 [top]–[bottom] 之间均分 [n] 行的上沿，行高 [h]，行距按剩余空间算、上限 [maxGap]。
+     *
+     * 无上限时，3 行的页会被摊成 130 的间距 —— 一眼看去像「行与行没关系」，反而更乱。
+     * 72（= 一行的标准行距 SROW_DY）是硬上限：页内行数与内容多少都走同一个节奏，
+     * 少内容的那几页就**自然地**在下半张板留白，而不是被拉开成几座孤岛。
+     */
+    fun tops(n: Int, top: Float, bottom: Float, h: Float = SROW_H, maxGap: Float = 72f): FloatArray {
+        if (n <= 0) return floatArrayOf()
+        val gap = if (n == 1) 0f
+        else ((bottom - top - n * h) / (n - 1)).coerceIn(8f, maxGap)
+        return FloatArray(n) { top + it * (h + gap) }
+    }
 
     fun sheet(h: Float = SHEET_H): RectF =
         RectF(SHEET_L, SHEET_T, SHEET_L + SHEET_W, SHEET_T + h)
