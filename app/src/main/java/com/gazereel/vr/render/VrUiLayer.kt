@@ -1183,9 +1183,13 @@ class VrUiLayer(
         canvas.restore()
         pillShadow.maskFilter = null
 
+        // 2.5.2-alpha15：veil 原本是稿面 `rgba(128,128,128,.44)` 直落的裸字面量，绕过了
+        // sceneVeil / floatVeil 这一层 —— 热调 `tools/tune_glass.sh float` 对它完全无效，
+        // 而它恰恰是播放页用得最多的浮条。改走 sceneVeil(0x70808080)：在播放页
+        // （非亮场景）结果与稿面逐位相同，亮场景才抬一档；调不透明度时也只换 alpha、色相不动。
         VisionShape.drawGlass(
             canvas, RectF(0f, 0f, 280f, 56f), 28f,
-            veil = 0x70808080.toInt(), ambientTop = 0x00000000, innerBottom = 0x1FFFFFFF,
+            veil = sceneVeil(0x70808080), ambientTop = 0x00000000, innerBottom = 0x1FFFFFFF,
             rimTop = 0x3DFFFFFF, rimBottom = 0x1FFFFFFF, shadow = 0,
             backdrop = backdrop
         )
@@ -1996,10 +2000,13 @@ class VrUiLayer(
         val segR = segH / 2f
         // 段内文字单独一支 Paint：label()/button() 共用的 text 会被这里改尺寸/颜色，
         // 分组控件一多就会串味（上一组缩过字号，下一组跟着小）。
+        // 2.5.2-alpha15：字号走 VrTheme.LABEL（19，kit Tab Bar 标签实测值），不再写裸 19。
+        // 这个令牌原来只定义没人用 —— 判据「标签走 LABEL 档」因此在代码里无处可引，
+        // 现在由分段文本真正消费它，改 kit 值时一处生效。
         val segText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             textAlign = Paint.Align.CENTER
-            textSize = 19f
+            textSize = VrTheme.LABEL
         }
         labels.take(count).forEachIndexed { index, text ->
             val left = box.left + pad + index * (segW + gap)
@@ -2011,10 +2018,10 @@ class VrUiLayer(
             }
             targets += GazeTarget("$idPrefix$index", text, RectF(seg), action(index))
             segText.color = if (on) VrTheme.OnAccent else C_TEXT
-            segText.textSize = 19f
+            segText.textSize = VrTheme.LABEL
             val wide = segText.measureText(text)
             if (wide > seg.width() - 16f) {
-                segText.textSize = (19f * (seg.width() - 16f) / wide).coerceAtLeast(14f)
+                segText.textSize = (VrTheme.LABEL * (seg.width() - 16f) / wide).coerceAtLeast(14f)
             }
             canvas.drawText(
                 ellipsize(text, seg.width() - 16f, segText),
