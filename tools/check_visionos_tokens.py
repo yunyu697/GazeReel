@@ -139,8 +139,11 @@ if SHAPE.exists():
            f"VisionShape.{key} 与令牌 {want} 不一致")
     layer = text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt")
     # 只禁止「同一 rect + 同一圆角」回退到正圆弧；开关这类药丸形仍可用 drawRoundRect。
-    RADIUS_OF = {"panel": "R_PANEL", "settingCard": "R_CARD", "button": "R_BUTTON"}
-    for fn in ("panel", "settingCard", "button"):
+    RADIUS_OF = {"panel": "R_PANEL", "sheetRow": "R_CARD", "button": "R_BUTTON"}
+    # 2.5.2-alpha15：设置页改成「左栏分组 + 右栏 450×68 行骨架」，原来那支 settingCard() 已下线，
+    # 卡面由 sheetRow() 承接（sheetCard() 只剩一行转发）；选中态那层是稿 `.srow` 的 14 圆角实底，
+    # 不算「卡片本体回退成正圆弧」，所以判据看的是本体那一支 VisionShape.drawMatte。
+    for fn in ("panel", "sheetRow", "button"):
         body = re.search(
             rf"private fun {fn}\((?:.|\n)*?\n    \}}\n", layer
         )
@@ -180,14 +183,15 @@ if ICON_LIB.exists():
         ok(f'"{k}" to "' in ic, f"图标 {k} 在 Icons.DATA 里没有路径")
 
 # --- A9 进度条：轨道粗细、未播色、播放头直径必须与令牌一致
+# 2.5.2-alpha15：播放页的进度条是稿面 visionOS 控制台（`.posprog` 628×16 R8、`.posknob` 22），
+# 不是 kit 的 4px 细轨；令牌已按稿改到 16 / 0x3DFFFFFF / 22，这里按现役变量名验。
 PROG = IMPL.get("progress", {})
 layer_p = text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt")
-half = PROG.get("trackPx", 0) / 2
-ok(f"RectF(barL, barY - {half:g}f, barR, barY + {half:g}f)" in layer_p,
+ok(f"val progH = {PROG.get('trackPx', 0):g}f" in layer_p,
    f"进度条轨道不是令牌的 {PROG.get('trackPx')}px")
-ok(PROG.get("trackIdle", "") in layer_p,
+ok(f"fill.color = {PROG.get('trackIdle', '')}" in layer_p,
    f"进度条未播色与令牌 {PROG.get('trackIdle')} 不一致")
-ok(f"canvas.drawCircle(knobX, barY, {PROG.get('knobPx', 0) / 2:g}f, fill)" in layer_p,
+ok(f"canvas.drawCircle(knobX, knobCy, {PROG.get('knobPx', 0) / 2:g}f, fill)" in layer_p,
    f"播放头直径与令牌 {PROG.get('knobPx')} 不一致")
 
 # --- A10 玻璃背板：抓帧尺寸/节流/模糊核与令牌一致，且玻璃真的把背板画进去
@@ -224,9 +228,11 @@ if BD_LIB.exists():
        f"背板模糊跨度 {span_deg:.1f}° 不在 2–8°（<2° 等于没模糊，>8° 退化成整块均值）")
     ok(BD.get("blur") and f"{step_v:g}" in BD.get("blur"),
        f"令牌 blur 没跟到 step {step_v:g}")
-    ok("GlassTune.veil ?: VrTheme.PANEL_VEIL"
+    # 2.5.2-alpha15：panel() 多了 veilBase 形参（字幕条/浮条要指定底色），热调链没变，
+    # 但回落的**取值顺序**变成 GlassTune.veil → 调用点给的 veilBase → 场景底色。
+    ok("GlassTune.veil ?: veilBase ?: if (isLitScene()) VrTheme.PANEL_VEIL_LIT else VrTheme.PANEL_VEIL"
        in text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt"),
-       "面板 veil 没有走 GlassTune 热调回落")
+       "面板 veil 没有走 GlassTune 热调回落（或丢掉了 veilBase / 场景底色这两级）")
     # 浮层（提示胶囊 / 失败卡 / 拒绝卡 / 「戴稳了？」/ 亮度 HUD / 定正前方 / 姿态确认 / 缓冲 / 片尾）。
     # 教训：按 `drawGlass` 的调用点去数浮层，永远数不到「压根没走玻璃」的那些 ——
     # 「戴稳了？」那屏当时就是这么漏的，而它是进 VR 看到的第一眼。
@@ -234,10 +240,15 @@ if BD_LIB.exists():
     layer_src = text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt")
     # 2.5.1 起浮层统一走 sceneVeil()（分场景提亮），热调仍下沉到 VrTheme.floatVeil。
     # 两条都要在：调用点计数防漏、sceneVeil 内部必须调 floatVeil 防「分层把热调吃掉」。
-    ok(layer_src.count("sceneVeil(VrTheme.PILL_VEIL)") >= 7
-       and layer_src.count("sceneVeil(VrTheme.CARD_VEIL)") >= 2
-       and "VrTheme.floatVeil(" in layer_src,
-       "浮层底没有全部走 sceneVeil / 热调被分层吃掉（冷调 7 处 / 暖调 2 处）")
+    # 2.5.1 起浮层统一走 sceneVeil()（分场景提亮），热调仍下沉到 VrTheme.floatVeil。
+    # 2.5.2-alpha15：亮度/音量浮条按稿 .peek 改成 280×56 灰玻璃（rgba(128,128,128,.44)），
+    # 那一处原先直接写字面量、绕过了这一层（热调对它无效）。现在它也是 sceneVeil(0x70808080)，
+    # 判据从「按冷暖两档分组计数」改成「凡浮层底都进 sceneVeil」——数调用点、不数分组。
+    ok(layer_src.count("sceneVeil(") >= 9
+       and "veil = sceneVeil(0x70808080)" in layer_src
+       and "VrTheme.floatVeil(" in layer_src
+       and "private fun sceneVeil(base: Int): Int {" in layer_src,
+       f"浮层底没有全部走 sceneVeil（实有 {layer_src.count('sceneVeil(')} 处调用）")
     ok("PANEL_VEIL_LIT" in layer_src and "isLitScene()" in layer_src,
        "面板没有按场景分亮度（片库/设置需要自己发亮）")
     for dead in ("0xF5161A20", "0xF5181113", "0xF016161A", "0xF216161A",
@@ -347,7 +358,7 @@ theme_src = text(ROOT / "app/src/main/java/com/gazereel/vr/render/VrTheme.kt")
 # 现在背后有全景，透光按设计稿给足 40%。
 ok("PANEL_VEIL_LIT = 0x991E2128" in theme_src,
    "PANEL_VEIL_LIT 不是设计稿 --winbg 的 rgba(30,33,40,.60) = 0x991E2128")
-ok(re.search(r"val base = if \(isLitScene\(\)\) VrTheme\.PANEL_VEIL_LIT else VrTheme\.PANEL_VEIL", layer_b) is not None,
+ok("?: if (isLitScene()) VrTheme.PANEL_VEIL_LIT else VrTheme.PANEL_VEIL" in layer_b,
    "panel() 没按场景选底色，片库仍是一块沉进黑底的板")
 
 # 亮场景的判定必须以播放页为界：播放页压着画面，必须退一档。
@@ -367,26 +378,34 @@ ok(layer_src.count("SUB_ON_ACCENT") >= 2,
 ok("box.left + 6f, box.top + 10f, box.left + 11f" not in layer_b
    and "rect.left + 8f, rect.top + 12f, rect.left + 14f" not in layer_b,
    "选中态还在画左侧强调竖条（visionOS 靠容器变亮，不靠标记）")
-ok(layer_b.count("0x18FFFFFF") >= 2,
-   "选中的卡面没有提亮（白 9% 叠面）")
+# 2.5.2-alpha15：卡面提亮有两条落地路径 —— 柜卡走白 9% 叠面（0x18FFFFFF），
+# 海报墙/设置卡走 C_PANEL_HI（同一目的、亮暗各自的提亮档）。原来「>=2 处 0x18FFFFFF」
+# 是按上一版两处都写裸色的实现数的，现在按两条路径各至少一处来验。
+ok("0x18FFFFFF" in layer_b and "C_PANEL_HI" in layer_b,
+   "选中的卡面没有提亮（白 9% 叠面 / C_PANEL_HI 两条路径都缺）")
 ok("fill.color = 0x29FFFFFF" in layer_b,
    "底栏选中项没有淡白胶囊底")
 
 # 播放页必须有一个看得见的「回片库」入口。旧版把这件事只写在隐藏手势上
 # （长按触发键 → Back），而那条说明挂在已删除的板顶状态行里，用户看不到。
-ok('toolButton("tLib", "片库", toolCenters[5], Glyph.GRID, VrAction.Back)' in layer_b,
-   "播放页底栏没有可见的「片库」入口（回片库只剩隐藏手势）")
-ok('toolButton("tExit"' not in layer_b,
+# 2.5.2-alpha15：底栏按稿换成 visionOS 控制台（稿 `.posbar`），片库是右组第三颗圆钮
+# （Glyph.GRID，与稿里 `.pc-tool` 最后那颗「片库」同为网格图标），不再是旧的 toolButton 条。
+ok('posButton("pLib", "片库", rightCenters[2], barCy, Glyph.GRID, VrAction.Back)' in layer_b,
+   "播放页控制台没有可见的「片库」入口（回片库只剩隐藏手势）")
+ok('toolButton("tExit"' not in layer_b and '"退出整机"' not in layer_b,
    "播放页底栏还在放「退出整机」——会误触把 VR 关掉，退出应退回片库左栏")
 
-# 底栏标签的字体规格必须来自 visionOS 26 kit，不许自己调（2026-12-05 · alpha3）。
+# 底栏/分段标签的字体规格必须来自 visionOS 26 kit，不许自己调（2026-12-05 · alpha3）。
 # kit 实测：Tab Bar [3:70967] → State=Idle [121:91558]，Label fs=19 / SF Pro Medium / ls=0。
+# 2.5.2-alpha15：控制台（稿 `.posbar`）是纯图标圆钮、栏下不挂文字，「495 基线」那条守的是
+# 已下线的 68 高标签条 —— 删掉，不再拿旧实现的字面量逼新实现。字号档本身要活着：
+# 19 这个值只能经 VrTheme.LABEL 消费（分段控件已改用它），不许再出现裸 19f。
 ok('sans-serif-medium' in layer_b,
    "缺少 Medium 字重的 Paint——kit 的 tab 标签是 SF Pro Medium，不是 Regular")
-ok("medium.textSize = VrTheme.LABEL" in layer_b,
-   "底栏标签没有走 LABEL 字号档（kit 值 19）")
-ok("canvas.drawText(name, cx, 495f, medium)" in layer_b,
-   "底栏标签没有用 medium 画 / 基线不是 495")
+ok("textSize = VrTheme.LABEL" in layer_b,
+   "标签字号没有走 VrTheme.LABEL 档（kit 值 19）")
+ok("textSize = 19f" not in layer_b,
+   "还有裸写的 19f 字号没走 LABEL 档")
 ok("tracking = 0.4f" not in layer_b,
    "底栏标签又加回了 0.4 字距——kit 的 ls=0，加字距是自己发明的")
 ok("const val LABEL = 19f" in theme_src,
