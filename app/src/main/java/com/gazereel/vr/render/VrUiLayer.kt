@@ -1206,7 +1206,7 @@ class VrUiLayer(
 
         // 读数：`.pk-val` 右 16 / 18px / #fff。稿音量读数 60、亮度 80，即百分比整数。
         val value = Math.round(fraction * 100f).toString()
-        label(value, 264f, 34.5f, 18f, 0xFFFFFFFF.toInt(), Paint.Align.RIGHT)
+        label(value, 264f, 34.5f, 18f, 0xFFFFFFFF.toInt(), Paint.Align.RIGHT, shadow = true)
 
         // 命中区：整条轨道（含胶囊内上下余量）→ AdjustAt，落档按准星 x 连续换算。
         // 向下只探 10（稿 `.peek::before` 探 34，会盖住进度轨）。
@@ -1257,7 +1257,7 @@ class VrUiLayer(
         canvas.drawCircle(knobX, cy, 10f, fill)
 
         // 读数：`.hud` 的 ipd 分支是「(half/2).toFixed(1) mm」，浮条沿用同一口径。
-        label(feedback.detail, 430f, 50f, 18f, 0xFFFFFFFF.toInt(), Paint.Align.RIGHT)
+        label(feedback.detail, 430f, 50f, 18f, 0xFFFFFFFF.toInt(), Paint.Align.RIGHT, shadow = true)
 
         // 四枚 44 圆图标键：− / + / 步长 / 完成。
         ipdKey("adjIpdDec", 48f, cy, VrAction.Adjust("ipd", -1), highlight = false) { cx, cyy ->
@@ -1309,7 +1309,7 @@ class VrUiLayer(
             canvas.drawCircle(cx, cy, 22f, fill)
             stroke.style = Paint.Style.STROKE
             stroke.color = VrTheme.Accent
-            stroke.strokeWidth = 2f
+            stroke.strokeWidth = 2.5f
             canvas.drawCircle(cx, cy, 21f, stroke)
         } else {
             fill.color = 0x24FFFFFF
@@ -4544,7 +4544,8 @@ class VrUiLayer(
         size: Float,
         color: Int,
         align: Paint.Align = Paint.Align.LEFT,
-        tracking: Float = 0f
+        tracking: Float = 0f,
+        shadow: Boolean = false
     ) {
         small.textSize = size
         small.color = color
@@ -4552,6 +4553,13 @@ class VrUiLayer(
         // 2.5.1：字距。汉字默认是「紧挨着」的字面框，同一行里 2px 的图标旁边
         // 一行 17px 的字会显得挤成一团；0.4px 的字距在 1/4 缩放下正好让笔画分开。
         small.letterSpacing = tracking
+        if (shadow) {
+            // 12-09：浮条读数在亮幕上会被玻璃底吃掉一半。稿里的白字没有描边，
+            // 所以只补 1px 深色偏移复本（不描边、不加粗），玻璃 veil 仍按稿 `.44`。
+            small.color = 0x8C000000.toInt()
+            canvas.drawText(value, x + 1f, y + 1f, small)
+            small.color = color
+        }
         canvas.drawText(value, x, y, small)
         small.letterSpacing = 0f
         small.textAlign = Paint.Align.CENTER
