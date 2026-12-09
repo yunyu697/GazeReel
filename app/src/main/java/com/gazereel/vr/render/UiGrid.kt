@@ -65,7 +65,7 @@ object UiGrid {
     /** 稿 `.setgrid{width:916;repeat(2,450px);column-gap:16;row-gap:8;rows 68}`。 */
     const val SROW_T = 130f
     const val SROW_W = 450f
-    const val SROW_H = 64f
+    const val SROW_H = 68f
     const val SROW_DX = 466f
     const val SROW_DY = 72f
 

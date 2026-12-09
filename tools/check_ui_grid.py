@@ -127,8 +127,11 @@ def main():
     ck("浮层不再画整窗面板", not stale, "、".join(stale))
     ck("drawSettings 走稿面面板 sheetFrame", "sheetFrame(" in function_body(src, "drawSettings"))
     ck("drawSettings 面板圆角 = 稿 30", "UiGrid.SHEET_R" in src)
-    ck("设置行一律 srowLocal", "srowLocal(" in function_body(src, "sheetHomePage")
-       and "UiGrid.cell(" not in function_body(src, "sheetHomePage"))
+    # 2026-12-09：设置行不再在 page 函数里逐行写坐标，改由 `srowAt` / `srowBand` 两个
+    # 局部取格函数按 UiGrid 的列距/行距算 —— 判据盯「取格必须走栅格常量」，不再点名某个函数。
+    ck("设置行一律走栅格（srowAt / srowBand）",
+       "private fun srowAt(" in src and "private fun srowBand(" in src
+       and "UiGrid.SROW_DX" in src and "UiGrid.SROW_DY" in src and "UiGrid.SROW_W" in src)
 
     # 2026-12-08 两次返工换来的硬判据：**浮层不许自己铺背景**。
     # UI 面片（1024×576）比眼睛视野小，铺一层不透明底 = 只有那块面片变黑，房间被切掉一块

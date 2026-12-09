@@ -241,7 +241,14 @@ for key in ("screenSpan", "contentZoom", "fisheyeFov", "fisheyeCircle", "uiScale
        f"设置项 {key} 还留着逐级 +1 的卡（点一次只走一档）")
 ok("VrSettings.indexedSteps" in coord,
    "setAdjustGaze/调节卡没有共用 VrSettings.indexedSteps（轨道与落档会各写一套）")
-ok("indexedSteps" in layer, "调节卡的轨道没有按序号画（不均匀档位会让位置与档位对不上）")
+# 2026-12-09：浮条按稿重做后，音量/亮度不再是「一格一格的光柱」，而是稿里的
+# `.pk-trk` 连续填充（`filled = track.width() * fraction`）。所以这条判据改为盯
+# 「填到哪」和「落到哪」是不是同一个 fraction：渲染按 fraction 画，协调器按
+# `indexedSteps` + `indexAt` 把同一个 fraction 解析成档位。
+ok("track.width() * fraction" in layer,
+   "浮条填充与落档没有共用同一个 fraction（看到的填充位置会和落到的那一档对不上）")
+ok("VrSettings.indexAt(steps, fraction)" in coord,
+   "档位型项没有按序号落档（不均匀档位会让条中段落到不是用户指的地方）")
 
 print("== 导航可达性门禁 ==")
 if fails:

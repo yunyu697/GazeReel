@@ -3534,7 +3534,7 @@ class VrUiLayer(
     }
 
     /**
-     * 一格：450×64、圆角 14、内边距 24、行名 **19** / 行值 **17**。
+     * 一格：450×68（稿 `.srow` height）、圆角 14、内边距 24、行名 **19** / 行值 **17**。
      *
      * 2.5.2-alpha15 收字级：原来一页里同时有 25 / 20 / 19 / 18 / 17 / 15 / 13 七档，
      * 相邻两档只差 1–2px，肉眼读不出层级。现在全应用只留五档
@@ -3620,7 +3620,7 @@ class VrUiLayer(
         val segText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             textAlign = Paint.Align.CENTER
-            textSize = 16f
+            textSize = 17f
         }
         items.forEachIndexed { i, item ->
             val l = left + i * (w + gap)
@@ -3637,10 +3637,10 @@ class VrUiLayer(
             }
             addHit("bd$i", item.first, seg, VrAction.PickBackdrop(i))
             segText.color = if (on) VrTheme.OnAccent else C_TEXT
-            segText.textSize = 16f
+            segText.textSize = 17f
             val wide = segText.measureText(item.first)
             if (wide > seg.width() - 12f) {
-                segText.textSize = (16f * (seg.width() - 12f) / wide).coerceAtLeast(13f)
+                segText.textSize = (17f * (seg.width() - 12f) / wide).coerceAtLeast(14f)
             }
             canvas.drawText(
                 ellipsize(item.first, seg.width() - 12f, segText),
