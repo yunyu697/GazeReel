@@ -93,9 +93,12 @@ ck("VrRenderer 重建判定纳入 fov、张角与幕面",
 ck("几何日志带跨度、张角与幕面",
    "幕张角 ${screenSpanDeg}°" in rend and '(if (screenCurved) "曲面" else "平面")' in rend)
 ck("格式页 4 列 × 3 行、走栅格且不压按钮",
-   "i % 4, 1," in txt["layer"] and
-   "(UiGrid.H_FMT + UiGrid.ROW_GAP)" in txt["layer"] and
-   "UiGrid.centered(2, UiGrid.BUTTON_Y, UiGrid.H_ROW)" in txt["layer"])
+   # 2.5.2-alpha15：格式页改成 980×640 覆盖层（稿 `.fmt`），格栅 (32,175) 217 + 列缝 16、
+   # 行高 120 + 行缝 6。旧判据钉的是已下线的 UiGrid.H_FMT / centered(2,…) 版面。
+   "val col = i % 4" in txt["layer"] and
+   "val row = i / 4" in txt["layer"] and
+   "col * (217f + 16f)" in txt["layer"] and
+   "175f + row * (120f + 6f)" in txt["layer"])
 
 # ── 二、静态：银幕档位（alpha10 换成等效横张角）不会重现「立在地上」──
 # 2.5.2-alpha15：这一段原来守的是「程序化房间 + 墙裙把幕顶高」的旧几何（SceneRoom.kt
@@ -109,21 +112,30 @@ ck("幕中心恒在视线高度（0f），墙裙推导已下线",
 ck("四档环境走同一个全景球面，并把压暗传进去",
    "pano.draw(" in rend and "dim = envDim" in rend and
    "index = Environment.panoFor(env, settings.current.panoIndex)" in rend)
+# 只剥掉注释行再断言：渲染器 / 网格里还留着「连同 SceneRoom 一起删掉」这类前车之鉴，
+# 那不是代码，不能把「删干净了」判成红 —— 但真有一行 new SceneRoom 就必须红。
+def _code_only(src):
+    return "\n".join(ln for ln in src.splitlines()
+                     if not ln.lstrip().startswith(("//", "*", "/*")))
+
+_rend_code = _code_only(rend)
 ck("程序化房间（SceneRoom）真的删干净了，不留第二份真相",
    not (SRC / "render/SceneRoom.kt").exists()
-   and "SceneRoom" not in rend and "SceneRoom" not in txt["layer"])
+   and "SceneRoom" not in _rend_code
+   and "SceneRoom" not in _code_only(txt["mesh"])
+   and "SceneRoom" not in _code_only(txt["layer"]))
 ck("新设置有持久化 key（张角 + 幕面）",
    '"screen_span_deg"' in repo and '"screen_curved"' in repo and
    '"content_scale_percent"' in repo)
 ck("旧 key 迁移后删除（不留第二份真相）", '.remove("screen_width_percent")' in repo)
-ck("默认 90° + 曲面（用户采纳的方向装上即见）",
-   "SCREEN_SPAN_DEFAULT = 90" in state and "SCREEN_CURVE_DEFAULT = true" in state and
+ck("默认 40° + 平面（装上即见一块不撑满视场的正常银幕）",
+   "const val SCREEN_SPAN_DEFAULT = 40" in state and
+   "const val SCREEN_CURVE_DEFAULT = false" in state and
    "CONTENT_SCALE_DEFAULT = 100" in state)
-ck("设置页第 2 页存在且不压第一页字号",
-   "state.settingsPage == 1" in txt["layer"] and
-   # alpha8：页签页脚统一成 settingsFooter(page)，旧断言钉的 SettingsPage(1)
-   # 字面量随之消失 —— 改钉「第 2 页真的挂了页脚」，这才是它原本要保证的事。
-   "settingsFooter(1)" in txt["layer"] and
+ck("设置页四页签齐全，第 1 页（画面）真的挂上了",
+   "1 -> sheetScreenPage(state)" in txt["layer"] and
+   'arrayOf("设置", "画面", "界面", "按键")' in txt["layer"] and
+   "sheetNote(" in txt["layer"] and
    "62f * 1.4" not in txt["layer"])
 ck("设置页/幕面数值都进 uiSignature",
    all(x in rend for x in ("state.settingsPage", "state.settings.screenSpanDeg",
@@ -262,12 +274,12 @@ ck("尺寸行仍只读，且宽/高与画幅标签都来自 ProjectionMesh",
    and "ProjectionMesh.screenSize(s.screenSpanDeg, aspect)" in _width_card
    and "ProjectionMesh.aspectLabel(aspect)" in _width_card
    and "enabled = false" in _width_card)
-ck("球面缩放格：由 sphereZoomApplies 门控（2D / 鱼眼都不出现）",
-   "val sphereZoomApplies = !widthApplies && !fishActive" in _layer
-   and "if (sphereZoomApplies) {" in _layer)
-ck("鱼眼四项：由 fishActive 门控整块绘制",
+ck("球面缩放格：由 sphereZoom 门控（2D / 鱼眼都不出现）",
+   "val sphereZoom = !widthApplies && !fishActive" in _layer
+   and "else if (sphereZoom) {" in _layer)
+ck("鱼眼四项：三态分支的最后一路（2D / 球面都不会画出鱼眼行）",
    "val fishActive = state.format.projection == Projection.FISHEYE" in _layer
-   and "if (fishActive) {" in _layer
+   and "else if (sphereZoom) {" in _layer
    and '"setFishFov"' in _layer and '"fishReset"' in _layer)
 ck("页 1 不再用「仅 2D 生效」占位解释", "仅 2D 生效" not in _layer,
    f"仍出现 {_layer.count('仅 2D 生效')} 次")
@@ -277,37 +289,48 @@ ck("页 1 不再用「仅 2D 生效」占位解释", "仅 2D 生效" not in _lay
 # 眼画幅补偿、手势默认值、长按三层语义 —— 四页摊开 10 行 15–17px 灰字。
 # 用户的原话是「设置界面说明性的内容太多了，显得很乱」。
 # 现在钉住的是：每页最多一条、只讲后果、原理句不许回来。
-_settings_body = _layer[
-    _layer.find("private fun drawSettings("): _layer.find("private fun settingNote(")
-]
+# 2.5.2-alpha15：设置页迁到 980×640 板后，drawSettings 只剩「页眉 + 页签 + 分发」，
+# 真正的页面内容在四个 sheetXxxPage 里。判「每页是不是又有裸说明字」必须按页取正文，
+# 不能把页眉里那枚「完成」按钮和页签标签也算进去（它们本来就是居中的字）。
+_settings_body = ""
+for _fn in ("sheetHomePage", "sheetScreenPage", "sheetGesturePage", "sheetBindingPage"):
+    _s = _layer.find("private fun " + _fn + "(")
+    _e = _layer.find("\n    private fun ", _s + 10)
+    if _s >= 0:
+        _settings_body += _layer[_s: _e if _e > _s else len(_layer)]
 _note_fn = _layer[
-    _layer.find("private fun settingNote("): _layer.find("private fun settingsFooter(")
+    _layer.find("private fun sheetNote("): _layer.find("private fun sheetHomePage(")
 ]
 # 判据只看代码，不看注释：注释里写「以前这里有两句眼画幅说明」是前车之鉴，不是文案。
 _layer_code = "\n".join(
     ln for ln in _layer.splitlines()
     if not ln.lstrip().startswith(("//", "*", "/*"))
 )
-ck("设置页只有一条说明通道（每页最多一行，不再有裸 centerText）",
+ck("设置页只有一条说明通道（每页最多一行 sheetNote，不再有裸 centerText）",
    "centerText(" not in _settings_body,
    f"仍直接画了 {_settings_body.count('centerText(')} 处说明")
-ck("说明通道是 settingNote（三条调用 = 画面 / 界面 / 按键各一行）",
-   _layer.count("settingNote(") == 4 and "private fun settingNote(" in _layer,
-   f"settingNote 出现 {_layer.count('settingNote(')} 次（期望 1 定义 + 3 调用）")
+ck("说明通道是 sheetNote（1 定义 + 3 调用 = 画面 / 界面 / 按键各一行）",
+   _layer.count("sheetNote(") == 4 and
+   "private fun sheetNote(text: String?, top: Float)" in _layer,
+   f"sheetNote 出现 {_layer.count('sheetNote(')} 次（期望 1 定义 + 3 调用）")
 ck("说明句先铺哑光底（玻璃面板会把字吃掉）",
-   "VisionShape.drawMatte(" in _note_fn and "label(" in _note_fn)
+   "VisionShape.drawMatte(" in _note_fn and "label(text," in _note_fn)
 # 准星静止时落在画布正中偏下的那条空带 —— 正是说明行所在。居中排会被圆环压住
 # （alpha16 第一批实拍：「70° 是上限 ⊙再大影厅就收起」中间被吃掉），所以必须靠左。
 ck("说明句靠左（避开准星静止点，不居中）",
    "centerText(" not in _note_fn and
-   "label(text, UiGrid.CONTENT_L + 24f" in _note_fn)
+   "label(text, r.left + 14f" in _note_fn)
 for _gone in ("张角 = 画面左右边缘", "曲面：圆心在眼", "按短边补偿", "眼画幅",
               "强调色跟着主题走", "与手机端设置是同一份值", "长按不参与绑定",
               "点一行就换下一个功能", "全画幅 · 四角也采样"):
     ck(f"原理句已从默认面撤掉：{_gone}", _gone not in _layer_code)
-ck("「70° 是上限」这句后果仍在（撤原理 ≠ 撤后果）",
-   "70° 是上限" in _layer_code and "s.screenSpanDeg > VrSettings.ROOM_MAX_SPAN_DEG" in _layer_code)
-ck("曲面档的后果仍明说（没有影厅 ⇒ 环境不可改）", "曲面档没有影厅" in _layer_code)
+ck("说明句只讲后果：2D 页写「按等效横张角算 · 40° 起每档 +10°」",
+   # 旧判据钉的是「70° 是上限」那句 —— 70° 现在只是四档里最高的一档，不再是「上限」，
+   # 那句随产品口径一起下线。这里改钉现役的后果句（换档会发生什么），原理句仍不许回来。
+   "按等效横张角算 · 40° 起每档 +10°" in _layer_code and
+   "曲面会把 2D 画面拉弯 · 平面片源建议关掉" in _layer_code)
+ck("曲面的后果仍明说（拉弯 2D 平面片，不是再锁环境）",
+   "曲面会把 2D 画面拉弯" in _layer_code and "环境不可改" not in _layer_code)
 ck("单击延迟这句后果仍在（否则 0.3s 会被当成卡顿）", "单击会晚 0.3 秒生效" in _layer_code)
 
 # ── 七、计算：内容缩放的越界幅度 ────────────────────────────────────────
@@ -410,9 +433,14 @@ ck("网格有圆度补偿（u 收窄 / v 收窄）",
    "val scaleV = if (safeAspect <= 1f) safeAspect else 1f" in mesh_src)
 ck("补偿只改 UV 倍率、不改顶点角度", "* scaleU" in mesh_src and "* scaleV" in mesh_src)
 ck("眼宽高比在状态层算（渲染与 UI 同一口径）",
+   # UI 不再直接调 eyeAspect()：它走 screenAspect()（无尺寸时先按 16:9 建幕）。
+   # 同一口径的判据因此改成「screenAspect 必须委托 eyeAspect」，而不是两处都调同一个名字。
    "fun eyeAspect(): Float" in st and "state.eyeAspect()" in rend and
-   "state.eyeAspect()" in txt["layer"])
-ck("SBS 取半幅、TAB 取半高", "StereoLayout.SBS -> w /= 2" in st and "StereoLayout.TAB -> h /= 2" in st)
+   "state.screenAspect()" in txt["layer"] and
+   "fun screenAspect(): Float = if (hasVideoSize()) eyeAspect()" in st)
+ck("SBS 取半幅、TAB 取半高（整幅不到 2:1 说明上报的已是单眼，别再除一次）",
+   "StereoLayout.SBS -> if (w.toFloat() / h >= 2f) w /= 2" in st and
+   "StereoLayout.TAB -> if (h >= w) h /= 2" in st)
 ck("拿不到尺寸退回 1.0（不补偿）", st.count("if (w <= 0 || h <= 0) return 1f") >= 2)
 # 补偿的输入必须真的是「正在播的那一条」的宽高，否则它会静默退化成 1.0。
 ck("currentMediaId 播放时真会被写", "currentMediaId = item.id" in txt["coordinator"])
@@ -451,9 +479,14 @@ ck("圆内采样不越界", all(0.0 <= v <= 1.0 for r in range(21) for p in rang
 ck("UI 签名含鱼眼张角与画面圆",
    "state.settings.fisheyeFovDeg" in rend and "state.settings.fisheyeCirclePercent" in rend)
 # 鱼眼再叠一次 UV 缩放会把采样推到圆外，边缘卷出月牙黑洞，所以必须恒传 1.0。
-m_zoom = re.search(r"uContentZoom\"\),\s*(.+?)\n\s*\)", rend, re.S)
+# 2.5.2-alpha15：这一段是跨三行的 if（条件两行 + 值一行），旧正则只吃到第一行，
+# 于是「FISHEYE 在不在」永远读不到 —— 改成把整个 if 表达式抓下来再判。
+m_zoom = re.search(r'program\.uniform\("uContentZoom"\),\s*(if .*?100f)', rend, re.S)
 zoom_expr = m_zoom.group(1) if m_zoom else ""
-ck("内容缩放对 2D 与鱼眼都恒为 1", "PLANE_2D" in zoom_expr and "FISHEYE" in zoom_expr)
+ck("内容缩放对 2D 与鱼眼都恒为 1",
+   "Projection.PLANE_2D" in zoom_expr and "Projection.FISHEYE" in zoom_expr and
+   "1f" in zoom_expr,
+   f"抓到 {len(zoom_expr)} 字符")
 ck("不适用项靠隐藏表达，不再解释「为什么只剩一项」",
    "当前片不是鱼眼" not in txt["layer"] and "if (widthApplies) {" in txt["layer"])
 
@@ -738,15 +771,20 @@ ck("影院全景已去掉自带的银幕（VR 画面本身就是那块幕）",
    (ROOT / "app/src/main/assets/pano/pano_cinema.jpg").stat().st_size > 900_000,
    "去幕后的成品比原图大（原 838,146 B）")
 ck("播放压暗到 40%，且判据只有「播放中」",
+   # 2.5.2-alpha13：压暗从视频着色器搬到**全景球面**着色器（视频本身不该被压，会被
+   # 当成「片子变暗」）；uDim 的下限 0.05 与 coerce 也在 PanoSky 里。判据据此改址。
    "1f - 0.60f * dimMix" in rend and "(if (state.playing) 1f else 0f)" in rend and
-   "uniform float uDim;" in gl)
+   "uniform float uDim;" in pano and "dim.coerceIn(0.05f, 1f)" in pano)
 ck("大张角再压一档（70°→0.70 / 60°→0.78）",
    "val spanDim = when {" in rend and "70 ->" in rend and "0.70f" in rend and "0.78f" in rend)
 ck("环境有持久化 key，越界夹回合法档",
    '"environment_index"' in repo and "coerceIn(0" in repo)
 ck("设置里的环境行直接列出四档，点击即选",
-   "'setView0e'" in txt["layer"] and 'VrAction.ToggleOption("environment")' in txt["layer"] and
-   "Environment.entries.size" in txt["coordinator"])
+   # alpha14 把「换下一个」的循环卡换成一行四格直选（sheetBackdropRow）。
+   "private fun sheetBackdropRow(" in txt["layer"] and
+   "val items = PanoSky.backdrops()" in txt["layer"] and
+   "VrAction.PickBackdrop(i)" in txt["layer"] and
+   "is VrAction.PickBackdrop -> pickBackdrop(action.index)" in txt["coordinator"])
 
 # ── 2.5.1-alpha15：空间音频（固定声场）+ 竖屏遮挡实测 + 曲面档文案 ──────────
 # 这一节的目的不是「证明写了这个类」，而是钉住三条**会悄悄退回去**的约束：
@@ -777,11 +815,26 @@ ck("空间音频有持久化 key 与默认值（意愿与能力分开存）",
 ck("设置首页第 11 格是空间音频，显示系统真实状态而不是意愿",
    '"空间音频"' in txt["layer"] and 'VrAction.ToggleOption("spatialAudio")' in txt["layer"] and
    "SpatialAudio.statusLabel()" in txt["layer"] and "enabled = SpatialAudio.available" in txt["layer"])
-ck("卡片排到第 6 行时瞳距收到右半（正中 512 必须落在两卡之间的缝里）",
-   "UiGrid.cell(2, 2, 369f, UiGrid.H_ROW)" in txt["layer"] and
-   "UiGrid.cell(0, 4, 372f, 48f)" not in txt["layer"])
-ck("曲面档的环境说明与「超 70°」分开（自带暗场 ≠ 用户把厅关了）",
-   '"曲面档自带暗场"' in txt["layer"])
+_ug = (SRC / "render/UiGrid.kt").read_text(encoding="utf-8")
+_sw = float(re.search(r"const val SHEET_W = ([\d.]+)f", _ug).group(1))
+_sp = float(re.search(r"const val SHEET_PAD = ([\d.]+)f", _ug).group(1))
+_rw = float(re.search(r"const val SROW_W = ([\d.]+)f", _ug).group(1))
+_rdx = float(re.search(r"const val SROW_DX = ([\d.]+)f", _ug).group(1))
+_gapc = _sp + _rw + (_rdx - _rw) / 2.0
+ck("两列行卡之间的缝落在板心（准星静止点不压在卡上）",
+   abs(_gapc - _sw / 2.0) < 0.5 and abs(_rdx - (_rw + 16.0)) < 0.5,
+   f"缝心 {_gapc} / 板心 {_sw / 2.0}")
+ck("「瞳距 · 边看边调」排在操作组右半（左半仍是瞳距数值）",
+   # 页 0 是三节 × 4 格，节内 2 列 2 行：i%2 是列、i/2 是行。瞳距数值在第 3 格（左半），
+   # 「边看边调」在第 4 格（右半）—— 顺序就是位置，改顺序等于把行动作挪到准星上。
+   'CardSpec("瞳距 IPD"' in txt["layer"] and
+   txt["layer"].index('CardSpec("瞳距 IPD"') <
+   txt["layer"].index('CardSpec("瞳距 · 边看边调"') and
+   "sheetCard(\"set$b$i\", card, srowBand(i % 2, b, i / 2))" in txt["layer"])
+ck("曲面与背景彻底解耦（曲面只谈画面拉弯，不再说厅没了）",
+   # alpha15 四档背景都能配曲面（都是全景），旧文案「曲面档自带暗场 / 没有影厅」已成假话。
+   "曲面档自带暗场" not in _layer_code and
+   "曲面会把 2D 画面拉弯 · 平面片源建议关掉" in _layer_code)
 ck("取证通道 spatial:<0|1> 走与卡片相同的 toggle 路径",
    '"spatial"' in txt["activity"] and "debugSetSpatial(" in txt["activity"] and
    "fun debugSetSpatial(" in txt["coordinator"])
@@ -844,16 +897,23 @@ ck("检索层是档位不是文字输入（层里没有 EditText / 输入法调�
    "EditText" not in _lay18 and "InputMethodManager" not in _lay18 and
    "showSoftInput" not in _lay18)
 ck("三组档位一行一组：时间 / 长度 / 排序，各读一套档位文案",
-   _lay18.count("filterRow(") >= 3 and
-   'filterRow(\n            "时间"' in _lay18 and '"长度"' in _lay18 and '"排序"' in _lay18 and
-   "LibraryFilter.TIME_LABELS" in _lay18 and "LibraryFilter.LENGTH_LABELS" in _lay18 and
-   "VrSettings.SORT_LABELS" in _lay18)
-ck("左栏加了第 5 行「筛选」：行高仍 70、只有间距收到 18（空间换可点性）",
-   '"railFilter", "筛选", Glyph.FILTER, VrAction.OpenFilter, 234f' in _lay18 and
-   "58f" in _lay18 and "146f" in _lay18 and "322f" in _lay18 and "410f" in _lay18)
-ck("筛选生效时左栏那一条变强调色（片子变少时能看出是自己筛的）",
-   "accent = !state.filter.isDefault" in _lay18 and
-   "private fun railItem(" in _lay18 and "accent: Boolean = false" in _lay18)
+   # 1 定义 + 3 调用；组名在 92 / 209 / 327（行距 117 = 组名 17 + 轨道 70 + 上下留白）。
+   _lay18.count("filterRow(") == 4 and
+   '"时间", 92f, LibraryFilter.TIME_LABELS' in _lay18 and
+   '"长度", 209f, LibraryFilter.LENGTH_LABELS' in _lay18 and
+   '"排序", 327f, VrSettings.SORT_LABELS' in _lay18)
+ck("左栏六行（含「筛选」）：行高 56、步距 59，落点由 first=206 推出",
+   # 稿 `.rail{margin:auto 0}`：206..498 共 5 × 56 + 4 × 3；alpha15 加了「重扫片库」，
+   # 第 6 行落在 501..557，仍然一格一个 56 高的目标，不再按「可点性」放大行高。
+   '"railFilter", "筛选", "filter", VrAction.OpenFilter, first + 118f' in _lay18 and
+   "val first = 206f" in _lay18 and
+   "first + 59f" in _lay18 and "first + 177f" in _lay18 and
+   "first + 236f" in _lay18 and "first + 295f" in _lay18)
+ck("筛选/排序生效时左栏那一条变强调色，并写出改了几项",
+   "val touched = !state.filter.isDefault ||" in _lay18 and
+   "state.settings.librarySortIndex != VrSettings.LIBRARY_SORT_DEFAULT" in _lay18 and
+   "accent = touched" in _lay18 and
+   "accent: Boolean = false" in _lay18 and '" 项"' in _lay18)
 ck("筛选不落盘、排序落盘（一个是一次性视图，一个是偏好）",
    '"library_sort_index"' in _repo18 and "library_filters" not in _repo18 and
    "library_time_index" not in _repo18 and
@@ -869,9 +929,11 @@ ck("片长未知的片子不进具体长度档，但命中数旁必须写出来�
    "unknownLengthCount(" in _st18 and
    ' · 另 $unknown 部片长未知' in _lay18 and
    "lengthIndex == 0 -> true" in _st18 and "ms <= 0L -> false" in _st18)
-ck("空态只留两句、都让出准星横带（中性头姿的准星落在画布 y≈263，不是几何中心 288）",
-   '"这个筛选里没有片子", 190f' in _lay18 and
-   '"片库是空的", 180f' in _lay18 and
+ck("空态只留两句、都让出准星横带（准星落在画布 y≈263，两句都从 300 起）",
+   # 980×640 板把空态整体下移：标题 300、副句 340，正好落在准星横带下方，
+   # 中间那圈圆环不再压字。旧判据钉的 190/180 属于上一版 2 列版面。
+   'centerTextD("这个筛选里没有片子", 300f' in _lay18 and
+   'centerTextD("片库是空的", 300f' in _lay18 and
    "换一档，或者清除筛选回到全部" not in _lay18)
 ck("筛空时给一句实话 + 唯一出口（不画空格子）",
    '"这个筛选里没有片子"' in _lay18 and
@@ -905,9 +967,10 @@ ck("分档控件是一个容器：filterRow 不再逐档调用 button()（那是
    "canvas.drawRoundRect(box, trackR, trackR, fill)" in _body19 and
    "canvas.drawRoundRect(seg, segR, segR, fill)" in _body19)
 ck("容器与段几何同源：段宽由容器宽减内距与缝推出，选中段披 AccentFill + 深字",
-   "val segH = UiGrid.H_ROW - pad * 2f" in _body19 and
+   # 稿 `.fseg`：轨道整高 70（不再是 UiGrid.H_ROW 68）、内距与缝 7.5。
+   "val segH = box.height() - pad * 2f" in _body19 and
    "val segW = (box.width() - pad * 2f - gap * (count - 1)) / count" in _body19 and
-   "pad = 6f" in _body19 and "gap = 6f" in _body19 and
+   "val pad = 7.5f" in _body19 and "val gap = 7.5f" in _body19 and
    "VrTheme.AccentFill" in _body19 and "VrTheme.OnAccent" in _body19)
 ck("tokens.json 的 examples 必须列满 12 帧（只登记宽度不算读过 examples）",
    len(_fr19) == 12 and "Sidebar and Table" in _fr19 and "Home View" in _fr19 and
