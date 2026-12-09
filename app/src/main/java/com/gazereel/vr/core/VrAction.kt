@@ -388,6 +388,13 @@ sealed class VrAction {
      * 用户点「列表」时如果当前正是列表，会莫名其妙跳到海报墙。
      */
     object ToggleLibraryPoster : VrAction()
+    /**
+     * 2.5.2-alpha15：VR 内「重扫片库」。
+     *
+     * 一直没有这个入口，是因为扫描只长在配置页上：想扫新片就得把手机取出盒子、
+     * 退出 VR、跑一遍配置页、再装回去重新对齐。这条动作把「收尾」留在 VR 里。
+     */
+    object RescanLibrary : VrAction()
 
     /**
      * V2.9：把凝视「上膛」。

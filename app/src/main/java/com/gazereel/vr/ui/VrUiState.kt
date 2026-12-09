@@ -1096,7 +1096,16 @@ data class VrUiState(
         get() = if (showingStacks) stacks.size else visibleItems.size
 
     /** 总页数；没有片源时也算 1 页，避免页码出现「第 1 / 0 页」。 */
-    val pageCount: Int get() = ((cellCount + PAGE_SIZE - 1) / PAGE_SIZE).coerceAtLeast(1)
+    val pageCount: Int get() = ((cellCount + perPage - 1) / perPage).coerceAtLeast(1)
+
+    /**
+     * 2.5.2-alpha15：当前视图一页几格。
+     *
+     * 海报墙是 5 列 × 2 行 = 10，另两档都是 12 —— 所以「一页几格」不能是常量，
+     * 分页、页码、翻页、索引定位全要跟着视图走。切视图时 `VrCoordinator`
+     * 会按「当前第一格的下标」重锚页码（见 `pageForIndex`）。
+     */
+    val perPage: Int get() = if (libraryPoster) WALL_PAGE_SIZE else PAGE_SIZE
 
     /**
      * alpha7：播到结尾且没在走 —— 「播完了」的唯一判据。
@@ -1136,9 +1145,14 @@ data class VrUiState(
         // 翻页口径不随视图变，避免切视图时页码跳。
         const val PAGE_SIZE = 12
         /**
-         * 2.5.2-alpha15：海报墙一页的列数。12 / 6 = 2 行，与另两档同为 [PAGE_SIZE] 格，
-         * 所以切视图不跳页。列数放这里而不是渲染层常量：分页计算（行数）要用到它。
+         * 2.5.2-alpha15：海报墙的列数与行数 —— 5 × 2 = 10 格/页。
+         *
+         * 为什么不是 6 列：6 列时卡宽只能给到 148（栏宽 948 减 5 条 12 的间距再除 6），
+         * 竖版海报进去后片名和封面都太小；5 列是 176×264，整张海报立起来能看清。
+         * 代价是一页比另两档少两格，所以页码要按 [perPage] 重算（切档不漂页）。
          */
-        const val WALL_COLS = 6
+        const val WALL_COLS = 5
+        const val WALL_ROWS = 2
+        const val WALL_PAGE_SIZE = WALL_COLS * WALL_ROWS
     }
 }

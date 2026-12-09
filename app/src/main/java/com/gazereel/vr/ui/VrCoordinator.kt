@@ -51,6 +51,14 @@ class VrCoordinator(
     private val systemVolume: SystemVolume,
     /** V2.7.6：播放前从容器读真实格式；为 null 时退回宽高比 + 文件名。 */
     private val prober: FormatProber? = null,
+    /**
+     * 2.5.2-alpha15：VR 内「重扫片库」的执行体（`MediaIndexer.rescanAll`）。
+     *
+     * 由 VrActivity 注入而不是在这里直接持有 `MediaIndexer`：索引器要 DB、SMB 连接池、
+     * 凭据仓储三样东西，而协调器的职责是状态机，不该为了一个按钮把数据层整套拖进来。
+     * 为 null 时按钮点了只写一行「本机没接扫描」的日志（预览/单测构造不会崩）。
+     */
+    private val rescanLibrary: (suspend () -> Int)? = null,
     private val onExit: () -> Unit,
     /** V2.4：重定正前方后由 VrActivity 清掉凝视 / 手势窗口，避免首帧误触发。 */
     private val onRecenter: () -> Unit = {},
@@ -70,6 +78,8 @@ class VrCoordinator(
 
     /** 取证开关：把片子对半拆成假集合，见 [debugSetLibraryView]。正式流程永远为 false。 */
     private var debugSplitStacks = false
+    /** 2.5.2-alpha15：重扫进行中标志 —— 防连点两次扫两遍，也用来把「已完成」让位给「进行中」。 */
+    private var rescanInFlight = false
         private set
 
     init {
@@ -120,25 +130,86 @@ class VrCoordinator(
 
     /**
      * 2.5.1-alpha25：视图切换（稿 `.vs` 那一组两个图标）。
-     * 只影响片库栅格排布，不改页码 —— `PAGE_SIZE` 两档同为 12，切视图时页码不跳。
+     * 只影响片库栅格排布。列表与海报格一页都是 12（2×6 / 4×3），页码本来就不跳；
+     * 2.5.2 起海报墙是 10（5×2），所以这里按「当前第一格」重锚一次，跨档不漂页。
      */
     private fun toggleLibraryView() {
         val next = !uiState.libraryList
         // 两档互斥：进列表就把海报墙关掉，否则三档会同时亮两个键。
+        // 列表档一页仍是 12（2×6），所以页码不用重锚；但若从海报墙（10/页）切回来，
+        // 仍按「当前第一格」找回对应页，避免跨页漂一格。
+        val anchor = uiState.page * uiState.perPage
         uiState = uiState.copy(libraryList = next, libraryPoster = false)
+        uiState = uiState.copy(page = pageForIndex(anchor))
         RunLog.append("ui", "片库视图 → ${if (next) "列表" else "海报格"}")
     }
 
     /**
      * 2.5.2-alpha15：第三档「海报墙」。
      *
-     * 与列表互斥。切换不动页码（PAGE_SIZE 三档都是 12：4×3 卡 / 2×6 行 / 6×2 海报墙），
-     * 所以切视图时页码不跳，用户不会因为换了个排法就「回到第 1 页」。
+     * 与列表互斥。切换不动页码锚点（按当前第一格重算）：三档一页分别 12 / 12 / 10
+     * （4×3 卡 / 2×6 行 / 5×2 海报墙），锚在「眼前那一格」比锚在页号稳。
      */
     private fun toggleLibraryPoster() {
         val next = !uiState.libraryPoster
+        // 三档一页格数不同（12 / 12 / 10），切档必须重锚页码，否则「第 3 页」会
+        // 在换排法后指向另一批片子 —— 看起来像丢了内容。
+        val anchor = uiState.page * uiState.perPage
         uiState = uiState.copy(libraryPoster = next, libraryList = false)
+        uiState = uiState.copy(page = pageForIndex(anchor))
         RunLog.append("ui", "片库视图 → ${if (next) "海报墙" else "海报格"}")
+    }
+
+    /**
+     * 2.5.2-alpha15：VR 内「重扫片库」。
+     *
+     * 不阻塞主线程：`rescanAll` 整个跑在 IO 上（SMB 枚举可能几十秒），这里只发一条
+     * 「正在重扫…」再起协程。扫完把结果写回 pager 那行提示（「重扫完成 · 库内 N 部」），
+     * 片库本身不用手动刷新 —— `mediaDao().observeAll()` 的 Flow 会自己把新片推上来。
+     */
+    private fun rescanLibraryNow() {
+        if (rescanInFlight) {
+            showNote("正在重扫片库…")
+            return
+        }
+        val run = rescanLibrary
+        if (run == null) {
+            RunLog.append("scan", "重扫入口未接（无索引器）")
+            showNote("这台设备不支持重扫")
+            return
+        }
+        rescanInFlight = true
+        showNote("正在重扫片库…")
+        RunLog.append("scan", "VR 内重扫 · 开始")
+        scope.launch {
+            val total = runCatching { run() }.getOrElse { error ->
+                RunLog.append("scan", "VR 内重扫失败 · " + (error.message ?: error.javaClass.simpleName))
+                -1
+            }
+            rescanInFlight = false
+            showNote(if (total < 0) "重扫失败 · 看日志" else "重扫完成 · 库内 $total 部")
+            RunLog.append("scan", "VR 内重扫 · 结束 · 库内 $total 部")
+        }
+    }
+
+    /** 在 pager 那行写一条短提示（3 秒后自己消失，见 [tick] 里的 messageUntilMs）。 */
+    private fun showNote(text: String) {
+        uiState = uiState.copy(message = text, messageUntilMs = System.currentTimeMillis() + 3_000L)
+    }
+
+    /** 取证通道：模拟器里侧栏那格瞄不到，进来直接跑一次重扫，看日志与提示行。 */
+    fun debugRescanLibrary() = rescanLibraryNow()
+
+    /**
+     * 把「第 index 格」换成一页格数不同的视图里的页码。
+     *
+     * 三档一页 12 / 12 / 10（海报墙 5×2），切档时如果只保留 page 数字，第 3 页
+     * 会跳到另一批片子上；按「当前页第一格的下标」重算才停在眼前那批。
+     */
+    private fun pageForIndex(index: Int): Int {
+        if (index <= 0) return 0
+        val per = uiState.perPage.coerceAtLeast(1)
+        return (index / per).coerceIn(0, uiState.pageCount - 1)
     }
 
     /**
@@ -841,9 +912,10 @@ class VrCoordinator(
     private fun probeUnsupportedForCurrentPage() {
         val p = prober ?: return
         val all = uiState.visibleItems
-        val from = uiState.page * VrUiState.PAGE_SIZE
+        val per = uiState.perPage
+            val from = uiState.page * per
         if (from >= all.size) return
-        val batch = all.subList(from, minOf(all.size, from + VrUiState.PAGE_SIZE * 2))
+        val batch = all.subList(from, minOf(all.size, from + per * 2))
         // buildRef 读 sources 映射，必须在主线程先做好再交给 IO。
         val jobs = batch.mapNotNull { item -> buildRef(item)?.let { item to it } }
         if (jobs.isEmpty()) return
@@ -1057,6 +1129,7 @@ class VrCoordinator(
             VrAction.CycleLook -> cycleLook()
             VrAction.ToggleLibraryView -> toggleLibraryView()
             VrAction.ToggleLibraryPoster -> toggleLibraryPoster()
+            VrAction.RescanLibrary -> rescanLibraryNow()
             VrAction.Back -> back()
             // 2.5.1-alpha9：长按专用 —— 先回到「进入当前页的地方」，没有上一层才退出。
             VrAction.BackToOrigin -> backToOrigin()
@@ -1249,7 +1322,7 @@ class VrCoordinator(
         if (index < 0) return null          // 片源被隐藏了：片子还在库里，但不在这一屏
         uiState = uiState.copy(
             selectedIndex = index,
-            page = index / VrUiState.PAGE_SIZE
+            page = index / uiState.perPage
         )
         openSelected()
         return target.title
@@ -1585,7 +1658,7 @@ class VrCoordinator(
         val index = state.stacks.indexOfFirst { it.key == state.activeStack }
         uiState = state.copy(
             activeStack = null,
-            page = if (index >= 0) index / VrUiState.PAGE_SIZE else 0,
+            page = if (index >= 0) index / uiState.perPage else 0,
             consoleVisible = true
         )
     }
@@ -1735,7 +1808,7 @@ class VrCoordinator(
                     wantPlay = false,
                     consoleVisible = true,
                     selectedIndex = if (global >= 0) global else state.selectedIndex,
-                    page = if (index >= 0) index / VrUiState.PAGE_SIZE else state.page
+                    page = if (index >= 0) index / uiState.perPage else state.page
                 )
             }
             // V2.18：柜子层按返回，退回片库，不要直接说「已在首页」。

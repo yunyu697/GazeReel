@@ -138,6 +138,35 @@ class MediaIndexer(
     }
 
     /**
+     * 2.5.2-alpha15：VR 内的「重扫片库」。
+     *
+     * 在这之前，扫描只挂在配置页（`SetupActivity`）——进了 VR 就没有第二次机会：
+     * 用户把新片拷进手机、或者 NAS 上刚放了一部，只能把手机从盒子里拿出来、
+     * 退出 VR 去配置页重扫，再装回去重新对齐。这是「VR 里能不能自己收尾」的缺口。
+     *
+     * 强制刷新（`forceRefresh = true`）而不是吃缓存：用户点这一下就是「我不信你现在
+     * 看到的目录」，SMB 的共享/目录缓存跟着 `SmbScanCache.bump()` 一起失效。
+     * 每扫完一个片源就顺手重算封面 —— 否则新片全是占位卡，海报墙体现不出来。
+     *
+     * 返回扫描后的**库内可见总数**（不是「本次变更数」：一部没变时那也是 0，
+     * 用户会以为重扫没跑）。
+     */
+    suspend fun rescanAll(): Int = withContext(Dispatchers.IO) {
+        val sources = db.sourceDao().all().filter { it.enabled }
+        if (sources.isEmpty()) return@withContext 0
+        for (source in sources) {
+            runCatching { scan(source, forceRefresh = true) }.onFailure { error ->
+                RunLog.append(
+                    "scan", "重扫失败 · ${source.address} · " +
+                        (error.message ?: error.javaClass.simpleName).take(120)
+                )
+            }
+            runCatching { refreshPosters(source.id) }
+        }
+        db.mediaDao().allVisible().size
+    }
+
+    /**
      * 名字解析用的「已认证凭据」：从已保存的 SMB 片库里按 host 找回账号。
      * 参考应用不能输凭据，我们能——这里正是把这个优势接到设备名显示上。
      * 只在 [lanScan] 的挂起上下文调用一次（Room 的 all() 是 suspend）。

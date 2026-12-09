@@ -146,20 +146,19 @@ class VrUiLayer(
     private val LIB_LIST_LEFT = floatArrayOf(296f, 778f)
     private val LIB_LIST_TOP = floatArrayOf(92f, 182f, 272f, 362f, 452f, 542f)
 
-    // 2.5.2-alpha15：第三档「海报墙」——竖版 2:3 海报卡，6 列 × 2 行 = 12，
-    // 与另两档同为 PAGE_SIZE 12（切视图页码不跳）。
+    // 2.5.2-alpha15：第三档「海报墙」——竖版 2:3 海报卡，5 列 × 2 行 = 10 格一页。
     //
     // 数值怎么来的（稿里没有这一档，全部按已有栅格派生，不是手感）：
-    //   · 栏宽 948（`.grid` left:36 width:948）；卡宽 = (948 - 5×12) / 6 = 148；
-    //   · 高 = 148 × 1.5 = 222（真海报是 2:3，见 `.th` 112 的 16:9 卡已不再复用）；
-    //   · 间距 12 与列表档行距 8 / 卡距 16 同一量级；6 张：296 + 5×160 = 1096，
-    //     右缘 1096 + 148 = 1244，正好落在 `.grid` 的 948 右边界；
-    //   · 纵向：带区 92 → 640（页脚 654 起），2×222 + 20 = 464，余 84 上下各 42
-    //     → 首行 134，次行 376。
-    private val LIB_WALL_LEFT = floatArrayOf(296f, 456f, 616f, 776f, 936f, 1096f)
-    private val LIB_WALL_TOP = floatArrayOf(134f, 376f)
-    private const val LIB_WALL_W = 148f
-    private const val LIB_WALL_H = 222f
+    //   · 栏宽 948（`.grid` left:36 width:948）；5 张卡 + 4 条 17 间距 = 948
+    //     → 卡宽 176（948 - 68 = 880 / 5），高 = 176 × 1.5 = 264（真海报 2:3）；
+    //   · 5 张左缘：296 + 176n + 17n = 296 / 489 / 682 / 875 / 1068，右缘 1244
+    //     正好落在 `.grid` 的 948 右边界上（与另两档同一栏宽）；
+    //   · 纵向：带区 92 → 640（页脚 654 起），2×264 + 16 = 544，剩 4 → 上对齐，
+    //     首行 92、次行 372（次行底 636，离页脚还有 18）。
+    private val LIB_WALL_LEFT = floatArrayOf(296f, 489f, 682f, 875f, 1068f)
+    private val LIB_WALL_TOP = floatArrayOf(92f, 372f)
+    private const val LIB_WALL_W = 176f
+    private const val LIB_WALL_H = 264f
 
     // 稿字阶（`body[data-type="cc"]`：--fs-title:25 / --fs-row:20 / --fs-sub:20 /
     // --fs-meta:15 / --lh-row:26）。`.sh b` 单独写死 26，`.pn` 实测 16，
@@ -1492,9 +1491,9 @@ class VrUiLayer(
             return
         }
 
-        val start = page * VrUiState.PAGE_SIZE
+        val start = page * state.perPage
         if (state.showingStacks) {
-            for (slot in 0 until VrUiState.PAGE_SIZE) {
+            for (slot in 0 until state.perPage) {
                 val st = state.stacks.getOrNull(start + slot) ?: break
                 val hover = activeGazeTargetId == "stack:" + st.key
                 // 集合也要跟着视图档走：之前这里不判 libraryList，
@@ -1518,7 +1517,7 @@ class VrUiLayer(
             }
         } else {
             val items = state.visibleItems
-            for (slot in 0 until VrUiState.PAGE_SIZE) {
+            for (slot in 0 until state.perPage) {
                 val index = start + slot
                 val item = items.getOrNull(index) ?: break
                 val id = "cell" + index
@@ -1702,6 +1701,15 @@ class VrUiLayer(
                 canvas.drawRoundRect(
                     RectF(x(13.4f), y(5f), x(20f), y(17f)), 1.8f * k, 1.8f * k, stroke
                 )
+            }
+            // 2.5.2-alpha15：重扫片库 —— 缺口朝右上的环（-55° 起逆时针 300°）+ 断口箭头。
+            "refresh" -> {
+                stroke.strokeWidth = 1.8f * k
+                canvas.drawArc(
+                    RectF(x(5f), y(5f), x(19f), y(19f)), -55f, -300f, false, stroke
+                )
+                canvas.drawLine(x(17.1f), y(6.2f), x(14.0f), y(4.5f), stroke)
+                canvas.drawLine(x(17.1f), y(6.2f), x(17.6f), y(9.2f), stroke)
             }
             // 稿 `.lv b svg`：`M19.4 14.6A8 8 0 0 1 9.4 4.6a8.2 8.2 0 1 0 10 10z`。
             // 两段圆弧的圆心/角度是按 SVG 的 rx,ry,large-arc,sweep 解出来的：
@@ -2176,8 +2184,12 @@ class VrUiLayer(
                 n.toString() + " 项"
             }
         )
-        railItem("railSettings", "设置", "settings", VrAction.OpenSettings, first + 177f, enabled = true)
-        railItem("railExit", "退出", "exit", VrAction.Exit, first + 236f, enabled = true, danger = true)
+        railItem("railSettings", "设置", "settings", VrAction.OpenSettings, first + 236f, enabled = true)
+        // 2.5.2-alpha15：重扫片库。原来这一下只能退出 VR 回配置页做（扫描只长在
+        // SetupActivity 上），在盒子里等到片库变空也等不到新片。放在「设置」上面、
+        // 「退出」下面：它不是数据源，也不是设置，是片库自己的维护动作。
+        railItem("railRescan", "重扫片库", "refresh", VrAction.RescanLibrary, first + 177f, enabled = true)
+        railItem("railExit", "退出", "exit", VrAction.Exit, first + 295f, enabled = true, danger = true)
 
         // 稿 `.foot::before{left:20;right:20;top:-12;height:1px}`。
         fill.color = VrTheme.onLight(0x1AFFFFFF, 0x1A0A0E16)

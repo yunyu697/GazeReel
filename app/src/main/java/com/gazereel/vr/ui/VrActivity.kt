@@ -31,6 +31,7 @@ import com.gazereel.vr.data.CrashLog
 import com.gazereel.vr.data.CredentialStore
 import com.gazereel.vr.data.FormatProber
 import com.gazereel.vr.data.LibraryRepository
+import com.gazereel.vr.data.MediaIndexer
 import com.gazereel.vr.data.PosterRepository
 import com.gazereel.vr.data.RandomAccessSourceFactory
 import com.gazereel.vr.data.RunLog
@@ -403,8 +404,12 @@ class VrActivity : AppCompatActivity() {
                 }
                 routed = true
             }
-            // `lib:<list|grid|stacks|items>`：把片库直接摆成某一档，供像素对照拍图。
-            // 侧栏五项与右上开关在模拟器上都瞄不到，靠凝视进不去。
+            // `lib:<...>`：把片库直接摆成某一档，供像素对照拍图。
+            // `rescan`：直接跑一次「重扫片库」（侧栏那一格在模拟器上瞄不到）。
+            if (kind == "rescan") {
+                coordinator.debugRescanLibrary()
+                routed = true
+            }
             if (kind == "lib") {
                 when (token.substringAfter(':', "")) {
                     "list" -> coordinator.debugSetLibraryView(list = true)
@@ -822,6 +827,9 @@ class VrActivity : AppCompatActivity() {
         }
         // V2.7.6：播放前读一次容器里的球面声明与真实宽高，不再靠文件名猜格式。
         val prober = FormatProber(sourceFactory, this)
+        // 2.5.2-alpha15：VR 内「重扫片库」的执行体。索引器一直只在配置页里 new，
+        // 所以在盒子里没有任何扫描入口 —— 这里给 VR 侧建一个，只服务侧栏那一项。
+        val indexer = MediaIndexer(this, database, pool, credentials)
 
         // alpha39 纯复刻：头追与光学整体交给官方 Cardboard SDK（EKF 融合、陀螺零偏
         // 估计、50ms 姿态预测、显示空间旋转补偿、neck model、每眼矩阵与桶形畸变）。
@@ -853,6 +861,7 @@ class VrActivity : AppCompatActivity() {
             subtitles = subtitles,
             systemVolume = SystemVolume(this),
             prober = prober,
+            rescanLibrary = { indexer.rescanAll() },
             onExit = { finish() },
             onRecenter = { gaze.reset() },
             context = this,
