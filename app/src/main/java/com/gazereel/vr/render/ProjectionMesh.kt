@@ -190,17 +190,33 @@ class ProjectionMesh {
             curved || spanDeg > ROOM_MAX_SPAN_DEG
 
         /**
-         * 中心高度由「地板 + 半高 + 墙裙」推导，**不能写死**。
-         * 17:2x 那个「银幕立在地上」的 bug，根因就是写死 0.62 而半高会随幕宽变。
-         * 推导后底边恒为 FLOOR_Y + SKIRT = −0.89875，墙裙恒定 0.35125 m。
+         * 2.5.2-alpha15：**画面中心恒等于视线高度（0）**，与张角无关。
          *
-         * 暗场档没有地板可依，那套推导失去意义 —— 画面中心直接回到视线高度（0），
-         * 否则 130° 平面幕的高是 12 米，中心会被推到 6 米、得仰头 50° 才看中心。
+         * 实机反馈：看 2D 电影时视线正对的不是画面中心，而是画面下方约 1/4 —— 张角越大
+         * 偏得越多。根因是中心高度按「银幕像一块立在舞台地板上的板子」推导：
+         * 底边固定在地板 + 墙裙，半高随张角线性变，中心就被越推越高
+         * （40° 时 +0.12 m，70° 时 +1.24 m ≈ 仰头 14°）。VR 里没有真正的舞台和墙裙，
+         * 这套推导是把平面影院的物理关系硬搬进一个不存在的房间。
+         *
+         * 现在的定义只有一条：**画面以眼睛为心**。缩放改的是半宽/半高，
+         * 中心一步不动 —— 这正是用户要的「放大缩小时保持中心不动」。
+         * 地板高度 [ROOM_FLOOR_Y] 从此只用于判断「画面下沿会不会压到地平面」，
+         * 不再参与中心计算。
          */
-        private const val SCREEN_SKIRT = 0.35125f
-        fun screenCenterY(spanDeg: Int, curved: Boolean, aspect: Float = BOX_ASPECT): Float =
-            if (isImmersive(spanDeg, curved)) 0f
-            else ROOM_FLOOR_Y + screenSize(spanDeg, aspect).height / 2f + SCREEN_SKIRT
+        fun screenCenterY(spanDeg: Int, curved: Boolean, aspect: Float = BOX_ASPECT): Float = 0f
+
+        /**
+         * 画面下沿在地平面以下的深度（米）；`<= 0` 表示没入地。
+         *
+         * 影院全景图里有一层要坐人的地板（现由图片给出，约 −1.25 m @5 m 处）。
+         * 中心回到视线高度后，大张角（≥50°）的下沿会低过那条地平线，压进前几排座椅
+         * —— 用户说的「像插进了地板」。这里把它算出来，交给渲染层决定要不要在
+         * 幕下补一块舞台前沿的黑色遮罩（真实影院也是这么处理的）。
+         */
+        fun screenBelowFloor(spanDeg: Int, aspect: Float = BOX_ASPECT): Float {
+            val bottom = -screenSize(spanDeg, aspect).height / 2f
+            return ROOM_FLOOR_Y - bottom
+        }
 
         /** 旧百分比档位 → 新张角档（升级迁移用）。按**等效横张角**取最近的一档。 */
         fun spanOfLegacyPercent(percent: Int): Int {

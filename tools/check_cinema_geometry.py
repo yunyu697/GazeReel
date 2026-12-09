@@ -76,40 +76,64 @@ def main() -> int:
     print("── 常量（现役）──")
     dist = m.get("SCREEN_DISTANCE", 0.0)
     floor = m.get("ROOM_FLOOR_Y", 0.0)
-    skirt = m.get("SCREEN_SKIRT", 0.0)
     room_max = int(re.search(r"ROOM_MAX_SPAN_DEG = (\d+)", mesh_src).group(1))
     ui_max = int(re.search(r"ROOM_MAX_SPAN_DEG = (\d+)", state_src).group(1))
     spans = [int(x) for x in re.search(
         r"SCREEN_SPAN_STEPS = intArrayOf\(([^)]+)\)", state_src
     ).group(1).replace(" ", "").split(",")]
-    print(f"  观看距离 {dist:.2f} m · 地板 {floor:+.3f} m · 墙裙 {skirt:.5f} m")
+    print(f"  观看距离 {dist:.2f} m · 地板参考 {floor:+.3f} m")
     print(f"  暗场阈值 {room_max}°（UI {ui_max}°）· 档位 {spans}")
 
     ck("有观看距离", dist > 0)
     ck("地板在视线之下（负值）", floor < 0)
-    ck("墙裙有高度", skirt > 0)
     ck("UI 与几何的暗场阈值同一条", room_max == ui_max, f"{room_max} / {ui_max}")
     ck("档位四档单调", spans == sorted(spans) and len(spans) == 4, str(spans))
     ck("当前四档全部在阈值内（都有厅）", all(s <= room_max for s in spans), str(spans))
 
-    print("\n── 逐档（张角 → 平面尺寸 / 幕底 / 墙裙）──")
+    # 2.5.2-alpha15：中心高度不再由「地板 + 半高 + 墙裙」推导 —— 那条推导会把
+    # 大张角的画面中心推到仰视位置（实机：视线落在画面下方约 1/4）。
+    # 现在唯一正确的定义是「画面以眼睛为心、缩放不动中心」，本脚本改为断言它。
+    print("\n── 中心恒定（缩放不移动画面）──")
+    center_fn = re.search(
+        r"fun screenCenterY\([^)]*\): Float = ([^\n]+)", mesh_src
+    )
+    ck("screenCenterY 存在且直接返回常量",
+       center_fn is not None and center_fn.group(1).strip() == "0f",
+       center_fn.group(1).strip() if center_fn else "缺")
+    ck("不再有 SCREEN_SKIRT（墙裙推导已下市）", "SCREEN_SKIRT" not in mesh_src)
+    ck("实机偏移的理由记在源码里（1/4 那条）", "下方约 1/4" in mesh_src)
+
+    print("\n── 逐档（张角 → 平面尺寸 / 幕底 / 幕顶 / 是否压地）──")
     for span in spans:
         w = plane_w(dist, span)
         h = w * 9 / 16
-        cy = floor + h / 2 + skirt
+        cy = 0.0                     # 中心恒为视线高度
         s_bot, s_top = cy - h / 2, cy + h / 2
         vfov = 2 * math.degrees(math.atan(h / 2 / dist))
         print(f"  {span:>3}°  平面 {w:.2f}×{h:.2f}  竖视场 {vfov:4.1f}°  "
               f"幕底 {s_bot:+.3f}（离地 {s_bot - floor:+.3f}）幕顶 {s_top:+.3f}")
-        ck(f"{span}° 银幕不穿地", s_bot > floor + 0.01, f"{s_bot:+.3f}")
-        ck(f"{span}° 墙裙 = SCREEN_SKIRT（恒定）", abs((s_bot - floor) - skirt) < 1e-4,
-           f"{(s_bot - floor):+.5f}")
+        ck(f"{span}° 中心 = 视线高度（0）", abs(cy) < 1e-6, f"{cy:+.3f}")
         ck(f"{span}° 竖向视场不超过 90°", vfov < 90, f"{vfov:.1f}°")
         ck(f"{span}° 幕顶不高于 {dist:.0f} m 观者头顶太多", s_top < dist * 0.7, f"{s_top:+.3f}")
+        if span <= 40:
+            ck(f"{span}° 幕底不压地平面", s_bot > floor, f"{s_bot:+.3f} / 地 {floor:+.3f}")
+
+    # 50° 以上中心回到眼睛后，幕底必然低过全景图里的地平线 —— 这是物理事实，
+    # 不是 bug；渲染侧要用「幕下舞台前沿遮罩」接住它（见 screenBelowFloor）。
+    print("\n── 压地判定（交给幕下遮罩）──")
+    ck("渲染侧有压地深度判据", "fun screenBelowFloor(" in mesh_src)
+    below40 = floor + (plane_w(dist, 40) * 9 / 16) / 2
+    below50 = floor + (plane_w(dist, 50) * 9 / 16) / 2
+    below60 = floor + (plane_w(dist, 60) * 9 / 16) / 2
+    print(f"  40° 压地 {below40:+.3f} m · 50° 压地 {below50:+.3f} m · 60° 压地 {below60:+.3f} m")
+    ck("40° 明显浮在地平面之上", below40 < -0.2, f"{below40:+.3f}")
+    ck("50° 基本贴地（不超过 0.1 m）", abs(below50) <= 0.1, f"{below50:+.3f}")
+    ck("60° 明确压地（需要遮罩接住）", below60 > 0.1, f"{below60:+.3f}")
 
     print("\n── 暗场 / 厅（一个判据）──")
     ck("判据是「曲面 或 张角过大」", "curved || spanDeg > ROOM_MAX_SPAN_DEG" in mesh_src)
-    ck("暗场时画面中心回视线高度", "if (isImmersive(spanDeg, curved)) 0f" in mesh_src)
+    ck("暗场档画面中心同样在视线高度",
+       "0f" in (center_fn.group(1) if center_fn else ""))
     # 2.5.2-alpha1：厅开/关收敛到 VrUiState.envInView 一处，渲染层不再自己重算
     # （两处判据漂移过一次：卡片按一套显隐、渲染按另一套铺厅）。
     ck("渲染层只认 envInView 决定铺什么",
