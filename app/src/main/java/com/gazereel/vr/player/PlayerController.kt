@@ -248,7 +248,7 @@ class PlayerController(
                         "解码中断 · $label" to "文件可能缺片段或码率过高；换一个版本试试"
                     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
                     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
-                        "共享已断开，正在重试" to "检查共享是否在线、账号是否过期；也可以回片库重连"
+                        "共享已断开 · 正在重试" to "检查共享在线状态与账号有效期；或返回片库重新连接"
                     else -> (error.message ?: "播放失败") to null
                 }
                 RunLog.append(
@@ -475,7 +475,7 @@ class PlayerController(
         val detail = "提前结束 pos=${position}ms dur=${duration}ms 已拦下自动连播"
         RunLog.append(appContext, "play", detail)
         // 同上：片源提前读到尾巴是**被处理掉**的情况，不是崩溃，别占用「上次崩溃」那一格。
-        val message = "这个文件只读到 ${position / 1000} 秒就断了，共享可能中断，回片库重试一次"
+        val message = "读取在 ${position / 1000} 秒处中断 · 共享可能已断开 · 请返回片库重试"
         onError?.invoke(message)
         emitState(error = message)
     }

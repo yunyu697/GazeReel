@@ -141,7 +141,13 @@ object VisionShape {
         rimBottom: Int,
         shadow: Int,
         shadowDy: Float = 12f,
-        backdrop: Bitmap? = null
+        backdrop: Bitmap? = null,
+        /**
+         * 12-11：整面提亮覆盖。默认 null = 沿用全局（[GlassTune.lift] 或 [LIFT]）。
+         * 只有「稿里明确没有这一层」的面才传 0 —— 目前是瞳距浮条（稿 `.ipd` 只声明了
+         * veil + 两条内描边 + 投影，没有提亮层，实测带 LIFT 时内部比稿亮 14 级）。
+         */
+        lift: Int? = null
     ) {
         val w = rect.width()
         val h = rect.height()
@@ -218,7 +224,7 @@ object VisionShape {
         // 3) 整面提亮：玻璃永远比它背后的东西亮一档，这是「一层薄片浮在内容上」
         //    的底气。没有这一层，暗场景下面板和黑背景是一块，只剩一圈边。
         body.shader = null
-        body.color = GlassTune.lift ?: LIFT
+        body.color = lift ?: GlassTune.lift ?: LIFT
         canvas.drawRect(0f, 0f, w, h, body)
 
         // 3) 顶部环境光衰减：占上半部，很弱，只让面「有光从上面来」

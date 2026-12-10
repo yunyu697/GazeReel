@@ -12,6 +12,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.os.Build
 import android.os.SystemClock
 import com.gazereel.vr.core.FisheyePreset
 import com.gazereel.vr.core.GazeTarget
@@ -625,6 +626,26 @@ class VrUiLayer(
         color = C_TEXT; textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
+    /**
+     * 稿里 600 档的字面（`.ipd h3` / `.ipdval b` / `.cbtn.on` 都写的是 600）。
+     *
+     * 12-11 实测：`label()` 走的是默认族（Roboto Regular 400），同一句「瞳距」的
+     * 墨量只有稿的 1/3（连通块面积 819 vs 2388），一眼就能看出「比稿细一档」。
+     * `Typeface.create(family, weight, italic)` 从 API 28 起可用，可变字体的 Roboto
+     * 能真取到 600；更老的机器回落 `sans-serif-medium`(500)，仍比 Regular 近。
+     * 这是把稿声明的档位取回来，不是换字体族。
+     */
+    private val typeSemi: Typeface by lazy {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            // android.jar 里只有 create(Typeface,int,boolean) 这一个三元重载（API 28 起
+            // 第二参按「weight 1..1000」解释），没有 create(String,int,boolean) ——
+            // 必须先把族取成 Typeface 再传 weight，否则 Kotlin 报实参类型不匹配。
+            Typeface.create(Typeface.create("sans-serif", Typeface.NORMAL), 600, false)
+        } else {
+            Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+    }
+    private val typeMedium: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     /** 片库里「日期 + 时刻」用的粗体；与 text 分开是为了互不污染字号。 */
     private val strong = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = C_TEXT; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD
@@ -859,7 +880,12 @@ class VrUiLayer(
             // 所以这里先把播放页（幕面边缘 + 进度条 + 控制台）画出来，**清空它的凝视目标**，
             // 再画浮条：看得见、点不到，输入仍只归浮条。瞳距不走这条 —— 用户要的是
             // 「调瞳距时界面上只有瞳距调节条」。
-            if (adjust.key != "ipd" && state.screen == VrScreen.PLAYER) {
+            if (adjust.key == "ipd" && state.screen == VrScreen.PLAYER) {
+                // 采取「只剩画面 + 瞳距条」这一层，但**字幕留下**（稿面 ipd 态同样保留
+                // `.pcap`）：瞳距影响的就是双眼视差，调的时候最该看见的是画面里的字幕是否
+                // 重影，把字幕一起收掉等于把参照物拿走。
+                drawSubtitleLine(state)
+            } else if (state.screen == VrScreen.PLAYER) {
                 drawPlayer(state)
                 targets.clear()
                 pendingSeekLeft = 0f
@@ -912,7 +938,13 @@ class VrUiLayer(
         // `seekBar` 不参加：它的可视元素是轨 + 滑块，命中带是 852×56 的整条空带，
         // 照亮这一带等于在进度条上方糊一块白光（「空白处显示动效」）。进度条自己
         // 的反馈是 `.posknob` 的缩放 + 光晕 + 定位短线，见 drawConsole。
-        if (liftHit != null && !liftHit.id.startsWith("wakeConsole") && liftHit.id != "seekBar") {
+        if (liftHit != null && !liftHit.id.startsWith("wakeConsole") &&
+            liftHit.id != "seekBar" && liftHit.id != "adjTrack"
+        ) {
+            // `adjTrack` 与 `seekBar` 同一口径：它的可视元素是「8 高的轨 + 18 的滑块」，
+            // 命中带却是上下各外扩的整条（268×48）。照亮这条带等于在轨道上糊一片白光，
+            // 而进度条的做法一直是「轨道不亮、滑块自己放大 + 光晕」。
+            // 12-11：用户一句「一样是滑块，你对比一下进度条」把这处不一致点出来，改齐。
             gazeLift(liftHit)
         }
 
@@ -1066,21 +1098,17 @@ class VrUiLayer(
             backdrop = backdrop
         )
 
-        heading("戴稳了？", 212f)
+        heading("佩戴确认", 212f)
         label(
-            "按一下纸盒上的触发键开始",
+            "按 Cardboard 触发键开始",
             W / 2f, 276f, 34f, C_ACCENT, Paint.Align.CENTER
-        )
-        label(
-            "开始之前凝视不生效 · 塞手机、调头带时不会误开视频",
-            W / 2f, 318f, 22f, C_MUTED, Paint.Align.CENTER
         )
         // 15:0x：顺手修一处文案错误 —— 全工程 `PageFlip` 只有底栏按钮一个触发源，
         // 没有摇头手势。alpha2 只改了片库那处，这屏漏了，仍写着「摇头翻页」，
         // 会让人真的去摇。按 R2 以「底栏翻页」为唯一口径。
         label(
-            "开始之后：凝视 ${"%.1f".format(state.settings.gazeDurationMs / 1000f)} 秒确认 · 长按回到进入点 · 底栏翻页",
-            W / 2f, 350f, 22f, C_MUTED, Paint.Align.CENTER
+            "首次按键后启用凝视 · 确认 ${"%.1f".format(state.settings.gazeDurationMs / 1000f)} 秒",
+            W / 2f, 318f, 22f, C_MUTED, Paint.Align.CENTER
         )
     }
 
@@ -1157,7 +1185,7 @@ class VrUiLayer(
             0xA6000000.toInt(),
             backdrop = backdrop
         )
-        heading("播放没成功", 208f)
+        heading("播放失败", 208f)
         label(
             ellipsize(msg, card.width() - 72f, small),
             W / 2f, 252f, VrTheme.ITEM, C_TEXT, Paint.Align.CENTER
@@ -1174,7 +1202,7 @@ class VrUiLayer(
         }
         val buttons = UiGrid.row(1, 2, buttonTop, UiGrid.H_ROW, 2, 1)
         button("msgRetry", "重试", buttons[0], VrAction.Retry, highlighted = true)
-        button("msgLibrary", "回片库", buttons[1], VrAction.Back)
+        button("msgLibrary", "返回片库", buttons[1], VrAction.Back)
     }
 
     /**
@@ -1213,7 +1241,7 @@ class VrUiLayer(
             0xA6000000.toInt(),
             backdrop = backdrop
         )
-        heading("这个片子看不了", 176f)
+        heading("无法播放", 176f)
         label(refusal.title, W / 2f, 216f, VrTheme.ITEM, C_ACCENT, Paint.Align.CENTER)
         bodyLines.forEachIndexed { i, line ->
             label(line, W / 2f, bodyTop + i * 24f, VrTheme.BODY, C_TEXT, Paint.Align.CENTER)
@@ -1223,8 +1251,8 @@ class VrUiLayer(
             label(line, W / 2f, hintTop + i * 24f, VrTheme.BODY, C_MUTED, Paint.Align.CENTER)
         }
         val buttons = UiGrid.row(1, 2, buttonsTop, UiGrid.H_ROW, 2, 1)
-        button("refusalOk", "就这样看", buttons[0], VrAction.DismissRefusal, highlighted = true)
-        button("refusalBack", "回片库", buttons[1], VrAction.Back)
+        button("refusalOk", "按 2D 观看", buttons[0], VrAction.DismissRefusal, highlighted = true)
+        button("refusalBack", "返回片库", buttons[1], VrAction.Back)
     }
 
     /**
@@ -1280,10 +1308,12 @@ class VrUiLayer(
         val remain = feedback.untilMs - now
         if (remain <= 0L) return
         val isIpd = feedback.key == "ipd"
-        val pillW = if (isIpd) 620f else 280f
-        val pillH = if (isIpd) 88f else 56f
-        // 底边锚点：进度轨上沿 504 − 12。
-        val pillBottom = PROG_T - 12f
+        // 瞳距是 628×132 的贴底浮条（不是面板，也不许压在画面主体上）；其余 key 仍是 280×56 读数条
+        val pillW = if (isIpd) 628f else 280f
+        val pillH = if (isIpd) 132f else 56f
+        // 瞳距贴底（底边 692，距屏底 28）：调的时候控制台整套收起，它独占底部一条；
+        // 其余 key 仍锚在进度轨上沿 504 − 12。
+        val pillBottom = if (isIpd) 692f else PROG_T - 12f
         val anchorX = when (feedback.key) {
             "volume" -> VOL_BTN_X
             "brightness" -> LUM_BTN_X
@@ -1544,66 +1574,241 @@ class VrUiLayer(
      * 粗 / 微调沿用现状（粗 2.0 mm、微 0.5 mm），键面在粗调时高亮，与稿 `.hudbtn.on`
      * 的语义一致（当前模式可见），但形态是图标键。
      */
+    /**
+     * 瞳距面板（2026-12-10）。原来是 620×88 的浮条：一条读数 + 四颗 22 圆键，
+     * 看得见数字、看不出在调什么，用户的原话是「只有提示，没有界面」。
+     *
+     * 现在按稿 `body .ipd` 走：682×320、标题 20、读数 52、轨道 32..650、端点 50/75、
+     * 底部三键 160×70（-0.5 / +0.5 / 完成）。步长从「一枚认不出的圆键」改成
+     * 读数右侧的一行小字，点它切换粗/微 —— 位置在读数旁边，语义自己就说明了。
+     */
+    /**
+     * 瞳距面板（2026-12-10）。原来是 620×88 的浮条：一条读数 + 四颗 22 圆键，
+     * 看得见数字、看不出在调什么 —— 用户的原话是「只有提示，没有界面」。
+     *
+     * 现在按稿 `body .ipd` 1:1 走：682×420、标题 25、读数 56、轨道 618×10 @206、
+     * 端点 50/75 @244、底部「完成」160×70 @308 右对齐。
+     * 稿上还有一枚「恢复默认」——代码没有对应的 reset 动作，画出来就是点不动的假键，
+     * 所以这一枚不画（功能先落，键后补），步长切换挂到标题右侧那行小字上。
+     */
+    /**
+     * 瞳距浮条（2026-12-11 返工）。上一版做成 682×420 的居中面板，正好把
+     * 「边看边调」做没了：面板 150..570 压在画面主体上，用户看不到调的效果。
+     *
+     * 现在是 628×132 贴底一条：与控制台/进度条同一层语言（R26 玻璃、内距 28、
+     * 读数 32、轨道 8 高、步进键 44 圆、完成 96×44），调的时候控制台整套收起，
+     * 屏幕上只剩画面 + 这一条。命中区全部 ≥44（DPP §7.4 SP5 触控下限）。
+     */
+    /**
+     * 瞳距浮条（2026-12-11 **定稿复刻**）。
+     *
+     * 数值全部取自稿 `GazeReel-界面.html` 的**声明值**（不是旧截图、不是估读），
+     * 一个对象一条出处：
+     * ```
+     * body .ipd            left:326px top:560px 628×132 radius:26 z:62
+     *                      background:rgba(24,26,32,.93)
+     *                      inset 0 0 0 1px rgba(255,255,255,.14)
+     *                      inset 0 1px 0 rgba(255,255,255,.30)
+     *                      0 40px 90px -30px rgba(0,0,0,.86)   border:1px solid rgba(255,255,255,.14)
+     * .ipd h3              left:28 top:14 font-size:18 weight:600 letter-spacing:.1px  color:--gf-fg(.96)
+     * .ipdstep             left:84 top:17 font-size:14  color:--gf-fg3(.46)   ← 无强调色
+     * .ipdval              left:28 top:44 b:32px/600  s:13px/--gf-fg3  gap:8px
+     * .ipdtrack            left:150 top:76 268×8 radius:999
+     *                      background:rgba(255,255,255,.13) inset 0 0 0 1.5px rgba(255,255,255,.16)
+     * .ipdtrack i          #fff radius:999
+     * .ipdends             left:150 top:94 width:268 space-between font-size:11 color:--gf-fg3(.46)
+     * .ipdkey              top:68 44×44 radius:22 background:--gf-btn(.14) font-size:20/500 color:--gf-fg(.96)
+     * #ipdDec / #ipdInc    left:434 / left:486
+     * #ipdDone             left:504 top:14 96×44 radius:22 + .cbtn.on 底#f5f5f7 字#1a1a1f 19px/600 无描边
+     * .ipdknob             18px #fff inset 0 0 0 1.5px rgba(0,0,0,.10) 0 4px 12px rgba(0,0,0,.45)
+     * ```
+     * 局部坐标 0..628 × 0..132（画布值 = 设计值 × DS）。玻璃用 [VisionShape.drawGlass]
+     * ——它是全应用同一套材质（片库/设置/控制台都走它），这里只把**本浮条自己的**
+     * veil 与两条边线按稿传进去，不动材质本身。
+     *
+     * 12-11 两次「按稿量出来的」修正（都是拿机侧转储和稿的 2× 渲染逐对象量出来的，
+     * 不是估读）：
+     * 1. `.ipd` 有 `border:1px`，CSS 里绝对定位子元素以 padding box 为准 —— 稿里
+     *    `left:28` 实测落在 29。所以内容整体平移 1px，命中区跟着平移。
+     * 2. 文字基线：稿是行盒定位（h3 的 normal 行高 24），本机 `label()` 直接给基线。
+     *    逐条按**稿的实测墨心**换算（不走行盒公式，否则差 1~1.6px）：h3 34.6 /
+     *    step 32.3 / 读数 72.0 / 端点 105.86 / 键心 +8.2 +8.9 / 完成 +8.9；
+     *    字重 600 用 [typeSemi]（稿 600 档）、键字 500 用 [typeMedium]。
+     * 3. 边线：稿的三层都在盒内（border .14 + inset ring .14 + 顶线 .30），而
+     *    drawGlass 的 rim 是以路径为中心、外半圈被裁掉 —— 顶边偏亮 2.6×、底边消失。
+     *    这条浮条改成自己画盒内边线，并给 drawGlass 传 rim=0。
+     */
     private fun drawIpdCapsule(feedback: AdjustFeedback, fraction: Float, left: Float) {
         VisionShape.drawGlass(
-            canvas, RectF(0f, 0f, 620f, 88f), 44f,
-            veil = 0x4D808080.toInt(), ambientTop = 0x00000000, innerBottom = 0x1F000000,
-            rimTop = 0x38FFFFFF, rimBottom = 0x1AFFFFFF, shadow = 0,
-            backdrop = backdrop
+            canvas, RectF(0f, 0f, 628f, 132f), 26f,
+            veil = 0xEE181A20.toInt(),  // 稿 background:rgba(24,26,32,.93)
+            ambientTop = 0x00000000,    // 稿没有顶部环境光
+            innerBottom = 0x00000000,   // 稿没有底部内阴影
+            rimTop = 0,                 // 边线改由本函数自己画（见下），不让材质再叠一层
+            rimBottom = 0,
+            shadow = 0x30000000, shadowDy = 20f,   // 稿 0 40px 90px -30px rgba(0,0,0,.86) 的近似
+            backdrop = backdrop,
+            // 12-11：drawGlass 常带一层 6% 的「整面提亮」(LIFT=0x10FFFFFF)。稿的 `.ipd`
+            // 只有 veil + 两条内描边 + 投影，没有提亮层 —— 开着它同一块面板实测比稿亮
+            // 14 级（机侧转储内部 lum 40，稿 26）。这里单独传 0，材质本身不动。
+            lift = 0
         )
 
-        val cy = 44f
-        val track = RectF(80f, cy - 4f, 354f, cy + 4f)
-        fill.color = 0x38FFFFFF
+        // 边线：稿是 `border:1px solid var(--gf-edge)` = rgba(255,255,255,.14),
+        // 外加 `inset 0 1px 0 rgba(255,255,255,.30)` 的 1px 顶高光 —— 两者都在**盒内**。
+        // drawGlass 的 rim 是「以路径为中心」的 1.1px 描边：外侧一半被合成裁掉，顶边
+        // 实测亮到 141（稿 92），底边整条消失（稿 54）。所以这条浮条按声明自己画：
+        // 2px 描边压在同一路径上、裁到路径内 = 落在盒内的 1px 线。
+        run {
+            val shell = VisionShape.path(628f, 132f, 26f)
+            fill.style = Paint.Style.STROKE
+            fill.strokeWidth = 1f
+            fill.color = 0x24FFFFFF.toInt()       // --gf-edge .14 → 22+0.14×233 = 55（稿 54）
+            // border:1px：radius 25.5、线心 0.5 → 实占 0..1
+            canvas.drawRoundRect(RectF(0.5f, 0.5f, 627.5f, 131.5f), 25.5f, 25.5f, fill)
+            // inset 0 0 0 1px .14：再往里一圈 → 实占 1..2。稿的边实测就是 2 CSS px 厚
+            // （左边缘连测 46/44/53/53 四级，底边 54/54/45/53），只画 1px 会显得薄一半。
+            canvas.drawRoundRect(RectF(1.5f, 1.5f, 626.5f, 130.5f), 24.5f, 24.5f, fill)
+            // inset 0 1px 0 .30：顶线同样落在 1..2，与内圈叠加 —— 稿顶线峰值实测 115，
+            // 只叠 .14 是 55、只叠 .30 是 92，两圈一起上才是稿的样子。
+            fill.style = Paint.Style.FILL
+            fill.strokeWidth = 0f
+            fill.color = 0x4DFFFFFF.toInt()
+            canvas.save()
+            canvas.clipPath(shell)
+            canvas.drawRect(RectF(1f, 1f, 627f, 2f), fill)
+            canvas.restore()
+        }
+
+        // `.ipd` 有 `border:1px solid`，CSS 里**绝对定位子元素以 padding box 为准** ——
+        // 所以稿里 `h3 left:28` 实测落在 29。整组内容（含命中区）平移这 1px。
+        canvas.save()
+        canvas.translate(1f, 1f)
+
+        // 基线不按行盒推，而是按**稿的实测墨心**反推：同一句字在两套字体下的墨心高度
+        // 不同，行盒公式推出来的会差 1~1.6px（第一版就是这么偏高的）。
+        // 标题：稿墨心 27.86，本机 18px/600 墨心在基线上 7.75 → 基线 35.61（减平移 1 = 34.6）
+        label("瞳距", 28f, 34.6f, 18f, 0xFAFFFFFF.toInt(), Paint.Align.LEFT,
+            tracking = 0.1f, weight = 600)
+        // 步长：稿墨心 27.87，14px 墨心在基线上 5.42 → 33.29（减平移 = 32.3）
+        val stepText = if (feedback.coarse) "粗调 2.0 mm" else "细调 0.5 mm"
+        label(stepText, 84f, 32.3f, 14f, 0x75FFFFFF.toInt(), Paint.Align.LEFT)
+        // 可见文字只有 14px 高；命中区按 DPP §7.4 SP5 撑到 46 高（80..250 × 4..50），这是触控下限，不是视觉
+        addHit("adjIpdStep", "步长", RectF(81f, 5f, 251f, 51f), VrAction.ToggleIpdMode)
+
+        // `.ipdval`：left 28，top 44（+1 → 29/45），b 32px/600 line-height:1；s 13px 同基线、gap 8
+        // 稿里读数**没有描边也没有阴影**（原先多加的 1px 深色复本已去掉）
+        // 读数：稿墨心 61.18，32px/600 墨心在基线上 11.79 → 72.97（减平移 = 72.0）
+        val detail = feedback.detail.substringBefore(" · ")
+        val num = detail.substringBefore(' ')
+        val unit = detail.substringAfter(' ', "").ifBlank { "mm" }
+        label(num, 28f, 72.0f, 32f, 0xFAFFFFFF.toInt(), Paint.Align.LEFT, weight = 600)
+        // 量宽必须用同一个字面，否则「mm」的起点按 Regular 算、数字按 600 画，会错开
+        small.typeface = typeSemi
+        small.textSize = 32f
+        val numW = small.measureText(num)
+        small.typeface = null
+        label(unit, 28f + numW + 8f, 72.0f, 13f, 0x75FFFFFF.toInt(), Paint.Align.LEFT)
+
+        // `.ipdtrack`：150..418 × 76..84（268×8，radius:999 → 8 高就是 4 的胶囊）
+        val track = RectF(150f, 76f, 418f, 84f)
+        fill.style = Paint.Style.FILL
+        fill.color = 0x21FFFFFF.toInt()          // background:rgba(255,255,255,.13)
         canvas.drawRoundRect(track, 4f, 4f, fill)
-        val filled = track.width() * fraction
-        if (filled > 0.5f) {
+        // inset 0 0 0 1.5px rgba(255,255,255,.16) —— 稿里轨道有一圈内描边，之前漏了
+        fill.style = Paint.Style.STROKE
+        fill.strokeWidth = 1.5f
+        fill.color = 0x29FFFFFF.toInt()
+        canvas.drawRoundRect(
+            RectF(track.left + 0.75f, track.top + 0.75f, track.right - 0.75f, track.bottom - 0.75f),
+            3.25f, 3.25f, fill
+        )
+        fill.style = Paint.Style.FILL
+        fill.strokeWidth = 0f
+        val filledW = track.width() * fraction
+        if (filledW > 0.5f) {                    // `.ipdtrack i`：#fff，宽度 = fraction
             fill.color = 0xFFFFFFFF.toInt()
-            canvas.drawRoundRect(RectF(track.left, track.top, track.left + filled, track.bottom), 4f, 4f, fill)
-        }
-        // 中位线（瞳距的「正中」= 65mm 附近，仍是 50%），与浮条同一条规则。
-        fill.color = 0x80000000.toInt()
-        canvas.drawRect(RectF(track.left + track.width() / 2f - 0.75f, track.top - 4f,
-            track.left + track.width() / 2f + 0.75f, track.bottom + 4f), fill)
-
-        val knobX = track.left + track.width() * fraction
-        fill.color = 0x66000000
-        canvas.drawCircle(knobX, cy + 1f, 10.8f, fill)
-        fill.color = 0xFFFFFFFF.toInt()
-        canvas.drawCircle(knobX, cy, 10f, fill)
-
-        // 读数：`.hud` 的 ipd 分支是「(half/2).toFixed(1) mm」，浮条沿用同一口径。
-        label(feedback.detail, 430f, 50f, 18f, 0xFFFFFFFF.toInt(), Paint.Align.RIGHT, shadow = true)
-
-        // 四枚 44 圆图标键：− / + / 步长 / 完成。
-        ipdKey("adjIpdDec", 48f, cy, VrAction.Adjust("ipd", -1), highlight = false) { cx, cyy ->
-            bar(cx, cyy, 16f, 2f)
-        }
-        ipdKey("adjIpdInc", 462f, cy, VrAction.Adjust("ipd", 1), highlight = false) { cx, cyy ->
-            bar(cx, cyy, 16f, 2f)
-            barV(cx, cyy, 2f, 16f)
-        }
-        // 步长：粗调 = 双箭头间距 10，微调 = 间距 4（同一族图标，只改间距，一眼可比）
-        ipdKey("adjIpdStep", 516f, cy, VrAction.ToggleIpdMode, highlight = feedback.coarse) { cx, cyy ->
-            val gap = if (feedback.coarse) 10f else 4f
-            chevrons(cx, cyy, gap)
-        }
-        ipdKey("adjIpdDone", 570f, cy,
-            if (stateIpdTuning()) VrAction.StopIpdTuning else VrAction.DismissAdjust, highlight = false) { cx, cyy ->
-            val p = android.graphics.Path()
-            p.moveTo(cx - 7f, cyy)
-            p.lineTo(cx - 2f, cyy + 5f)
-            p.lineTo(cx + 7f, cyy - 6f)
-            stroke.color = 0xFFFFFFFF.toInt()
-            stroke.strokeWidth = 2f
-            stroke.style = Paint.Style.STROKE
-            canvas.drawPath(p, stroke)
+            canvas.drawRoundRect(RectF(track.left, track.top, track.left + filledW, track.bottom), 4f, 4f, fill)
         }
 
-        pendingAdjLeft = (left + track.left) * UiGrid.DS
-        pendingAdjRight = (left + track.right) * UiGrid.DS
+        // 滑块：与进度条 `.posknob` 同一套动作 —— 视线进轨先**吸附**到视线点，
+        // 原地充能（scale 1→1.18、外环 9p），落值一顿 1.14 停 420ms，离开才回落到落值位置。
+        val gazingAdj = activeGazeTargetId == "adjTrack"
+        val adjP = if (gazingAdj) gazeHoldProgress.coerceIn(0f, 1f) else 0f
+        val litAdj = gazeDoneId == "adjTrack" && gazeFrameNow - gazeDoneAt < 420L
+        val adjGazeX =
+            if (gazingAdj) gazeCursor?.x?.div(UiGrid.DS)?.coerceIn(track.left, track.right) else null
+        // 滑块位置只认一处真源：视线点，否则值位置（**不记上次落点**，否则按 −/+ 滑块不动）
+        val knobX = adjGazeX ?: (track.left + track.width() * fraction)
+        val knobScale = if (litAdj) 1.14f else 1f + adjP * 0.18f
+        val knobR = 9f * knobScale                    // `.ipdknob` 18px
+        val knobCy = track.centerY()
+        // `0 0 0 calc(p*9px) rgba(255,255,255,.20)`：外扩环，滑块盖住圆心就是一圈
+        if (adjP > 0f) {
+            fill.color = 0x33FFFFFF
+            canvas.drawCircle(knobX, knobCy, knobR + adjP * 9f, fill)
+        }
+        // `0 4px 12px rgba(0,0,0,.45)`：向下 4、模糊 12
+        fill.color = 0x73000000.toInt()
+        fill.maskFilter = BlurMaskFilter(6f, BlurMaskFilter.Blur.NORMAL)
+        canvas.drawCircle(knobX, knobCy + 4f, knobR, fill)
+        fill.maskFilter = null
+        fill.color = 0xFFFFFFFF.toInt()               // 面：#fff
+        canvas.drawCircle(knobX, knobCy, knobR, fill)
+        // inset 0 0 0 1.5px rgba(0,0,0,.10)
+        fill.style = Paint.Style.STROKE
+        fill.strokeWidth = 1.5f
+        fill.color = 0x1A000000
+        canvas.drawCircle(knobX, knobCy, knobR - 0.75f, fill)
+        fill.style = Paint.Style.FILL
+        fill.strokeWidth = 0f
+
+        // `.ipdends`：left 150 / width 268 / space-between，11px/400 .46，top 94（+1 → 95）
+        // 端点：稿墨心 102.31，11px 墨心在基线上 4.55 → 106.86（减平移 = 105.86）
+        label("50", 150f, 105.86f, 11f, 0x75FFFFFF.toInt(), Paint.Align.LEFT)
+        label("75", 418f, 105.86f, 11f, 0x75FFFFFF.toInt(), Paint.Align.RIGHT)
+
+        // `.ipdkey`：44×44 radius:22 平底 rgba(255,255,255,.14)，20px/500，字 --gf-fg(.96)
+        // 不走 [button]：那条路是 R18 玻璃渐变 + VrTheme.ITEM(25px)，与稿这条圆键不是一套
+        // `#ipdDec{left:434px}` / `#ipdInc{left:486px}`，两者都在 top:68 上
+        val dec = RectF(434f, 68f, 478f, 112f)
+        val inc = RectF(486f, 68f, 530f, 112f)
+        // 两个字形在两套字体下的墨心高度不同（− 在基线上 6.5、+ 在 7.12），所以各给
+        // 一次偏移，让**墨心**都落在稿的 92.74（圈心 90，稿是 flex 居中，墨心比圈心低 2.7）
+        for ((glyph, box, dy) in listOf(
+            Triple("-", dec, 8.2f),
+            Triple("+", inc, 8.9f)
+        )) {
+            fill.color = 0x24FFFFFF.toInt()
+            canvas.drawRoundRect(box, 22f, 22f, fill)
+            label(glyph, box.centerX(), box.centerY() + dy, 20f, 0xFAFFFFFF.toInt(),
+                Paint.Align.CENTER, weight = 500)
+        }
+        // 命中区与图元同框（含 1px 平移）—— addHit 记的是画布坐标，不吃 canvas 变换
+        addHit("adjIpdDec", "-", RectF(dec.left + 1f, dec.top + 1f, dec.right + 1f, dec.bottom + 1f),
+            VrAction.Adjust("ipd", -1), lift = dec, liftRadius = 22f)
+        addHit("adjIpdInc", "+", RectF(inc.left + 1f, inc.top + 1f, inc.right + 1f, inc.bottom + 1f),
+            VrAction.Adjust("ipd", 1), lift = inc, liftRadius = 22f)
+
+        // `#ipdDone`：96×44 radius:22；组 `.cbtn.on` 声明 底 #f5f5f7 / 字 #1a1a1f / 19px/600 / 无描边
+        val done = RectF(504f, 14f, 600f, 58f)
+        addHit("adjIpdDone", "完成",
+            RectF(done.left + 1f, done.top + 1f, done.right + 1f, done.bottom + 1f),
+            if (stateIpdTuning()) VrAction.StopIpdTuning else VrAction.DismissAdjust,
+            lift = done, liftRadius = 22f)
+        fill.color = VrTheme.AccentFill               // #F5F5F7（稿 .cbtn.on 的 background）
+        canvas.drawRoundRect(done, 22f, 22f, fill)
+        // 完成：稿字墨心 37.78，19px/600 墨心在基线上 8.06 → 45.84（减平移 = 44.84 ≈ 圈心 36 + 8.9）
+        label("完成", done.centerX(), done.centerY() + 8.9f, 19f, VrTheme.OnAccent,
+            Paint.Align.CENTER, weight = 600)
+
+        canvas.restore()
+        pendingAdjLeft = (left + track.left + 1f) * UiGrid.DS
+        pendingAdjRight = (left + track.right + 1f) * UiGrid.DS
         pendingAdjKey = feedback.key
-        addHit("adjTrack", "凝视这一档落档", RectF(track.left - 8f, track.top - 22f, track.right + 8f, track.bottom + 22f), VrAction.AdjustAt)
+        addHit("adjTrack", "凝视这一档落档",
+            RectF(track.left + 1f, track.top - 17f, track.right + 1f, track.bottom + 23f),
+            VrAction.AdjustAt)
     }
 
     /** 瞳距胶囊里的图标键：44 圆玻璃面 + 自绘图形。 */
@@ -1772,7 +1977,7 @@ class VrUiLayer(
                 centerTextD("片库是空的", 300f, LIB_FS_TITLE, C_TEXT)
                 small.textSize = LIB_FS_ROW
                 centerTextD("正在播放：" + ellipsize(cur.title, 560f, small), 340f, LIB_FS_ROW, C_MUTED)
-                centerTextD("凝视侧栏「换片库」添加同一 Wi-Fi 下的设备", 372f, LIB_FS_META, C_DIM)
+                centerTextD("凝视侧栏「切换片库」添加同一 Wi-Fi 下的设备", 372f, LIB_FS_META, C_DIM)
                 button(
                     id = "resumeBig",
                     label = "回到播放",
@@ -1784,7 +1989,7 @@ class VrUiLayer(
                 )
             } else {
                 centerTextD("片库是空的", 300f, LIB_FS_TITLE, C_TEXT)
-                centerTextD("凝视侧栏「换片库」，点「手机里的视频」加入片库", 340f, LIB_FS_ROW, C_MUTED)
+                centerTextD("凝视侧栏「切换片库」，点「手机里的视频」加入片库", 340f, LIB_FS_ROW, C_MUTED)
             }
             hitScale = s0
             hitDx = dx0
@@ -2275,12 +2480,12 @@ class VrUiLayer(
                 if (state.filter.isDefault) C_MUTED else C_ACCENT
             )
             label(
-                "筛选只算这一次，重进 VR 归零 · 排序会记住",
+                "筛选仅本次有效 · 排序会被记住",
                 UiGrid.SHEET_W - OV_PAD, ovBase(496f, 17f), 17f, C_DIM, Paint.Align.RIGHT
             )
 
             ovButton(
-                "closeFilter", "← 回片库",
+                "closeFilter", "← 返回片库",
                 RectF(OV_PAD, 536f, OV_PAD + OV_BTN_W, 536f + OV_BTN_H), VrAction.CloseOverlay
             )
             ovButton(
@@ -2495,11 +2700,11 @@ class VrUiLayer(
         // 5 × 56 + 4 × 3 = 292 → 206..498。不再按 92..616 反推（差 2px）。
         val first = 206f
         railItem(
-            "railCabinets", "换片库", "cabinets", VrAction.OpenCabinets, first,
+            "railCabinets", "切换片库", "cabinets", VrAction.OpenCabinets, first,
             enabled = state.cabinets.size > 2
         )
         railItem(
-            "railCloseStack", "全部集合", "stacks", VrAction.CloseStack, first + 59f,
+            "railCloseStack", "全部片源", "stacks", VrAction.CloseStack, first + 59f,
             enabled = state.activeStack != null
         )
         val touched = !state.filter.isDefault ||
@@ -2662,15 +2867,15 @@ class VrUiLayer(
     private fun stackRow(stack: MediaStack, rect: RectF, hover: Boolean = false) {
         addHit(
             "stack:${stack.key}", stack.label, RectF(rect),
-            VrAction.OpenStack(stack.key), lift = RectF(rect), liftRadius = 14f
+            VrAction.OpenStack(stack.key), lift = RectF(rect), liftRadius = 12f
         )
         fill.color = if (hover) VrTheme.onLight(0x24FFFFFF, 0x160A0E16) else VrTheme.CARD_FACE
-        canvas.drawRoundRect(rect, 14f, 14f, fill)
+        canvas.drawRoundRect(rect, 12f, 12f, fill)
 
         val th = RectF(rect.left + 16f, rect.top + 13f, rect.left + 116f, rect.top + 69f)
         canvas.save()
         val clip = Path()
-        clip.addRoundRect(th, 9f, 9f, Path.Direction.CW)
+        clip.addRoundRect(th, 12f, 12f, Path.Direction.CW)
         canvas.clipPath(clip)
         fill.color = 0xFF12141A.toInt()
         canvas.drawRect(th, fill)
@@ -2782,7 +2987,7 @@ class VrUiLayer(
         centerText(
             when {
                 warn -> "还在动 · 再稳住一下"
-                cd.steady -> "稳住了 · 保持这个方向"
+                cd.steady -> "方向已稳定 · 保持这个方向"
                 else -> "在限定的时间里摆好，然后别动"
             },
             434f, 20f,
@@ -2792,7 +2997,7 @@ class VrUiLayer(
                 else -> C_MUTED
             }
         )
-        centerText("单击 = 现在就定 · 长按 = 取消", 470f, 17f, C_MUTED)
+        centerText("单击确认 · 长按取消", 470f, 17f, C_MUTED)
     }
 
     /**
@@ -2821,7 +3026,7 @@ class VrUiLayer(
             backdrop = backdrop
         )
 
-        heading("正前方挪到这里？", 158f)
+        heading("将当前方向设为正前方？", 158f)
 
         // 说出「我看到了什么」，用户才知道这次打断不是误判。
         // 这句话对「自动检测」和「自己点正前方」都成立，所以不带「检测到」。
@@ -2831,20 +3036,28 @@ class VrUiLayer(
             if (pitch > 8) add("抬头 $pitch°") else if (pitch < -8) add("低头 ${-pitch}°")
             if (yaw > 8) add("偏右 $yaw°") else if (yaw < -8) add("偏左 ${-yaw}°")
         }
-        val where = if (parts.isEmpty()) "你现在不是正对画面" else "你现在" + parts.joinToString(" · ")
-        centerText("$where · 转过来之后，视频和界面一起跟着你", 200f, VrTheme.BODY, C_MUTED)
+        val where = if (parts.isEmpty()) "当前未正对画面" else parts.joinToString(" · ")
+        centerText(where, 200f, VrTheme.BODY, C_MUTED)
 
-        // 两个按钮按 2 栏等分，中间缝 16（比片库的缝更宽——准星圆环半径 11px）。
-        val postureButtons = UiGrid.row(0, 4, 236f, UiGrid.H_BIG, 2, 2)
-        button(
-            "postureOk", "挪到这里",
-            postureButtons[0], VrAction.ConfirmPosture,
-            highlighted = true, sub = "0.8 秒转过去，只动这一次"
+        // 12-10：两个按钮不再按 4 栏等分铺满（稿 `body .posture .pbtn`：200×70、缝 24、整组居中）。
+        // 铺满 916 的两条长键读起来像「一行分栏」，不是两个并列动作。
+        val pBtnW = 200f * UiGrid.DS
+        val pBtnH = 70f * UiGrid.DS
+        val pGap = 24f * UiGrid.DS
+        val pCx = UiGrid.CANVAS_W / 2f
+        val pTop = 236f
+        val postureButtons = listOf(
+            RectF(pCx - pGap / 2f - pBtnW, pTop, pCx - pGap / 2f, pTop + pBtnH),
+            RectF(pCx + pGap / 2f, pTop, pCx + pGap / 2f + pBtnW, pTop + pBtnH)
         )
         button(
-            "postureNo", "不用了",
-            postureButtons[1], VrAction.DismissPosture,
-            sub = "保持现在的画面"
+            "postureOk", "设为正前方",
+            postureButtons[0], VrAction.ConfirmPosture,
+            highlighted = true
+        )
+        button(
+            "postureNo", "保持原方向",
+            postureButtons[1], VrAction.DismissPosture
         )
 
         // 候选自己会过期。给一条细条，让「它不会一直挡着」这件事看得见。
@@ -2856,10 +3069,6 @@ class VrUiLayer(
         canvas.drawRoundRect(
             RectF(UiGrid.CONTENT_L, 376f, UiGrid.CONTENT_L + UiGrid.CONTENT_W * ratio, 384f),
             4f, 4f, fill
-        )
-        label(
-            "按一下触发键也行 · 不按就走完收起",
-            UiGrid.CONTENT_R, 408f, VrTheme.META, C_MUTED, Paint.Align.RIGHT
         )
     }
 
@@ -2879,7 +3088,7 @@ class VrUiLayer(
      */
     private fun drawCabinets(state: VrUiState) {
         overlayFrame(
-            "换片库", 30f,
+            "切换片库", 30f,
             closeId = "exitCabinets", closeAction = VrAction.Exit, closeGlyph = Glyph.POWER
         ) {
             val cabinets = state.cabinets.take(6)
@@ -2891,7 +3100,7 @@ class VrUiLayer(
                 // 2.5.1-alpha21：空态原来直接 return，只剩右上电源钮（那是退出播放器）。
                 // 空库是死路 —— 戴着头显的人第一反应是找「回去」，不是找电源。
                 ovButton(
-                    "closeCabinetsEmpty", "← 回片库",
+                    "closeCabinetsEmpty", "← 返回片库",
                     RectF(OV_PAD, OV_BTN_T, OV_PAD + 448f, OV_BTN_T + OV_BTN_H),
                     VrAction.CloseCabinets, size = 19f
                 )
@@ -2913,7 +3122,7 @@ class VrUiLayer(
             }
 
             ovButton(
-                "closeCabinets", "← 回片库",
+                "closeCabinets", "← 返回片库",
                 RectF(OV_PAD, OV_BTN_T, OV_PAD + 448f, OV_BTN_T + OV_BTN_H),
                 VrAction.CloseCabinets, size = 19f
             )
@@ -3143,7 +3352,7 @@ class VrUiLayer(
 
         val textLine = if (state.durationMs > 0L && state.bufferedMs > 0L) {
             val pct = (state.bufferedMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
-            "缓冲中 · 已缓 ${(pct * 100f).toInt()}%"
+            "缓冲中 · ${(pct * 100f).toInt()}%"
         } else {
             "缓冲中"
         }
@@ -3209,9 +3418,9 @@ class VrUiLayer(
         // 只有真的绑了播放 / 暂停才保留原文案，绑控制台就说开控制台，
         // 其余（重定中心 / 设置 / 返回）说清重看要在控制台里做。
         val txt = when (state.settings.clickBinding) {
-            TriggerBinding.PLAY_PAUSE -> "播完了 · 按一下重看"
-            TriggerBinding.CONSOLE -> "播完了 · 按一下开控制台"
-            else -> "播完了 · 控制台里重看"
+            TriggerBinding.PLAY_PAUSE -> "播放结束 · 重看"
+            TriggerBinding.CONSOLE -> "播放结束 · 按触发键打开控制台"
+            else -> "播放结束 · 控制台内重看"
         }
         text.textSize = VrTheme.BODY
         val half = text.measureText(txt) / 2f
@@ -3233,6 +3442,23 @@ class VrUiLayer(
         text.textAlign = Paint.Align.LEFT
     }
 
+    /**
+     * 字幕一行（画布坐标，与 [drawSubtitle] 同一套字号位置）。
+     *
+     * 12-11：瞳距返工把它从 [drawPlayer] 里抽出来 —— 调瞳距时控制台整套收起、播放页不画，
+     * 但稿面 `body[data-sc="ipd"]` 里字幕（`.pcap` @ 386）**仍然在**：用户是「边看边调」，
+     * 画面和字幕都得留着，否则调的时候不知道字幕会不会跟着偏。抽成方法后两处共用一份
+     * 判据（开关 + 缓冲让位），不会出现「播放页有字幕、调瞳距时没有」的漂移。
+     */
+    private fun drawSubtitleLine(state: VrUiState) {
+        if (state.settings.subtitlesEnabled && !(state.buffering && state.wantPlay)) {
+            // 2.5.0-alpha8：延迟在查表这一步生效 —— 偏移为正时拿更早的时刻去查，
+            // 字幕就整体晚出现；cues 本身不动，来回调不会累积误差。
+            val at = state.positionMs - state.settings.subtitleDelayMs
+            SubtitleParser.cueAt(state.subtitles, at)?.let { drawSubtitle(it) }
+        }
+    }
+
     private fun drawPlayer(state: VrUiState) {
         // 字幕独立于控制台淡出：戴镜时控制台消失，字幕仍需可读。
         // 2.5.1-alpha21：缓冲时不画字幕。
@@ -3240,12 +3466,7 @@ class VrUiLayer(
         // 缓冲 pill（280×60 @ 画布 y 340）和字幕（y 300 居中）都压在画面中线附近，
         // 原来两者各自独立画，缓冲一出现 pill 就盖在字幕上。缓冲态本来听不清也看不清，
         // 字幕留着只是干扰 —— 直接让位给 pill。见 drawBufferingHint 的边界说明。
-        if (state.settings.subtitlesEnabled && !(state.buffering && state.wantPlay)) {
-            // 2.5.0-alpha8：延迟在查表这一步生效 —— 偏移为正时拿更早的时刻去查，
-            // 字幕就整体晚出现；cues 本身不动，来回调不会累积误差。
-            val at = state.positionMs - state.settings.subtitleDelayMs
-            SubtitleParser.cueAt(state.subtitles, at)?.let { drawSubtitle(it) }
-        }
+        drawSubtitleLine(state)
         if (!state.consoleVisible) {
             // alpha43：控制台淡出后不再「什么都没有」——留一个头控唤醒区，
             // 不摸触发键也能叫回来。触发键单击那条近路仍然保留。
@@ -3633,7 +3854,7 @@ class VrUiLayer(
 
             val current = state.settings.subtitleTrack
             val options = buildList {
-                add(VrSettings.SUBTITLE_TRACK_AUTO to "自动（同名 srt / vtt）")
+                add(VrSettings.SUBTITLE_TRACK_AUTO to "自动")
                 add(VrSettings.SUBTITLE_TRACK_OFF to "关")
                 for (ext in state.subtitleTracks) {
                     add(ext to "外挂 ${ext.uppercase()}")
@@ -3659,20 +3880,20 @@ class VrUiLayer(
             val actTop = 470f
             if (!state.allFilesAccess) {
                 ovButton(
-                    "subPick", "从文件选字幕…",
+                    "subPick", "选择字幕文件…",
                     RectF(OV_PAD, actTop, OV_PAD + 450f, actTop + OV_BTN_H),
                     VrAction.PickSubtitleFile, size = 19f
                 )
                 // 手机本地片子的 .srt 是非媒体文件，没有这一项授权，
                 // App 在文件表里连它的行都看不到。
                 ovButton(
-                    "subAllFiles", "开「所有文件访问」",
+                    "subAllFiles", "授予「所有文件访问」",
                     RectF(498f, actTop, 498f + 450f, actTop + OV_BTN_H),
                     VrAction.OpenAllFilesAccess, size = 19f
                 )
             } else {
                 ovButton(
-                    "subPick", "从文件选字幕…（不同名也能用）",
+                    "subPick", "选择字幕文件…（支持不同名）",
                     RectF(OV_PAD, actTop, OV_PAD + OV_W, actTop + OV_BTN_H),
                     VrAction.PickSubtitleFile, size = 19f
                 )
@@ -3696,7 +3917,7 @@ class VrUiLayer(
     private fun drawSubtitleStyle(state: VrUiState) {
         overlayFrame("字幕样式", 30f) {
             label(
-                "改完立刻生效 · 只管外观",
+                "改动即时生效 · 仅影响外观",
                 UiGrid.SHEET_W - OV_PAD, ovBase(40f, 15f), 15f, C_MUTED, Paint.Align.RIGHT
             )
 
@@ -3743,7 +3964,7 @@ class VrUiLayer(
             }
             if (delay > -VrSettings.SUBTITLE_DELAY_LIMIT_MS) {
                 ovCell(
-                    "subDelayEarly", "早 0.5s", cells[0],
+                    "subDelayEarly", "−0.5s", cells[0],
                     VrAction.AdjustSubtitleDelay(-1)
                 )
             } else {
@@ -3751,13 +3972,13 @@ class VrUiLayer(
             }
             if (delay < VrSettings.SUBTITLE_DELAY_LIMIT_MS) {
                 ovCell(
-                    "subDelayLate", "晚 0.5s", cells[1],
+                    "subDelayLate", "+0.5s", cells[1],
                     VrAction.AdjustSubtitleDelay(1)
                 )
             } else {
                 ovButton("subDelayLateOff", "+5s 到底", cells[1], VrAction.AdjustSubtitleDelay(1), enabled = false)
             }
-            ovCell("subDelayZero", "归零", cells[2], VrAction.SetSubtitleDelay(0))
+            ovCell("subDelayZero", "0s", cells[2], VrAction.SetSubtitleDelay(0))
 
             centerText(
                 "「晚」= 字幕推后出现，用于字幕总是抢在说话前头；「早」相反",
@@ -3777,17 +3998,13 @@ class VrUiLayer(
      * 行高 120 + 行缝 6、底钮 230×70 (375,556)。格内 19/600 + 13px 的「· 建议 ·」。
      */
     private fun drawFormat(state: VrUiState) {
-        overlayFrame("确认视频格式 · 自动识别已高亮", 24f) {
-            centerText(
-                "2D 银幕会像真实银幕一样固定在世界里，转头能看到边缘",
-                ovBase(128f, 15f), 15f, C_MUTED, UiGrid.SHEET_W / 2f
-            )
+        overlayFrame("确认视频格式", 24f) {
             // 十二项（10 + 鱼眼 Mono/SBS）正好铺满 4×3，不出现「最后一行只剩两格」。
             VrFormat.QUICK_CHOICES.forEachIndexed { i, format ->
                 val col = i % 4
                 val row = i / 4
                 val left = OV_PAD + col * (217f + 16f)
-                val cellTop = 175f + row * (120f + 6f)
+                val cellTop = 140f + row * (120f + 6f)
                 val sug = sameFormat(format, state.suggestedFormat)
                 ovCell(
                     "fmt$i", format.shortLabel,
@@ -4193,14 +4410,14 @@ class VrUiLayer(
             sheetCell(2, 0)
         )
         sheetCard(
-            "setWake", CardSpec("唤出热区", null, s.wakeZoneEnabled, VrAction.ToggleOption("wakeZone")),
+            "setWake", CardSpec("上沿热区", null, s.wakeZoneEnabled, VrAction.ToggleOption("wakeZone")),
             sheetCell(2, 1)
         )
         // 稿 `id=openIpd`：瞳距那一行本身就是入口，值里写着「· 边看边调」。
         // alpha15 曾把它拆成「瞳距 IPD」+「瞳距 · 边看边调」两格，占掉两格又只有后者能用。
         sheetCard(
             "setIpd",
-            CardSpec("瞳距 IPD", "${VrSettings.ipdLabel(s.ipdHalfMm)} · 边看边调", null,
+            CardSpec("瞳距 IPD", VrSettings.ipdLabel(s.ipdHalfMm), null,
                 VrAction.StartIpdTuning, cta = true),
             sheetCell(3, 0)
         )
@@ -4222,7 +4439,7 @@ class VrUiLayer(
             "setSpatial",
             CardSpec(
                 "空间音频",
-                if (spatialNeedsSystem) "未开启 · 手机里开" else SpatialAudio.statusLabel(),
+                if (spatialNeedsSystem) "未开启" else SpatialAudio.statusLabel(),
                 null,
                 if (spatialNeedsSystem) VrAction.HintSoundNeedsPhone else VrAction.ToggleOption("spatialAudio"),
                 enabled = SpatialAudio.available,
@@ -4250,7 +4467,7 @@ class VrUiLayer(
         if (widthApplies) {
             sheetCard(
                 "setView0",
-                CardSpec("银幕张角 · 2D", VrSettings.screenSpanLabel(s.screenSpanDeg), null,
+                CardSpec("银幕张角", VrSettings.screenSpanLabel(s.screenSpanDeg), null,
                     VrAction.OpenAdjust("screenSpan")),
                 sheetCell(0, 0)
             )
@@ -4284,7 +4501,7 @@ class VrUiLayer(
             sheetBackdropRow(state, sheetCell(0, 0, span = 2))
             sheetCard(
                 "setView1",
-                CardSpec("画面缩放 · 球面", VrSettings.contentScaleLabel(s.contentScalePercent), null,
+                CardSpec("画面缩放", VrSettings.contentScaleLabel(s.contentScalePercent), null,
                     VrAction.OpenAdjust("contentZoom")),
                 sheetCell(1, 0, span = 2)
             )
@@ -4384,11 +4601,11 @@ class VrUiLayer(
             sheetCell(1, 1)
         )
         sheetCard(
-            "setUi4", CardSpec("点头播放 / 暂停", null, s.nodPlay, VrAction.ToggleOption("nodPlay")),
+            "setUi4", CardSpec("头部动作 · 播放/暂停", null, s.nodPlay, VrAction.ToggleOption("nodPlay")),
             sheetCell(2, 0)
         )
         sheetCard(
-            "setUi5", CardSpec("点头确认建议格式", null, s.nodConfirmFormat,
+            "setUi5", CardSpec("头部动作 · 确认建议格式", null, s.nodConfirmFormat,
                 VrAction.ToggleOption("nodConfirmFormat")),
             sheetCell(2, 1)
         )
@@ -4424,7 +4641,7 @@ class VrUiLayer(
             sheetCell(1, 0, span = 2)
         )
         sheetActRow("setBindReset", "恢复默认", sheetCell(2, 0, span = 2), VrAction.ResetBindings)
-        sheetNote("单击会晚 0.3 秒生效 · 要先排除双击", sheetTop(2) + UiGrid.SROW_H + 20f)
+        sheetNote("单击延迟 0.3 秒生效 · 用于排除双击", sheetTop(2) + UiGrid.SROW_H + 20f)
     }
 
     private data class CardSpec(
@@ -4606,7 +4823,9 @@ class VrUiLayer(
             rect.centerX() - rect.width() * k / 2f, rect.centerY() - rect.height() * k / 2f,
             rect.centerX() + rect.width() * k / 2f, rect.centerY() + rect.height() * k / 2f
         )
-        val radius = 16f
+        // 2026-12-10：圆角收到五阶（100/30/26/18/12）里的 18。原来 16 不在阶上，
+        // 和同一屏的 4 列卡、面板都对不齐。
+        val radius = 18f
         addHit(
             id, prettyName(item.title), RectF(rect), action,
             lift = RectF(box), liftRadius = radius
@@ -4685,12 +4904,12 @@ class VrUiLayer(
             stroke.color = 0x2E3C84F6
             stroke.strokeWidth = 6f
             canvas.drawRoundRect(
-                RectF(box.left - 3f, box.top - 3f, box.right + 3f, box.bottom + 3f), 19f, 19f, stroke
+                RectF(box.left - 3f, box.top - 3f, box.right + 3f, box.bottom + 3f), 21f, 21f, stroke
             )
             stroke.color = C_ACCENT
             stroke.strokeWidth = 2f
             canvas.drawRoundRect(
-                RectF(box.left - 1f, box.top - 1f, box.right + 1f, box.bottom + 1f), 17f, 17f, stroke
+                RectF(box.left - 1f, box.top - 1f, box.right + 1f, box.bottom + 1f), 19f, 19f, stroke
             )
         }
         if (unsupported) {
@@ -4717,15 +4936,15 @@ class VrUiLayer(
     ) {
         addHit(
             id, prettyName(item.title), RectF(rect), action,
-            lift = RectF(rect), liftRadius = 18f
+            lift = RectF(rect), liftRadius = 12f
         )
         fill.color = if (current) VrTheme.onLight(0x33FFFFFF, 0x1F0A0E16) else VrTheme.CARD_FACE
-        canvas.drawRoundRect(rect, 14f, 14f, fill)
+        canvas.drawRoundRect(rect, 12f, 12f, fill)
 
         val th = RectF(rect.left + 16f, rect.top + 13f, rect.left + 116f, rect.top + 69f)
         canvas.save()
         val clipRow = Path()
-        clipRow.addRoundRect(th, 9f, 9f, Path.Direction.CW)
+        clipRow.addRoundRect(th, 12f, 12f, Path.Direction.CW)
         canvas.clipPath(clipRow)
         fill.color = 0xFF12141A.toInt()
         canvas.drawRect(th, fill)
@@ -5230,7 +5449,8 @@ class VrUiLayer(
         color: Int,
         align: Paint.Align = Paint.Align.LEFT,
         tracking: Float = 0f,
-        shadow: Boolean = false
+        shadow: Boolean = false,
+        weight: Int = 400
     ) {
         small.textSize = size
         small.color = color
@@ -5238,6 +5458,13 @@ class VrUiLayer(
         // 2.5.1：字距。汉字默认是「紧挨着」的字面框，同一行里 2px 的图标旁边
         // 一行 17px 的字会显得挤成一团；0.4px 的字距在 1/4 缩放下正好让笔画分开。
         small.letterSpacing = tracking
+        // 12-11：稿里 600 / 500 两档要靠字面真取，默认族是 Regular(400)。
+        val face = when (weight) {
+            600 -> typeSemi
+            500 -> typeMedium
+            else -> null
+        }
+        if (face != null) small.typeface = face
         if (shadow) {
             // 12-09：浮条读数在亮幕上会被玻璃底吃掉一半。稿里的白字没有描边，
             // 所以只补 1px 深色偏移复本（不描边、不加粗），玻璃 veil 仍按稿 `.44`。
@@ -5246,6 +5473,7 @@ class VrUiLayer(
             small.color = color
         }
         canvas.drawText(value, x, y, small)
+        if (face != null) small.typeface = null
         small.letterSpacing = 0f
         small.textAlign = Paint.Align.CENTER
         small.color = C_MUTED

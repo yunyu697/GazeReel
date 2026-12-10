@@ -87,22 +87,22 @@
     <string name="log_snapshot">界面快照</string>
     <string name="log_snapshot_hint">不戴眼镜看 VR 界面：这一张就是左右眼各看到的画布（1024×512 × 5 屏）。截图发出去即可。</string>
     <string name="log_copied">已复制</string>
-    <string name="log_hint">进 VR 出的问题都记在这里：崩在哪一步、打开的是哪个文件、播放器报了什么。截图即可。</string>
+    <string name="log_hint">VR 内的问题记录于此：崩溃位置、文件名与播放器报错，可直接截图。</string>
 
     <!-- V2.34 / B13 建立，alpha43 扩到四项：戴镜前定好的参数 -->
     <string name="settings_entry">设置</string>
     <string name="settings_title">设置</string>
-    <string name="settings_lead">戴镜前定好，进 VR 后也能边看边调</string>
+    <string name="settings_lead">佩戴前设置 · VR 内仍可调整</string>
     <string name="settings_theme_title">外观 · 主题</string>
     <string name="settings_theme_cyan">品牌青</string>
     <string name="settings_theme_amber">放映琥珀</string>
     <string name="settings_theme_indigo">靛蓝</string>
-    <string name="settings_theme_note">只换颜色，不改布局和字号；切换后这一页会立即重绘。</string>
-    <string name="settings_gesture_title">手势（戴镜后）</string>
+    <string name="settings_theme_note">仅更换颜色，布局与字号不变；切换后立即重绘。</string>
+    <string name="settings_gesture_title">头部动作</string>
     <string name="settings_gesture_shake">摇头翻页</string>
-    <string name="settings_gesture_nod">点头播放 / 暂停</string>
-    <string name="settings_gesture_confirm">点头确认建议格式</string>
-    <string name="settings_gesture_note">三个动作各自独立开关，全关只是不响应手势，凝视与按键不受影响。</string>
+    <string name="settings_gesture_nod">头部动作 · 播放/暂停</string>
+    <string name="settings_gesture_confirm">头部动作 · 确认建议格式</string>
+    <string name="settings_gesture_note">三项独立开关；全部关闭后仍可用凝视与触发键。</string>
     <string name="settings_play_title">播放与显示</string>
     <string name="settings_brightness">亮度</string>
     <string name="settings_volume">音量</string>
@@ -110,24 +110,24 @@
     <string name="settings_autonext">自动连播</string>
     <string name="settings_autofade">自动淡出</string>
     <string name="settings_cursor">虚拟光标</string>
-    <string name="settings_wakezone">唤出热区</string>
+    <string name="settings_wakezone">上沿热区</string>
     <string name="settings_lockview">锁定视角</string>
-    <string name="settings_play_note">字幕与显示开关和 VR 内设置共用一份存储；亮度、音量在这一页调，进 VR 后按这里的值走。</string>
+    <string name="settings_play_note">开关与 VR 内设置共用存储；亮度、音量在此页设置，VR 内按此值生效。</string>
     <string name="settings_ipd">瞳距</string>
     <string name="settings_ipd_min">50.0</string>
     <string name="settings_ipd_max">75.0</string>
     <string name="settings_ipd_minus">− 0.5 mm</string>
     <string name="settings_ipd_plus">+ 0.5 mm</string>
-    <string name="settings_ipd_reset">恢复默认 62.0 mm</string>
-    <string name="settings_ipd_note">两眼瞳孔中心的距离。左右画面合不上、看久了发酸，先拖这条粗调，再点 ± 修 0.5mm。</string>
+    <string name="settings_ipd_reset">恢复 62.0 mm</string>
+    <string name="settings_ipd_note">两眼瞳孔中心距离。画面无法重合或长时间观看易疲劳时，先粗调，再用 ± 微调 0.5 mm。</string>
     <string name="settings_done">完成</string>
-    <string name="settings_ipd_effect">调大时两幅画面各自向外分开，每 1mm 约 0.6°。</string>
+    <string name="settings_ipd_effect">调大时两幅画面各向外分开，每 1 mm 约 0.6°。</string>
 
     <!-- V2.38：重定「正前方」的倒计时时长。 -->
     <string name="settings_align_title">重定「正前方」倒计时</string>
     <string name="settings_align_minus">− 1 秒</string>
     <string name="settings_align_plus">+ 1 秒</string>
-    <string name="settings_align_note">VR 里点「正前方」后，倒计时会跟着视线走；归零那一刻你看向哪儿，哪儿就是新的正前方。双击触发键可立刻重定，不等倒计时。</string>
+    <string name="settings_align_note">VR 内点「正前方」后，倒计时跟随视线；倒计时归零时的朝向即为新的正前方。双击触发键可立即重定，无需等待倒计时。</string>
 
     <!-- alpha43：真机反馈「UI 有点小」「前进/后退步长也做成可设置」 -->
     <string name="settings_ui_scale_title">界面大小</string>

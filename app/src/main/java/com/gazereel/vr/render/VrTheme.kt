@@ -165,10 +165,10 @@ object VrTheme {
             GLASS_BOTTOM = 0x22000000
             // 亮底上「抬起」必须是极淡的黑影：白雾在白板上等于没画。
             CARD_LIFT = 0x0D000000
-            PANEL_VEIL = 0xF0FAFBFD.toInt()
+            PANEL_VEIL = 0xEAFAFBFD.toInt()
             PANEL_VEIL_LIT = 0xF2F5F6F9.toInt()
-            PILL_VEIL = 0xF2F7F9FC.toInt()
-            CARD_VEIL = 0xF2FBF8F7.toInt()
+            PILL_VEIL = 0xEAF7F9FC.toInt()
+            CARD_VEIL = 0xEAFBF8F7.toInt()
             CARD_FACE = 0xFFFFFFFF.toInt()
             RIM_TOP = 0x14FFFFFF
             RIM_BOTTOM = 0x1F000000
@@ -195,12 +195,12 @@ object VrTheme {
             GLASS_TOP = 0x14FFFFFF
             GLASS_BOTTOM = 0x42000000
             CARD_LIFT = 0x0EFFFFFF
-            PANEL_VEIL = 0xC0202025.toInt()
+            PANEL_VEIL = 0xEE202025.toInt()
             // 2.5.2-alpha1：与下面那个同名默认值必须同源 —— 这里才是每帧真正生效的赋值，
             // 只改默认值不改这里，等于没改（本轮就是这么先白改了一次）。
-            PANEL_VEIL_LIT = 0x991E2128.toInt()
-            PILL_VEIL = 0xE8161A20.toInt()
-            CARD_VEIL = 0xE8181113.toInt()
+            PANEL_VEIL_LIT = 0xEE1E2128.toInt()
+            PILL_VEIL = 0xEE161A20.toInt()
+            CARD_VEIL = 0xEE181113.toInt()
             CARD_FACE = 0xFF28282D.toInt()
             RIM_TOP = 0x66FFFFFF
             RIM_BOTTOM = 0x4D000000
@@ -325,12 +325,12 @@ object VrTheme {
      * 比透光率更决定「像不像」，透光率只用来配平观感。真机用
      * `tools/tune_glass.sh` 在 ±0x08 / ±0.06 内微调。
      */
-    var PANEL_VEIL = 0xC0202025.toInt()
+    var PANEL_VEIL = 0xEE202025.toInt()
         private set
 
     /**
      * 亮场景（片库 / 设置）的面色：**设计稿 `.win` 的 `--winbg` 原值**
-     * `rgba(30,33,40,.60)`，折成 8 位 alpha = `0x991E2128`（60% 不透明、40% 透光）。
+     * `rgba(30,33,40,.60)`，折成 8 位 alpha = `0xEE1E2128`（60% 不透明、40% 透光）。
      *
      * 2.5.2-alpha1：改回设计值。
      *
@@ -342,7 +342,7 @@ object VrTheme {
      * 播放页仍用 [PANEL_VEIL] 那档深色：那边压着视频，透光主要靠 [GlassBackdrop]
      * 的模糊缩略图，和这里不是同一个前提。
      */
-    var PANEL_VEIL_LIT = 0x991E2128.toInt()
+    var PANEL_VEIL_LIT = 0xEE1E2128.toInt()
         private set
 
     /**
@@ -355,9 +355,9 @@ object VrTheme {
      * 真机用 `tools/tune_glass.sh float E8` 只调不透明度，色相不动（三处色调本来就
      * 不同，整体覆盖 ARGB 会把冷 / 暖一起抹平）。
      */
-    var PILL_VEIL = 0xE8161A20.toInt()
+    var PILL_VEIL = 0xEE161A20.toInt()
         private set
-    var CARD_VEIL = 0xE8181113.toInt()
+    var CARD_VEIL = 0xEE181113.toInt()
         private set
 
     /** 浮层实际用的底：真机热调覆盖不透明度，色相保持不变。 */
@@ -399,10 +399,10 @@ object VrTheme {
      * 只有 20px（CONTENT_L 120 减面板左 100），圆角超过内边距会切到页脚按钮，
      * 待布局按 visionOS 重排后再逼近 29.6。
      */
-    const val R_PANEL = 16f
-    const val R_CARD = 12f
-    const val R_BUTTON = 12f
-    const val R_PILL = 99f
+    const val R_PANEL = 30f
+    const val R_CARD = 18f
+    const val R_BUTTON = 18f
+    const val R_PILL = 100f
 
     // ── 动效（毫秒，来自 AnimationClip / 代码常量）──────────────────
     const val MS_HOVER = 100

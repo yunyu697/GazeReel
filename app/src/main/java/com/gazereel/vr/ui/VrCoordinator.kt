@@ -1309,7 +1309,7 @@ class VrCoordinator(
             lastActivityMs = SystemClock.elapsedRealtime()
         )
         if (id == 0L) {
-            showMessage("回片库再选一次")
+            showMessage("返回片库重新选择")
             return
         }
         val index = uiState.items.indexOfFirst { it.id == id }
@@ -2036,8 +2036,8 @@ class VrCoordinator(
     }
 
     private fun indexedLabel(key: String): String = when (key) {
-        "screenSpan" -> "银幕张角 · 2D"
-        "contentZoom" -> "画面缩放 · 球面"
+        "screenSpan" -> "银幕张角"
+        "contentZoom" -> "画面缩放"
         "fisheyeFov" -> "鱼眼张角"
         "fisheyeCircle" -> "鱼眼画面圆"
         "uiScale" -> "界面大小"
@@ -2313,7 +2313,7 @@ class VrCoordinator(
             consoleVisible = true,
             lastActivityMs = SystemClock.elapsedRealtime()
         )
-        showMessage("瞳距 $label 已记住 · 音量键已归还")
+        showMessage("瞳距已设为 $label")
         RunLog.append("ui", "退出瞳距边看边调 · $label")
     }
 
