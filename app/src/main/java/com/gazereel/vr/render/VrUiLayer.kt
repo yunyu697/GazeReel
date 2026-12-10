@@ -3835,7 +3835,12 @@ class VrUiLayer(
      * 现在四页同一块 980×640，内容从 84 起、按三条横向栅格带排；页内行数少就留白，
      * 但**板不跳**、页眉页签位置不跳、行的节奏不跳。
      */
-    private fun sheetH(@Suppress("UNUSED_PARAMETER") state: VrUiState): Float = UiGrid.SHEET_H
+    /** 稿按页给板高：页 0 `.setp{height:640}`、页 1/2 `{530}`、页 3 `{454}`。 */
+    private fun sheetH(state: VrUiState): Float = when (state.settingsPage) {
+        1, 2 -> 530f
+        3 -> 454f
+        else -> UiGrid.SHEET_H
+    }
 
     /**
      * 把画布推进「面板局部稿面坐标系」：原点 = 面板左上角，1 单位 = 1 个稿面像素。
@@ -3960,7 +3965,7 @@ class VrUiLayer(
      * 这是页 0 从「11 格平铺」变成「播放与声音 / 观看 / 操作」三组的关键。
      */
     private fun sheetSection(title: String, top: Float) {
-        label(title, UiGrid.SHEET_PAD, top + 13f, UiGrid.SC_HEAD, C_DIM)
+        label(title, UiGrid.GRID_PAD, top + 13f, UiGrid.SC_HEAD, C_DIM)
     }
 
     /**
@@ -3994,7 +3999,7 @@ class VrUiLayer(
         h: Float = UiGrid.SROW_H
     ): RectF {
         val top = SC_BANDS[band] + 24f + slot * UiGrid.SROW_DY
-        val l = UiGrid.SHEET_PAD + col * UiGrid.SROW_DX
+        val l = UiGrid.GRID_PAD + col * UiGrid.SROW_DX
         val w = span * UiGrid.SROW_W + (span - 1) * 16f
         return RectF(l, top, l + w, top + h)
     }
@@ -4006,7 +4011,7 @@ class VrUiLayer(
         span: Int = 1,
         h: Float = UiGrid.SROW_H
     ): RectF {
-        val l = UiGrid.SHEET_PAD + col * UiGrid.SROW_DX
+        val l = UiGrid.GRID_PAD + col * UiGrid.SROW_DX
         val w = span * UiGrid.SROW_W + (span - 1) * 16f
         return RectF(l, top, l + w, top + h)
     }
@@ -4034,19 +4039,19 @@ class VrUiLayer(
     ) {
         if (enabled) addHit(
             id, title, rect, action,
-            lift = RectF(rect), liftRadius = 14f
+            lift = RectF(rect), liftRadius = 18f
         )
         if (selected) {
             fill.color = VrTheme.AccentFill
-            canvas.drawRoundRect(rect, 14f, 14f, fill)
+            canvas.drawRoundRect(rect, 18f, 18f, fill)
         } else {
             VisionShape.drawMatte(
-                canvas, rect, 14f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
+                canvas, rect, 18f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
                 VrTheme.onLight(0x1A000000, 0x14000000)
             )
         }
         val ink = if (selected) VrTheme.OnAccent else if (enabled) C_TEXT else C_MUTED
-        label(title, rect.left + 24f, rect.centerY() + 7f, 19f, ink)
+        label(title, rect.left + 24f, rect.centerY() + 7f, 20f, ink)
         // 强调色**只表示「当前选中」**：这一行是不是「下一步动作」（cta）改用亮度区分，
         // 不然同一块板上「亮着=选中」和「亮着=能点」两种语义撞在一起，用户分不清。
         val valueColor = when {
@@ -4067,7 +4072,7 @@ class VrUiLayer(
                          else VrTheme.onLight(0xFF9E9EA6, 0xFF8A9099)
             canvas.drawCircle(if (on) left + 37f else left + 15f, rect.centerY(), 13f, fill)
         } else if (value != null) {
-            label(value, rect.right - 24f, rect.centerY() + 6f, 17f, valueColor, Paint.Align.RIGHT)
+            label(value, rect.right - 24f, rect.centerY() + 6.5f, 18f, valueColor, Paint.Align.RIGHT)
         }
     }
 
@@ -4131,100 +4136,129 @@ class VrUiLayer(
     }
 
     /** 稿 `.srow.act`：居中一行动作，19px。 */
+    /**
+     * 稿 `.srow.act.wide{grid-column:span 2;justify-self:center;width:360px}`：
+     * 动作行是**居中一条 360 宽的胶囊**，不是铺满整行。
+     *
+     * 之前按 span=2 把 rect 直接当胶囊画（908 宽），视觉上像一条横幅 —— 和同页
+     * 的 466 行不同宽、也不居中，用户读到的层级是「这不属于任何一列」。
+     */
     private fun sheetActRow(id: String, text: String, rect: RectF, action: VrAction) {
-        addHit(id, text, rect, action)
+        val w = minOf(360f, rect.width())
+        val pill = RectF(rect.centerX() - w / 2f, rect.top, rect.centerX() + w / 2f, rect.bottom)
+        addHit(id, text, pill, action, lift = RectF(pill), liftRadius = 18f)
         VisionShape.drawMatte(
-            canvas, rect, 16f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
+            canvas, pill, 18f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
             VrTheme.onLight(0x1A000000, 0x14000000)
         )
-        centerText(text, rect.centerY() + 7f, 19f, C_TEXT, rect.centerX())
+        centerText(text, pill.centerY() + 7f, 19f, C_TEXT, pill.centerX())
     }
 
     /** 稿 `.setn`：left/right 32、高 32、圆角 10、内边距 14、**14px**（五档里的最小一档）。 */
     private fun sheetNote(text: String?, top: Float) {
         if (text == null) return
-        val r = RectF(UiGrid.SHEET_PAD, top, UiGrid.SHEET_W - UiGrid.SHEET_PAD, top + 32f)
+        val r = RectF(UiGrid.GRID_PAD, top, UiGrid.SHEET_W - UiGrid.GRID_PAD, top + 32f)
         VisionShape.drawMatte(
             canvas, r, 10f, VrTheme.CARD_FACE, 0, VrTheme.onLight(0x1A000000, 0x14000000)
         )
-        label(text, r.left + 14f, top + 21f, 14f, C_MUTED)
+        label(text, r.left + 14f, top + 21f, 15f, C_MUTED)
     }
 
     // ── 页 0 · 设置 ────────────────────────────────────────────────────
-    // 11 格 = 6 行（末行左格是「空间音频」，右格留给「瞳距 · 边看边调」这一行动作）。
+    // 稿 `.setgrid .pg0` 原样：11 项 + 「空间音频」wide，2 列 6 行（82 + 缝 8）。
+    // 2.5.2-alpha18：撤掉 alpha15 自加的三条小节标题 —— 82 高的行 × 6 行刚好铺满
+    // 92–624，再插 3 条 18 高的标题就必然溢出，只能把行压到 68，于是整页比稿矮一档。
+    // 顺序也回到稿的顺序（播放/观看混排是稿本身的节奏，不是排版事故）。
     private fun sheetHomePage(state: VrUiState) {
         val s = state.settings
         val spatialNeedsSystem = SpatialAudio.available && !SpatialAudio.systemEnabled
-        val bands = listOf(
-            "播放与声音" to listOf(
-                CardSpec("播放倍速", VrSettings.speedLabel(s.speedIndex), null, VrAction.CycleSpeed),
-                CardSpec(
-                    "音轨",
-                    VrSettings.audioTrackLabel(state.audioTracks, state.audioTrackIndex),
-                    null, VrAction.CycleAudioTrack
-                ),
-                CardSpec("字幕样式", VrSettings.subtitleStyleLabel(s), null, VrAction.OpenSubtitleStyle),
-                CardSpec(
-                    "空间音频",
-                    if (spatialNeedsSystem) "未开启 · 手机里开" else SpatialAudio.statusLabel(),
-                    null,
-                    if (spatialNeedsSystem) VrAction.HintSoundNeedsPhone
-                    else VrAction.ToggleOption("spatialAudio"),
-                    enabled = SpatialAudio.available,
-                    cta = spatialNeedsSystem
-                )
-            ),
-            "观看" to listOf(
-                CardSpec("锁定视角", null, s.lockView, VrAction.ToggleOption("lockView")),
-                CardSpec("虚拟光标", null, s.cursorEnabled, VrAction.ToggleOption("cursor")),
-                CardSpec("自动连播", null, s.autoNext, VrAction.ToggleOption("autoNext")),
-                CardSpec("自动淡出", null, s.autoFade, VrAction.ToggleOption("autoFade"))
-            ),
-            "操作" to listOf(
-                CardSpec("唤出热区", null, s.wakeZoneEnabled, VrAction.ToggleOption("wakeZone")),
-                CardSpec("凝视时长", "${s.gazeDurationMs} ms", null, VrAction.Adjust("gaze", 1)),
-                CardSpec("瞳距 IPD", VrSettings.ipdLabel(s.ipdHalfMm), null, VrAction.Adjust("ipd", 1)),
-                CardSpec("瞳距 · 边看边调", null, null, VrAction.StartIpdTuning)
-            )
+        sheetCard(
+            "setStyl", CardSpec("字幕样式", VrSettings.subtitleStyleLabel(s), null, VrAction.OpenSubtitleStyle),
+            sheetCell(0, 0)
         )
-        // 12 格按「节 → 行 → 列」落位：节号就是栅格带号，节内 4 格 = 2 行 × 2 列。
-        bands.forEachIndexed { b, band ->
-            sheetSection(band.first, SC_BANDS[b])
-            band.second.forEachIndexed { i, card ->
-                sheetCard("set$b$i", card, srowBand(i % 2, b, i / 2))
-            }
-        }
+        sheetCard(
+            "setLock", CardSpec("锁定视角", null, s.lockView, VrAction.ToggleOption("lockView")),
+            sheetCell(0, 1)
+        )
+        sheetCard(
+            "setAutoNext", CardSpec("自动连播", null, s.autoNext, VrAction.ToggleOption("autoNext")),
+            sheetCell(1, 0)
+        )
+        sheetCard(
+            "setAutoFade", CardSpec("自动淡出", null, s.autoFade, VrAction.ToggleOption("autoFade")),
+            sheetCell(1, 1)
+        )
+        sheetCard(
+            "setCursor", CardSpec("虚拟光标", null, s.cursorEnabled, VrAction.ToggleOption("cursor")),
+            sheetCell(2, 0)
+        )
+        sheetCard(
+            "setWake", CardSpec("唤出热区", null, s.wakeZoneEnabled, VrAction.ToggleOption("wakeZone")),
+            sheetCell(2, 1)
+        )
+        // 稿 `id=openIpd`：瞳距那一行本身就是入口，值里写着「· 边看边调」。
+        // alpha15 曾把它拆成「瞳距 IPD」+「瞳距 · 边看边调」两格，占掉两格又只有后者能用。
+        sheetCard(
+            "setIpd",
+            CardSpec("瞳距 IPD", "${VrSettings.ipdLabel(s.ipdHalfMm)} · 边看边调", null,
+                VrAction.StartIpdTuning, cta = true),
+            sheetCell(3, 0)
+        )
+        sheetCard(
+            "setGaze", CardSpec("凝视时长", "${s.gazeDurationMs} ms", null, VrAction.Adjust("gaze", 1)),
+            sheetCell(3, 1)
+        )
+        sheetCard(
+            "setSpeed", CardSpec("播放倍速", VrSettings.speedLabel(s.speedIndex), null, VrAction.CycleSpeed),
+            sheetCell(4, 0)
+        )
+        sheetCard(
+            "setAudio",
+            CardSpec("音轨", VrSettings.audioTrackLabel(state.audioTracks, state.audioTrackIndex), null,
+                VrAction.CycleAudioTrack),
+            sheetCell(4, 1)
+        )
+        sheetCard(
+            "setSpatial",
+            CardSpec(
+                "空间音频",
+                if (spatialNeedsSystem) "未开启 · 手机里开" else SpatialAudio.statusLabel(),
+                null,
+                if (spatialNeedsSystem) VrAction.HintSoundNeedsPhone else VrAction.ToggleOption("spatialAudio"),
+                enabled = SpatialAudio.available,
+                cta = spatialNeedsSystem
+            ),
+            sheetCell(5, 0, span = 2)
+        )
     }
 
+    /** 稿 `grid-auto-rows:82` + `row-gap:8`：第 [row] 行的上沿（面板局部坐标）。 */
+    private fun sheetTop(row: Int): Float = UiGrid.SROW_T + row * UiGrid.SROW_DY
+
+    private fun sheetCell(row: Int, col: Int, span: Int = 1): RectF =
+        srowAt(col, sheetTop(row), span = span)
+
     // ── 页 1 · 画面调节 ─────────────────────────────────────────────────
-    // 按当前片的投影只排适用的项（2D / 球面 / 鱼眼三态），末尾一行是这一页独有的动作。
+    // 稿三种投影各一套行位（2D 4 行 / 球面 3 行 / 鱼眼 4 行），末尾一行都是动作、下面一条底注。
+    // 面板高按稿 `.setp{height:530}` 收短，不再固定 640 在底部留半张空板。
     private fun sheetScreenPage(state: VrUiState) {
         val s = state.settings
         val widthApplies = state.format.projection == Projection.PLANE_2D
         val fishActive = state.format.projection == Projection.FISHEYE
         val sphereZoom = !widthApplies && !fishActive
-        // 这一页在三种投影下行数不同（2D 4 行 / 球面 3 行 / 鱼眼 5 行，动作行也算一行），
-        // 行位按内容均分 108–560：板高、底注位置、页眉页签位置对三种投影完全一致。
-        val r2d = UiGrid.tops(4, 108f, 560f)
-        val rSph = UiGrid.tops(3, 108f, 560f)
-        val rFish = UiGrid.tops(5, 108f, 560f)
-        // 底注跟着这一分支的最后一行走（三种投影行数不同，钉死一个数必有一档掉队）。
-        val lastRow = if (widthApplies) r2d[3] else if (sphereZoom) rSph[2] else rFish[4]
-        val noteTop = lastRow + UiGrid.SROW_H + 28f
-
+        var lastRow = 0
         if (widthApplies) {
-            sheetSection("银幕", r2d[0] - 32f)
             sheetCard(
                 "setView0",
                 CardSpec("银幕张角 · 2D", VrSettings.screenSpanLabel(s.screenSpanDeg), null,
                     VrAction.OpenAdjust("screenSpan")),
-                srowAt(0, r2d[0])
+                sheetCell(0, 0)
             )
             sheetCard(
                 "setView0b",
                 CardSpec("幕面", VrSettings.screenCurveLabel(s.screenCurved), null,
                     VrAction.ToggleOption("screenCurve")),
-                srowAt(1, r2d[0])
+                sheetCell(0, 1)
             )
             // 只读：角度换算成米。数字全部来自 ProjectionMesh（唯一真相源），这里只做格式化。
             val aspect = state.screenAspect()
@@ -4240,34 +4274,27 @@ class VrUiLayer(
                     ),
                     null, VrAction.Back, enabled = false
                 ),
-                srowAt(0, r2d[1], span = 2)
+                sheetCell(1, 0, span = 2)
             )
-            sheetSection("背景", r2d[2] - 32f)
-            // 2.5.2-alpha14：四档背景直选 —— 4 档一眼看全，点哪格就是哪格，不再猜还有几档。
-            sheetBackdropRow(state, srowAt(0, r2d[2], span = 2))
-            sheetActRow(
-                "clearMem", "清除格式记忆", srowAt(0, r2d[3], span = 2), VrAction.ClearFormatMemory
-            )
+            sheetBackdropRow(state, sheetCell(2, 0, span = 2))
+            sheetActRow("clearMem", "清除格式记忆", sheetCell(3, 0, span = 2), VrAction.ClearFormatMemory)
+            lastRow = 3
         } else if (sphereZoom) {
-            sheetSection("背景", rSph[0] - 32f)
             // 球面档把「在哪儿看」放在第一行：默认档位下背景才是这一页的头等事。
-            sheetBackdropRow(state, srowAt(0, rSph[0], span = 2))
-            sheetSection("画面", rSph[1] - 32f)
+            sheetBackdropRow(state, sheetCell(0, 0, span = 2))
             sheetCard(
                 "setView1",
                 CardSpec("画面缩放 · 球面", VrSettings.contentScaleLabel(s.contentScalePercent), null,
                     VrAction.OpenAdjust("contentZoom")),
-                srowAt(0, rSph[1], span = 2)
+                sheetCell(1, 0, span = 2)
             )
-            sheetActRow(
-                "clearMem", "清除格式记忆", srowAt(0, rSph[2], span = 2), VrAction.ClearFormatMemory
-            )
+            sheetActRow("clearMem", "清除格式记忆", sheetCell(2, 0, span = 2), VrAction.ClearFormatMemory)
+            lastRow = 2
         } else {
-            sheetSection("鱼眼", rFish[0] - 32f)
             sheetCard(
                 "setFishFov",
                 CardSpec("鱼眼张角", "${s.fisheyeFovDeg}°", null, VrAction.OpenAdjust("fisheyeFov")),
-                srowAt(0, rFish[0])
+                sheetCell(0, 0)
             )
             sheetCard(
                 "setFishCircle",
@@ -4276,29 +4303,21 @@ class VrUiLayer(
                     if (s.fisheyeFullFrame) "不计" else "${s.fisheyeCirclePercent}%",
                     null, VrAction.OpenAdjust("fisheyeCircle")
                 ),
-                srowAt(1, rFish[0])
+                sheetCell(0, 1)
             )
             sheetCard(
                 "setFishFrame",
                 CardSpec("鱼眼全画幅", null, s.fisheyeFullFrame,
                     VrAction.ToggleOption("fisheyeFullFrame")),
-                srowAt(0, rFish[1])
+                sheetCell(1, 0)
             )
-            sheetActRow("fishReset", "恢复 200° · 圆形", srowAt(1, rFish[1]), VrAction.ResetFisheye)
-            sheetSection("档位预设", rFish[2] - 32f)
-            FisheyePreset.entries.forEachIndexed { i, preset ->
-                sheetCard(
-                    "fishPreset$i",
-                    CardSpec(preset.label, null, null, VrAction.ApplyFisheye(preset)),
-                    srowAt(i % 2, rFish[2 + i / 2]),
-                    selected = s.fisheyeFovDeg == preset.fovDeg && !s.fisheyeFullFrame
-                )
-            }
-            sheetActRow(
-                "clearMem", "清除格式记忆", srowAt(0, rFish[4], span = 2), VrAction.ClearFormatMemory
-            )
+            sheetActRow("fishReset", "恢复 200° · 圆形", sheetCell(1, 1), VrAction.ResetFisheye)
+            // 稿 `.srow pg pg1 p1f wide` 是一行 chips：5 个档并排、点哪个是哪个。
+            // alpha15 把它们铺成 2 列 3 行的卡片，占掉三行、把「清除格式记忆」挤出板外。
+            fishPresetRow(state, sheetCell(2, 0, span = 2))
+            sheetActRow("clearMem", "清除格式记忆", sheetCell(3, 0, span = 2), VrAction.ClearFormatMemory)
+            lastRow = 3
         }
-
         sheetNote(
             when {
                 widthApplies && s.screenCurved -> "曲面会把 2D 画面拉弯 · 平面片源建议关掉"
@@ -4306,96 +4325,106 @@ class VrUiLayer(
                 fishActive && !s.fisheyeFullFrame -> "圆外不采样 · 画面有黑边就把画面圆调小"
                 else -> "全景档没有银幕边界 · 这里的缩放只改画面占比"
             },
-            noteTop
+            sheetTop(lastRow) + UiGrid.SROW_H + 20f
         )
+    }
+
+    /**
+     * 鱼眼五档预设：一行并排五枚等宽胶囊（稿 `.srow wide` 里的 chips）。
+     *
+     * 命中区就是各自那枚胶囊 —— 不再让整行变成一个「点一次换一档」的盲盒。
+     */
+    private fun fishPresetRow(state: VrUiState, rect: RectF) {
+        val entries = FisheyePreset.entries
+        if (entries.isEmpty()) return
+        val gap = 8f
+        val w = (rect.width() - gap * (entries.size - 1)) / entries.size
+        entries.forEachIndexed { i, preset ->
+            val l = rect.left + i * (w + gap)
+            val pill = RectF(l, rect.top, l + w, rect.bottom)
+            val on = state.settings.fisheyeFovDeg == preset.fovDeg && !state.settings.fisheyeFullFrame
+            addHit("fishPreset$i", preset.label, pill, VrAction.ApplyFisheye(preset),
+                lift = RectF(pill), liftRadius = 18f)
+            if (on) {
+                fill.color = VrTheme.AccentFill
+                canvas.drawRoundRect(pill, 18f, 18f, fill)
+            } else {
+                VisionShape.drawMatte(
+                    canvas, pill, 18f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
+                    VrTheme.onLight(0x1A000000, 0x14000000)
+                )
+            }
+            val ink = if (on) VrTheme.OnAccent else C_TEXT
+            centerText(preset.label, pill.centerY() + 7f, 17f, ink, pill.centerX())
+        }
     }
 
     // ── 页 2 · 界面与手势 ────────────────────────────────────────────────
-    // 9 格 = 5 行：末行左格是通往第 4 页的「触发键手势」。
+    // 稿 `.pg2` 七项 + 主题 wide；代码多一项「外观」（明暗，稿里只有片库右上角那对日月键，
+    // 但 VR 内必须有入口，见用户 2026-12-09 的「明暗只在 VR 内手动切」）。
     private fun sheetGesturePage(state: VrUiState) {
         val s = state.settings
-        val rows = UiGrid.tops(5, 108f, 560f)
-        sheetSection("界面", rows[0] - 32f)
         sheetCard(
-            "setUi0",
-            CardSpec("界面大小", VrSettings.uiScaleLabel(s.uiScalePercent), null,
+            "setUi0", CardSpec("界面大小", VrSettings.uiScaleLabel(s.uiScalePercent), null,
                 VrAction.OpenAdjust("uiScale")),
-            srowAt(0, rows[0])
+            sheetCell(0, 0)
         )
         sheetCard(
-            "setUi2",
-            CardSpec("重定倒计时", "${VrSettings.alignSeconds(s.alignCountdownMs)} 秒", null,
-                VrAction.Adjust("alignCount", 1)),
-            srowAt(1, rows[0])
-        )
-        sheetCard(
-            "setUi6",
-            CardSpec("主题", com.gazereel.vr.ui.ThemeStore.labelOf(state.themeId), null,
-                VrAction.CycleTheme),
-            srowAt(0, rows[1])
-        )
-        sheetCard(
-            "setUi7",
-            CardSpec("外观", com.gazereel.vr.ui.ThemeStore.labelOfLook(state.look), null,
-                VrAction.CycleLook),
-            srowAt(1, rows[1])
-        )
-        sheetSection("手势", rows[2] - 32f)
-        sheetCard(
-            "setUi3",
-            CardSpec("摇头翻页", null, s.shakePage, VrAction.ToggleOption("shakePage")),
-            srowAt(0, rows[2])
-        )
-        sheetCard(
-            "setUi4",
-            CardSpec("点头播放 / 暂停", null, s.nodPlay, VrAction.ToggleOption("nodPlay")),
-            srowAt(1, rows[2])
-        )
-        sheetCard(
-            "setUi5",
-            CardSpec("点头确认建议格式", null, s.nodConfirmFormat,
-                VrAction.ToggleOption("nodConfirmFormat")),
-            srowAt(0, rows[3])
-        )
-        sheetCard(
-            "setUi1",
-            CardSpec("快退 / 快进步长", VrSettings.seekStepLabel(s.seekStepSeconds), null,
+            "setUi1", CardSpec("快退 / 快进步长", VrSettings.seekStepLabel(s.seekStepSeconds), null,
                 VrAction.OpenAdjust("seekStep")),
-            srowAt(1, rows[3])
+            sheetCell(0, 1)
         )
         sheetCard(
-            "setUi8",
-            CardSpec("触发键手势", "单击 · ${s.clickBinding.label}", null, VrAction.SettingsPage(3)),
-            srowAt(0, rows[4], span = 2)
+            "setUi2", CardSpec("重定倒计时", "${VrSettings.alignSeconds(s.alignCountdownMs)} 秒", null,
+                VrAction.Adjust("alignCount", 1)),
+            sheetCell(1, 0)
         )
-        // 底注跟着最后一行走，不钉死在 572：少数目页顶部对齐之后，
-        // 钉死的底注会孤零零掉到板底（页 3 只剩 3 行时离最后一行 200px）。
-        sheetNote("三个手势各自独立 · 关一个不影响其它", rows[4] + UiGrid.SROW_H + 28f)
+        sheetCard(
+            "setUi3", CardSpec("摇头翻页", null, s.shakePage, VrAction.ToggleOption("shakePage")),
+            sheetCell(1, 1)
+        )
+        sheetCard(
+            "setUi4", CardSpec("点头播放 / 暂停", null, s.nodPlay, VrAction.ToggleOption("nodPlay")),
+            sheetCell(2, 0)
+        )
+        sheetCard(
+            "setUi5", CardSpec("点头确认建议格式", null, s.nodConfirmFormat,
+                VrAction.ToggleOption("nodConfirmFormat")),
+            sheetCell(2, 1)
+        )
+        sheetCard(
+            "setUi6", CardSpec("主题", com.gazereel.vr.ui.ThemeStore.labelOf(state.themeId), null,
+                VrAction.CycleTheme),
+            sheetCell(3, 0)
+        )
+        sheetCard(
+            "setUi7", CardSpec("外观", com.gazereel.vr.ui.ThemeStore.labelOfLook(state.look), null,
+                VrAction.CycleLook),
+            sheetCell(3, 1)
+        )
+        sheetNote("三个手势各自独立 · 关一个不影响其它", sheetTop(3) + UiGrid.SROW_H + 20f)
     }
 
     // ── 页 3 · 触发键手势 ────────────────────────────────────────────────
+    // 面板高按稿 `.setp{height:454}`：只有 3 行，板就只到 454，底部不再留一大片空玻璃。
     private fun sheetBindingPage(state: VrUiState) {
         val s = state.settings
-        val rows = UiGrid.tops(3, 108f, 560f)
-        sheetSection("按键", rows[0] - 32f)
         sheetCard(
-            "setBindClick",
-            CardSpec("单击", s.clickBinding.label, null, VrAction.CycleBinding("click")),
-            srowAt(0, rows[0])
+            "setBindClick", CardSpec("单击", s.clickBinding.label, null, VrAction.CycleBinding("click")),
+            sheetCell(0, 0)
         )
         sheetCard(
-            "setBindDouble",
-            CardSpec("双击", s.doubleBinding.label, null, VrAction.CycleBinding("double")),
-            srowAt(1, rows[0])
+            "setBindDouble", CardSpec("双击", s.doubleBinding.label, null, VrAction.CycleBinding("double")),
+            sheetCell(0, 1)
         )
         // 长按 = 返回进入点，是页面规则不是偏好：只读行，看得见点不动。
         sheetCard(
             "setBindLong",
             CardSpec("长按", "返回进入点 · 固定", null, VrAction.BackToOrigin, enabled = false),
-            srowAt(0, rows[1], span = 2)
+            sheetCell(1, 0, span = 2)
         )
-        sheetActRow("setBindReset", "恢复默认", srowAt(0, rows[2], span = 2), VrAction.ResetBindings)
-        sheetNote("单击会晚 0.3 秒生效 · 要先排除双击", rows[2] + UiGrid.SROW_H + 28f)
+        sheetActRow("setBindReset", "恢复默认", sheetCell(2, 0, span = 2), VrAction.ResetBindings)
+        sheetNote("单击会晚 0.3 秒生效 · 要先排除双击", sheetTop(2) + UiGrid.SROW_H + 20f)
     }
 
     private data class CardSpec(
@@ -4688,7 +4717,7 @@ class VrUiLayer(
     ) {
         addHit(
             id, prettyName(item.title), RectF(rect), action,
-            lift = RectF(rect), liftRadius = 14f
+            lift = RectF(rect), liftRadius = 18f
         )
         fill.color = if (current) VrTheme.onLight(0x33FFFFFF, 0x1F0A0E16) else VrTheme.CARD_FACE
         canvas.drawRoundRect(rect, 14f, 14f, fill)

@@ -64,10 +64,12 @@ object ThemeStore {
     }
 
     fun labelOf(id: String): String = when (id) {
-        VISION -> "凝影中性"
-        AMBER -> "放映琥珀"
+        // 稿 `data-chips="中性;青;琥珀;靛蓝"`：行里只写色名，不带品牌前缀 ——
+        // 466 宽的行右边还要放值，四个字的名字会把值挤到换行位。
+        VISION -> "中性"
+        AMBER -> "琥珀"
         INDIGO -> "靛蓝"
-        else -> "品牌青"
+        else -> "青"
     }
 
     fun styleOf(id: String): Int = when (id) {

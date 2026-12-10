@@ -62,12 +62,23 @@ object UiGrid {
     const val TAB_W = 120f
     const val TAB_H = 32f
     const val TABS_H = 40f
-    /** 稿 `.setgrid{width:916;repeat(2,450px);column-gap:16;row-gap:8;rows 68}`。 */
-    const val SROW_T = 130f
-    const val SROW_W = 450f
-    const val SROW_H = 68f
-    const val SROW_DX = 466f
-    const val SROW_DY = 72f
+    /**
+     * 稿 `.setgrid{left:36;top:92;width:948;columns:repeat(2,466px);column-gap:16;row-gap:8;
+     * grid-auto-rows:82px}` + `.srow{height:82;border-radius:18;padding:0 24}`。
+     *
+     * 2.5.2-alpha18：**整组换成当前稿值**。上一版沿用旧稿（450/68/130/72），
+     * 行矮一档、起点低 38、列窄 16 —— 于是同一屏里「稿是 82 高、机上是 68 高」，
+     * 节标题挤在行缝里、动作行比稿宽一倍。数值只认稿选择器，不沿用旧稿。
+     */
+    const val SROW_T = 92f
+    const val SROW_W = 466f
+    const val SROW_H = 82f
+    /** 466 + column-gap 16。 */
+    const val SROW_DX = 482f
+    /** 82 + row-gap 8。 */
+    const val SROW_DY = 90f
+    /** 内容区左右边距：稿 `.setgrid{left:36}`，与页眉 `.seth{padding:0 32}` 不是同一个数。 */
+    const val GRID_PAD = 36f
 
     /**
      * 2.5.2-alpha15：设置页的**一条栅格**（一节标题 + 一组行）。
@@ -91,7 +102,7 @@ object UiGrid {
      * 72（= 一行的标准行距 SROW_DY）是硬上限：页内行数与内容多少都走同一个节奏，
      * 少内容的那几页就**自然地**在下半张板留白，而不是被拉开成几座孤岛。
      */
-    fun tops(n: Int, top: Float, bottom: Float, h: Float = SROW_H, maxGap: Float = 72f): FloatArray {
+    fun tops(n: Int, top: Float, bottom: Float, h: Float = SROW_H, maxGap: Float = SROW_DY): FloatArray {
         if (n <= 0) return floatArrayOf()
         val gap = if (n == 1) 0f
         else ((bottom - top - n * h) / (n - 1)).coerceIn(8f, maxGap)
@@ -103,7 +114,7 @@ object UiGrid {
 
     /** 稿面设置行（**全稿坐标**）：第 [col] 列（0/1）、第 [row] 行、占 [span] 列。 */
     fun srow(col: Int, row: Int, span: Int = 1, top: Float = 0f, h: Float = SROW_H): RectF {
-        val l = SHEET_L + SHEET_PAD + col * SROW_DX
+        val l = SHEET_L + GRID_PAD + col * SROW_DX
         val t = SHEET_T + SROW_T + top + row * SROW_DY
         val w = span * SROW_W + (span - 1) * 16f
         return RectF(l, t, l + w, t + h)
@@ -113,11 +124,11 @@ object UiGrid {
      * 稿面设置行（**面板局部**）：原点在面板左上角。
      *
      * 绘制时画布已经被 translate(SHEET_L×DS, SHEET_T×DS) + scale(DS) 推到面板坐标系里，
-     * 那时用的就是这一个 —— 数值与稿的 CSS 逐项相同（左 32 / 上 130 / 行 76 / 列 466），
+     * 那时用的就是这一个 —— 数值与稿的 CSS 逐项相同（左 36 / 上 92 / 行 82 / 列 466），
      * 而 [srow] 是同一行的全稿坐标版，留给「和整窗比位置」的校验用。
      */
     fun srowLocal(col: Int, row: Int, span: Int = 1, top: Float = 0f, h: Float = SROW_H): RectF {
-        val l = SHEET_PAD + col * SROW_DX
+        val l = GRID_PAD + col * SROW_DX
         val t = SROW_T + top + row * SROW_DY
         val w = span * SROW_W + (span - 1) * 16f
         return RectF(l, t, l + w, t + h)

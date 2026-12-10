@@ -2213,10 +2213,13 @@ class VrCoordinator(
             // alpha8：界面大小与步长也是档位项，同为一次凝视落档。
             "uiScale", "seekStep" -> cycleIndexed(key, delta)
             "alignCount" -> {
+                // 稿 `data-lv="3 秒;5 秒;8 秒"`：三档循环，不再 3→20 秒逐秒加 17 次。
+                val cur = VrSettings.alignStepOf(uiState.settings.alignCountdownMs)
                 val next = settings.update {
                     it.copy(
-                        alignCountdownMs = (it.alignCountdownMs + delta * VrSettings.ALIGN_STEP_MS)
-                            .coerceIn(VrSettings.ALIGN_MIN_MS, VrSettings.ALIGN_MAX_MS)
+                        alignCountdownMs = VrSettings.ALIGN_STEPS_MS[
+                            (cur + delta).coerceIn(0, VrSettings.ALIGN_STEPS_MS.lastIndex)
+                        ]
                     )
                 }
                 uiState = uiState.copy(settings = next)

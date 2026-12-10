@@ -199,7 +199,8 @@ data class VrSettings(
      * 真机反馈「没有光标很难定位，经常要靠触发临近的按钮去猜」，
      * 但纯看片时画面正中多一个点也烦，所以做成可关、且控制台收起时自动不画。
      */
-    val cursorEnabled: Boolean = true,
+    /** 稿里 .swt（虚拟光标）不带 data-on：默认关，不用光标就不该画它。 */
+    val cursorEnabled: Boolean = false,
     /**
      * 18:5x：播放页的「凝视唤出控制台」热区开关。
      *
@@ -231,7 +232,7 @@ data class VrSettings(
      * 10 秒对多数人刚好（摆好 + 停住），躺下再找角度的人可能想给 15 秒，
      * 已经摆好只想确认的人想给 5 秒。手机端设置里以秒为单位加减。
      */
-    val alignCountdownMs: Long = 10_000L,
+    val alignCountdownMs: Long = 3_000L,
 
     /**
      * 2.5.0-alpha11：触发键三种手势各绑什么。
@@ -455,10 +456,18 @@ data class VrSettings(
         const val IPD_COARSE_HALF = 4         // 2.0mm / 步，全程 13 步
         const val IPD_FINE_HALF = 1           // 0.5mm / 步
 
-        /** V2.38：重定倒计时的范围与步长。3 秒是「已经摆好了，只想确认」的下限。 */
+        /** V2.38：重定倒计时的范围。3 秒是「已经摆好了，只想确认」的下限。 */
         const val ALIGN_MIN_MS = 3_000L
         const val ALIGN_MAX_MS = 20_000L
-        const val ALIGN_STEP_MS = 1_000L
+        /** 稿 `data-lv="3 秒;5 秒;8 秒"`：三档，不逐秒加（用户明确拒绝「VR 内大量档位」）。 */
+        val ALIGN_STEPS_MS = longArrayOf(3_000L, 5_000L, 8_000L)
+        /** 落在哪一档；旧存储里的 6/7/9… 秒就近吸附到第一档。 */
+        /** 就近吸附：3–5 秒之间落 3 档、5–6.5 秒之间落 5 档，旧存的 6/7/9/10 秒都能落位。 */
+        fun nearestAlignStep(ms: Long): Int =
+            ALIGN_STEPS_MS.indices.minByOrNull { kotlin.math.abs(ALIGN_STEPS_MS[it] - ms) } ?: 0
+
+        fun alignStepOf(ms: Long): Int =
+            ALIGN_STEPS_MS.indexOfFirst { it == ms }.takeIf { it >= 0 } ?: nearestAlignStep(ms)
 
         // ── alpha43：UI 缩放 ────────────────────────────────────────────
         /**
@@ -469,17 +478,19 @@ data class VrSettings(
          * 115% 时 1 画布 px 只有 0.0674°，正文 21px≈1.42°、片库行名 20px≈0.87°
          * —— 都低于 VR 里 1.5°/1.0° 的舒适线。140% 下变成 0.078°/px，
          * 同样字号直接大 15.7%，且这是不裁边的最后一档，再大就得改面板几何。
-         * 只给档位不给连续滑杆：连续值要按十几次才到头，而这是戴镜前一次定好的参数。
+         *
+         * 2026-12-10：七档收到三档（115/130/140）。140 保留 —— 它是实机反馈后定的
+         * 「不裁边最后一档」，收掉等于把字改小；砍掉的是 90/100/110/120 这些凑数档。
          */
-        val UI_SCALE_STEPS = intArrayOf(90, 100, 110, 115, 120, 130, 140)
+        val UI_SCALE_STEPS = intArrayOf(115, 130, 140)
         const val UI_SCALE_DEFAULT = 140
-        const val UI_SCALE_MIN = 90
+        const val UI_SCALE_MIN = 115
         const val UI_SCALE_MAX = 140
 
         // ── alpha43：快进 / 快退步长 ─────────────────────────────────────
-        /** 秒。既有默认 60 保留在中间档，短片用户可降到 5~15 秒。 */
-        val SEEK_STEP_CHOICES = intArrayOf(5, 10, 15, 30, 60, 120, 300)
-        const val SEEK_STEP_DEFAULT = 60
+        /** 稿 `data-lv="15 秒;30 秒;60 秒"` 三档；5/120/300 是凑数档，已收掉。 */
+        val SEEK_STEP_CHOICES = intArrayOf(15, 30, 60)
+        const val SEEK_STEP_DEFAULT = 15
 
         // ── 18:2x：银幕档位 / 内容缩放 ──────────────────────────────────
         /**
@@ -557,8 +568,8 @@ data class VrSettings(
         fun contentScaleLabel(percent: Int): String = "$percent%"
         fun fisheyeFovLabel(deg: Int): String = "$deg°"
         fun fisheyeCircleLabel(percent: Int): String = "$percent%"
-        fun seekStepLabel(seconds: Int): String =
-            if (seconds < 60) "$seconds 秒" else "${seconds / 60} 分钟"
+        /** 稿 data-lv="15 秒;30 秒;60 秒"：一律按「秒」写，60 不折成「1 分钟」。 */
+        fun seekStepLabel(seconds: Int): String = "$seconds 秒"
 
         // ── 2.5.1-alpha11：播放倍速 ─────────────────────────────────
         /**
@@ -570,15 +581,8 @@ data class VrSettings(
         const val SPEED_DEFAULT_INDEX = 1
 
         fun speedOf(index: Int): Float = SPEED_STEPS[index.coerceIn(0, SPEED_STEPS.lastIndex)]        /** `1×` / `0.75×` / `1.25×`：整数倍不带小数点，其余按需要保留两位。 */
-        fun speedLabel(index: Int): String {
-            val v = speedOf(index)
-            val text = if (v == v.toInt().toFloat()) {
-                v.toInt().toString()
-            } else {
-                String.format(Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
-            }
-            return "$text×"
-        }
+        /** 稿 `.sv` 写 `1.0×` / `1.5×` / `2.0×`：**一位小数，整数倍也带 `.0`**。 */
+        fun speedLabel(index: Int): String = String.format(Locale.US, "%.1f×", speedOf(index))
 
         // ── 2.5.1-alpha18：片库排序 ────────────────────────────────────
         /** 顺序即 [LibraryFilter.applyTo] 里的 sortIndex，第 0 档必须仍是文件名升序。 */

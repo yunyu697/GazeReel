@@ -65,9 +65,9 @@ class SettingsRepository(context: Context) {
         spatialAudio = prefs.getBoolean("spatial_audio", VrSettings.SPATIAL_AUDIO_DEFAULT),
         // V2.38：旧安装没有这一项，默认 10 秒；读到的值一律夹进合法范围，
         // 免得某次写坏了（0 秒 / 999 秒）让倒计时变成「立刻定」或「永远不定」。
-        alignCountdownMs = prefs.getLong("align_countdown_ms", 10_000L).coerceIn(
-            VrSettings.ALIGN_MIN_MS, VrSettings.ALIGN_MAX_MS
-        ),
+        alignCountdownMs = VrSettings.ALIGN_STEPS_MS[
+            VrSettings.nearestAlignStep(prefs.getLong("align_countdown_ms", 3_000L))
+        ],
         // 2.5.0-alpha11：触发键三手势绑定。旧安装没有这三个 key，落回默认
         // （单击=控制台 / 双击=重定 / 长按=返回）；读到不认识的串或把破坏性
         // 动作写在单击上也一律落回默认，坏配置不会把返回键接到最容易误触的手势上。

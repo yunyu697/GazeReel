@@ -1518,29 +1518,33 @@ class SetupActivity : AppCompatActivity() {
         // V2.38：重定「正前方」的倒计时时长。它是「在限定时间内调整并稳定姿态」里的
         // 那个限定时间——摆好只需确认的人给 3–5 秒，躺下再找角度的人给 15 秒。
         // 和瞳距一样走 SettingsRepository，VrActivity 每次都新建一份，进 VR 即生效。
-        var alignMs = repo.current.alignCountdownMs.coerceIn(
-            VrSettings.ALIGN_MIN_MS, VrSettings.ALIGN_MAX_MS
+        var alignStep = VrSettings.alignStepOf(
+            repo.current.alignCountdownMs.coerceIn(VrSettings.ALIGN_MIN_MS, VrSettings.ALIGN_MAX_MS)
         )
+        var alignMs = VrSettings.ALIGN_STEPS_MS[alignStep]
 
         fun renderAlign() {
             view.alignValue.text = "${VrSettings.alignSeconds(alignMs)} 秒"
-            view.alignMinus.isEnabled = alignMs > VrSettings.ALIGN_MIN_MS
-            view.alignPlus.isEnabled = alignMs < VrSettings.ALIGN_MAX_MS
+            view.alignMinus.isEnabled = alignStep > 0
+            view.alignPlus.isEnabled = alignStep < VrSettings.ALIGN_STEPS_MS.lastIndex
         }
 
         fun applyAlign(delta: Long) {
-            val next = (alignMs + delta)
-                .coerceIn(VrSettings.ALIGN_MIN_MS, VrSettings.ALIGN_MAX_MS)
-            if (next != alignMs) {
-                alignMs = next
-                repo.update { it.copy(alignCountdownMs = next) }
-                RunLog.append("pose", "重定倒计时 → ${VrSettings.alignSeconds(next)} 秒")
+            val nextStep = (alignStep + delta.toInt())
+                .coerceIn(0, VrSettings.ALIGN_STEPS_MS.lastIndex)
+            if (nextStep == alignStep) {
+                renderAlign()
+                return
             }
+            alignStep = nextStep
+            alignMs = VrSettings.ALIGN_STEPS_MS[alignStep]
+            repo.update { it.copy(alignCountdownMs = alignMs) }
+            RunLog.append("pose", "重定倒计时 → ${VrSettings.alignSeconds(alignMs)} 秒")
             renderAlign()
         }
 
-        view.alignMinus.setOnClickListener { applyAlign(-VrSettings.ALIGN_STEP_MS) }
-        view.alignPlus.setOnClickListener { applyAlign(VrSettings.ALIGN_STEP_MS) }
+        view.alignMinus.setOnClickListener { applyAlign(-1L) }
+        view.alignPlus.setOnClickListener { applyAlign(1L) }
         renderAlign()
 
         // alpha43：界面大小。按档位加减而不是连续滑杆 —— 这是戴镜前一次定好的参数，
