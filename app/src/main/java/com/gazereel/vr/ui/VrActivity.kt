@@ -1,4 +1,4 @@
-﻿package com.gazereel.vr.ui
+package com.gazereel.vr.ui
 
 import android.content.Context
 import android.content.Intent

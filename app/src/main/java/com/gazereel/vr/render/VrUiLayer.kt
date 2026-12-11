@@ -1,4 +1,4 @@
-﻿package com.gazereel.vr.render
+package com.gazereel.vr.render
 
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter

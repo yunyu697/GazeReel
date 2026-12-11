@@ -1,4 +1,4 @@
-﻿package com.gazereel.vr.ui
+package com.gazereel.vr.ui
 
 import android.net.Uri
 import android.os.SystemClock

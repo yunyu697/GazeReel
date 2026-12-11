@@ -1,4 +1,4 @@
-﻿package com.gazereel.vr.input
+package com.gazereel.vr.input
 
 import android.os.SystemClock
 import com.gazereel.vr.core.ActionDispatcher
