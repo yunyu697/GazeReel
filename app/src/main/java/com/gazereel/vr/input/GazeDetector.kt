@@ -1,4 +1,4 @@
-package com.gazereel.vr.input
+﻿package com.gazereel.vr.input
 
 import android.os.SystemClock
 import com.gazereel.vr.core.ActionDispatcher
@@ -152,6 +152,8 @@ class GazeDetector(
      */
     @Volatile
     var debugPoint: android.graphics.PointF? = null
+    private var dbgAt = 0L
+    private var dbgDump = 0L
 
     /**
      * 17:2x：唤醒区专用的「必须先离开」闸门。
@@ -197,6 +199,17 @@ class GazeDetector(
 
         val target = uiLayer.currentTargets().firstOrNull { it.rect.contains(point.x, point.y) }
         hoveredId = target?.id
+        // GZDBG：只在 debugPoint 钉住时打，用来确认「gaze:x;y 的坐标系」。
+        // 之前两次取证都打偏，根因就是没人知道这个点是 canvas 还是 design 空间。
+        if (debugPoint != null && now - dbgAt > 400L) {
+            dbgAt = now
+            android.util.Log.w("GZDBG", "p=(" + point.x + "," + point.y + ") hit=" + target?.id)
+            if (now - dbgDump > 2000L) {
+                dbgDump = now
+                android.util.Log.w("GZDBG", "TGT " + uiLayer.currentTargets().joinToString(" ") { it.id + "@" + it.rect.left.toInt() + "," + it.rect.top.toInt() + "-" + it.rect.right.toInt() + "," + it.rect.bottom.toInt() })
+            }
+        }
+
 
         // 17:2x：唤醒区闸门。解锁要同时满足「控制台已经收起」与「视线已离开唤醒区」。
         // 少写前半个条件，就会形成「控制台一消失就立刻重来」的死循环。
@@ -406,3 +419,5 @@ class GazeDetector(
         else -> false
     }
 }
+
+
