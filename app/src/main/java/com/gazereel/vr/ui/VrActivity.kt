@@ -1,4 +1,4 @@
-package com.gazereel.vr.ui
+﻿package com.gazereel.vr.ui
 
 import android.content.Context
 import android.content.Intent
@@ -61,6 +61,9 @@ import kotlinx.coroutines.withContext
  * 任何一步抛异常，旧版都会直接闪退、用户什么都看不到。现在每一步都带阶段标记，
  * 失败时把原因写到日志并画到屏幕上——用户能看懂发生了什么，我也能据此定位。
  */
+/** 调试准星广播：只在 debug 包注册，见 onCreate 里那段说明。 */
+private const val DEBUG_GAZE_ACTION = "com.gazereel.vr.DEBUG_GAZE"
+
 class VrActivity : AppCompatActivity() {
 
     private lateinit var coordinator: VrCoordinator
@@ -290,6 +293,46 @@ class VrActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 2026-12-11：`gaze:` / `gazeseq:` 只在 onCreate 解析，想「先开页面、再挪准星」就得重启，
+        // 而重启会把已经选好的页面打回片库（实测三次）。这里补一条只在 debug 包生效的运行时通道：
+        //   adb shell am broadcast -a com.gazereel.vr.DEBUG_GAZE --es p "856;322"   （p=off 交回头姿）
+        //   adb shell am broadcast -a com.gazereel.vr.DEBUG_GAZE --es arm 1      （等价按一下触发键）
+        // 它只动调试落点，不碰任何业务状态。
+        runCatching {
+            val drill = object : android.content.BroadcastReceiver() {
+                override fun onReceive(c: android.content.Context?, i: android.content.Intent?) {
+                    i ?: return
+                    val p = i.getStringExtra("p")
+                    if (p != null) {
+                        val pt = if (p == "off") null else {
+                            val xs = p.substringBefore(";").trim()
+                            val ys = p.substringAfter(";", "").trim()
+                            val x = xs.toFloatOrNull(); val y = ys.toFloatOrNull()
+                            if (x != null && y != null) android.graphics.PointF(x, y) else null
+                        }
+                        pendingDebugGaze = pt
+                        if (::gaze.isInitialized) gaze.debugPoint = pt
+                        RunLog.append(this@VrActivity, "debug", "准星运行时改点 → ${pt ?: "头姿"}")
+                    }
+                    if (i.getStringExtra("arm") == "1") {
+                        if (::coordinator.isInitialized) coordinator.debugArmGaze() else pendingArmGaze = true
+                    }
+                }
+            }
+            val f = android.content.IntentFilter(DEBUG_GAZE_ACTION)
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                // debug 包用 EXPORTED：adb shell 发的广播在 NOT_EXPORTED 上会被静默丢掉
+                // （实测 ActivityManager 打 Enqueued: 0 receivers）。这条动作只挪调试准星，
+                // release 包仍然注册成 NOT_EXPORTED，等于没有这个入口。
+                val dbg = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                val flag = if (dbg) android.content.Context.RECEIVER_EXPORTED
+                else android.content.Context.RECEIVER_NOT_EXPORTED
+                registerReceiver(drill, f, flag)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(drill, f)
+            }
+        }.onFailure { RunLog.append(this, "debug", "调试准星接收器注册失败：${it.message}") }
         immersive()
         // 真机定档通道：debug 包才生效，读 settings 里的玻璃三档（veil / lift / step）。
         GlassTune.bind(this)
@@ -1355,3 +1398,8 @@ class VrActivity : AppCompatActivity() {
         super.onDestroy()
     }
 }
+
+
+
+
+

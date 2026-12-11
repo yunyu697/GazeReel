@@ -1,4 +1,4 @@
-package com.gazereel.vr.render
+﻿package com.gazereel.vr.render
 
 import android.content.res.AssetManager
 import android.graphics.BitmapFactory
@@ -229,7 +229,14 @@ class PanoSky(private val assets: AssetManager) {
         private const val TAG = "PanoSky"
 
         /** 一张内置全景：资产路径 + 设置页上给用户看的名字（名字只在这里写一份）。 */
-        data class Pano(val asset: String, val label: String)
+        data class Pano(val asset: String, val label: String, val assetDark: String = asset) {
+    /**
+     * 亮/暗两版取哪一张。visionOS 的做法是同一处场景各画一张，切外观就换图；
+     * 这里先把槽位留好：`assetDark` 缺省等于 `asset`，等真正的暗色版图落进 assets
+     * 之后只改表里的第三个参数，切换逻辑不用再动。
+     */
+    fun assetFor(dark: Boolean): String = if (dark) assetDark else asset
+}
 
         /**
          * 2.5.1-alpha29：**内置全景图清单**（不做用户上传）。
@@ -342,3 +349,4 @@ class PanoSky(private val assets: AssetManager) {
         """
     }
 }
+
