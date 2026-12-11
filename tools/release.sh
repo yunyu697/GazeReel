@@ -183,7 +183,21 @@ fi
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-unzip -o -q "$DEST" 'classes*.dex' -d "$TMP" || die "解不开 dex"
+if command -v unzip > /dev/null 2>&1; then
+    unzip -o -q "$DEST" 'classes*.dex' -d "$TMP" || die "解不开 dex"
+else
+    # Windows 的 Git Bash 里没有 unzip（实测 line 186: unzip: command not found，
+    # 构建和断言全绿却倒在最后一步）。用 zipfile 等价地只取 classes*.dex。
+    python - "$DEST" "$TMP" <<'PY' || die "解不开 dex"
+import os, sys, zipfile
+src, dst = sys.argv[1], sys.argv[2]
+z = zipfile.ZipFile(src)
+for n in z.namelist():
+    if n.startswith("classes") and n.endswith(".dex"):
+        with open(os.path.join(dst, os.path.basename(n)), "wb") as f:
+            f.write(z.read(n))
+PY
+fi
 
 # 增量打包会在 zip 里留下空洞：改过大小或删过资源的条目，旧数据位置的字节不会回收，
 # 包体凭空涨一两 MB，内容却一模一样（实测 16.6 MB 的包涨到 18.1 MB，clean 重建即恢复）。
