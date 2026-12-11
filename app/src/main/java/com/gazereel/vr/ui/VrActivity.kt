@@ -719,12 +719,12 @@ class VrActivity : AppCompatActivity() {
                             coordinator.handle(VrAction.StartIpdTuning, InputChannel.SYSTEM)
                             // 12-09：和 adjust 一样顺手落一张平面转储 —— 瞳距胶囊是唯一
                             // 需要「同一屏上量尺寸」的浮层，靠外面掐时间截屏太容易错过。
-                            com.gazereel.vr.render.UiDump.arm(
-                                java.io.File(getExternalFilesDir(null), "ui-dump.png"), 2000
+                            com.gazereel.vr.render.UiDump.armIpdVisible(
+                                java.io.File(getExternalFilesDir(null), "ui-dump.png")
                             )
                             RunLog.append(
                                 this@VrActivity, "debug",
-                                "浮层直达 tune:ipd（出帧后第 $tries 次探测，0.9s 后落盘）"
+                                "浮层直达 tune:ipd（出帧后第 $tries 次探测，等浮条可见再落盘）"
                             )
                             return
                         }

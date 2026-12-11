@@ -1377,6 +1377,8 @@ class VrUiLayer(
         hitDx = pillLeft * UiGrid.DS
         hitDy = (pillTop + dy) * UiGrid.DS
 
+        // 取证回执：瞳距浮条专用落盘要等它真的可见（见 UiDump.armIpdVisible 的注释）
+        if (isIpd) UiDump.onIpdAlpha(alpha)
         if (isIpd) drawIpdCapsule(feedback, fraction, pillLeft) else drawPeekPill(fraction, pillLeft, feedback.key)
         // 一行诊断：浮条真的被画到时记一次几何，方便「读日志核对」而不必只信截图。
         adjDrawSeq++
@@ -1688,8 +1690,17 @@ class VrUiLayer(
         // 基线不按行盒推，而是按**稿的实测墨心**反推：同一句字在两套字体下的墨心高度
         // 不同，行盒公式推出来的会差 1~1.6px（第一版就是这么偏高的）。
         // 标题：稿墨心 27.86，本机 18px/600 墨心在基线上 7.75 → 基线 35.61（减平移 1 = 34.6）
-        label("瞳距", 28f, 34.6f, 18f, 0xFAFFFFFF.toInt(), Paint.Align.LEFT,
-            tracking = 0.1f, weight = 600)
+        // 12-11 复核：稿 `--gf-fg:rgba(255,255,255,.96)` = 0xF5。原先写 0xFA(.98)，
+        // 墨心实测 250 而稿 246 —— 差的就是这 2/255 的 alpha，改回声明值。
+        // 12-11 复核（二）：稿 `.ipd h3{letter-spacing:.1px}`，本机 Roboto 的「距」步进比
+        // 稿宽 2.45px（「瞳 / 距」净空隙机侧 3.1 设计、稿 0.75）。`Paint.letterSpacing` 在这条
+        // 绘制链上实测**不生效**：把 0.1em 改成 0.00556em 重建装机后，两图相对位移法量
+        // 「距」位移 0.0px。所以不靠字距，按稿的墨位把两个字各摆一次：
+        //   稿 瞳 墨左 29.7、距 墨左 47.45；本机 18px/600 墨左偏置 1.25（含 +1 平移）
+        // 复测（平面转储 2×）：瞳 墨左 29.6、距 墨左 47.1、净空隙 1.25 设计（改前 3.1）。
+        // 与稿残差 ≤0.5 设计 px —— 在 2× 图里不到 1 像素，属字形 AA 噪声，不再动。
+        label("瞳", 27.45f, 34.6f, 18f, 0xF5FFFFFF.toInt(), Paint.Align.LEFT, weight = 600)
+        label("距", 45.2f, 34.6f, 18f, 0xF5FFFFFF.toInt(), Paint.Align.LEFT, weight = 600)
         // 步长：稿墨心 27.87，14px 墨心在基线上 5.42 → 33.29（减平移 = 32.3）
         val stepText = if (feedback.coarse) "粗调 2.0 mm" else "细调 0.5 mm"
         label(stepText, 84f, 32.3f, 14f, 0x75FFFFFF.toInt(), Paint.Align.LEFT)
@@ -1702,7 +1713,7 @@ class VrUiLayer(
         val detail = feedback.detail.substringBefore(" · ")
         val num = detail.substringBefore(' ')
         val unit = detail.substringAfter(' ', "").ifBlank { "mm" }
-        label(num, 28f, 72.0f, 32f, 0xFAFFFFFF.toInt(), Paint.Align.LEFT, weight = 600)
+        label(num, 28f, 72.0f, 32f, 0xF5FFFFFF.toInt(), Paint.Align.LEFT, weight = 600)
         // 量宽必须用同一个字面，否则「mm」的起点按 Regular 算、数字按 600 画，会错开
         small.typeface = typeSemi
         small.textSize = 32f
@@ -1781,7 +1792,7 @@ class VrUiLayer(
         )) {
             fill.color = 0x24FFFFFF.toInt()
             canvas.drawRoundRect(box, 22f, 22f, fill)
-            label(glyph, box.centerX(), box.centerY() + dy, 20f, 0xFAFFFFFF.toInt(),
+            label(glyph, box.centerX(), box.centerY() + dy, 20f, 0xF5FFFFFF.toInt(),
                 Paint.Align.CENTER, weight = 500)
         }
         // 命中区与图元同框（含 1px 平移）—— addHit 记的是画布坐标，不吃 canvas 变换
@@ -1809,38 +1820,6 @@ class VrUiLayer(
         addHit("adjTrack", "凝视这一档落档",
             RectF(track.left + 1f, track.top - 17f, track.right + 1f, track.bottom + 23f),
             VrAction.AdjustAt)
-    }
-
-    /** 瞳距胶囊里的图标键：44 圆玻璃面 + 自绘图形。 */
-    private fun ipdKey(
-        id: String,
-        cx: Float,
-        cy: Float,
-        action: VrAction,
-        highlight: Boolean,
-        draw: (Float, Float) -> Unit
-    ) {
-        val rect = RectF(cx - 22f, cy - 22f, cx + 22f, cy + 22f)
-        addHit(id, id, rect, action)
-        if (highlight) {
-            // 12-09：粗调 / 微调是「当前模式」，按稿 `.posbtn` 的高亮口径走
-            // `0 0 0 2px accent` —— 是**环**，不是把整颗键涂成实心白。
-            // 实心白在一排玻璃环里等于「被按下」，和 `.posplay` 那种主动作键撞语义。
-            fill.color = VrTheme.AccentCache
-            canvas.drawCircle(cx, cy, 22f, fill)
-            stroke.style = Paint.Style.STROKE
-            stroke.color = VrTheme.Accent
-            stroke.strokeWidth = 2.5f
-            canvas.drawCircle(cx, cy, 21f, stroke)
-        } else {
-            fill.color = 0x24FFFFFF
-            canvas.drawCircle(cx, cy, 22f, fill)
-            stroke.style = Paint.Style.STROKE
-            stroke.color = 0x29FFFFFF
-            stroke.strokeWidth = 1f
-            canvas.drawCircle(cx, cy, 21.5f, stroke)
-        }
-        draw(cx, cy)
     }
 
     private fun bar(cx: Float, cy: Float, w: Float, h: Float) {
@@ -5457,7 +5436,12 @@ class VrUiLayer(
         small.textAlign = align
         // 2.5.1：字距。汉字默认是「紧挨着」的字面框，同一行里 2px 的图标旁边
         // 一行 17px 的字会显得挤成一团；0.4px 的字距在 1/4 缩放下正好让笔画分开。
-        small.letterSpacing = tracking
+        // 12-11：`tracking` 按**稿的口径**收 px（`.ipd h3{letter-spacing:.1px}`），而
+        // `Paint.letterSpacing` 的单位是 em —— 之前直接把 .1 塞进去，18px 下等于 1.8px。
+        // 换算这一步语义上是对的，但实测在本工程这条绘制链上 `letterSpacing` **不生效**
+        // （0.1em → 0.00556em 重建装机后，「距」的墨迹位移实测 0.0px），所以现在没有
+        // 调用点再用它；要贴稿的字距只能逐字形摆（见 drawIpdCapsule 的标题两笔）。
+        small.letterSpacing = if (size > 0f) tracking / size else 0f
         // 12-11：稿里 600 / 500 两档要靠字面真取，默认族是 Regular(400)。
         val face = when (weight) {
             600 -> typeSemi

@@ -31,6 +31,31 @@ object UiDump {
 
     fun active(): Boolean = target != null
 
+    // ---- 瞳距浮条专用通道 ----
+    // 按时间落盘拍不到浮条：浮条的 alpha = fade(剩余时间) × revealK(出场进度)，
+    // 早一秒是 revealK≈0、晚一秒是 fade=0，两头都是全透明帧（9 kB 的空 PNG）。
+    // 所以改成「等浮条自己报可见」——由 drawIpdCapsule 每帧回传 alpha，够亮就落一次。
+    @Volatile
+    private var ipdFile: File? = null
+
+    @Volatile
+    private var awaitingIpd = false
+
+    fun armIpdVisible(file: File) {
+        ipdFile = file
+        awaitingIpd = true
+        target = null
+    }
+
+    fun onIpdAlpha(alpha: Int) {
+        if (!awaitingIpd) return
+        if (alpha < 200) return
+        val f = ipdFile ?: return
+        awaitingIpd = false
+        target = f
+        dueAt = 0L
+    }
+
     fun maybeSave(bitmap: Bitmap) {
         val file = target ?: return
         if (SystemClock.elapsedRealtime() < dueAt) return
