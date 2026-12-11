@@ -161,14 +161,19 @@ for fn, label in (
         # 标题 + 右上 70×70 关闭钮）。出口因此不在 drawXxx 的函数体里，而在它调的
         # 那个 helper 里，所以这里顺着一层调用把 helper 体也算进来。
         if label == "设置浮层":
-            header = body_of(layer, "private fun sheetHeader(")
-            ok(header is not None, "找不到 sheetHeader()（设置的「完成」胶囊在这里）")
-            if header:
-                ok("VrAction.CloseOverlay" in header,
-                   "设置页眉没有「完成」按钮（四页签之外没有可见出口）")
-                for call in ("sheetHeader(", "sheetTabs(", "sheetH("):
-                    ok(call in b, f"drawSettings 没有调用 {call}（该页没有页眉/页签/板高）")
-                holder = b + header
+            # 2.5.2-alpha18 重定基线：设置页已从「页眉 + 四页签 + 板高」的
+            # sheetHeader/sheetTabs/sheetH 骨架，换成「左侧栏分组 + 页标题 + 四页 body」
+            # 的 settingsFrame 骨架（用户要求按功能分区，不要页签长条）。
+            # 出口（「完成」胶囊，hit id setDone）在 settingsTitle 里，所以顺这一层调用
+            # 把 helper 体也算进来；判据看的是「有没有可见出口」，不是「用哪个 helper 画页眉」。
+            title = body_of(layer, "private fun settingsTitle(")
+            ok(title is not None, "找不到 settingsTitle()（设置的「完成」胶囊在这里）")
+            if title:
+                ok("VrAction.CloseOverlay" in title,
+                   "设置页标题行没有「完成」按钮（没有可见出口）")
+            for call in ("settingsFrame(", "settingsRail(", "settingsTitle("):
+                ok(call in b, f"drawSettings 没有调用 {call}（该页没有面板/左侧栏/页标题）")
+            holder = b + (title or "")
         else:
             frame = body_of(layer, "private fun overlayFrame(")
             ok(frame is not None, "找不到 overlayFrame()（浮层关闭钮在这里）")

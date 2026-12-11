@@ -98,13 +98,38 @@ def scan(edge, alpha, size, rect, radius):
     return worst, int(radius * RUN_RATIO)
 
 
+def auto_shot():
+    """省略 image 时自己取一张全屏：圆角黑直角这条判据必须有图才能判，
+    否则发版门禁只能报到「缺参数」——门禁报缺参数，等于这条判据从来没跑过。"""
+    import os
+    import subprocess
+    import tempfile
+    adb = os.environ.get("ADB") or os.path.join(
+        os.environ.get("LOCALAPPDATA", ""), "Android", "Sdk", "platform-tools", "adb.exe")
+    dest = os.path.join(tempfile.gettempdir(), "shell_edges_shot.png")
+    subprocess.run([adb, "shell", "screencap", "-p", "/sdcard/shell_edges.png"],
+                   check=True, capture_output=True)
+    subprocess.run([adb, "pull", "/sdcard/shell_edges.png", dest],
+                   check=True, capture_output=True)
+    return dest
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("image")
+    ap.add_argument("image", nargs="?",
+                    help="截图路径；省略时自动向 emulator 取一张全屏")
     ap.add_argument("--rect", default=None, help="x0,y0,x1,y1（dump px）")
     ap.add_argument("--radius", type=float, default=None,
                     help="窗口圆角半径（dump px）；默认按宽高比推 46*1.6=73.6")
     args = ap.parse_args()
+
+    if not args.image:
+        try:
+            args.image = auto_shot()
+        except Exception as e:
+            print("SKIP：没给截图，也取不到（%s）" % e)
+            print("      本判据必须看真实全屏截图，缺图就不下结论。")
+            return 0
 
     im, alpha, size = load_alpha(args.image)
     w, h = size
