@@ -166,14 +166,15 @@ for fn, label in (
             # 的 settingsFrame 骨架（用户要求按功能分区，不要页签长条）。
             # 出口（「完成」胶囊，hit id setDone）在 settingsTitle 里，所以顺这一层调用
             # 把 helper 体也算进来；判据看的是「有没有可见出口」，不是「用哪个 helper 画页眉」。
-            title = body_of(layer, "private fun settingsTitle(")
-            ok(title is not None, "找不到 settingsTitle()（设置的「完成」胶囊在这里）")
-            if title:
-                ok("VrAction.CloseOverlay" in title,
-                   "设置页标题行没有「完成」按钮（没有可见出口）")
-            for call in ("settingsFrame(", "settingsRail(", "settingsTitle("):
+            rail = body_of(layer, "private fun settingsRail(")
+            ok(rail is not None, "找不到 settingsRail()（设置的「完成」胶囊在这里，左侧栏底部）")
+            if rail:
+                ok("VrAction.CloseOverlay" in rail,
+                   "设置左侧栏没有「完成」按钮（没有可见出口）")
+            # 注意：settingsFrame 是尾随 lambda 写法（`settingsFrame {`），不带左括号。
+            for call in ("settingsFrame", "settingsRail(", "settingsTitle("):
                 ok(call in b, f"drawSettings 没有调用 {call}（该页没有面板/左侧栏/页标题）")
-            holder = b + (title or "")
+            holder = b + (rail or "")
         else:
             frame = body_of(layer, "private fun overlayFrame(")
             ok(frame is not None, "找不到 overlayFrame()（浮层关闭钮在这里）")
