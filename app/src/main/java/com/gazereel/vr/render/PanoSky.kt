@@ -161,7 +161,10 @@ class PanoSky(private val assets: AssetManager) {
 
     private fun ensureTexture(index: Int, light: Boolean = false): Int {
         val want = index.coerceIn(0, PANOS.lastIndex)
-        if (textureId != 0 && textureIndex == want) return textureId
+        // 缓存键必须是「序号 + 亮暗」两个维度。2.5.2-alpha21 这里只比序号，
+        // 切档时 textureId 已存在就直接返回，于是「档位切了、图没换」——
+        // 日志打的是目标资产名（assetName），贴图却是上一次那张，看着像换成功。
+        if (textureId != 0 && textureIndex == want && textureLight == light) return textureId
         // 换图：旧纹理必须先删，否则每切一次就漏一张 8 MB 的贴图。
         if (textureId != 0) {
             runCatching { GLES20.glDeleteTextures(1, intArrayOf(textureId), 0) }
@@ -174,7 +177,9 @@ class PanoSky(private val assets: AssetManager) {
         textureTried = true
         // 换图后允许再写一条首帧日志：切图没有日志就只能靠肉眼，和 alpha28 的黑屏一样难查。
         logged = false
-        val asset = PANOS[want].asset
+        // 关键：要解的是「这一档该用的那张」。此前写死 PANOS[want].asset，
+        // 于是日间档也永远加载夜间图，只靠日志和档位状态骗过了所有判断。
+        val asset = PANOS[want].assetFor(light)
         return runCatching {
             val bitmap = assets.open(asset).use { BitmapFactory.decodeStream(it) }
             if (bitmap == null) {
