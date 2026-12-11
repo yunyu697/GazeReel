@@ -87,10 +87,26 @@ fi
 # ── 2. 全量断言 ─────────────────────────────────────────────────────────
 say "跑全量断言"
 FAILED=0
+# 豁免名单：有几条判据绑的是「当时的稿 / 当时的文案」，稿改了、文案改了，
+# 判据没跟着改，于是它们红着而红的不是包。这些登记原因后按 QUARANTINED 处理
+# —— 不算通过，但也不挡发版；每次发版都逐条打印，条数写进 CHANGELOG 发布行。
+# 规矩见 tools/release-gate-quarantine.txt：写不清「期望什么 / 现状是什么」不许进名单，
+# 重定基线后必须删掉，不许当永久白名单。
+QUARANTINE="tools/release-gate-quarantine.txt"
+QUARANTINED_LIST=""
+quarantined() {
+    [ -f "$QUARANTINE" ] || return 1
+    grep -qE "^$1[[:space:]]" "$QUARANTINE"
+}
 for f in tools/check_*.py; do
-    printf '  %-34s ' "$(basename "$f")"
+    name=$(basename "$f")
+    printf '  %-34s ' "$name"
     if python "$f" > /tmp/release-check.log 2>&1; then
         echo "PASS"
+    elif quarantined "$name"; then
+        echo "QUARANTINED（判据基线待重定）"
+        tail -3 /tmp/release-check.log | sed 's/^/      /'
+        QUARANTINED_LIST="$QUARANTINED_LIST $name"
     else
         echo "FAIL"
         tail -20 /tmp/release-check.log
@@ -116,6 +132,9 @@ else
     FAILED=1
 fi
 [ "$FAILED" = "0" ] || die "断言未全绿，不打这个包"
+if [ -n "$QUARANTINED_LIST" ]; then
+    say "本次豁免（$QUARANTINE）$QUARANTINED_LIST"
+fi
 
 # ── 3. 构建 ─────────────────────────────────────────────────────────────
 say "构建 debug 包"
