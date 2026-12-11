@@ -104,6 +104,9 @@ class PanoSky(private val assets: AssetManager) {
         p.use()
         GLES20.glUniformMatrix4fv(p.uniform("uMvp"), 1, false, mvp, 0)
         GLES20.glUniform1f(p.uniform("uDim"), dim.coerceIn(0.05f, 1f))
+        // 同一张图，两档调光：日间提亮 + 略暖，夜间压暗 + 略冷 + 提对比。
+        // 不换图 —— 场景几何/视角完全一致，只有曝光与色温不同。
+        GLES20.glUniform1f(p.uniform("uLookMix"), if (light) 1f else 0f)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
         GLES20.glUniform1i(p.uniform("uPano"), 0)
@@ -152,7 +155,7 @@ class PanoSky(private val assets: AssetManager) {
 
     private fun ensureTexture(index: Int, light: Boolean = false): Int {
         val want = index.coerceIn(0, PANOS.lastIndex)
-        if (textureId != 0 && textureIndex == want && textureLight == light) return textureId
+        if (textureId != 0 && textureIndex == want) return textureId
         // 换图：旧纹理必须先删，否则每切一次就漏一张 8 MB 的贴图。
         if (textureId != 0) {
             runCatching { GLES20.glDeleteTextures(1, intArrayOf(textureId), 0) }
@@ -160,10 +163,12 @@ class PanoSky(private val assets: AssetManager) {
         }
         textureTried = false
         textureIndex = want
+        // 漏这行就会每帧都判成「亮暗不一致」→ 每帧重解一张 2048 位图（卡顿且看不出切图）。
+        textureLight = light
         textureTried = true
         // 换图后允许再写一条首帧日志：切图没有日志就只能靠肉眼，和 alpha28 的黑屏一样难查。
         logged = false
-        val asset = PANOS[want].assetFor(light)
+        val asset = PANOS[want].asset
         return runCatching {
             val bitmap = assets.open(asset).use { BitmapFactory.decodeStream(it) }
             if (bitmap == null) {
@@ -183,6 +188,7 @@ class PanoSky(private val assets: AssetManager) {
             bitmap.recycle()
             textureId = ids[0]
             RunLog.append("scene", "[全景] 资产就绪 ${ids[0]} · ${PANOS[want].label}（$asset）")
+            android.util.Log.w("PANO", "load=$asset light=$light")
             ids[0]
         }.getOrElse {
             disabled = true
@@ -254,11 +260,11 @@ class PanoSky(private val assets: AssetManager) {
          * 它跟的是「默认背景长什么样」，不是「第几张图」。
          */
         val PANOS = arrayOf(
-            Pano("pano/pano_lounge_night.jpg", "起居厅", assetLight = "pano/pano_lounge.jpg"),
+            Pano("pano/pano_lounge.jpg", "起居厅"),
             // 2.5.2-alpha13：影院档换成实拍空场放映厅（4096×2048，已做水平接缝融合 + 两极羽化）。
             // 旧的 pano_360.jpg 是最早那张虚焦棕色厅，实机被判「糊」，只留档不铺。
-            Pano("pano/pano_cinema.jpg", "放映厅", assetLight = "pano/pano_cinema_lit.jpg"),
-            Pano("pano/pano_rooftop.jpg", "夜露天台", assetLight = "pano/pano_rooftop_day.jpg"),
+            Pano("pano/pano_cinema.jpg", "放映厅"),
+            Pano("pano/pano_rooftop.jpg", "夜露天台"),
             Pano("pano/pano_dark.jpg", "暗室")
         )
 
@@ -339,18 +345,27 @@ class PanoSky(private val assets: AssetManager) {
             precision mediump float;
             uniform sampler2D uPano;
             uniform float uDim;
+            uniform float uLookMix;   // 0 = 夜间档，1 = 日间档
             varying vec3 vDir;
             void main() {
                 vec3 d = normalize(vDir);
                 // 正前方 -Z 必须落在图心 u=0.5，见类注释里的约定。
                 float u = atan(d.z, d.x) * 0.15915494 + 0.75;
                 float v = 0.5 - asin(clamp(d.y, -1.0, 1.0)) * 0.31830989;
-                vec3 c = texture2D(uPano, vec2(u, v)).rgb;
-                gl_FragColor = vec4(c * uDim, 1.0);
+                vec3 c = clamp(texture2D(uPano, vec2(u, v)).rgb, 0.0, 1.0);
+                // 只改光，不改图：gamma 抬对比、expo 调亮度、tint 调色温。
+                float gamma = mix(1.14, 0.94, uLookMix);
+                float expo = mix(0.74, 1.20, uLookMix);
+                vec3 tint = mix(vec3(0.93, 0.97, 1.10), vec3(1.07, 1.02, 0.95), uLookMix);
+                vec3 g = pow(c, vec3(gamma)) * expo * tint;
+                gl_FragColor = vec4(clamp(g, 0.0, 1.0) * uDim, 1.0);
             }
         """
     }
 }
+
+
+
 
 
 
