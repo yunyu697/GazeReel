@@ -79,6 +79,8 @@ class PanoSky(private val assets: AssetManager) {
     private var textureLight = false
     /** 首帧提交只写一条日志：每帧写会把 run_log 刷爆。 */
     private var logged = false
+    /** 首帧：确认「pano 到底有没有在画、取的是哪张图」。之前日志埋在 ensureTexture 里，看不到这条。 */
+    private var firstFrameLogged = false
 
     /** 编译/贴图失败就不再每帧重试 —— 每帧失败一次会把主循环拖垮。 */
     @Volatile
@@ -93,6 +95,10 @@ class PanoSky(private val assets: AssetManager) {
         if (disabled) return
         val p = ensureProgram() ?: return
         val tex = ensureTexture(index, light)
+        if (!firstFrameLogged) {
+            firstFrameLogged = true
+            android.util.Log.w("PANO", "draw index=$index light=$light asset=" + assetName(index, light) + " tex=$tex")
+        }
         if (tex == 0) return
         val buf = mesh ?: buildMesh().also { mesh = it }
 
@@ -271,6 +277,10 @@ class PanoSky(private val assets: AssetManager) {
         /** 主用图；`ASSET` 保留给旧的引用点，指向清单第 0 张。 */
         const val ASSET = "pano/pano_lounge.jpg"
 
+        /** 某档在某明暗下会用哪张资产（只读表，不碰 GL）。 */
+        fun assetName(index: Int, light: Boolean): String =
+            PANOS[index.coerceIn(0, PANOS.lastIndex)].assetFor(light)
+
         fun labelOf(index: Int): String = PANOS[index.coerceIn(0, PANOS.lastIndex)].label
         fun count(): Int = PANOS.size
 
@@ -363,6 +373,7 @@ class PanoSky(private val assets: AssetManager) {
         """
     }
 }
+
 
 
 

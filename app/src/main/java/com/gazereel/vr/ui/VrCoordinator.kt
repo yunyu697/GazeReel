@@ -1,4 +1,4 @@
-package com.gazereel.vr.ui
+﻿package com.gazereel.vr.ui
 
 import android.net.Uri
 import android.os.SystemClock
@@ -125,6 +125,15 @@ class VrCoordinator(
         ThemeStore.setLook(ctx, next)
         VrTheme.applyMode(next)
         uiState = uiState.copy(look = next)
+        // 切档时把「哪一档、取哪张图」直接写进日志：比截图更能证明换图有没有发生。
+        run {
+            val s = uiState.settings
+            val env = com.gazereel.vr.render.Environment.of(s.environment)
+            val idx = com.gazereel.vr.render.Environment.panoFor(env, s.panoIndex)
+            val light = next == ThemeStore.LIGHT
+            android.util.Log.w("PANOLOOK", "look=$next env=${env.label} asset=" +
+                com.gazereel.vr.render.PanoSky.assetName(idx, light))
+        }
         RunLog.append("ui", "明暗 → ${ThemeStore.labelOfLook(next)}")
     }
 
@@ -2908,3 +2917,4 @@ class VrCoordinator(
         }
     }
 }
+
