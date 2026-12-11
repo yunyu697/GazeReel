@@ -387,6 +387,22 @@ sealed class VrAction {
     object CycleTheme : VrAction()
 
     /**
+     * 2.5.2-alpha20：按**名字**直选主题（稿 `.pg2` 主题四段那种四选一）。
+     *
+     * 和 [CycleTheme] 并存：cycle 是控制台那枚单键「下一套」，这里是设置页里点哪套是哪套。
+     * 只接受 ThemeStore.ids 里的 id，非法 id 直接忽略（不做静默回落，免得点了没反应还不知道为什么）。
+     */
+    data class SetTheme(val id: String) : VrAction()
+
+    /**
+     * 2.5.2-alpha20：按投影直选（稿 `.pg1` 投影模式三枚 chip）。
+     *
+     * 与 [SetFormat] 的分工：SetFormat 是「整套格式」（含立体布局与张角），必须带完整 VrFormat；
+     * 这里是**只换投影**、保留当前立体布局与张角，用于设置页那三枚 chip。
+     */
+    data class SetProjection(val projection: Projection) : VrAction()
+
+    /**
      * 2.5.1-alpha22：明暗（夜 / 日）。与 [CycleTheme] 是两条独立的路 ——
      * 强调色管「哪支笔」，明暗管「写在哪种纸上」。
      *

@@ -1915,11 +1915,17 @@ class VrUiLayer(
         // 稿 `.win`：1280×720、圆角 46。
         panel(RectF(0f, 0f, 1280f, 720f), 46f)
 
-        // 稿 `.side{width:260;background:var(--sidebg);box-shadow:inset -1px 0 0 rgba(255,255,255,.13)}`
+        // 稿 `.side{width:260;border-radius:46px 0 0 46px;background:var(--sidebg)}`
+        // 2.5.2-alpha20：左栏背景必须**跟着窗口圆角裁**。原来是一条 0..720 的直角矩形，
+        // 直接压过 `.win` 的 46 圆角，弧外那小块多出一层 30% 的黑 —— 亮背景下就是
+        // 「圆角外露黑直角」（转储实测：弧外 α94~106，弧内 α245，一步 150 的台阶）。
+        canvas.save()
+        canvas.clipPath(VisionShape.path(1280f, 720f, 46f))
         fill.color = VrTheme.onLight(0x4D04060A, 0x140A0E16)
         canvas.drawRect(0f, 0f, 260f, 720f, fill)
         fill.color = VrTheme.onLight(0x21FFFFFF, 0x1A0A0E16)
         canvas.drawRect(259f, 0f, 260f, 720f, fill)
+        canvas.restore()
 
         drawLibraryRail(state)
         drawResumeRow(state)
@@ -2700,12 +2706,12 @@ class VrUiLayer(
                 n.toString() + " 项"
             }
         )
-        railItem("railSettings", "设置", "settings", VrAction.OpenSettings, first + 236f, enabled = true)
-        // 2.5.2-alpha15：重扫片库。原来这一下只能退出 VR 回配置页做（扫描只长在
-        // SetupActivity 上），在盒子里等到片库变空也等不到新片。放在「设置」上面、
-        // 「退出」下面：它不是数据源，也不是设置，是片库自己的维护动作。
-        railItem("railRescan", "重扫片库", "refresh", VrAction.RescanLibrary, first + 177f, enabled = true)
-        railItem("railExit", "退出", "exit", VrAction.Exit, first + 295f, enabled = true, danger = true)
+        railItem("railSettings", "设置", "settings", VrAction.OpenSettings, first + 177f, enabled = true)
+        // 2.5.2-alpha20：撤掉「重扫片库」这一格 —— 稿 `.rail` 只有 5 项
+        // （切换片库 / 全部片源 / 筛选 / 设置 / 退出），实测块高 5×56+4×3=292。
+        // 代价是**VR 内没有重扫入口了**（回到 alpha15 之前的行为：重扫在配置页）。
+        // 要留入口就得占第 6 格，与稿不符 —— 这一档取舍写在交付说明里，等用户定。
+        railItem("railExit", "退出", "exit", VrAction.Exit, first + 236f, enabled = true, danger = true)
 
         // 稿 `.foot::before{left:20;right:20;top:-12;height:1px}`。
         fill.color = VrTheme.onLight(0x1AFFFFFF, 0x1A0A0E16)
@@ -3104,6 +3110,14 @@ class VrUiLayer(
                 "closeCabinets", "← 返回片库",
                 RectF(OV_PAD, OV_BTN_T, OV_PAD + 448f, OV_BTN_T + OV_BTN_H),
                 VrAction.CloseCabinets, size = 19f
+            )
+            // alpha20：片库左栏按稿收成 5 格后，VR 内就没有重扫入口了（等于功能消失：
+            // 用户新拷进片子看不到，只能退出 VR）。这里挂在「全部片源」层右下，
+            // 与「返回片库」同一行 —— 一层之内两条都是「离开这一层」的近路。
+            ovButton(
+                "rescanCabinets", "重扫片库",
+                RectF(UiGrid.SHEET_W - OV_PAD - 220f, OV_BTN_T, UiGrid.SHEET_W - OV_PAD, OV_BTN_T + OV_BTN_H),
+                VrAction.RescanLibrary, size = 19f
             )
             label(
                 "凝视一个柜子就切过去 · 每柜的片子不混在一起",
@@ -4088,18 +4102,8 @@ class VrUiLayer(
      * 模拟，app 里那个「视频/房间」是真实渲染出来的场景，UI 层再铺一层不透明底就只剩一块黑。
      * 所以这里不画任何底色 —— 板外是场景，板内是玻璃，和片库完全一致。
      */
-    private fun drawSettings(state: VrUiState) {
-        sheetFrame(sheetH(state)) {
-            sheetHeader(state.settingsPage)
-            sheetTabs(state.settingsPage)
-            when (state.settingsPage) {
-                1 -> sheetScreenPage(state)
-                2 -> sheetGesturePage(state)
-                3 -> sheetBindingPage(state)
-                else -> sheetHomePage(state)
-            }
-        }
-    }
+    // alpha20：这一层不再画 980×640 的居中浮板，改成和片库同一张 1280×720 整窗
+    // （`.win` + `.side` + `.content`）。实现见下方 `drawSettings` / `settingsFrame`。
 
     /**
      * 页眉 = **一条导航 + 一枚「完成」**，同一行、高 52。
@@ -4635,6 +4639,452 @@ class VrUiLayer(
     )
 
     // ── 绘制辅助 ───────────────────────────────────────────────────────
+    // ══ 2.5.2-alpha20 · 设置页按稿重做：全屏窗口 + 左栏 + 内容区 ═══════════
+    // 稿面口径（`GazeReel-界面.html` 内的规则原文）：
+    //   `.win`   1280×720 r46            —— 整窗，和片库同一张板
+    //   `.side`  width 260, r46 0 0 46   —— 左栏，标题 + 4 个 `.rit` + 底部 `.done`
+    //   `.rit`   height 56 r18 padding 0 14 gap13/22 图标，字号 20
+    //   `.nav`   height 92 padding 0 36，h2 25/600
+    //   `.setgrid` left 36 top 92，2 列 466、column-gap 16、row-gap 8、行高 82
+    //   `.srow`  r18 padding 0 24；`.sk` 20、`.sv` 18
+    //   `.srow.trk` padding-bottom 22；轨 left/right 24 bottom 14 h6 r3，钮 16
+    //   `.chips` right 24 top 25，h30 padding 0 14 r100，字号 15，gap 6
+    private val SET_W = 1280f
+    private val SET_H = 720f
+    private val SET_R = 46f
+    private val SET_SIDE = 260f
+    private val SET_NAV = 92f
+    private val SET_PAD = 36f
+    private val SET_COL = 466f
+    private val SET_COL_GAP = 16f
+    private val SET_ROW_H = 82f
+    private val SET_ROW_GAP = 8f
+    /** 稿 `.swt` 的选中色。**不是强调色**：强调色在暗皮里是白的，而稿里开关是蓝的。 */
+    private val SWITCH_ON = 0xFF3478F6.toInt()
+    private val sChip = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        textSize = 15f
+        textAlign = Paint.Align.CENTER
+    }
+
+    private fun setRow(col: Int, row: Int, span: Int = 1): RectF {
+        val l = SET_SIDE + SET_PAD + col * (SET_COL + SET_COL_GAP)
+        val t = SET_NAV + row * (SET_ROW_H + SET_ROW_GAP)
+        val w = if (span <= 1) SET_COL else SET_COL * 2 + SET_COL_GAP
+        return RectF(l, t, l + w, t + SET_ROW_H)
+    }
+
+    /** 整窗 + 左栏；左栏与内容都按 46 圆角裁，圆角外不再有直角块。 */
+    private fun settingsFrame(body: () -> Unit) {
+        canvas.save()
+        canvas.scale(UiGrid.DS, UiGrid.DS)
+        val s = hitScale
+        val dx = hitDx
+        val dy = hitDy
+        hitScale = UiGrid.DS
+        hitDx = 0f
+        hitDy = 0f
+        panel(RectF(0f, 0f, SET_W, SET_H), SET_R, SHEET_VEIL)
+        canvas.save()
+        canvas.clipPath(VisionShape.path(SET_W, SET_H, SET_R))
+        fill.color = VrTheme.onLight(0x4D04060A, 0x140A0E16)
+        canvas.drawRect(0f, 0f, SET_SIDE, SET_H, fill)
+        fill.color = VrTheme.onLight(0x21FFFFFF, 0x1A0A0E16)
+        canvas.drawRect(SET_SIDE - 1f, 0f, SET_SIDE, SET_H, fill)
+        canvas.restore()
+        body()
+        hitScale = s
+        hitDx = dx
+        hitDy = dy
+        canvas.restore()
+    }
+
+    private fun drawSettings(state: VrUiState) {
+        settingsFrame {
+            settingsRail(state.settingsPage)
+            settingsTitle(state.settingsPage)
+            when (state.settingsPage) {
+                1 -> settingsScreenPage(state)
+                2 -> settingsGesturePage(state)
+                3 -> settingsBindingPage(state)
+                else -> settingsHomePage(state)
+            }
+        }
+    }
+
+    private fun settingsRail(page: Int) {
+        mediumLabel("设置", 22f, 62f, 26f, C_TEXT)
+        val labels = arrayOf("字幕与播放", "画面", "界面与手势", "触发键")
+        for (i in labels.indices) {
+            val top = 290f + i * 59f
+            val r = RectF(14f, top, SET_SIDE - 14f, top + 56f)
+            if (i == page) {
+                VisionShape.drawMatte(
+                    canvas, r, 18f, VrTheme.CARD_LIFT, 0,
+                    VrTheme.onLight(0x16FFFFFF, 0x16FFFFFF)
+                )
+            }
+            label(labels[i], r.left + 16f, r.centerY() + 7f, 20f,
+                if (i == page) C_TEXT else C_MUTED)
+            addHit("setRail$i", labels[i], r, VrAction.SettingsPage(i),
+                lift = RectF(r), liftRadius = 18f)
+        }
+        val done = RectF(18f, 634f, 248f, 690f)
+        VisionShape.drawMatte(
+            canvas, done, 18f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
+            VrTheme.onLight(0x1A000000, 0x14000000)
+        )
+        centerText("完成", done.centerY() + 7f, 19f, C_TEXT, done.centerX())
+        addHit("setDone", "完成", done, VrAction.CloseOverlay,
+            lift = RectF(done), liftRadius = 18f)
+    }
+
+    private fun settingsTitle(page: Int) {
+        val titles = arrayOf("字幕与播放", "画面", "界面与手势", "触发键")
+        mediumLabel(titles[page.coerceIn(0, 3)], SET_SIDE + SET_PAD, 62f, 25f, C_TEXT)
+    }
+
+    private fun setRowBase(rect: RectF, title: String, trk: Boolean = false) {
+        VisionShape.drawMatte(
+            canvas, rect, 18f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
+            VrTheme.onLight(0x1A000000, 0x14000000)
+        )
+        label(title, rect.left + 24f, if (trk) rect.top + 37f else rect.centerY() + 7f, 20f, C_TEXT)
+    }
+
+    private fun setValue(rect: RectF, text: String, trk: Boolean = false, color: Int = C_MUTED) {
+        label(text, rect.right - 24f, if (trk) rect.top + 37f else rect.centerY() + 6.5f,
+            18f, color, Paint.Align.RIGHT)
+    }
+
+    private fun setSwitch(rect: RectF, on: Boolean) {
+        val w = 52f
+        val h = 30f
+        val left = rect.right - 24f - w
+        val top = rect.centerY() - h / 2f
+        fill.color = if (on) SWITCH_ON else VrTheme.onLight(0xFF3A3A40, 0xFFCFD4DC)
+        canvas.drawRoundRect(RectF(left, top, left + w, top + h), h / 2f, h / 2f, fill)
+        fill.color = 0xFFFFFFFF.toInt()
+        canvas.drawCircle(if (on) left + 37f else left + 15f, rect.centerY(), 12.5f, fill)
+    }
+
+    /** 稿 `.chips`：右端平铺，高 30、padding 0 14、圆角 100；选中是白底黑字。 */
+    private fun setChips(
+        rect: RectF,
+        items: List<String>,
+        selected: Int,
+        ids: List<String>? = null,
+        actions: List<VrAction>? = null,
+        rightInset: Float = 24f
+    ) {
+        if (items.isEmpty()) return
+        val gap = 6f
+        val widths = items.map { sChip.measureText(it) + 28f }
+        val total = widths.sum() + gap * (items.size - 1)
+        var x = rect.right - rightInset - total
+        val top = rect.centerY() - 15f
+        items.forEachIndexed { i, text ->
+            val pill = RectF(x, top, x + widths[i], top + 30f)
+            val on = i == selected
+            if (on) {
+                fill.color = VrTheme.onLight(0xFFF4F5F7, 0xFFFFFFFF)
+                canvas.drawRoundRect(pill, 15f, 15f, fill)
+            } else {
+                VisionShape.drawMatte(
+                    canvas, pill, 15f, VrTheme.CARD_FACE, 0,
+                    VrTheme.onLight(0x1FFFFFFF, 0x14000000)
+                )
+            }
+            sChip.color = if (on) 0xFF14161B.toInt() else C_MUTED
+            canvas.drawText(text, pill.centerX(), pill.centerY() + 5.5f, sChip)
+            if (ids != null && actions != null && i < actions.size) {
+                addHit(ids[i], text, pill, actions[i], lift = RectF(pill), liftRadius = 15f)
+            }
+            x += widths[i] + gap
+        }
+    }
+
+    /** 稿 `.srow.trk`：轨压底 14、h6、钮 16。 */
+    private fun setSlider(rect: RectF, fraction: Float, ticks: Int = 0) {
+        val l = rect.left + 24f
+        val r = rect.right - 24f
+        val cy = rect.bottom - 14f - 3f
+        fill.color = VrTheme.onLight(0x3DFFFFFF, 0x22000000)
+        canvas.drawRoundRect(RectF(l, cy - 3f, r, cy + 3f), 3f, 3f, fill)
+        val w = (r - l) * fraction.coerceIn(0f, 1f)
+        if (w > 0f) {
+            fill.color = VrTheme.onLight(0xFFF2F4F8, 0xFFFFFFFF)
+            canvas.drawRoundRect(RectF(l, cy - 3f, l + w, cy + 3f), 3f, 3f, fill)
+        }
+        if (ticks > 1) {
+            fill.color = VrTheme.onLight(0x66FFFFFF, 0x33000000)
+            for (i in 0 until ticks) {
+                val x = l + (r - l) * i / (ticks - 1)
+                canvas.drawRect(x - 0.75f, cy - 3f, x + 0.75f, cy + 3f, fill)
+            }
+        }
+        fill.color = 0xFFFFFFFF.toInt()
+        canvas.drawCircle(l + w, cy, 8f, fill)
+    }
+
+    /** 居中的动作条（稿 `.srow.act`：`justify-self:center;width:360`，只有文字）。 */
+    private fun setAction(rect: RectF, text: String, id: String, action: VrAction) {
+        val pill = RectF(rect.centerX() - 180f, rect.top, rect.centerX() + 180f, rect.bottom)
+        VisionShape.drawMatte(
+            canvas, pill, 18f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
+            VrTheme.onLight(0x1A000000, 0x14000000)
+        )
+        centerText(text, pill.centerY() + 7f, 19f, C_TEXT, pill.centerX())
+        addHit(id, text, pill, action, lift = RectF(pill), liftRadius = 18f)
+    }
+
+    // ── 页 0 · 字幕与播放（稿 `.pg0`：11 项 + 空间音频 wide）──────────────
+    private fun settingsHomePage(state: VrUiState) {
+        val s = state.settings
+        val spatialNeedsSystem = SpatialAudio.available && !SpatialAudio.systemEnabled
+
+        val styl = setRow(0, 0)
+        setRowBase(styl, "字幕样式")
+        setValue(styl, VrSettings.subtitleStyleLabel(s))
+        addHit("setStyl", "字幕样式", styl, VrAction.OpenSubtitleStyle,
+            lift = RectF(styl), liftRadius = 18f)
+
+        val lock = setRow(1, 0)
+        setRowBase(lock, "锁定视角")
+        setSwitch(lock, s.lockView)
+        addHit("setLock", "锁定视角", lock, VrAction.ToggleOption("lockView"),
+            lift = RectF(lock), liftRadius = 18f)
+
+        val next = setRow(0, 1)
+        setRowBase(next, "自动连播")
+        setSwitch(next, s.autoNext)
+        addHit("setAutoNext", "自动连播", next, VrAction.ToggleOption("autoNext"),
+            lift = RectF(next), liftRadius = 18f)
+
+        val fade = setRow(1, 1)
+        setRowBase(fade, "自动淡出")
+        setSwitch(fade, s.autoFade)
+        addHit("setAutoFade", "自动淡出", fade, VrAction.ToggleOption("autoFade"),
+            lift = RectF(fade), liftRadius = 18f)
+
+        val cursor = setRow(0, 2)
+        setRowBase(cursor, "虚拟光标")
+        setSwitch(cursor, s.cursorEnabled)
+        addHit("setCursor", "虚拟光标", cursor, VrAction.ToggleOption("cursor"),
+            lift = RectF(cursor), liftRadius = 18f)
+
+        val wake = setRow(1, 2)
+        setRowBase(wake, "上沿热区")
+        setSwitch(wake, s.wakeZoneEnabled)
+        addHit("setWake", "上沿热区", wake, VrAction.ToggleOption("wakeZone"),
+            lift = RectF(wake), liftRadius = 18f)
+
+        val ipd = setRow(0, 3)
+        setRowBase(ipd, "瞳距 IPD")
+        setValue(ipd, VrSettings.ipdLabel(s.ipdHalfMm), color = C_ACCENT)
+        addHit("setIpd", "瞳距 IPD", ipd, VrAction.StartIpdTuning,
+            lift = RectF(ipd), liftRadius = 18f)
+
+        val gaze = setRow(1, 3)
+        setRowBase(gaze, "凝视时长", trk = true)
+        setValue(gaze, "${s.gazeDurationMs} ms", trk = true)
+        setSlider(gaze, ((s.gazeDurationMs - 600f) / 1000f).coerceIn(0f, 1f))
+        addHit("setGaze", "凝视时长", gaze, VrAction.Adjust("gaze", 1),
+            lift = RectF(gaze), liftRadius = 18f)
+
+        val speed = setRow(0, 4)
+        setRowBase(speed, "播放倍速", trk = true)
+        setValue(speed, VrSettings.speedLabel(s.speedIndex), trk = true)
+        setSlider(
+            speed,
+            s.speedIndex.toFloat() / (VrSettings.SPEED_STEPS.size - 1).toFloat(),
+            VrSettings.SPEED_STEPS.size
+        )
+        addHit("setSpeed", "播放倍速", speed, VrAction.CycleSpeed,
+            lift = RectF(speed), liftRadius = 18f)
+
+        val audio = setRow(1, 4)
+        setRowBase(audio, "音轨")
+        val tracks = state.audioTracks
+        if (tracks.size >= 2) {
+            val names = tracks.indices.map { VrSettings.audioTrackLabel(tracks, it) }
+            setChips(
+                audio, names, state.audioTrackIndex,
+                ids = tracks.indices.map { "aud$it" },
+                actions = tracks.indices.map { VrAction.CycleAudioTrack }
+            )
+            addHit("setAudio", "音轨", audio, VrAction.CycleAudioTrack,
+                lift = RectF(audio), liftRadius = 18f)
+        } else {
+            setValue(audio, VrSettings.audioTrackLabel(tracks, state.audioTrackIndex))
+            addHit("setAudio", "音轨", audio, VrAction.CycleAudioTrack,
+                lift = RectF(audio), liftRadius = 18f)
+        }
+
+        val seen = setRow(0, 5, span = 2)
+        setRowBase(seen, "空间音频")
+        setValue(seen, if (spatialNeedsSystem) "未开启" else SpatialAudio.statusLabel())
+        addHit(
+            "setSpatial", "空间音频", seen,
+            if (spatialNeedsSystem) VrAction.HintSoundNeedsPhone else VrAction.ToggleOption("spatialAudio"),
+            lift = RectF(seen), liftRadius = 18f
+        )
+    }
+
+    // ── 页 1 · 画面（稿 `.pg1`）────────────────────────────────────────
+    private fun settingsScreenPage(state: VrUiState) {
+        val s = state.settings
+        val proj = when (state.format.projection) {
+            Projection.PLANE_2D -> 0
+            Projection.FISHEYE -> 2
+            else -> 1
+        }
+        // 投影模式：稿是三枚 chips，点哪档是哪档。走 SetProjection（只换投影，
+        // 立体布局与张角不动），不再借道格式卡。
+        val mode = setRow(0, 0, span = 2)
+        setRowBase(mode, "投影模式")
+        val projTargets = listOf(Projection.PLANE_2D, Projection.SPHERE_360, Projection.FISHEYE)
+        setChips(
+            mode, listOf("2D 银幕", "球面", "鱼眼"), proj,
+            ids = listOf("prj0", "prj1", "prj2"),
+            actions = projTargets.map { VrAction.SetProjection(it) }
+        )
+
+        val span = setRow(0, 1)
+        setRowBase(span, "银幕张角", trk = true)
+        setValue(span, "${s.screenSpanDeg}°", trk = true)
+        val steps = VrSettings.indexedSteps("screenSpan") ?: intArrayOf(s.screenSpanDeg)
+        setSlider(span, VrSettings.indexFraction(steps, s.screenSpanDeg), steps.size)
+        addHit("setSpan", "银幕张角", span, VrAction.OpenAdjust("screenSpan"),
+            lift = RectF(span), liftRadius = 18f)
+
+        val curve = setRow(1, 1)
+        setRowBase(curve, "幕面")
+        val curveIdx = if (s.screenCurved) 1 else 0
+        setChips(
+            curve, listOf("平面", "曲面"), curveIdx,
+            ids = listOf("cv0", "cv1"),
+            actions = listOf(VrAction.ToggleOption("screenCurve"), VrAction.ToggleOption("screenCurve"))
+        )
+
+        val aspect = state.screenAspect()
+        val size = if (s.screenCurved) ProjectionMesh.curvedSize(s.screenSpanDeg, aspect)
+                   else ProjectionMesh.screenSize(s.screenSpanDeg, aspect)
+        val wh = setRow(0, 2, span = 2)
+        setRowBase(wh, "银幕尺寸")
+        setValue(
+            wh,
+            String.format(
+                Locale.US, "%.2f × %.2f m · %s",
+                size.width, size.height, ProjectionMesh.aspectLabel(aspect)
+            )
+        )
+
+        val env = setRow(0, 3, span = 2)
+        setRowBase(env, "环境")
+        val bd = PanoSky.backdrops()
+        val bdSel = PanoSky.backdropOf(s.envInView, s.panoIndex)
+        setChips(
+            env, bd.map { it.first }, bdSel,
+            ids = bd.indices.map { "bd$it" },
+            actions = bd.indices.map { VrAction.PickBackdrop(it) }
+        )
+
+        setAction(setRow(0, 4, span = 2), "清除格式记忆", "clearMem", VrAction.ClearFormatMemory)
+    }
+
+    // ── 页 2 · 界面与手势（稿 `.pg2`：7 项 + 主题 wide）──────────────────
+    private fun settingsGesturePage(state: VrUiState) {
+        val s = state.settings
+        val ui = setRow(0, 0)
+        setRowBase(ui, "界面大小", trk = true)
+        setValue(ui, VrSettings.uiScaleLabel(s.uiScalePercent), trk = true)
+        val uiSteps = VrSettings.indexedSteps("uiScale") ?: intArrayOf(s.uiScalePercent)
+        setSlider(ui, VrSettings.indexFraction(uiSteps, s.uiScalePercent), uiSteps.size)
+        addHit("setUi0", "界面大小", ui, VrAction.OpenAdjust("uiScale"),
+            lift = RectF(ui), liftRadius = 18f)
+
+        val seek = setRow(1, 0)
+        setRowBase(seek, "快退 / 快进步长", trk = true)
+        setValue(seek, VrSettings.seekStepLabel(s.seekStepSeconds), trk = true)
+        val seekSteps = VrSettings.indexedSteps("seekStep") ?: intArrayOf(s.seekStepSeconds)
+        setSlider(seek, VrSettings.indexFraction(seekSteps, s.seekStepSeconds), seekSteps.size)
+        addHit("setUi1", "快退 / 快进步长", seek, VrAction.OpenAdjust("seekStep"),
+            lift = RectF(seek), liftRadius = 18f)
+
+        val align = setRow(0, 1)
+        setRowBase(align, "重定倒计时", trk = true)
+        setValue(align, "${VrSettings.alignSeconds(s.alignCountdownMs)} 秒", trk = true)
+        val alignSteps = VrSettings.ALIGN_STEPS_MS
+        val alignIdx = alignSteps.indexOfFirst { it == s.alignCountdownMs }.coerceAtLeast(0)
+        setSlider(
+            align,
+            alignIdx.toFloat() / (alignSteps.size - 1).toFloat(),
+            alignSteps.size
+        )
+        addHit("setUi2", "重定倒计时", align, VrAction.Adjust("alignCount", 1),
+            lift = RectF(align), liftRadius = 18f)
+
+        val shake = setRow(1, 1)
+        setRowBase(shake, "摇头翻页")
+        setSwitch(shake, s.shakePage)
+        addHit("setUi3", "摇头翻页", shake, VrAction.ToggleOption("shakePage"),
+            lift = RectF(shake), liftRadius = 18f)
+
+        val nod = setRow(0, 2)
+        setRowBase(nod, "头部动作 · 播放/暂停")
+        setSwitch(nod, s.nodPlay)
+        addHit("setUi4", "头部动作 · 播放/暂停", nod, VrAction.ToggleOption("nodPlay"),
+            lift = RectF(nod), liftRadius = 18f)
+
+        val nodFmt = setRow(1, 2)
+        setRowBase(nodFmt, "头部动作 · 确认建议格式")
+        setSwitch(nodFmt, s.nodConfirmFormat)
+        addHit("setUi5", "头部动作 · 确认建议格式", nodFmt, VrAction.ToggleOption("nodConfirmFormat"),
+            lift = RectF(nodFmt), liftRadius = 18f)
+
+        // 主题四段：稿是「中性 / 青 / 琥珀 / 靛蓝」四选一，点哪套是哪套（SetTheme）。
+        val theme = setRow(0, 3, span = 2)
+        setRowBase(theme, "主题")
+        val names = com.gazereel.vr.ui.ThemeStore.ids.map { com.gazereel.vr.ui.ThemeStore.labelOf(it) }
+        val cur = names.indexOf(com.gazereel.vr.ui.ThemeStore.labelOf(state.themeId))
+        setChips(
+            theme, names, if (cur < 0) 0 else cur,
+            ids = com.gazereel.vr.ui.ThemeStore.ids.map { "thm$it" },
+            actions = com.gazereel.vr.ui.ThemeStore.ids.map { VrAction.SetTheme(it) }
+        )
+    }
+
+    // ── 页 3 · 触发键（稿 `.pg3`：单击 / 双击各 4 段，长按 6 段）────────
+    private fun settingsBindingPage(state: VrUiState) {
+        val s = state.settings
+        val clickNames = listOf("切换控制台", "播放 / 暂停", "重定中心", "打开设置")
+        val click = setRow(0, 0, span = 2)
+        setRowBase(click, "单击")
+        val cIdx = clickNames.indexOf(s.clickBinding.label).coerceAtLeast(0)
+        setChips (
+            click, clickNames, cIdx,
+            ids = clickNames.indices.map { "clk$it" },
+            actions = clickNames.indices.map { VrAction.CycleBinding("click") }
+        )
+
+        val dbl = setRow(0, 1, span = 2)
+        setRowBase(dbl, "双击")
+        val dIdx = clickNames.indexOf(s.doubleBinding.label).coerceAtLeast(0)
+        setChips(
+            dbl, clickNames, dIdx,
+            ids = clickNames.indices.map { "dbl$it" },
+            actions = clickNames.indices.map { VrAction.CycleBinding("double") }
+        )
+
+        // 长按 = 返回进入点，是页面规则不是偏好：整行只读。
+        val lng = setRow(0, 2, span = 2)
+        setRowBase(lng, "长按")
+        setChips(lng, listOf("切换控制台", "播放 / 暂停", "重定中心", "打开设置", "返回", "退出 VR"), 0)
+
+        setAction(setRow(0, 3, span = 2), "恢复默认", "setBindReset", VrAction.ResetBindings)
+    }
+
     private fun panel(rect: RectF, radius: Float = VrTheme.R_PANEL, veilBase: Int? = null) {
         // 先把「这一帧的面板在画布上的真实形状」记下来：GL 端的 backdrop blur 只认这个矩形。
         // 必须走 canvas.matrix 反算 —— 片库那层外面套了 translate(COL_L, LIB_OY) 和

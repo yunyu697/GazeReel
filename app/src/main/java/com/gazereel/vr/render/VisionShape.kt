@@ -260,6 +260,20 @@ object VisionShape {
         canvas.restore()
 
         // 5) 边缘：上半圈亮、下半圈暗，同一条线沿 y 渐变
+        //
+        // 5a) 2.5.2-alpha20（I13）：稿 `.win` 写的是 `inset 0 0 0 1px rgba(255,255,255,.16)`
+        //     —— **一整圈**细边。原来只有上半圈有高光、下半圈是暗线，于是右下弧在亮背景里
+        //     等于没有边（用户拿放大图指过）。这里补一圈低不透明度的整圈细边，
+        //     alpha 取 rimTop 的 42%，再叠原来那半圈渐变，上亮下微亮，读数一致。
+        canvas.save()
+        canvas.translate(rect.left, rect.top)
+        rim.shader = null
+        rim.strokeWidth = 1.0f
+        val ringA = ((rimTop ushr 24) * 0.42f).toInt().coerceIn(0, 255)
+        rim.color = (rimTop and 0x00FFFFFF) or (ringA shl 24)
+        canvas.drawPath(p, rim)
+        canvas.restore()
+
         canvas.save()
         canvas.translate(rect.left, rect.top)
         rim.strokeWidth = 1.1f

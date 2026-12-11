@@ -378,6 +378,44 @@ class VrCoordinator(
     }
 
     /**
+     * 2.5.2-alpha20：按名字直选主题（设置页四段 chip）。
+     *
+     * 与 [cycleTheme] 同一套落点（写 ThemeStore + 换强调色 + 更新 state），差别只在于
+     * 目标是**用户点的那一套**而不是「下一套」。非法 id 直接 return 并记一行日志 ——
+     * 静默换默认会让「点了没反应」变成说不清的问题。
+     */
+    private fun setThemeById(id: String) {
+        val ctx = context ?: return
+        if (id !in ThemeStore.ids) {
+            RunLog.append("ui", "主题直选忽略未知 id=$id")
+            return
+        }
+        if (ThemeStore.of(ctx) == id) return
+        ThemeStore.set(ctx, id)
+        VrTheme.applyFor(id)
+        uiState = uiState.copy(themeId = id)
+        RunLog.append("ui", "主题 → ${ThemeStore.labelOf(id)}（直选）")
+    }
+
+    /**
+     * 2.5.2-alpha20：只换投影，保留当前立体布局与张角（设置页「投影模式」三枚 chip）。
+     *
+     * 球面档统一走 SPHERE_360：稿的三个选项是「2D 银幕 / 球面 / 鱼眼」，不含 180/220/270
+     * 那几档——那些是张角的细分，归张角控制，不归投影切换。
+     */
+    private fun setProjection(projection: com.gazereel.vr.core.Projection) {
+        val current = uiState.format
+        if (current.projection == projection) return
+        val next = current.copy(projection = projection)
+        uiState = uiState.copy(format = next)
+        RunLog.append("fmt", "投影 → ${projection.name}（布局 ${next.layout.name} 不动）")
+        val ref = pendingOpen?.second ?: currentRef
+        if (ref != null) {
+            scope.launch(Dispatchers.IO) { library.rememberFormat(ref, next) }
+        }
+    }
+
+    /**
      * 2.5.1-alpha11：倍速轮换一档，落到设置（跨会话记住）并立刻下给播放器。
      *
      * 为什么先写设置再下播放器：写设置是**意图**，下播放器是**执行**。
@@ -1141,6 +1179,8 @@ class VrCoordinator(
             VrAction.HintSoundNeedsPhone -> hintSoundNeedsPhone()
             VrAction.PickSubtitleFile -> pickSubtitleFile()
             VrAction.CycleTheme -> cycleTheme()
+            is VrAction.SetTheme -> setThemeById(action.id)
+            is VrAction.SetProjection -> setProjection(action.projection)
             VrAction.CycleLook -> cycleLook()
             VrAction.ToggleLibraryView -> toggleLibraryView()
             VrAction.ToggleLibraryPoster -> toggleLibraryPoster()
