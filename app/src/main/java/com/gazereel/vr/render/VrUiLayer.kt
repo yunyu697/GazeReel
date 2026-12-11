@@ -1,4 +1,4 @@
-package com.gazereel.vr.render
+﻿package com.gazereel.vr.render
 
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
@@ -592,6 +592,14 @@ class VrUiLayer(
 
     /** 蓄力光层专用笔：不复用 fill/stroke，免得污染后续绘制。 */
     private val liftFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    /**
+     * 2.5.2-alpha21（I14）：所有「浮条」的上沿环统一成同一个值。
+     *
+     * 原来音量/亮度浮条用 24%（0x3D）、播放进度浮条用 22%（0x38），
+     * 同屏并排时能看出两条环一亮一暗 —— 稿里只有一支笔，这里也就只该有一个值。
+     */
+    private val FLOAT_RIM_TOP = 0x2EFFFFFF
+
     private val liftGlow = Paint(Paint.ANTI_ALIAS_FLAG)
 
     /** 播放页控制台的三个锚点：进度轨上沿、音量键心、亮度键心（画布坐标）。 */
@@ -1030,13 +1038,19 @@ class VrUiLayer(
         // 稿 `.lift` 的 `0 0 44px -2px rgba(255,255,255,.96)`：在 1024×512 画布上
         // 44 收到 16 的模糊，沿卡外 5px 描一圈再糊出去，才像「光从卡后透出来」；
         // 直接填一块会在卡内生出一张白板。
+        //
+        // 2026-12-11（用户原话「充能的光晕有点宽，VR 内看起来有点糊，收窄一点」）：
+        // 原来 10px 线宽 + 16px 模糊 = 外沿实际扩到 ~21px，在双目 2400×1080 上相当于
+        // 卡外 34 物理像素的灰雾，边缘没有落点，读起来是「糊」而不是「亮」。
+        // 收窄为 6px 线宽 + 9px 模糊、贴边 3px：外扩合计 ~12px，光仍从卡后透出，
+        // 但边界有明确落点。别再把 blur 调回 16 —— 那正是「宽而糊」的来源。
         liftGlow.style = Paint.Style.STROKE
-        liftGlow.strokeWidth = 10f
-        liftGlow.maskFilter = BlurMaskFilter(16f, BlurMaskFilter.Blur.NORMAL)
+        liftGlow.strokeWidth = 6f
+        liftGlow.maskFilter = BlurMaskFilter(9f, BlurMaskFilter.Blur.NORMAL)
         liftGlow.color = ((p * 0.96f * 255f).toInt().coerceIn(0, 255) shl 24) or 0x00FFFFFF
         canvas.drawRoundRect(
-            RectF(box.left - 5f, box.top - 5f, box.right + 5f, box.bottom + 5f),
-            radius + 5f, radius + 5f, liftGlow
+            RectF(box.left - 3f, box.top - 3f, box.right + 3f, box.bottom + 3f),
+            radius + 3f, radius + 3f, liftGlow
         )
         // 稿 `.burn`：`accent 14%` 的底 + `opacity:calc(var(--p)/100*0.55)`
         liftGlow.maskFilter = null
@@ -1505,7 +1519,7 @@ class VrUiLayer(
         VisionShape.drawGlass(
             canvas, RectF(0f, 0f, 280f, 56f), 28f,
             veil = sceneVeil(0x70808080), ambientTop = 0x00000000, innerBottom = 0x1FFFFFFF,
-            rimTop = 0x3DFFFFFF, rimBottom = 0x1FFFFFFF, shadow = 0,
+            rimTop = FLOAT_RIM_TOP, rimBottom = 0x1FFFFFFF, shadow = 0,
             backdrop = backdrop
         )
 
@@ -3651,7 +3665,7 @@ class VrUiLayer(
         VisionShape.drawGlass(
             canvas, barRect, 44f,
             veil = 0x4D808080.toInt(), ambientTop = 0x00000000, innerBottom = 0x1F000000,
-            rimTop = 0x38FFFFFF, rimBottom = 0x1AFFFFFF, shadow = 0,
+            rimTop = FLOAT_RIM_TOP, rimBottom = 0x1AFFFFFF, shadow = 0,
             backdrop = backdrop
         )
 
@@ -6109,3 +6123,4 @@ class VrUiLayer(
         return "%02d:%02d".format(seconds / 60L, seconds % 60L)
     }
 }
+
