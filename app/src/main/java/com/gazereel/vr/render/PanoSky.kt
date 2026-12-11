@@ -75,6 +75,8 @@ class PanoSky(private val assets: AssetManager) {
     private var textureTried = false
     /** 当前贴图对应的 [PANOS] 序号；换图时整张重建，不做双纹理缓存（一张 2048×1024 约 8 MB）。 */
     private var textureIndex = -1
+    /** 亮暗两版各自一张贴图：切外观就是换图，不是给同一张图调参数。 */
+    private var textureLight = false
     /** 首帧提交只写一条日志：每帧写会把 run_log 刷爆。 */
     private var logged = false
 
@@ -87,10 +89,10 @@ class PanoSky(private val assets: AssetManager) {
      * @param dim 环境压暗系数，与场景同一条：播放中 0.40、暂停 1.0。
      * @param index 选哪一张内置全景（[PANOS] 序号，越界夹回 0）。
      */
-    fun draw(mvp: FloatArray, dim: Float = 1f, index: Int = 0) {
+    fun draw(mvp: FloatArray, dim: Float = 1f, index: Int = 0, light: Boolean = false) {
         if (disabled) return
         val p = ensureProgram() ?: return
-        val tex = ensureTexture(index)
+        val tex = ensureTexture(index, light)
         if (tex == 0) return
         val buf = mesh ?: buildMesh().also { mesh = it }
 
@@ -148,9 +150,9 @@ class PanoSky(private val assets: AssetManager) {
         }
     }
 
-    private fun ensureTexture(index: Int): Int {
+    private fun ensureTexture(index: Int, light: Boolean = false): Int {
         val want = index.coerceIn(0, PANOS.lastIndex)
-        if (textureId != 0 && textureIndex == want) return textureId
+        if (textureId != 0 && textureIndex == want && textureLight == light) return textureId
         // 换图：旧纹理必须先删，否则每切一次就漏一张 8 MB 的贴图。
         if (textureId != 0) {
             runCatching { GLES20.glDeleteTextures(1, intArrayOf(textureId), 0) }
@@ -161,7 +163,7 @@ class PanoSky(private val assets: AssetManager) {
         textureTried = true
         // 换图后允许再写一条首帧日志：切图没有日志就只能靠肉眼，和 alpha28 的黑屏一样难查。
         logged = false
-        val asset = PANOS[want].asset
+        val asset = PANOS[want].assetFor(light)
         return runCatching {
             val bitmap = assets.open(asset).use { BitmapFactory.decodeStream(it) }
             if (bitmap == null) {
@@ -229,13 +231,13 @@ class PanoSky(private val assets: AssetManager) {
         private const val TAG = "PanoSky"
 
         /** 一张内置全景：资产路径 + 设置页上给用户看的名字（名字只在这里写一份）。 */
-        data class Pano(val asset: String, val label: String, val assetDark: String = asset) {
+        data class Pano(val asset: String, val label: String, val assetLight: String = asset) {
     /**
      * 亮/暗两版取哪一张。visionOS 的做法是同一处场景各画一张，切外观就换图；
      * 这里先把槽位留好：`assetDark` 缺省等于 `asset`，等真正的暗色版图落进 assets
      * 之后只改表里的第三个参数，切换逻辑不用再动。
      */
-    fun assetFor(dark: Boolean): String = if (dark) assetDark else asset
+    fun assetFor(light: Boolean): String = if (light) assetLight else asset
 }
 
         /**
@@ -252,11 +254,11 @@ class PanoSky(private val assets: AssetManager) {
          * 它跟的是「默认背景长什么样」，不是「第几张图」。
          */
         val PANOS = arrayOf(
-            Pano("pano/pano_lounge.jpg", "起居厅"),
+            Pano("pano/pano_lounge_night.jpg", "起居厅", assetLight = "pano/pano_lounge.jpg"),
             // 2.5.2-alpha13：影院档换成实拍空场放映厅（4096×2048，已做水平接缝融合 + 两极羽化）。
             // 旧的 pano_360.jpg 是最早那张虚焦棕色厅，实机被判「糊」，只留档不铺。
-            Pano("pano/pano_cinema.jpg", "放映厅"),
-            Pano("pano/pano_rooftop.jpg", "夜露天台"),
+            Pano("pano/pano_cinema.jpg", "放映厅", assetLight = "pano/pano_cinema_lit.jpg"),
+            Pano("pano/pano_rooftop.jpg", "夜露天台", assetLight = "pano/pano_rooftop_day.jpg"),
             Pano("pano/pano_dark.jpg", "暗室")
         )
 
@@ -349,4 +351,6 @@ class PanoSky(private val assets: AssetManager) {
         """
     }
 }
+
+
 

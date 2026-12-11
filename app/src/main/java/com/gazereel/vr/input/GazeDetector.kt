@@ -203,7 +203,7 @@ class GazeDetector(
         // 之前两次取证都打偏，根因就是没人知道这个点是 canvas 还是 design 空间。
         if (debugPoint != null && now - dbgAt > 400L) {
             dbgAt = now
-            android.util.Log.w("GZDBG", "p=(" + point.x + "," + point.y + ") hit=" + target?.id)
+            android.util.Log.w("GZDBG", "p=(" + point.x + "," + point.y + ") hit=" + target?.id + " screen=" + state.screen + " look=" + state.look)
             if (now - dbgDump > 2000L) {
                 dbgDump = now
                 android.util.Log.w("GZDBG", "TGT " + uiLayer.currentTargets().joinToString(" ") { it.id + "@" + it.rect.left.toInt() + "," + it.rect.top.toInt() + "-" + it.rect.right.toInt() + "," + it.rect.bottom.toInt() })
@@ -419,5 +419,6 @@ class GazeDetector(
         else -> false
     }
 }
+
 
 

@@ -1,4 +1,4 @@
-package com.gazereel.vr.render
+﻿package com.gazereel.vr.render
 
 import android.content.res.AssetManager
 import android.graphics.PointF
@@ -559,7 +559,10 @@ class VrRenderer(
                 pano.draw(
                     mvp,
                     dim = envDim,
-                    index = Environment.panoFor(env, settings.current.panoIndex)
+                    index = Environment.panoFor(env, settings.current.panoIndex),
+                    // 亮暗两档各有一张图：日间走 assetLight，夜间走 asset。缺亮版时两档
+                    // 是同一张（`assetLight` 缺省等于 `asset`），不会出现空屏。
+                    light = state.look == com.gazereel.vr.ui.ThemeStore.LIGHT
                 )
             }
 
@@ -1218,6 +1221,7 @@ class VrRenderer(
     /** alpha13 诊断：只在 mode 变化时打一行，证明 uniform 定位与取值真的落到着色器里。 */
     private var lastGlowMode = -1
 }
+
 
 
 
