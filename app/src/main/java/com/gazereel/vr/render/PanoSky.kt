@@ -263,8 +263,8 @@ class PanoSky(private val assets: AssetManager) {
             Pano("pano/pano_lounge_night.jpg", "起居厅", assetLight = "pano/pano_lounge_day.jpg"),
             // 2.5.2-alpha13：影院档换成实拍空场放映厅（4096×2048，已做水平接缝融合 + 两极羽化）。
             // 旧的 pano_360.jpg 是最早那张虚焦棕色厅，实机被判「糊」，只留档不铺。
-            Pano("pano/pano_cinema.jpg", "放映厅"),
-            Pano("pano/pano_rooftop.jpg", "夜露天台"),
+            Pano("pano/pano_cinema_dim.jpg", "放映厅", assetLight = "pano/pano_cinema_lit.jpg"),
+            Pano("pano/pano_rooftop_night.jpg", "天台", assetLight = "pano/pano_rooftop_day.jpg"),
             Pano("pano/pano_dark.jpg", "暗室")
         )
 
@@ -363,6 +363,7 @@ class PanoSky(private val assets: AssetManager) {
         """
     }
 }
+
 
 
 
