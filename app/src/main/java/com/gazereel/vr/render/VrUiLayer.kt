@@ -567,6 +567,21 @@ class VrUiLayer(
     private var peekSinceAt = 0L
     /** 准星离开后的收起时刻（600ms 后才真收）；0 = 还在悬停。 */
     private var peekHideAt = 0L
+    /**
+     * 2.5.2-alpha28：浮条的进场/退场改成**单一连续量**。
+     *
+     * 原来 alpha 由两个分支各算一份：进场取 `(now-since-150)/160`、退场取
+     * `(hideAt-now)/600`。准星在按钮与浮条之间来回（按钮底边与 `adjTrack`
+     * 命中区是相接的，边界上会来回跳）时，两个分支来回切换，alpha 会在
+     * 衰减到一半时**直接跳回满值** —— 这就是用户报的「音量浮条闪烁」。
+     * 现在只有一个 `peekA`，每帧按 dt 向目标（显示 1 / 收起 0）逼近，
+     * 无论状态怎么跳，画面都不会跳。
+     */
+    private var peekA = 0f
+    /** 上一次算 alpha 的时刻，用来取 dt。 */
+    private var peekAtPrev = 0L
+    /** 退场动画期间还要照最后那个键画，所以单独留一份「要画哪条」。 */
+    private var peekDrawKey: String? = null
 
     /**
      * 2026-12-09：凝视 = **目标自己被照亮**，不再是围绕准星的进度环。
@@ -1445,45 +1460,54 @@ class VrUiLayer(
      * 离开后 600ms 才真收；收起同样走稿 `.peek` 的 `opacity .16s ease-out`。
      */
     private fun drawPeekHover(state: VrUiState) {
-        if (state.screen != VrScreen.PLAYER || state.overlay != VrOverlay.NONE) return
         val now = gazeFrameNow
-        val hoverKey = peekKeyOf(activeGazeTargetId ?: "")
-        if (hoverKey != null) {
-            if (peekKey != hoverKey) {
-                peekKey = hoverKey
-                peekSinceAt = now
-            }
-            peekHideAt = 0L
-            if (now - peekSinceAt < PEEK_HOVER_MS) return
-        } else if (activeGazeTargetId == "adjTrack" && peekKey != null) {
-            // 命中区连到按钮顶：滑到浮条自己身上仍然算「还在这一条里」。
-            peekHideAt = 0L
-        } else {
-            val key = peekKey ?: return
-            if (peekHideAt == 0L) peekHideAt = now + PEEK_LEAVE_MS
-            if (now >= peekHideAt) {
-                peekKey = null
+        val dt = if (peekAtPrev == 0L) 16f else (now - peekAtPrev).coerceIn(1L, 120L).toFloat()
+        peekAtPrev = now
+        var visible = false
+        if (state.screen == VrScreen.PLAYER && state.overlay == VrOverlay.NONE) {
+            val hoverKey = peekKeyOf(activeGazeTargetId ?: "")
+            if (hoverKey != null) {
+                if (peekKey != hoverKey) {
+                    peekKey = hoverKey
+                    peekSinceAt = now
+                }
                 peekHideAt = 0L
-                return
+                visible = now - peekSinceAt >= PEEK_HOVER_MS
+            } else if (activeGazeTargetId == "adjTrack" && peekKey != null) {
+                // 命中区连到按钮顶：滑到浮条自己身上仍然算「还在这一条里」。
+                peekHideAt = 0L
+                visible = true
+            } else if (peekKey != null) {
+                if (peekHideAt == 0L) peekHideAt = now + PEEK_LEAVE_MS
+                visible = now < peekHideAt
+                if (!visible) {
+                    peekKey = null
+                    peekHideAt = 0L
+                }
             }
-            if (peekKey != key) return
+        } else {
+            peekKey = null
+            peekHideAt = 0L
         }
-        val key = peekKey ?: return
-        val cx = if (key == "volume") VOL_BTN_X else LUM_BTN_X
-        val fraction = when (key) {
+        // —— 单一连续量：向目标逼近，绝不因为状态跳变而在中途跳到满值 ——
+        val target = if (visible) 1f else 0f
+        peekA += (target - peekA) * (1f - Math.exp((-dt / 90f).toDouble())).toFloat()
+        if (peekA < 0.004f) peekA = 0f
+        if (peekA > 0.996f) peekA = 1f
+        val key = peekKey
+        if (key != null) peekDrawKey = key
+        if (peekA <= 0f) return
+        val drawKey = key ?: peekDrawKey ?: return
+        val cx = if (drawKey == "volume") VOL_BTN_X else LUM_BTN_X
+        val fraction = when (drawKey) {
             "volume" -> state.settings.volume / 100f
             else -> state.settings.brightness / 100f
         }.coerceIn(0f, 1f)
         val pillW = PEEK_W
         val pillTop = PEEK_TOP
         val left = cx - pillW / 2f
-        // 进场：稿 `.peek{opacity .16s ease-out; transform:translate(-50%,4px) → translate(-50%,0)}`；
-        // 收起：同一条 transition 反向走完 600ms 的最后一段。
-        val t = when {
-            peekHideAt > 0L -> ((peekHideAt - now).toFloat() / PEEK_LEAVE_MS).coerceIn(0f, 1f)
-            else -> ((now - peekSinceAt - PEEK_HOVER_MS).toFloat() / 160f).coerceIn(0f, 1f)
-        }
-        val k = 1f - (1f - t) * (1f - t) * (1f - t)
+        // 稿 `.peek{opacity .16s ease-out; transform: translate(-50%,4px) → translate(-50%,0)}`。
+        val k = 1f - (1f - peekA) * (1f - peekA) * (1f - peekA)
         val alpha = (k * 255f).toInt().coerceIn(0, 255)
         val dy = 4f * (1f - k)
         val layer = canvas.saveLayerAlpha(
@@ -1494,7 +1518,7 @@ class VrUiLayer(
             alpha
         )
         stageApply(UiGrid.DS, pillTop + dy, left)
-        drawPeekPill(fraction, left, key)
+        drawPeekPill(fraction, left, drawKey)
         stageRestore()
         canvas.restoreToCount(layer)
     }
