@@ -138,6 +138,10 @@ class VrUiLayer(
     // 原来这里是 824/1280=0.64375 加一个垂直居中量，那正是「同为 20px、片库却比
     // 设置页小 1.6 倍」的来源。
     private val LIB_S = UiGrid.DS
+    /** 片库面板占画布的比例：稿 1280/1920 = 2/3（见 [drawLibrary] 里的舞台说明）。 */
+    private val STAGE_K = 2f / 3f
+    private val STAGE_X = (W - 1280f * UiGrid.DS * STAGE_K) / 2f
+    private val STAGE_Y = (H - 720f * UiGrid.DS * STAGE_K) / 2f
     private val LIB_OY = 0f
 
     // 稿 `.grid{left:36;top:92;width:948;columns:repeat(4,225px);rows:168px;gap:14px 16px}`
@@ -1911,7 +1915,15 @@ class VrUiLayer(
         val page = state.page.coerceIn(0, pageCount - 1)
 
         canvas.save()
-        // v3：不再有额外的横向偏移 —— 稿面 0..1280 就是画布 0..1024。
+        // 2.5.2-alpha23：**回到设计稿的舞台比例**。
+        // 稿的舞台是 1920×1080，`.win` 是 1280×720 摆在 (320,180) —— 也就是面板占舞台
+        // 2/3、四周各留 1/6。应用里画布 1024×576 恰好等于面板包围盒，于是面板铺满整张
+        // 纹理：四角正好压在纹理边缘，进 VR 直接被镜片圆形视口切掉，畸变再把那条边拉成
+        // 阶梯 —— 实测截图里根本没有可见的圆角，之前所有「改圆角」的改动都落在视野外。
+        // 这里把面板缩到画布的 2/3 并居中，四角回到视野内；命中换算同步带上这一步。
+        canvas.translate(STAGE_X, STAGE_Y)
+        canvas.scale(STAGE_K, STAGE_K)
+        // v3：不再有额外的横向偏移 —— 稿面 0..1280 就是画布 0..1024（现在再叠 STAGE_K）。
         canvas.translate(0f, LIB_OY)
         canvas.scale(LIB_S, LIB_S)
         // 2026-12-09：**这一块画布自己的换算要发布出来**。原来这里只缩不放，
@@ -1922,9 +1934,9 @@ class VrUiLayer(
         val s0 = hitScale
         val dx0 = hitDx
         val dy0 = hitDy
-        hitScale = LIB_S
-        hitDx = 0f
-        hitDy = LIB_OY
+        hitScale = LIB_S * STAGE_K
+        hitDx = STAGE_X
+        hitDy = STAGE_Y + LIB_OY * STAGE_K
 
         // 稿 `.win`：1280×720、圆角 46。
         panel(RectF(0f, 0f, 1280f, 720f), 46f)

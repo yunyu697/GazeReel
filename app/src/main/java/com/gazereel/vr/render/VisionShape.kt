@@ -31,25 +31,19 @@ import kotlin.math.roundToInt
  */
 object VisionShape {
 
-    /** 切点外扩系数。1.0 = 正圆弧；1.28 对应 Figma smooth 0.6 的视觉量。 */
-    const val EXTEND = 1.28f
-
     /**
-     * 超椭圆指数（=|x/a|^n + |y/a|^n = 1 里的 n）。
+     * 切点外扩系数。**1.0 = 半径 r 的正圆弧**。
      *
-     * 2.5.2-alpha23：原来每角只用**一段**三次贝塞尔（控制点取切点的 0.42），
-     * 在 46px 半径下曲线中段明显偏直 —— 用户原话「整个界面的圆角看起来有点别扭，
-     * 感觉并不圆」。单段三次在这么大的外扩量下只能拟合出一个近似切角。
-     * 改成按超椭圆取样（n=4，与 Figma smooth 0.6 的观感一致），曲率连续、角上饱满。
-     *
-     * **这个值必须和 `GlUtils.PANEL_BLUR_FRAGMENT` 里的 n 一致** —— 面板的
-     * backdrop 模糊遮罩就是用同一条曲线算的，两边一旦不同，遮罩会盖到面板弧线
-     * 外面，那块被模糊的暗部就是用户反复指出的「圆角外的黑直角」。
+     * 2.5.2-alpha23：这里曾经是 1.28（想模拟 Figma `cornerSmoothing .6`），配合单段三次
+     * 贝塞尔，实际画出来是一条比圆弧更靠外的曲线——45° 处离角点只有 0.84r（正圆是
+     * 0.707r），观感就是「削角」。用户放大图指过两次「看起来并不圆」。
+     * 现在统一按正圆弧取样：几何上简单到只有 r 一个参数，尺寸怎么变都不会走形；
+     * GL 端遮罩用的也是同一个 r，两边天然重合。
      */
-    const val SQ_N = 4f
+    const val EXTEND = 1f
 
-    /** 每角取样段数。10 段在 59px 外扩量下弦长 <6px，2× 纹理下看不出一段段。 */
-    private const val CORNER_STEPS = 10
+    /** 每角取样段数。正圆弧按角度等分即等弧长，12 段足够平滑。 */
+    private const val CORNER_STEPS = 12
 
     /** 整面提亮色（白 4%）。参数化会让调用点多出三个用不上的开关，固定成常量。 */
     private const val LIFT = 0x10FFFFFF
@@ -92,21 +86,20 @@ object VisionShape {
         cache[key]?.let { return it }
 
         val r = radius.coerceAtLeast(0f).coerceAtMost(min(w, h) / 2f)
-        val a = min(r * EXTEND, min(w, h) / 2f)
-        val k = 2f / SQ_N
+        val a = r
         val p = Path()
 
-        // 2.5.2-alpha23：四个角改成按超椭圆取样（见 [SQ_N] 的说明）。
-        // (0,0) 起笔，顺时针一圈；1.0 起的直边长度由切点 a 决定。
+        // 2.5.2-alpha23：四角 = 半径 a 的正圆弧，按角度等分取样（圆上即等弧长）。
+        // (0,0) 起笔，顺时针一圈；直边长度由切点 a 决定。
         p.moveTo(a, 0f)
         p.lineTo(w - a, 0f)
-        corner(p, w - a, a, 1f, -1f, a, k)       // 右上
+        corner(p, w - a, a, 1f, -1f, a)          // 右上
         p.lineTo(w, h - a)
-        corner(p, w - a, h - a, 1f, 1f, a, k)    // 右下
+        corner(p, w - a, h - a, 1f, 1f, a)       // 右下
         p.lineTo(a, h)
-        corner(p, a, h - a, -1f, 1f, a, k)       // 左下
+        corner(p, a, h - a, -1f, 1f, a)          // 左下
         p.lineTo(0f, a)
-        corner(p, a, a, -1f, -1f, a, k)          // 左上
+        corner(p, a, a, -1f, -1f, a)             // 左上
         p.close()
 
         cache[key] = p
@@ -114,47 +107,17 @@ object VisionShape {
     }
 
     /**
-     * 画一个超椭圆角：圆心在 (cx, cy)、半径 a，从「上/左切点」扫到「右/下切点」。
+     * 画一个圆角：圆心 (cx, cy)、半径 a，从上/左切点扫到右/下切点。
      * [sx]/[sy] 决定这个角朝哪个象限外凸（右上 = +1/-1，左下 = -1/+1 …）。
-     *
-     * **必须按弧长取样，不能按角度等间隔**：超椭圆（n=4）在切点附近的参数速度
-     * 是无穷大 —— 角度上 1/10 步长会直接跨过 0.3a，第一段弦就成了一条直线，
-     * 角看起来是「削角」而不是圆角（alpha23 第一次改就是这样，放大图一眼可见）。
-     * 这里先用 64 点建弧长表，再按等弧长挑 [CORNER_STEPS] 个点。
      */
-    private fun corner(p: Path, cx: Float, cy: Float, sx: Float, sy: Float, a: Float, k: Float) {
-        val dense = 64
-        val xs = FloatArray(dense + 1)
-        val ys = FloatArray(dense + 1)
-        var total = 0f
-        for (i in 0..dense) {
-            val u = (Math.PI / 2.0) * (1.0 - i.toDouble() / dense)
-            val dx = a * Math.pow(Math.cos(u), k.toDouble()).toFloat()
-            val dy = a * Math.pow(Math.sin(u), k.toDouble()).toFloat()
-            xs[i] = cx + sx * dx
-            ys[i] = cy + sy * dy
-            if (i > 0) {
-                val ddx = xs[i] - xs[i - 1]
-                val ddy = ys[i] - ys[i - 1]
-                total += Math.sqrt((ddx * ddx + ddy * ddy).toDouble()).toFloat()
-            }
+    private fun corner(p: Path, cx: Float, cy: Float, sx: Float, sy: Float, a: Float) {
+        for (i in 1..CORNER_STEPS) {
+            val u = (Math.PI / 2.0) * (1.0 - i.toDouble() / CORNER_STEPS)
+            p.lineTo(
+                cx + sx * (a * Math.cos(u).toFloat()),
+                cy + sy * (a * Math.sin(u).toFloat())
+            )
         }
-        var seg = 1
-        var acc = 0f
-        var step = 0f
-        for (i in 0..dense) {
-            if (i > 0) {
-                val ddx = xs[i] - xs[i - 1]
-                val ddy = ys[i] - ys[i - 1]
-                acc += Math.sqrt((ddx * ddx + ddy * ddy).toDouble()).toFloat()
-            }
-            if (step == 0f) step = total / CORNER_STEPS
-            if (acc + 1e-4f >= step * seg && seg <= CORNER_STEPS) {
-                p.lineTo(xs[i], ys[i])
-                seg++
-            }
-        }
-        p.lineTo(cx + sx * a, cy) // 终点 = 切点本身，保证和下一段直边接得上
     }
 
     /** 把连续曲率路径画到 rect 上，paint 的 style/颜色/宽度原样生效。 */
@@ -230,7 +193,11 @@ object VisionShape {
             shade.maskFilter = BlurMaskFilter(radius * 2f + 10f, BlurMaskFilter.Blur.NORMAL)
             canvas.save()
             canvas.translate(rect.left, rect.top)
-            canvas.clipOutPath(p)
+            // 2.5.2-alpha23：**挖的是包围盒，不是圆角路径**。
+            // CSS 的 box-shadow 裁到 border-box 之外 —— 方角的三角区（包围盒减去圆角）
+            // 里一格像素都不该有投影。原来这里 clipOutPath(p) 只挖圆角，投影就落进那四块
+            // 三角区，被位图边缘硬切后变成「圆角外的黑直角」。
+            canvas.clipOutRect(0f, 0f, w, h)
             canvas.translate(0f, shadowDy)
             canvas.drawPath(p, shade)
             canvas.restore()

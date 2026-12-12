@@ -245,28 +245,21 @@ object Shaders {
         uniform float uDiagTint;
         out vec4 fragColor;
 
-        // 2.5.2-alpha23：**遮罩形状必须和面板画出来的一模一样**。
-        //   原来是正圆角（sdRoundRect），而面板走的是 VisionShape 的连续曲率圆角
-        //   （切点外扩 1.28、超椭圆）。正圆在角上比真实弧线小一圈 ⇒ 遮罩盖到弧线
-        //   外面，那一圈被模糊、被压暗的像素从面板圆角外侧透出来 —— 用户反复指出的
-        //   「圆角外的黑直角」就是这条，不是谁画了黑框。同机 blur:0 / blur:1 帧差
-        //   （`tools/` 里那套取证）显示漏出的区域正好是包围盒方角减去圆角的那块。
-        //   这里按同一条超椭圆算 SDF：n、外扩系数与 `VisionShape.SQ_N / EXTEND` 对齐。
-        const float SQ_N = 4.0;
-        const float SQ_EXTEND = 1.28;
-
-        float sdSquircle(vec2 p, vec4 r, float rad) {
+        // 2.5.2-alpha23：**遮罩与面板用同一个半径的正圆弧**。
+        //   面板的形状是 `VisionShape.path`：切点距边缘 r、角是半径 r 的圆弧。
+        //   这里就按圆角矩形的 SDF 算，r 直接取 uRadius（= 面板 radius × 画布缩放），
+        //   两边几何完全一致，遮罩不会盖到弧线外面 —— 之前用 1.28 外扩的超椭圆时，
+        //   遮罩比面板大一圈，被模糊的暗部从圆角外侧透出来，就是「圆角外的黑直角」。
+        float sdRoundRect(vec2 p, vec4 r, float rad) {
             vec2 halfSize = (r.zw - r.xy) * 0.5;
             vec2 c = r.xy + halfSize;
-            float a = min(rad * SQ_EXTEND, min(halfSize.x, halfSize.y));
-            vec2 q = max(abs(p - c) - (halfSize - vec2(a)), vec2(0.0));
-            float f = pow(q.x / a, SQ_N) + pow(q.y / a, SQ_N);
-            return pow(f, 1.0 / SQ_N) * a - a;
+            vec2 d = abs(p - c) - halfSize + vec2(rad);
+            return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - rad;
         }
 
         void main() {
             vec2 px = vUv * uCanvas;
-            float s = sdSquircle(px, uRect, uRadius);
+            float s = sdRoundRect(px, uRect, uRadius);
             float m = clamp(0.5 - s, 0.0, 1.0);
             if (m <= 0.001) discard;
             vec2 uv = (gl_FragCoord.xy - uEyeOrigin) / uEyeSize;
