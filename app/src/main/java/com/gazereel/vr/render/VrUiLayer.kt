@@ -522,8 +522,12 @@ class VrUiLayer(
     private var gazeCursor: PointF? = null
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    /** 2.5.2-alpha25：胶囊顶亮线的裁剪轮廓（每帧复用，避免给每枚胶囊新建 Path）。 */
-    private val pillClip = Path()
+    /** 2.5.2-alpha26：[surface] 的复用轮廓，避免每帧给每个面新建 Path。 */
+    private val surfaceClip = Path()
+    /** [stageApply] / [stageRestore] 的命中换算暂存（嵌套层级恒为 1）。 */
+    private var stageS = 1f
+    private var stageDx = 0f
+    private var stageDy = 0f
     /** 播放控制台浮条的外投影专用：drawGlass 的模糊半径跟着圆角走，这里要自己定。 */
     private val barShadow = Paint(Paint.ANTI_ALIAS_FLAG)
     /** 稿 `.peek` 的投影：`0 16px 36px -14px rgba(0,0,0,.70)`，28 圆角给前者会糊成一团。 */
@@ -1375,10 +1379,11 @@ class VrUiLayer(
         val fade = ((remain / 300f).coerceIn(0f, 1f))
         val alpha = (fade * revealK * 255f).toInt().coerceIn(0, 255)
 
+        // 2.5.2-alpha26：浮条也不自己写变换，统一走 stageApply（设计单位偏移交给它）。
         val layer = canvas.saveLayerAlpha(
             RectF(
-                (pillLeft - 8f) * UiGrid.DS, (pillTop + dy - 30f) * UiGrid.DS,
-                (pillLeft + pillW + 8f) * UiGrid.DS, (pillBottom + dy + 34f) * UiGrid.DS
+                STAGE_X + (pillLeft - 8f) * UiGrid.DS * STAGE_K, STAGE_Y + (pillTop + dy - 30f) * UiGrid.DS * STAGE_K,
+                STAGE_X + (pillLeft + pillW + 8f) * UiGrid.DS * STAGE_K, STAGE_Y + (pillBottom + dy + 34f) * UiGrid.DS * STAGE_K
             ),
             alpha
         )
@@ -1387,15 +1392,7 @@ class VrUiLayer(
         // 加进来那一版每一帧都画空了（整屏黑），单独隔离才能定位是谁的锅。
         // 控制台那一路留给下一步用「同帧两张图」验，不靠猜。
 
-        canvas.save()
-        canvas.translate(pillLeft * UiGrid.DS, (pillTop + dy) * UiGrid.DS)
-        canvas.scale(UiGrid.DS, UiGrid.DS)
-        val svScale = hitScale
-        val svDx = hitDx
-        val svDy = hitDy
-        hitScale = UiGrid.DS
-        hitDx = pillLeft * UiGrid.DS
-        hitDy = (pillTop + dy) * UiGrid.DS
+        stageApply(UiGrid.DS, pillTop + dy, pillLeft)
 
         // 取证回执：瞳距浮条专用落盘要等它真的可见（见 UiDump.armIpdVisible 的注释）
         if (isIpd) UiDump.onIpdAlpha(alpha)
@@ -1410,10 +1407,7 @@ class VrUiLayer(
             )
         }
 
-        canvas.restore()
-        hitScale = svScale
-        hitDx = svDx
-        hitDy = svDy
+        stageRestore()
         canvas.restoreToCount(layer)
     }
 
@@ -1483,25 +1477,14 @@ class VrUiLayer(
         val dy = 4f * (1f - k)
         val layer = canvas.saveLayerAlpha(
             RectF(
-                (left - 8f) * UiGrid.DS, (pillTop + dy - 30f) * UiGrid.DS,
-                (left + pillW + 8f) * UiGrid.DS, (pillTop + 56f + dy + 34f) * UiGrid.DS
+                STAGE_X + (left - 8f) * UiGrid.DS * STAGE_K, STAGE_Y + (pillTop + dy - 30f) * UiGrid.DS * STAGE_K,
+                STAGE_X + (left + pillW + 8f) * UiGrid.DS * STAGE_K, STAGE_Y + (pillTop + 56f + dy + 34f) * UiGrid.DS * STAGE_K
             ),
             alpha
         )
-        canvas.save()
-        canvas.translate(left * UiGrid.DS, (pillTop + dy) * UiGrid.DS)
-        canvas.scale(UiGrid.DS, UiGrid.DS)
-        val svScale = hitScale
-        val svDx = hitDx
-        val svDy = hitDy
-        hitScale = UiGrid.DS
-        hitDx = left * UiGrid.DS
-        hitDy = (pillTop + dy) * UiGrid.DS
+        stageApply(UiGrid.DS, pillTop + dy, left)
         drawPeekPill(fraction, left, key)
-        canvas.restore()
-        hitScale = svScale
-        hitDx = svDx
-        hitDy = svDy
+        stageRestore()
         canvas.restoreToCount(layer)
     }
 
@@ -1923,22 +1906,11 @@ class VrUiLayer(
         // 纹理：四角正好压在纹理边缘，进 VR 直接被镜片圆形视口切掉，畸变再把那条边拉成
         // 阶梯 —— 实测截图里根本没有可见的圆角，之前所有「改圆角」的改动都落在视野外。
         // 这里把面板缩到画布的 2/3 并居中，四角回到视野内；命中换算同步带上这一步。
-        canvas.translate(STAGE_X, STAGE_Y)
-        canvas.scale(STAGE_K, STAGE_K)
-        // v3：不再有额外的横向偏移 —— 稿面 0..1280 就是画布 0..1024（现在再叠 STAGE_K）。
-        canvas.translate(0f, LIB_OY)
-        canvas.scale(LIB_S, LIB_S)
-        // 2026-12-09：**这一块画布自己的换算要发布出来**。原来这里只缩不放，
-        // 命中区靠 `libHit()` 手工乘一次，而照亮用的 `liftRect` 一律按设计坐标
-        // 直接落到画布上 —— 于是光斑比卡片大一圈还偏右下（「特效画在空白处」），
-        // 另一些注册干脆两边都没换算（「命中区和凝视位置对不上」）。
-        // 现在帧发布换算，下面所有注册统一走 `addHit()`，两套坐标一次算清。
-        val s0 = hitScale
-        val dx0 = hitDx
-        val dy0 = hitDy
-        hitScale = LIB_S * STAGE_K
-        hitDx = STAGE_X
-        hitDy = STAGE_Y + LIB_OY * STAGE_K
+        //
+        // 2.5.2-alpha26：变换与命中换算统一走 [stageApply] —— 设置页原来漏了这一步，
+        // 1280×720 × 0.8 正好等于整张画布，sheet 铺满纹理、右侧整列卡片在画布外。
+        // 现在页面只能从这里进画布坐标，不再各写一份。
+        stageApply(LIB_S, LIB_OY)
 
         // 稿 `.win`：1280×720、圆角 46。
         panel(RectF(0f, 0f, 1280f, 720f), 46f)
@@ -2011,10 +1983,7 @@ class VrUiLayer(
                 centerTextD("片库是空的", 300f, LIB_FS_TITLE, C_TEXT)
                 centerTextD("凝视侧栏「切换片库」，点「手机里的视频」加入片库", 340f, LIB_FS_ROW, C_MUTED)
             }
-            hitScale = s0
-            hitDx = dx0
-            hitDy = dy0
-            canvas.restore()
+            stageRestore()
             return
         }
 
@@ -2034,10 +2003,7 @@ class VrUiLayer(
                 sub = null,
                 hitRect = RectF(540f, 400f, 740f, 456f)
             )
-            hitScale = s0
-            hitDx = dx0
-            hitDy = dy0
-            canvas.restore()
+            stageRestore()
             return
         }
 
@@ -2132,10 +2098,7 @@ class VrUiLayer(
             page < pageCount - 1
         )
 
-        hitScale = s0
-        hitDx = dx0
-        hitDy = dy0
-        canvas.restore()
+        stageRestore()
     }
 
     /**
@@ -2144,23 +2107,18 @@ class VrUiLayer(
      * 稿里两组都是 90 宽（两枚 40 键）；2.5.2 加了第三档「海报墙」后，
      * 视图组是 4 + 40 + 2 + 40 + 2 + 40 + 4 = 132，所以宽度必须参数化，
      * 否则第三个键会浮在胶囊外面。
+     *
+     * 2.5.2-alpha26：填充与顶亮线都交给 [surface]。顶亮线曾在这里被画成
+     * `left+4 … width-4` 的直横条，没裁进 22 圆角 → 左右各甩出约 10px 悬空白线；
+     * 现在这条约束是**全类唯一**的（见 [surface] 注释与 tools/check_ui_edges.py）。
      */
     private fun libPill(left: Float, width: Float = 90f) {
-        val r = RectF(left, 24f, left + width, 68f)
-        fill.color = VrTheme.onLight(0x33000000, 0x0E0A0E16)
-        canvas.drawRoundRect(r, 22f, 22f, fill)
-        // 2.5.2-alpha25：顶亮线必须裁进胶囊轮廓。
-        // 稿写的是 `box-shadow: inset 0 .5px 0`（画在**轮廓内**），实现却画成
-        // `left+4 … left+width-4` 的直横条：胶囊 22 圆角，到 y≈25 这行侧边已内收
-        // 约 14px，横条只内收 4px → 左右各甩出 ~10px 悬空的白线，两组胶囊之间那条
-        // 「断头线」就是左边那组的尾巴。裁轮廓后线自然收在圆角里。
-        canvas.save()
-        pillClip.reset()
-        pillClip.addRoundRect(r, 22f, 22f, Path.Direction.CW)
-        canvas.clipPath(pillClip)
-        fill.color = VrTheme.onLight(0x24FFFFFF, 0xE6FFFFFF)
-        canvas.drawRoundRect(RectF(left + 4f, 24.5f, left + width - 4f, 25.6f), 0f, 0f, fill)
-        canvas.restore()
+        surface(
+            RectF(left, 24f, left + width, 68f), 22f,
+            color = VrTheme.onLight(0x33000000, 0x0E0A0E16),
+            topHi = VrTheme.onLight(0x24FFFFFF, 0xE6FFFFFF),
+            topHiH = 1f
+        )
     }
 
     /** 稿 `.vs b` / `.lv b`：40×36、圆角 999，选中白底深图标，图标 19。 */
@@ -3540,26 +3498,16 @@ class VrUiLayer(
     }
 
     /**
-     * 窗口坐标系：稿 1280×720 → 画布 1024×576，唯一换算 DS=0.8，**无平移**。
+     * 窗口坐标系：稿 `.win` 1280×720，源码里写的数字就是稿面像素。
      *
-     * 与 [sheetFrame] 的区别只有一处：设置页/浮层是「画布里的 980×640 面板」，
-     * 要先把原点挪到面板左上角；播放页的控制台是**整窗**的东西（`.posw` 直接写在
-     * 1280×720 的 `.win` 里），所以只需要缩放。
+     * 2.5.2-alpha26：原来这里自己写 `scale(UiGrid.DS)`（= 整张画布，等于没内缩），
+     * 与片库页各写一份 —— 这就是「同一个界面两个尺寸」的来源。现在统一走 [stageApply]，
+     * 和片库/设置板同一个舞台，只是没有内层偏移。
      */
     private fun winFrame(body: () -> Unit) {
-        canvas.save()
-        canvas.scale(UiGrid.DS, UiGrid.DS)
-        val s = hitScale
-        val dx = hitDx
-        val dy = hitDy
-        hitScale = UiGrid.DS
-        hitDx = 0f
-        hitDy = 0f
+        stageApply(UiGrid.DS)
         body()
-        hitScale = s
-        hitDx = dx
-        hitDy = dy
-        canvas.restore()
+        stageRestore()
     }
 
     /**
@@ -4108,32 +4056,24 @@ class VrUiLayer(
      * 缩放**，源码里写的数字就是稿上的数字，可以一项一项对。
      *
      * 命中区必须换回画布坐标（凝视判定用的是 1024×576 画布），所以 [hitScale]、
-     * [hitDx]、[hitDy] 在这段里同步改掉，由 [addHit] 负责换算。
+     * [hitDx]、[hitDy] 在 [stageApply] 里同步改掉，由 [addHit] 负责换算。
+     *
+     * 2.5.2-alpha26：舞台与内层偏移都交给 [stageApply]，不再自己 `translate(SHEET_L*DS)` + `scale(DS)`
+     * —— 只有一处写变换，页面才不会各自漂。
      */
     private fun sheetFrame(
         h: Float,
         top: Float = UiGrid.SHEET_T,
         body: () -> Unit
     ) {
-        canvas.save()
-        canvas.translate(UiGrid.SHEET_L * UiGrid.DS, top * UiGrid.DS)
-        canvas.scale(UiGrid.DS, UiGrid.DS)
-        val s = hitScale
-        val dx = hitDx
-        val dy = hitDy
-        hitScale = UiGrid.DS
-        hitDx = UiGrid.SHEET_L * UiGrid.DS
-        hitDy = top * UiGrid.DS
+        stageApply(UiGrid.DS, top, UiGrid.SHEET_L)
         // 2.5.2-alpha15：设置板/浮条板的底必须是**够厚的玻璃**。
         // 原来落在播放页走 PANEL_VEIL（25% 透光的存量底），视频一亮，
         // 彩条就从行底透上来，整页看着像脏的噪点 —— 用户那句「很丑」有一半是它。
         // 这里是「压在画面上的操作板」，不是「和画面并列的浮窗」，所以给一层 92% 的深底。
         panel(RectF(0f, 0f, UiGrid.SHEET_W, h), UiGrid.SHEET_R, SHEET_VEIL)
         body()
-        hitScale = s
-        hitDx = dx
-        hitDy = dy
-        canvas.restore()
+        stageRestore()
     }
 
     // 2026-12-08 记一笔：`sheetVeil()`（0x99383B40）已删除。那组数值是按稿面「板内 38,41,45」
@@ -4724,21 +4664,12 @@ class VrUiLayer(
 
     /** 整窗 + 左栏；左栏与内容都按 46 圆角裁，圆角外不再有直角块。 */
     private fun settingsFrame(body: () -> Unit) {
-        canvas.save()
         // 2.5.2-alpha24：**设置页也必须走同一套舞台**。
         // 之前这里只缩 `UiGrid.DS`（0.8）：1280×720 → 1024×576，正好等于整张画布，
         // 于是设置页铺满纹理、四边压在画布外，进 VR 直接被镜片视口切掉（转储实测
-        // sheet 从 (0,0) 起、右侧整列卡片落在画布外）。片库页早就缩到 2/3 并居中，
-        // 两页来回切时尺寸会跳一倍 —— 这里补上同一步 translate+scale，命中换算一起带。
-        canvas.translate(STAGE_X, STAGE_Y)
-        canvas.scale(STAGE_K, STAGE_K)
-        canvas.scale(UiGrid.DS, UiGrid.DS)
-        val s = hitScale
-        val dx = hitDx
-        val dy = hitDy
-        hitScale = UiGrid.DS * STAGE_K
-        hitDx = STAGE_X
-        hitDy = STAGE_Y
+        // sheet 从 (0,0) 起、右侧整列卡片落在画布外）。片库页早就缩到 2/3 并居中。
+        // 2.5.2-alpha26：两页不再各写一份 —— 统一走 [stageApply]，页面只声明设计单位。
+        stageApply(UiGrid.DS)
         // alpha24：整块设置板按**稿的暗档**画 —— 深玻璃上白字、暗卡、暗轨道。
         // 亮档只影响板外的画布（片库、浮条），板内不跟着翻白。
         VrTheme.scopedDark {
@@ -4752,10 +4683,7 @@ class VrUiLayer(
             canvas.restore()
             body()
         }
-        hitScale = s
-        hitDx = dx
-        hitDy = dy
-        canvas.restore()
+        stageRestore()
     }
     private fun drawSettings(state: VrUiState) {
         settingsFrame {
@@ -5141,6 +5069,91 @@ class VrUiLayer(
         setChips(lng, listOf("切换控制台", "播放 / 暂停", "重定中心", "打开设置", "返回", "退出 VR"), 0)
 
         setAction(setRow(0, 3, span = 2), "恢复默认", "setBindReset", VrAction.ResetBindings)
+    }
+
+    /**
+     * 2.5.2-alpha26：**唯一的面 + 边饰绘制入口**。
+     *
+     * 为什么必须收口：这块 UI 的边饰（顶部内亮线、内描边、外投影）一直是"谁用谁画"。
+     * 于是每个调用点各自算宽度、各自决定要不要裁、各自决定偏移多少像素 ——
+     * 胶囊的顶亮线就是被画成 `left+4 … width-4` 的直横条，没裁进 22 圆角，
+     * 左右各甩出约 10px 悬空白线（用户连着两轮指的就是这个）。
+     * 卡片、胶囊、面板、浮条各有一份实现，补一处漏三处，这就是"修不完"的来源。
+     *
+     * 现在只有这一个函数能画"贴着轮廓的线"：
+     * - 填充：普通圆角矩形；
+     * - [topHi]：稿里的 `inset 0 .5px 0` 顶部内亮线 —— **裁进轮廓后画**，端点天然收在圆角里；
+     * - [rim]：稿里的 `inset 0 0 0 1px` 内描边 —— 用内缩半像素的轮廓描，不会外溢。
+     * 调用点只允许给颜色，不允许再自己 `drawRect` / `drawRoundRect(0f)` 画线。
+     * 门禁 `tools/check_ui_edges.py` 会拦任何绕过它的细线绘制。
+     */
+    private fun surface(
+        rect: RectF,
+        radius: Float,
+        color: Int = 0,
+        rim: Int = 0,
+        rimWidth: Float = 1f,
+        topHi: Int = 0,
+        topHiH: Float = 1f
+    ) {
+        if (color != 0) {
+            fill.color = color
+            canvas.drawRoundRect(rect, radius, radius, fill)
+        }
+        if (rim == 0 && topHi == 0) return
+        surfaceClip.reset()
+        surfaceClip.addRoundRect(rect, radius, radius, Path.Direction.CW)
+        canvas.save()
+        canvas.clipPath(surfaceClip)
+        if (topHi != 0) {
+            fill.color = topHi
+            // 裁进轮廓后直接铺一条实心带：端点被圆角切掉，不存在"悬空尾巴"。
+            canvas.drawRect(rect.left, rect.top, rect.right, rect.top + topHiH, fill)
+        }
+        if (rim != 0) {
+            val inset = rimWidth / 2f
+            val inner = RectF(rect)
+            inner.inset(inset, inset)
+            stroke.reset()
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeWidth = rimWidth
+            stroke.color = rim
+            canvas.drawRoundRect(inner, (radius - inset).coerceAtLeast(0f), (radius - inset).coerceAtLeast(0f), stroke)
+        }
+        canvas.restore()
+    }
+
+    /**
+     * 2.5.2-alpha26：**唯一的舞台变换入口**。
+     *
+     * 稿的舞台 1920×1080、`.win` 1280×720 摆在 (320,180)，也就是面板占 2/3。
+     * 之前只有片库页做了这一步，设置页各写一份缩放 —— 新页面自然漏，尺寸就跳一倍。
+     * 现在任何页面想进画布坐标只能走这里，[innerScale] / [innerY] 是页面自己的设计单位。
+     * 门禁禁止在别处出现 `translate(STAGE_X` 与 `scale(STAGE_K`。
+     */
+    private fun stageApply(innerScale: Float, innerY: Float = 0f, innerX: Float = 0f) {
+        canvas.save()
+        canvas.translate(STAGE_X, STAGE_Y)
+        canvas.scale(STAGE_K, STAGE_K)
+        canvas.scale(innerScale, innerScale)
+        // 偏移放在**内层缩放之后**：调用方给的 innerX/innerY 是页面自己的设计单位（稿面像素），
+        // 1 设计像素 = DS×STAGE_K 画布像素。放在缩放之前会按 STAGE_K 换算，980×640 的浮层
+        // 就整体右移 41px（实测：设置/格式浮层左侧留白 542 vs 右侧 462）。
+        if (innerX != 0f || innerY != 0f) canvas.translate(innerX, innerY)
+        stageS = hitScale
+        stageDx = hitDx
+        stageDy = hitDy
+        hitScale = innerScale * STAGE_K
+        hitDx = STAGE_X + innerX * innerScale * STAGE_K
+        hitDy = STAGE_Y + innerY * innerScale * STAGE_K
+    }
+
+    /** [stageApply] 的出口：还原画布矩阵与命中换算。必须成对调用。 */
+    private fun stageRestore() {
+        hitScale = stageS
+        hitDx = stageDx
+        hitDy = stageDy
+        canvas.restore()
     }
 
     private fun panel(rect: RectF, radius: Float = VrTheme.R_PANEL, veilBase: Int? = null) {

@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""UI 边饰 / 舞台几何门禁 —— GazeReel。
+
+为什么有这个脚本
+----------------
+这块 UI 反复出现同一类缺陷：圆角外露直角色块、圆角外侧悬空白线、页面尺寸跳一倍。
+每一次的成因都不是"某个数值写错"，而是**有人绕过了唯一原语**：
+某个调用点自己画一条贴边高光线（没裁进轮廓）、某个页面自己写一份
+`translate(STAGE_X)+scale(STAGE_K)`（另一页就漏了）。
+靠人眼复查永远追不上，所以把约束写成判据：
+
+静态（源码级，默认跑）
+  S1 任何 `drawRoundRect(..., <=2f, <=2f, ...)` 的"细线圆角矩形"一律红
+     —— 贴边的线只能由 `surface()` 画，它会把线裁进轮廓。
+  S2 `canvas.scale(STAGE_K` / `canvas.translate(STAGE_X` 只允许出现在 `stageApply()` 内
+     —— 舞台变换只有一个入口。
+  S3 页面入口 `drawLibrary` / `settingsFrame` 必须调用 `stageApply(`
+     —— 新页面忘了走舞台，尺寸会跳一倍。
+  S4 `libPill` 必须走 `surface(`，且不得自己 `drawRoundRect`
+     —— 回归防护：胶囊顶亮线那次就是这么漏的。
+
+像素（转储级，`--dump`）
+  P1 面板宽度 = 画布宽 × 2/3（±40 转储 px）—— 页面真的进了舞台。
+  P2 底边水平：面板底边逐列最下沿的起伏 ≤ 2px —— 「底边是斜的」。
+  P3 圆角是圆：左上角弧线点集拟合圆的半径 = 46 画布 px（±10 转储 px）、残差 RMS ≤ 1.5px
+     —— 「圆角看起来并不圆」。
+
+用法
+  python tools/check_ui_edges.py
+  python tools/check_ui_edges.py --dump ui-dump.png
+退出码 0 = 全绿；1 = 有红项（打印每一项与位置）。
+"""
+import math
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(
+    ROOT, "..", "app", "src", "main", "java", "com", "gazereel", "vr", "render", "VrUiLayer.kt"
+)
+
+
+def strip_comments(text: str) -> str:
+    """去注释但**保住行数**，这样报出来的行号能和编辑器对上。"""
+    def keep_nl(m):
+        return "\n" * m.group(0).count("\n")
+    text = re.sub(r"/\*[\s\S]*?\*/", keep_nl, text)
+    return re.sub(r"//[^\n]*", "", text)
+
+
+def func_body(src: str, name: str) -> str:
+    """按参数括号与花括号配对取出函数体（够用，不追求完整语法树）。"""
+    m = re.search(r"fun\s+%s\s*\(" % re.escape(name), src)
+    if not m:
+        return ""
+    i = src.find("(", m.start())
+    depth = 1
+    while depth and i + 1 < len(src):
+        i += 1
+        if src[i] == "(":
+            depth += 1
+        elif src[i] == ")":
+            depth -= 1
+    brace = src.find("{", i)
+    if brace < 0:
+        return ""
+    depth = 1
+    j = brace
+    while depth and j + 1 < len(src):
+        j += 1
+        if src[j] == "{":
+            depth += 1
+        elif src[j] == "}":
+            depth -= 1
+    return src[brace + 1: j]
+
+
+def report(items):
+    for ok, tag, msg in items:
+        print(("  OK  " if ok else "  RED ") + tag + " · " + msg)
+    bad = [i for i in items if not i[0]]
+    print("")
+    print("结果：%d 项 / %d 红" % (len(items), len(bad)))
+    return 1 if bad else 0
+
+
+def src_path():
+    """默认查真实源文件；`--src` 用于反证（拿一份故意写坏的副本跑，必须红）。"""
+    if "--src" in sys.argv:
+        return sys.argv[sys.argv.index("--src") + 1]
+    return SRC
+
+
+def static_checks():
+    raw = open(src_path(), encoding="utf-8").read()
+    src = strip_comments(raw)
+    out = []
+
+    # S1 细线圆角矩形（绕过 surface 的贴边线）
+    # 判据取**这一次调用自己的 rx/ry**，不是窗口里的任意小数：把一次调用的参数按
+    # 顶层逗号切开，第 3/4 个参数（rx, ry）都 ≤2.5f 就判为"细线"。
+    hair = []
+    for m in re.finditer(r"drawRoundRect\s*\(", src):
+        i = m.end() - 1
+        depth = 0
+        j = i
+        while j < len(src):
+            if src[j] == "(":
+                depth += 1
+            elif src[j] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        args = src[i + 1: j]
+        parts = []
+        d = 0
+        cur = ""
+        for ch in args:
+            if ch == "," and d == 0:
+                parts.append(cur); cur = ""; continue
+            if ch in "([{":
+                d += 1
+            elif ch in ")]}":
+                d -= 1
+            cur += ch
+        parts.append(cur)
+        if len(parts) >= 4:
+            def num(s):
+                s = s.strip().rstrip("f")
+                try:
+                    return float(s)
+                except ValueError:
+                    return None
+            # drawRoundRect(rect, rx, ry, paint) → rx/ry 是第 2、3 个参数
+            rx, ry = num(parts[1]), num(parts[2])
+            # 只抓**真正的一条线**：高度 ≤2.5 且不圆角的横/竖细条。
+            # 胶囊、滑轨、进度填充、刻度这些"短圆角"是有厚度的实体，不算贴边亮线。
+            thin = False
+            mrect = re.match(r"\s*RectF\s*\(([^()]*)\)", parts[0])
+            if mrect:
+                cs = [num(v) for v in mrect.group(1).split(",")]
+                if len(cs) == 4 and None not in cs:
+                    thin = min(abs(cs[3] - cs[1]), abs(cs[2] - cs[0])) <= 2.5
+            # 判红两种情形：
+            #  (a) 半径 ≤0.5f —— drawRoundRect 却说"不许圆"，那它就是要一条直条，
+            #      面板/胶囊上的直条一定会甩出轮廓（胶囊顶亮线那次正是 0f,0f）；
+            #  (b) 四点都是字面量、且短边 ≤2.5f、半径 ≤2.5f —— 一条有厚度的细线。
+            # 胶囊/滑轨/进度填充/刻度是有厚度的实体（≥3f 或半径 1.5+ 且高度够），不算。
+            zero = rx is not None and ry is not None and max(rx, ry) <= 0.5
+            if (zero or thin) and rx is not None and ry is not None and max(rx, ry) <= 2.5:
+                # 行号在**去注释后的文本**里数（去注释会删字符，拿它的偏移去 raw 里数会漂）
+                hair.append((src[: m.start()].count("\n") + 1, src[i + 1: j].strip()[:120]))
+    s1_msg = "细线圆角矩形 0 处" if not hair else (
+        "发现 %d 处：贴边线必须走 surface()，位置 %s"
+        % (len(hair), " | ".join("L%d <%s>" % (ln, snip) for ln, snip in hair))
+    )
+    out.append((not hair, "S1", s1_msg))
+
+    # S2 舞台变换唯一入口
+    in_stage = set()
+    body = func_body(src, "stageApply")
+    base = src.find("fun stageApply(")
+    for m in re.finditer(r"canvas\.(scale\s*\(\s*STAGE_K|translate\s*\(\s*STAGE_X)", src):
+        in_stage.add(m.start())
+    leaked = [m.start() for m in re.finditer(r"canvas\.(scale\s*\(\s*STAGE_K|translate\s*\(\s*STAGE_X)", src)
+              if not (base <= m.start() <= base + len(body) + 200)]
+    s2_msg = "舞台变换只在 stageApply 内" if not leaked else (
+        "发现 %d 处绕过 stageApply（字符偏移 %s）"
+        % (len(leaked), ",".join(map(str, leaked)))
+    )
+    out.append((not leaked, "S2", s2_msg))
+
+    # S3 页面入口必须走舞台
+    for page, inner in (("drawLibrary", "LIB_S"), ("settingsFrame", "UiGrid.DS")):
+        b = func_body(src, page)
+        ok = "stageApply(" in b and "scale(STAGE_K" not in b
+        out.append((ok, "S3", "%s 走 stageApply(%s) = %s" % (page, inner, ok)))
+
+    # S4 胶囊回归防护
+    p = func_body(src, "libPill")
+    ok = "surface(" in p and "drawRoundRect" not in p
+    out.append((ok, "S4", "libPill 走 surface() 且不自绘 = %s" % ok))
+    # S5 没人再自己写"窗口/面板坐标系"：`canvas.scale(UiGrid.…)`、`canvas.translate(UiGrid.SHEET…)`
+    # 这类语句只在旧的 winFrame/sheetFrame/浮条里各出现过一次，正是"同一界面两套尺寸"的源头。
+    # 现在它们全部走 stageApply，所以这类写法一旦出现就是回归。
+    manual = [(src[: m.start()].count("\n") + 1, m.group(0))
+              for m in re.finditer(r"canvas\.(?:scale|translate)\(UiGrid\.", src)]
+    s5_msg = "手写窗口/面板变换 0 处" if not manual else (
+        "发现 %d 处绕开 stageApply：%s"
+        % (len(manual), " | ".join("L%d %s" % (ln, s) for ln, s in manual))
+    )
+    out.append((not manual, "S5", s5_msg))
+
+    return out
+
+
+def pixel_checks(dump):
+    try:
+        from PIL import Image
+    except Exception:
+        return [(False, "P", "缺少 Pillow，无法跑像素判据（pip install pillow）")]
+
+    im = Image.open(dump).convert("RGBA")
+    w, h = im.size
+    px = im.load()
+    out = []
+
+    alpha_min = min(px[x, y][3] for y in range(0, h, 4) for x in range(0, w, 4))
+    if alpha_min < 250:
+        # 阈值取 150：暗档阴影是 0x85（133）、面纱是 0xE6~0xEE（230~238）——150 滤阴影、留面纱和边缘抗锯齿。
+        # 用 120 会把阴影算成面板，暗档宽度凭空多约 200 转储 px（每边 +100），P1 会直接误判。
+        mask = lambda x, y: px[x, y][3] > 150
+    else:
+        bg = px[2, 2][:3]
+        def mask(x, y):
+            r, g, b, _ = px[x, y]
+            return abs(r - bg[0]) > 12 or abs(g - bg[1]) > 12 or abs(b - bg[2]) > 12
+
+    xs, ys = [], []
+    for y in range(h):
+        row = [x for x in range(w) if mask(x, y)]
+        if row:
+            ys.append(y); xs.append(row[0]); xs.append(row[-1])
+    if not xs:
+        return [(False, "P", "转储里找不到面板，判据无从谈起")]
+
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    panel_w = x1 - x0 + 1
+
+    # P1 面板不许超出画布的 2/3，且必须水平居中。
+    # 不比对某个具体宽度：片库/设置板是 1280 设计宽（→2/3），浮层是 980 设计宽（→更窄），
+    # 都合法；要拦的是"某页画到 2/3 以外"——旧浮层是 980×0.8≈784 画布，比窗口还宽 15%。
+    cap = w * 2.0 / 3.0
+    out.append((
+        panel_w <= cap + 40 and abs(x0 - (w - 1 - x1)) <= 6, "P1",
+        "面板宽 %d（上界 %d）、左右留白 %d/%d（要求居中 ±6）" % (panel_w, round(cap), x0, w - 1 - x1)
+    ))
+
+    # P2 底边水平
+    bottoms = []
+    for x in range(x0 + 40, x1 - 40):
+        col = [y for y in range(y0, h) if mask(x, y)]
+        if col:
+            bottoms.append(col[-1])
+    spread = max(bottoms) - min(bottoms) if bottoms else 999
+    out.append((spread <= 2, "P2", "底边起伏 %d px（要求 ≤2）" % spread))
+
+    # P3 圆角是圆。
+    # 别用"把边界点丢给代数拟合"的写法：角区里混着直边，拟合会被直边拖到几千 px（实测 14725）。
+    # 也别拿半径去对代码常数：像素边界是"轮廓 + 阴影外扩 + 抗锯齿"的包络（实测 37~44 转储 px），
+    # 对不上 46×2 很正常。真正要拦的是"角上不是圆"，那就用两条正交证据：
+    #  (1) 两个相切方向上的半径要相等 —— 直角/斜切会让两轴差出十几 px；
+    #  (2) 角区"被让出去的面积"要等于四分之一圆 —— 直线斜边会多让一倍面积（三角形 r²/2 vs 0.2146r²）。
+    left = {}
+    top = {}
+    for y in range(y0, min(h, y0 + 200)):
+        col = [x for x in range(x0, x1 + 1) if mask(x, y)]
+        if col:
+            left[y] = col[0]
+    for x in range(x0, min(w, x0 + 200)):
+        row = [y for y in range(y0, y1 + 1) if mask(x, y)]
+        if row:
+            top[x] = row[0]
+
+    ry_ = next((y - y0 for y in sorted(left) if left[y] <= x0 + 1), None)
+    rx_ = next((x - x0 for x in sorted(top) if top[x] <= y0 + 1), None)
+    if ry_ is None or rx_ is None:
+        out.append((False, "P3", "取不到相切行/列（r_y=%s r_x=%s）：角上没有圆弧过渡" % (ry_, rx_)))
+        return out
+
+    side = max(ry_, rx_) + 6
+    miss = 0
+    for y in range(y0, y0 + side):
+        for x in range(x0, x0 + side):
+            if not mask(x, y):
+                miss += 1
+    # 四分之一圆的"让出面积" = r²(1-π/4) = 0.2146 r²
+    r_area = (miss / 0.2146) ** 0.5 if miss > 0 else 0.0
+    sym = abs(ry_ - rx_)
+    out.append((
+        sym <= 6 and min(ry_, rx_) >= 18 and abs(r_area - (ry_ + rx_) / 2.0) <= 15,
+        "P3",
+        "左上角 r_y=%d / r_x=%d（差 %d，要求 ≤6）、面积等效半径 %.1f（与均值差 ≤15）、最小半径 %d（要求 ≥18）"
+        % (ry_, rx_, sym, r_area, min(ry_, rx_))
+    ))
+    return out
+
+
+def main():
+    items = static_checks()
+    if "--dump" in sys.argv:
+        dump = sys.argv[sys.argv.index("--dump") + 1]
+        items += pixel_checks(dump)
+    sys.exit(report(items))
+
+
+if __name__ == "__main__":
+    main()

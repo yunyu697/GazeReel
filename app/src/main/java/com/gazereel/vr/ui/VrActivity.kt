@@ -24,6 +24,8 @@ import com.gazereel.vr.core.InputChannel
 import com.gazereel.vr.core.TriggerEvent
 import com.gazereel.vr.core.TriggerKind
 import com.gazereel.vr.core.Optics
+import com.gazereel.vr.core.SourceType
+import com.gazereel.vr.data.db.SourceEntity
 import com.gazereel.vr.core.VrAction
 import com.gazereel.vr.core.VrFormat
 import com.gazereel.vr.core.VrHeadsetProvider
@@ -922,6 +924,34 @@ class VrActivity : AppCompatActivity() {
         // 2.5.2-alpha15：VR 内「重扫片库」的执行体。索引器一直只在配置页里 new，
         // 所以在盒子里没有任何扫描入口 —— 这里给 VR 侧建一个，只服务侧栏那一项。
         val indexer = MediaIndexer(this, database, pool, credentials)
+
+        // 2.5.2-alpha26：**零片源也要能看片**。
+        // 片源此前只在配置页 `SetupActivity` 里创建；直接进 VR（首装后没走添加流程、
+        // 或库被清空）时 `source` 表 0 行 → `media_item` 0 行，`observeAll()` 推上来
+        // 永远是空表，日志恒 `LIBRARY/NONE items=0`，界面上就是「片库是空的」。
+        // 这里在后台补一条「手机里的视频」（address 留空 = 整机全部，见 LocalVideoScanner），
+        // 并扫一次：MediaStore 查询是秒级，用户新拷进来的片子下次进 VR 就能看到。
+        lifecycleScope.launch(Dispatchers.IO) {
+            val local = database.sourceDao().all().firstOrNull {
+                it.type == SourceType.LOCAL.name && it.address.isBlank()
+            }
+            val src = local ?: run {
+                val created = SourceEntity(
+                    type = SourceType.LOCAL.name,
+                    address = "",
+                    displayName = "手机里的视频"
+                )
+                val id = database.sourceDao().upsert(created)
+                RunLog.append(this@VrActivity, "scan", "补建默认片源「手机里的视频」 id=$id")
+                created.copy(id = id)
+            }
+            runCatching { indexer.scan(src) }.onFailure { error ->
+                RunLog.append(
+                    this@VrActivity, "scan",
+                    "本机片源扫描失败 · " + (error.message ?: error.javaClass.simpleName).take(120)
+                )
+            }
+        }
 
         // alpha39 纯复刻：头追与光学整体交给官方 Cardboard SDK（EKF 融合、陀螺零偏
         // 估计、50ms 姿态预测、显示空间旋转补偿、neck model、每眼矩阵与桶形畸变）。

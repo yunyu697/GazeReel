@@ -1,0 +1,25 @@
+#!/usr/bin/env python
+"""pre-commit：提交前跑 UI 边饰/几何静态门禁，红就拒绝提交。
+
+为什么不写在 CI 里：这类缺陷的复发路径是**本地改代码**，等 CI 拦已经推上去了。
+如果确实要紧急绕过，用 `git commit --no-verify`（会被记进 git log，看得见）。
+"""
+import os
+import subprocess
+import sys
+
+root = subprocess.check_output(
+    ["git", "rev-parse", "--show-toplevel"], text=True
+).strip()
+gate = os.path.join(root, "tools", "check_ui_edges.py")
+if not os.path.exists(gate):
+    print("[pre-commit] 找不到 tools/check_ui_edges.py，跳过")
+    sys.exit(0)
+
+# 只跑静态部分（毫秒级）；像素部分需要转储图，手动跑。
+proc = subprocess.run([sys.executable, gate], cwd=root)
+if proc.returncode != 0:
+    print("\n[pre-commit] UI 门禁红，提交被拒。")
+    print("  门禁拦的是两类复发：贴边细线绕过 surface()、页面自己写舞台变换。")
+    print("  改法见 tools/check_ui_edges.py 顶部说明。")
+sys.exit(proc.returncode)
