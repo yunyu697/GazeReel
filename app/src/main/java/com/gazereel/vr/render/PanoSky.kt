@@ -113,6 +113,11 @@ class PanoSky(private val assets: AssetManager) {
         // 同一张图，两档调光：日间提亮 + 略暖，夜间压暗 + 略冷 + 提对比。
         // 不换图 —— 场景几何/视角完全一致，只有曝光与色温不同。
         GLES20.glUniform1f(p.uniform("uLookMix"), if (light) 1f else 0f)
+        // 地平线偏移（弧度）：采样纬度整体平移，见 Pano.horizonPitchDeg。
+        GLES20.glUniform1f(
+            p.uniform("uHorizon"),
+            Math.toRadians(PANOS[textureIndex.coerceIn(0, PANOS.lastIndex)].horizonPitchDeg.toDouble()).toFloat()
+        )
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
         GLES20.glUniform1i(p.uniform("uPano"), 0)
@@ -247,8 +252,22 @@ class PanoSky(private val assets: AssetManager) {
     companion object {
         private const val TAG = "PanoSky"
 
-        /** 一张内置全景：资产路径 + 设置页上给用户看的名字（名字只在这里写一份）。 */
-        data class Pano(val asset: String, val label: String, val assetLight: String = asset) {
+        /**
+         * 一张内置全景：资产路径 + 设置页上给用户看的名字（名字只在这里写一份）。
+         *
+         * [horizonPitchDeg] 是**这张图自己**的「地平线偏移」，单位度，抬头为正：
+         * 生成/实拍的等距圆柱图，相机地平线未必正好落在图心（v=0.5）。放映厅那张
+         * 的墙底（地面与墙的交线）在图心**下方** 7.8°，照原样映射进 VR，就会
+         * 出现「银幕看着像立在地上」—— 因为摄像机眼位比图心高。
+         * 渲染时把采样纬度整体平移这个角度，地平线就回到视线高度，与
+         * `ProjectionMesh.screenCenterY = 0`（画面以眼睛为心）对上。
+         */
+        data class Pano(
+            val asset: String,
+            val label: String,
+            val assetLight: String = asset,
+            val horizonPitchDeg: Float = 0f
+        ) {
     /**
      * 亮/暗两版取哪一张。visionOS 的做法是同一处场景各画一张，切外观就换图；
      * 这里先把槽位留好：`assetDark` 缺省等于 `asset`，等真正的暗色版图落进 assets
@@ -274,7 +293,11 @@ class PanoSky(private val assets: AssetManager) {
             Pano("pano/pano_lounge_night.jpg", "起居厅", assetLight = "pano/pano_lounge_day.jpg"),
             // 2.5.2-alpha13：影院档换成实拍空场放映厅（4096×2048，已做水平接缝融合 + 两极羽化）。
             // 旧的 pano_360.jpg 是最早那张虚焦棕色厅，实机被判「糊」，只留档不铺。
-            Pano("pano/pano_cinema_dim.jpg", "放映厅", assetLight = "pano/pano_cinema_lit.jpg"),
+            // 2.5.2-alpha27：放映厅那张的地平线比图心低 7.8°，声明出来由着色器
+            // 平移采样纬度把它抬回去（否则银幕看着像立在地面/座椅上）。其余三张
+            // 是程序化生成、地平线天然在图心，偏移留 0。
+            Pano("pano/pano_cinema_dim.jpg", "放映厅", assetLight = "pano/pano_cinema_lit.jpg",
+                horizonPitchDeg = 7.8f),
             Pano("pano/pano_rooftop_night.jpg", "天台", assetLight = "pano/pano_rooftop_day.jpg"),
             Pano("pano/pano_dark.jpg", "暗室")
         )
@@ -361,12 +384,15 @@ class PanoSky(private val assets: AssetManager) {
             uniform sampler2D uPano;
             uniform float uDim;
             uniform float uLookMix;   // 0 = 夜间档，1 = 日间档
+            uniform float uHorizon;   // 地平线偏移（弧度）：采样纬度整体平移
             varying vec3 vDir;
             void main() {
                 vec3 d = normalize(vDir);
                 // 正前方 -Z 必须落在图心 u=0.5，见类注释里的约定。
                 float u = atan(d.z, d.x) * 0.15915494 + 0.75;
-                float v = 0.5 - asin(clamp(d.y, -1.0, 1.0)) * 0.31830989;
+                // 纬度 = 视线仰角 + 这张图的地平线偏移；夹到 ±90° 免得过极点回卷。
+                float lat = clamp(asin(clamp(d.y, -1.0, 1.0)) + uHorizon, -1.5707963, 1.5707963);
+                float v = 0.5 - lat * 0.31830989;
                 vec3 c = clamp(texture2D(uPano, vec2(u, v)).rgb, 0.0, 1.0);
                 // 只改光，不改图：gamma 抬对比、expo 调亮度、tint 调色温。
                 float gamma = mix(1.14, 0.94, uLookMix);

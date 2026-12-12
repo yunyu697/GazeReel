@@ -193,6 +193,54 @@ def static_checks():
     )
     out.append((not manual, "S5", s5_msg))
 
+    # S6 值范围必须与命中矩形同源
+    # 音量/亮度浮条「只能调到 100」的成因：命中矩形走 addHit（canvasX/canvasY），
+    # 值范围却自己写 `(left+…) * UiGrid.DS`，少掉 STAGE_X 与 STAGE_K，
+    # 整段轨道左移约 340 画布 px，映射出来的 fraction 恒被 clamp 成 1。
+    # 判据：所有 pending*Left / pending*Right 的赋值右值必须是 canvasX(…)（初值 0f 除外）。
+    bad_range = []
+    for m in re.finditer(r"pending(?:Adj|Seek|Sek)?(?:Left|Right)\s*=\s*([^\n]+)", src):
+        rhs = m.group(1).strip()
+        if rhs in ("0f", "0.0f"):
+            continue
+        if "canvasX(" not in rhs:
+            bad_range.append((src[: m.start()].count("\n") + 1, rhs[:90]))
+    # 同一病灶还有 addHit 内部自带一套映射——它必须走 canvasX/canvasY。
+    ah = func_body(src, "addHit")
+    ah_ok = "canvasX(" in ah and "canvasY(" in ah
+    # canvasX/canvasY 是唯一映射，必须由 hitScale/hitDx 组成（即 stageApply 落下的那套）。
+    map_ok = bool(re.search(r"fun canvasX\(\w+: Float\)\s*=\s*\w+\s*\*\s*hitScale\s*\+\s*hitDx", src)
+                   and re.search(r"fun canvasY\(\w+: Float\)\s*=\s*\w+\s*\*\s*hitScale\s*\+\s*hitDy", src))
+    ok6 = (not bad_range) and ah_ok and map_ok
+    if ok6:
+        s6_msg = "值范围/命中矩形同源（canvasX/canvasY）= True"
+    else:
+        s6_msg = "值范围未走 canvasX：%s；addHit 同源=%s；映射为 hitScale/hitDx=%s" % (
+            " | ".join("L%d %s" % (ln, s) for ln, s in bad_range) or "无", ah_ok, map_ok)
+    out.append((ok6, "S6", s6_msg))
+
+    # S7 沉浸场景（厅）的全景地平线偏移必须显式声明并被着色器消费
+    # 「画面像立在地上」的成因是全景图的地平线在图心下方，而幕心恒在视线高度。
+    # 修法是一个 uniform 位移；一旦被删/被绕开，这个缺陷会原地复活。
+    pano_src = open(os.path.join(
+        ROOT, "..", "app", "src", "main", "java", "com", "gazereel", "vr", "render", "PanoSky.kt"),
+        encoding="utf-8").read()
+    decl = re.search(r"horizonPitchDeg|horizonPitch", pano_src)
+    use = "uHorizon" in pano_src and "asin(y)" in pano_src
+    ok7 = bool(decl) and use and "0f" not in "" 
+    if decl:
+        # 厅那张必须带非零偏移（arg 缺省 0 是给程序化生成的三张留的）
+        cine = re.search(
+            r'Pano\("pano/pano_cinema_dim\.jpg"[\s\S]{0,200}?horizonPitchDeg\s*=\s*([0-9.]+)f',
+            pano_src)
+        cine_val = float(cine.group(1)) if cine else 0.0
+        ok7 = use and cine_val > 0.5
+        s7_msg = "厅全景地平线偏移 %.1f° 且被着色器消费 = %s" % (cine_val, ok7) if cine else \
+                 "未找到厅的全景地平线声明"
+    else:
+        s7_msg = "PanoSky 未声明 horizonPitchDeg"
+    out.append((ok7, "S7", s7_msg))
+
     return out
 
 

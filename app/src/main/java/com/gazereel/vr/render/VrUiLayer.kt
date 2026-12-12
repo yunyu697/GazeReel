@@ -459,6 +459,21 @@ class VrUiLayer(
     private val proofAt = HashMap<String, Long>()
 
     /**
+     * 页面局部坐标（设计单位）→ 凝视坐标（1024×576 画布）。
+     *
+     * 2.5.2-alpha27：**只有这一处允许做这套换算**。alpha26 把「舞台」收口进
+     * [stageApply] 之后，命中矩形走 [addHit] 自动映射、值范围却还在用旧的
+     * `x * UiGrid.DS`（少了 `STAGE_X + … * STAGE_K`）—— 同一个轨道于是出现两个范围：
+     * 命中区在屏幕右侧一小段，值范围却在画布左侧更宽的一段。音量/亮度浮条的
+     * 分数因此恒被 clamp 到 1（只能到 100），进度条的落点也整体偏左。
+     * 现在 [addHit] 与值范围都只调这一个函数，两套坐标不可能再分家。
+     */
+    private fun canvasX(x: Float) = x * hitScale + hitDx
+
+    /** 同上，纵向（进度轨 / 轨道命中只需 x，这个留给将来纵向取值）。 */
+    private fun canvasY(y: Float) = y * hitScale + hitDy
+
+    /**
      * 注册凝视目标：矩形先按当前坐标系换算回画布。
      *
      * [repeatable] 为 true 表示按住可连发（播放页的双翼快退快进用它）。
@@ -474,17 +489,9 @@ class VrUiLayer(
     ) {
         targets += GazeTarget(
             id, name,
-            RectF(
-                rect.left * hitScale + hitDx, rect.top * hitScale + hitDy,
-                rect.right * hitScale + hitDx, rect.bottom * hitScale + hitDy
-            ),
+            RectF(canvasX(rect.left), canvasY(rect.top), canvasX(rect.right), canvasY(rect.bottom)),
             action, repeatable,
-            lift?.let {
-                RectF(
-                    it.left * hitScale + hitDx, it.top * hitScale + hitDy,
-                    it.right * hitScale + hitDx, it.bottom * hitScale + hitDy
-                )
-            },
+            lift?.let { RectF(canvasX(it.left), canvasY(it.top), canvasX(it.right), canvasY(it.bottom)) },
             liftRadius * hitScale
         )
     }
@@ -1106,7 +1113,11 @@ class VrUiLayer(
      * 所以进 VR 后凝视默认关闭，这一屏是唯一还亮着的东西，而它只接受物理按键。
      */
     private fun drawArmPrompt(state: VrUiState) {
-        fill.color = VrTheme.onLight(0xB3101013, 0xB3F3F4F8)
+        // 稿 `.mask{inset:0;background:#0b0c10}` 是**恒定暗幕**，不跟亮暗档走。
+        // 2.5.2-alpha27：这里原来写成 `onLight(0xB3101013, 0xB3F3F4F8)`，亮档把整屏
+        // 铺成浅灰白（用户报的「佩戴确认界面有一块很大的白背景」）—— 蒙层的作用是
+        // 把身外环境压暗、只留一张卡，它没有「亮档」这回事。
+        fill.color = 0xB30B0C10.toInt()
         canvas.drawRect(RectF(0f, 0f, W.toFloat(), H.toFloat()), fill)
 
         val card = RectF(212f, 140f, 812f, 380f)
@@ -1564,8 +1575,11 @@ class VrUiLayer(
         // 命中区：整条轨道（含胶囊内上下余量）→ AdjustAt，落档按准星 x 连续换算。
         // 向下探 34：稿 `.peek::before{inset -18px -30px -34px -30px}`，正好把命中区连到
         // 控制条顶（510 + 34 = 544 ≈ 546），准星从浮条滑到按键中途不会丢。
-        pendingAdjLeft = (left + 16f) * UiGrid.DS
-        pendingAdjRight = (left + 224f) * UiGrid.DS
+        // 2.5.2-alpha27：帧内轨道坐标（16…224）走 [canvasX]，与命中矩形同一套映射。
+        // 原来写 `(left + 16f) * UiGrid.DS`，缺 `STAGE_X + … * STAGE_K`，比真实轨道
+        // 左移了 340 px 左右 → 凝视点减左边界后远超右边界 → fraction 恒 1（只能调到 100）。
+        pendingAdjLeft = canvasX(left + 16f)
+        pendingAdjRight = canvasX(left + 224f)
         pendingAdjKey = key
         addHit("adjTrack", "凝视这一档落档", RectF(16f - 30f, 24f - 18f, 224f + 30f, 56f + 34f), VrAction.AdjustAt)
         // 满格不再补一颗 r17 的大白盘：稿的峰值就是上面那圈 6px spread 走到头。
@@ -1817,11 +1831,15 @@ class VrUiLayer(
             Paint.Align.CENTER, weight = 600)
 
         canvas.restore()
-        pendingAdjLeft = (left + track.left + 1f) * UiGrid.DS
-        pendingAdjRight = (left + track.right + 1f) * UiGrid.DS
+        // 2.5.2-alpha27：值范围与命中矩形都先加回浮条自身的 left（这里是局部坐标，
+        // 画布在调用方已经 translate 到 pillLeft），再走 [canvasX]。
+        // 原来 `(left + track.left) * UiGrid.DS` 少了 STAGE_X/STAGE_K；命中矩形更漏了
+        // left —— 眼距轨道整条因此偏了半个胶囊宽，值也落不到凝视点。
+        pendingAdjLeft = canvasX(left + track.left + 1f)
+        pendingAdjRight = canvasX(left + track.right + 1f)
         pendingAdjKey = feedback.key
         addHit("adjTrack", "凝视这一档落档",
-            RectF(track.left + 1f, track.top - 17f, track.right + 1f, track.bottom + 23f),
+            RectF(left + track.left + 1f, track.top - 17f, left + track.right + 1f, track.bottom + 23f),
             VrAction.AdjustAt)
     }
 
@@ -3713,8 +3731,11 @@ class VrUiLayer(
         // 按真实凝视 x 换算。pendingSeek 存的是**画布**坐标（那边拿 gazePoint 的 x 比），
         // 所以这里乘回 DS。命中高 56（稿 `.poshit` 496–552），与浮条上沿 546 有 6px 交叠，
         // 但那条带子在 546 之前只有进度轨与浮条本体的空白，不会抢到按钮。
-        pendingSeekLeft = progL * UiGrid.DS
-        pendingSeekRight = progR * UiGrid.DS
+        // 2.5.2-alpha27：同一条坐标映射（[canvasX]），别再手写 `* UiGrid.DS`。
+        // 缺 STAGE_X / STAGE_K 时进度轨的值范围比真实轨道窄且整体左移，
+        // 落点会系统性偏左（拖动条只能跳到偏早的位置）。
+        pendingSeekLeft = canvasX(progL)
+        pendingSeekRight = canvasX(progR)
         addHit("seekBar", "跳到凝视的位置", RectF(progL, 496f, progR, 552f), VrAction.SeekAt)
     }
 
@@ -4165,8 +4186,16 @@ class VrUiLayer(
     private val SC_BANDS = floatArrayOf(UiGrid.SC_TOP, 264f, 444f)
 
     /** 设置板的底色：日间深玻璃、夜间近黑玻璃，都留一点透光但不让画面穿字。 */
+    /**
+     * 设置板底色 —— 两档分开给，**不再同暗**。
+     *
+     * 稿 `body[data-look="light"] .win[data-screen="set"]{--gp-panel:rgba(250,251,253,.92)}`，
+     * 亮档是浅玻璃；暗档 `--gp-panel:rgba(30,33,40,.90)`。alpha24 起这里为了方便
+     * 把亮档也钉成 0xE614161B，配着 `settingsFrame` 的 `scopedDark` 一起用，
+     * 结果亮档整块设置页还是暗的（用户点名）。现在两处一起改回稿面。
+     */
     private val SHEET_VEIL: Int
-        get() = VrTheme.onLight(0xE61E2128L, 0xE614161BL)
+        get() = VrTheme.onLight(0xE61E2128L, 0xEBFAFBFDL)
 
     /**
      * 调节浮条的底色 —— **不跟设置板同一档**。
@@ -4672,17 +4701,21 @@ class VrUiLayer(
         stageApply(UiGrid.DS)
         // alpha24：整块设置板按**稿的暗档**画 —— 深玻璃上白字、暗卡、暗轨道。
         // 亮档只影响板外的画布（片库、浮条），板内不跟着翻白。
-        VrTheme.scopedDark {
-            panel(RectF(0f, 0f, SET_W, SET_H), SET_R, SHEET_VEIL)
-            canvas.save()
-            canvas.clipPath(VisionShape.path(SET_W, SET_H, SET_R))
-            fill.color = VrTheme.onLight(0x4D04060A, 0x140A0E16)
-            canvas.drawRect(0f, 0f, SET_SIDE, SET_H, fill)
-            fill.color = VrTheme.onLight(0x21FFFFFF, 0x1A0A0E16)
-            canvas.drawRect(SET_SIDE - 1f, 0f, SET_SIDE, SET_H, fill)
-            canvas.restore()
-            body()
-        }
+        // 2.5.2-alpha27：**板内跟主题走**。这里原来整块 `VrTheme.scopedDark { }`，
+        // 亮档下设置页仍是全暗板（用户报的「亮色主题下设置界面还是暗色的」）。
+        // 稿面写得很明确：`body[data-look="light"] .win[data-screen="set"]` 把
+        // `--gp-panel` 定为 rgba(250,251,253,.92)、`--gp-fg` 为 rgba(14,15,20,.94) ——
+        // 亮档是一块浅玻璃 + 深字，不是暗板。SHEET_VEIL / 侧栏底色也按两档分开给。
+        panel(RectF(0f, 0f, SET_W, SET_H), SET_R, SHEET_VEIL)
+        canvas.save()
+        canvas.clipPath(VisionShape.path(SET_W, SET_H, SET_R))
+        // 侧栏：稿 `--sidebg` 暗档 rgba(4,6,10,.30) / 亮档 rgba(236,238,243,.55)
+        fill.color = VrTheme.onLight(0x4D04060A, 0x8FECEEF3)
+        canvas.drawRect(0f, 0f, SET_SIDE, SET_H, fill)
+        fill.color = VrTheme.onLight(0x21FFFFFF, 0x1A0A0E16)
+        canvas.drawRect(SET_SIDE - 1f, 0f, SET_SIDE, SET_H, fill)
+        canvas.restore()
+        body()
         stageRestore()
     }
     private fun drawSettings(state: VrUiState) {
