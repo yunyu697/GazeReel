@@ -9,7 +9,7 @@ aMat、uLightDir、uLuma）。2.5.2-alpha13 起四档环境全部改成摄影全
 
 现在唯一的环境着色器是 `PanoSky` 的 `VERTEX` / `FRAGMENT`（GLSL ES 1.00：attribute /
 varying / texture2D / gl_FragColor）。这里继续让驱动真编一遍，并把**采样约定**钉死：
-正前方 -Z 落在图心 u=0.5，`v = 0.5 - asin(y)/π`（图的上沿是天顶）。这两条改错一个数，
+正前方 -Z 落在图心 u=0.5，`lat = asin(y)+uHorizon`、`v = 0.5 - lat/π`（图的上沿是天顶）。这两条改错一个数，
 全景会整体转 90° 或上下颠倒，而日志里什么都不会说。
 
 ## 转换
@@ -75,9 +75,14 @@ def main():
     print("── 源码契约（改错这里，全景会整体转 90°/上下颠倒，日志不会说）──")
     ck("正前方 -Z 落在图心：u = atan(z, x)/2π + 0.75",
        "atan(d.z, d.x) * 0.15915494 + 0.75" in fs_es)
-    ck("v = 0.5 - asin(y)/π（图上沿是天顶）",
-       "0.5 - asin(clamp(d.y, -1.0, 1.0)) * 0.31830989" in fs_es)
-    ck("纬度做了 clamp（asin 出界会变 NaN）", "clamp(d.y" in fs_es)
+    # 2.5.2-alpha27 起：采样纬度多了一个 uHorizon 平移（放映厅全景的地平线在图心下方，
+    # 不偏移就会把幕压在台口地面上）。契约仍是「图的上沿是天顶」，只是纬度先平移再夹住：
+    #   lat = clamp(asin(y) + uHorizon, ±π/2), v = 0.5 - lat/π
+    # 判据跟着改成**结构式**（平移 + 夹住 + 0.5 减），这样 uHorizon=0 时与原契约逐字等价。
+    lat_shifted = re.search(r"float\s+lat\s*=\s*clamp\(\s*asin\(\s*clamp\(d\.y, -1\.0, 1\.0\)\s*\)\s*\+\s*uHorizon", fs_es)
+    ck("纬度 = asin(y) 平移 uHorizon 后再夹住（图上沿是天顶）",
+       lat_shifted is not None and re.search(r"0\.5\s*-\s*lat\s*\*\s*0\.31830989", fs_es) is not None)
+    ck("纬度做了 clamp（asin 出界会变 NaN）", "clamp(d.y" in fs_es and lat_shifted is not None)
     ck("顶点位置本身就是方向（不用反算 viewProjection）", "vDir = aPosition" in vs_es)
     ck("球半径 6 m（幕 2.8 m 之后、SDK 远平面之内）", re.search(r"const val R = 6f", src) is not None)
     ck("只画一层底：不开深度测试、不写深度",
@@ -86,8 +91,8 @@ def main():
        "GLES20.GL_CULL_FACE" in src and "glDisable(GLES20.GL_CULL_FACE)" in src)
     ck("压暗下限 0.05（uDim 不许到 0，否则环境黑成一片）",
        "dim.coerceIn(0.05f, 1f)" in src)
-    ck("只认 uMvp / uDim / uPano / aPosition 四个接口",
-       all(n in src for n in ("uMvp", "uDim", "uPano", "aPosition")))
+    ck("只认 uMvp / uDim / uPano / uHorizon / aPosition 接口",
+       all(n in src for n in ("uMvp", "uDim", "uPano", "uHorizon", "aPosition")))
 
     print("\n── 驱动编译（桌面 330 近似）──")
     vs = to_desktop(vs_es, "vertex")
@@ -116,12 +121,12 @@ def main():
 
     print(f"  [SHADER] 编译并链接通过 · 顶点 {len(vs.splitlines())} 行 / 片元 {len(fs.splitlines())} 行")
     got_attrib = {n for n in prog if n in {"aPosition"}}
-    got_uniform = {n for n in prog if n in {"uMvp", "uDim", "uPano"}}
+    got_uniform = {n for n in prog if n in {"uMvp", "uDim", "uPano", "uHorizon"}}
     print(f"  [ATTRIB]  {sorted(got_attrib)}")
     print(f"  [UNIFORM] {sorted(got_uniform)}")
     ck("aPosition 在着色器里存在（否则 attrib() = -1）", got_attrib == {"aPosition"})
-    ck("uMvp / uDim / uPano 三个 uniform 都在",
-       got_uniform == {"uMvp", "uDim", "uPano"})
+    ck("uMvp / uDim / uPano / uHorizon 四个 uniform 都在",
+       got_uniform == {"uMvp", "uDim", "uPano", "uHorizon"})
 
     print()
     if FAILS:
@@ -133,3 +138,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
