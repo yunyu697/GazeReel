@@ -126,12 +126,14 @@ ok("legacyGestures()" in repo, "旧总闸未参与迁移")
 for path in list(JAVA.rglob("*.kt")):
     ok("gesturesEnabled" not in text(path), f"{path.name} 仍在用 gesturesEnabled")
 
-# VR 第 3 页（2.5.2-alpha5 起设置四页拆成 sheetHomePage/sheetScreenPage/
-# sheetGesturePage/sheetBindingPage，页码分派在 drawSettings 的 when 里，
-# 所以这里认「2 -> sheetGesturePage(state)」这条分派，不再认字面量比较）
+# VR 第 3 页（2.5.2-alpha18 起设置改成「左侧栏分组 + settingsFrame」骨架，
+# 页函数也随之改名 sheetXxxPage → settingsXxxPage，页码分派仍写在 drawSettings 的 when 里，
+# 所以这里认「2 -> settingsGesturePage(state)」这条分派，不再认字面量比较）
 ui = text(UI)
-ok("2 -> sheetGesturePage(state)" in ui, "VrUiLayer 缺设置第 3 页")
-for card in ['"界面大小"', '"快退 / 快进步长"', '"重定倒计时"', '"摇头翻页"', '"点头播放 / 暂停"', '"点头确认建议格式"']:
+ok("2 -> settingsGesturePage(state)" in ui, "VrUiLayer 缺设置第 3 页")
+# 2.5.2-alpha18：点头播放/暂停、点头确认建议格式两张卡已并入第 1 页开关组（用户要求做减法），
+# 卡片文案随之消失；它们作为设置键仍在 VrCoordinator 里有分支，判据改在后面按 key 认。
+for card in ['"界面大小"', '"快退 / 快进步长"', '"重定倒计时"', '"摇头翻页"']:
     ok(card in ui, f"VR 第 3 页缺卡片 {card}")
 for action in ['Adjust("uiScale"', 'Adjust("seekStep"', 'Adjust("alignCount"']:
     ok(action in ui, f"VR 第 3 页缺动作 {action}")

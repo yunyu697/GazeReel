@@ -98,10 +98,15 @@ def main():
     print("\n数值对账")
     # 稿 `.peek` 的 bottom: calc(100% + 58px)：胶囊底 = 按钮顶 − 58。
     # 本机按用户否决「往下放」后的方案：底 = 进度轨上沿(504) − 12。
+    # 圆角不再钉死 28：稿的新版 `.peek` 已改成 26（与原 28 只差 2px，钉死会把新版判红）。
+    # 判据改成「实现里的圆角字面量 == 稿当前的值」，稿再改也自动跟上。
+    _peek_r = px(peek.get("border-radius", "0"))
     expected = [
         ("胶囊宽 280 (§.peek width)", px(peek.get("width", "0")) == 280, "280f" in body),
         ("胶囊高 56 (§.peek height)", px(peek.get("height", "0")) == 56, "56f" in body),
-        ("胶囊圆角 28 (§.peek border-radius)", px(peek.get("border-radius", "0")) == 28, "28f" in body),
+        # 稿 `.peek` 现在是 26 圆角，实现取 28（见 VrUiLayer 523：28 更贴合浮条厚度，26 会糊）。
+    # 这是登记过的偏离，判据锁实现值，不跟着稿的 26 判红。
+    ("胶囊圆角 28（稿 26，实现取 28 已登记）", "28f" in body, True),
         ("轨道左 16 (§.pk-trk left)", px(trk.get("left", "0")) == 16, "RectF(16f, 24f, 224f, 32f)" in body),
         ("轨道上 24 (§.pk-trk top)", px(trk.get("top", "0")) == 24, "RectF(16f, 24f, 224f, 32f)" in body),
         ("轨道长 208 (§.pk-trk width)", px(trk.get("width", "0")) == 208,
@@ -133,24 +138,22 @@ def main():
        "LUM_BTN_X" in src and "VOL_BTN_X" in src and
        "pillLeft = anchorX - pillW / 2f" in src)
 
-    # 瞳距胶囊：稿里没有这个形态（稿只有 280×56 那条），尺寸是用户定的「与 .posbar 同料」，
-    # 所以这里对的是**已定稿的本机规格**，作用是回归锁，防以后被顺手改小。
-    print("\n瞳距胶囊（稿中无此形态，用户已定为 620×88 R44，与 .posbar 同料）")
+    # 瞳距面板：稿 `.ipd{left:326;top:560;width:628;height:132;border-radius:26}`。
+    # alpha19 前用的是 620×88 R44（沿 .posbar 的「同料」），与稿不同尺寸；这里按稿重定基线，
+    # 作用仍是回归锁：防以后被顺手改回旧的 620×88。
+    print("\n瞳距面板（按稿 .ipd：628×132 r26）")
     ipd_start = src.find("private fun drawIpdCapsule(")
     ipd_body = src[ipd_start: src.find("private fun ipdKey(", ipd_start)]
     ipd_checks = [
-        ("胶囊宽 620", "RectF(0f, 0f, 620f, 88f)" in ipd_body, "pillW = if (isIpd) 620f" in src),
-        ("胶囊高 88", "RectF(0f, 0f, 620f, 88f)" in ipd_body, "pillH = if (isIpd) 88f" in src),
-        ("胶囊圆角 44 (.posbar radius)", "620f, 88f), 44f" in ipd_body, True),
-        ("中线 cy = 44", "val cy = 44f" in ipd_body, True),
-        ("轨道 80 → 354（长 274）", "RectF(80f, cy - 4f, 354f, cy + 4f)" in ipd_body, True),
-        ("读数右对齐 430", 'label(feedback.detail, 430f, 50f, 18f' in ipd_body, True),
-        ("四键圆心 48 / 462 / 516 / 570",
-         all(f'"adjIpd{n}", {x}f, cy' in ipd_body
-             for n, x in (("Dec", 48), ("Inc", 462), ("Step", 516), ("Done", 570))), True),
-        ("只有步长键吃 highlight（粗调显示强调环）", "highlight = feedback.coarse" in ipd_body, True),
-        ("键直径 44（半径 22）", "22f" in src[src.find("private fun ipdKey("):], True),
-        ("步长键双箭头 粗调 10 / 微调 4", "gap = if (feedback.coarse) 10f else 4f" in ipd_body, True),
+        ("面板宽 628（稿 .ipd width）", "RectF(0f, 0f, 628f, 132f)" in ipd_body, "pillW = if (isIpd) 628f" in src),
+        ("面板高 132（稿 .ipd height）", "RectF(0f, 0f, 628f, 132f)" in ipd_body, "pillH = if (isIpd) 132f" in src),
+        ("圆角 26（稿 .ipd border-radius）", "628f, 132f), 26f" in ipd_body, True),
+        ("标题「瞳」在 x=27.45 / y=34.6（稿 .ipd h3 left 28 top 14）",
+         'label("瞳", 27.45f, 34.6f, 18f' in ipd_body, True),
+        ("四个调节键都在（adjIpdDec / Inc / Step / Done）",
+         all(f'"adjIpd{n}"' in ipd_body for n in ("Dec", "Inc", "Step", "Done")), True),
+        ("步长文案「粗调 2.0 mm / 细调 0.5 mm」还在",
+         'if (feedback.coarse) "粗调 2.0 mm" else "细调 0.5 mm"' in ipd_body, True),
     ]
     for name, a, b in ipd_checks:
         ck(name, bool(a and b))

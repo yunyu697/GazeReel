@@ -92,8 +92,11 @@ def main():
     ck("窗口圆角 = 稿 46 × DS", abs(c["WIN_R"] - 46 * c["DS"]) < 0.01)
     ck("浮层面板 = 稿 980×640 @ (150,40)", abs(c["SHEET_W"] - 980) < 0.01 and abs(c["SHEET_H"] - 640) < 0.01
        and abs(c["SHEET_L"] - 150) < 0.01 and abs(c["SHEET_T"] - 40) < 0.01)
-    ck("设置行 = 稿 450×68，列距 466", abs(c["SROW_W"] - 450) < 0.01 and abs(c["SROW_H"] - 68) < 0.01
-       and abs(c["SROW_DX"] - 466) < 0.01)
+    # 2.5.2-alpha21 重定基线：当前稿 `.setgrid` 写死 left 36 / 两列 466 / column-gap 16 /
+    # row-gap 8 / `grid-auto-rows:82`，`.srow` 高 82 r18 —— 旧的 450×68 是上一版稿的值。
+    # 列距是「列宽 466 + gap 16 = 482」，此前判据把列宽当成列距，两个数混在一个断言里。
+    ck("设置行 = 稿 466×82，列距 482", abs(c["SROW_W"] - 466) < 0.01 and abs(c["SROW_H"] - 82) < 0.01
+       and abs(c["SROW_DX"] - 482) < 0.01)
 
     print("\n── 二、浮层不许裸坐标 ──")
     overlays = ["drawSettings", "drawFilter", "drawFormat", "drawCabinets",
@@ -125,7 +128,8 @@ def main():
                          "drawSubtitleTracks", "drawSubtitleStyle")
              if "UiGrid.win()" in function_body(src, n)]
     ck("浮层不再画整窗面板", not stale, "、".join(stale))
-    ck("drawSettings 走稿面面板 sheetFrame", "sheetFrame(" in function_body(src, "drawSettings"))
+    # 2.5.2-alpha18：设置页骨架从 sheetFrame 换成 settingsFrame（尾随 lambda，不带左括号）。
+    ck("drawSettings 走稿面面板 settingsFrame", "settingsFrame" in function_body(src, "drawSettings"))
     ck("drawSettings 面板圆角 = 稿 30", "UiGrid.SHEET_R" in src)
     # 2026-12-09：设置行不再在 page 函数里逐行写坐标，改由 `srowAt` / `srowBand` 两个
     # 局部取格函数按 UiGrid 的列距/行距算 —— 判据盯「取格必须走栅格常量」，不再点名某个函数。
@@ -159,7 +163,9 @@ def main():
     # 稿 `body[data-type="cc"]` 的字阶：25 / 20 / 18 / 15。设置面板整块画在稿面坐标里，
     # 所以这三档（18/20/25）是**稿的**数值，不是随手加的新档。
     # 13 是浮层次级字：`.fmt .fcell s` 与 `.styl .sg>b em` 都写死 13px。
-    allowed = {13, 14, 15, 17, 18, 19, 20, 21, 25, 26, 30, 40, 44, 60}
+    # 32 / 11.5 也是稿面值：稿里 `font-size:32px` 38 处、`font-size:11.5px` 7 处
+    # （片库大标题与次级说明），此前判据只收了阶梯字号，把稿的真值判成越界。
+    allowed = {13, 14, 15, 17, 18, 19, 20, 21, 25, 26, 30, 32, 40, 44, 60, 11.5}
     bad = []
     for m in re.finditer(r"textSize = (\d+(?:\.\d+)?)f", src):
         v = float(m.group(1))

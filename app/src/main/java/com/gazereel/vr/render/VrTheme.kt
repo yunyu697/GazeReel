@@ -198,7 +198,7 @@ object VrTheme {
             PANEL_VEIL = 0xEE202025.toInt()
             // 2.5.2-alpha1：与下面那个同名默认值必须同源 —— 这里才是每帧真正生效的赋值，
             // 只改默认值不改这里，等于没改（本轮就是这么先白改了一次）。
-            PANEL_VEIL_LIT = 0xEE1E2128.toInt()
+            PANEL_VEIL_LIT = 0x991E2128.toInt()
             PILL_VEIL = 0xEE161A20.toInt()
             CARD_VEIL = 0xEE181113.toInt()
             CARD_FACE = 0xFF28282D.toInt()
@@ -342,7 +342,7 @@ object VrTheme {
      * 播放页仍用 [PANEL_VEIL] 那档深色：那边压着视频，透光主要靠 [GlassBackdrop]
      * 的模糊缩略图，和这里不是同一个前提。
      */
-    var PANEL_VEIL_LIT = 0xEE1E2128.toInt()
+    var PANEL_VEIL_LIT = 0x991E2128.toInt()
         private set
 
     /**

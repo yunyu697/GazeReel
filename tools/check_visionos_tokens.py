@@ -191,7 +191,11 @@ ok(f"val progH = {PROG.get('trackPx', 0):g}f" in layer_p,
    f"进度条轨道不是令牌的 {PROG.get('trackPx')}px")
 ok(f"fill.color = {PROG.get('trackIdle', '')}" in layer_p,
    f"进度条未播色与令牌 {PROG.get('trackIdle')} 不一致")
-ok(f"canvas.drawCircle(knobX, knobCy, {PROG.get('knobPx', 0) / 2:g}f, fill)" in layer_p,
+# 播放头半径现在走变量（带充能缩放），所以按「半径定义 = 直径/2 × knobScale」+「画圆取 knobR」认，
+# 不再钉死 `drawCircle(..., 11f, ...)` 的字面量：`.ipdknob` 是 9f、`.pk-knob` 是 10f，
+# 唯一 11f 的那处才是控制台 `.posknob`（22）。
+ok(f"val knobR = {PROG.get('knobPx', 0) / 2:g}f * knobScale" in layer_p and
+   "canvas.drawCircle(knobX, knobCy, knobR, fill)" in layer_p,
    f"播放头直径与令牌 {PROG.get('knobPx')} 不一致")
 
 # --- A10 玻璃背板：抓帧尺寸/节流/模糊核与令牌一致，且玻璃真的把背板画进去

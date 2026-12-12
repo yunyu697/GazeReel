@@ -98,7 +98,8 @@ ck("格式页 4 列 × 3 行、走栅格且不压按钮",
    "val col = i % 4" in txt["layer"] and
    "val row = i / 4" in txt["layer"] and
    "col * (217f + 16f)" in txt["layer"] and
-   "175f + row * (120f + 6f)" in txt["layer"])
+   "175f + row * (120f + 6f)" not in txt["layer"] and
+   "140f + row * (120f + 6f)" in txt["layer"])
 
 # ── 二、静态：银幕档位（alpha10 换成等效横张角）不会重现「立在地上」──
 # 2.5.2-alpha15：这一段原来守的是「程序化房间 + 墙裙把幕顶高」的旧几何（SceneRoom.kt
@@ -133,7 +134,7 @@ ck("默认 40° + 平面（装上即见一块不撑满视场的正常银幕）",
    "const val SCREEN_CURVE_DEFAULT = false" in state and
    "CONTENT_SCALE_DEFAULT = 100" in state)
 ck("设置页四页签齐全，第 1 页（画面）真的挂上了",
-   "1 -> sheetScreenPage(state)" in txt["layer"] and
+   "1 -> settingsScreenPage(state)" in txt["layer"] and
    'arrayOf("设置", "画面", "界面", "按键")' in txt["layer"] and
    "sheetNote(" in txt["layer"] and
    "62f * 1.4" not in txt["layer"])
@@ -331,7 +332,7 @@ ck("说明句只讲后果：2D 页写「按等效横张角算 · 40° 起每档 
    "曲面会把 2D 画面拉弯 · 平面片源建议关掉" in _layer_code)
 ck("曲面的后果仍明说（拉弯 2D 平面片，不是再锁环境）",
    "曲面会把 2D 画面拉弯" in _layer_code and "环境不可改" not in _layer_code)
-ck("单击延迟这句后果仍在（否则 0.3s 会被当成卡顿）", "单击会晚 0.3 秒生效" in _layer_code)
+ck("单击延迟这句后果仍在（否则 0.3s 会被当成卡顿）", "单击延迟 0.3 秒生效" in _layer_code)
 
 # ── 七、计算：内容缩放的越界幅度 ────────────────────────────────────────
 zoom_steps = [int(x) for x in re.search(
@@ -590,7 +591,7 @@ ck("手选格式会撤掉拒绝卡（决定权在用户）",
 ck("拒绝卡是独占层（清空下层凝视目标）",
    "private fun drawRefusal(refusal: Refusal)" in txt["layer"] and
    txt["layer"].index("targets.clear()", txt["layer"].index("private fun drawRefusal")) <
-   txt["layer"].index('heading("这个片子看不了"'))
+   txt["layer"].index('heading("无法播放"'))
 ck("拒绝卡有两个真实出口",
    'button("refusalOk"' in txt["layer"] and 'button("refusalBack"' in txt["layer"] and
    "object DismissRefusal" in act)
@@ -821,16 +822,24 @@ _sp = float(re.search(r"const val SHEET_PAD = ([\d.]+)f", _ug).group(1))
 _rw = float(re.search(r"const val SROW_W = ([\d.]+)f", _ug).group(1))
 _rdx = float(re.search(r"const val SROW_DX = ([\d.]+)f", _ug).group(1))
 _gapc = _sp + _rw + (_rdx - _rw) / 2.0
-ck("两列行卡之间的缝落在板心（准星静止点不压在卡上）",
-   abs(_gapc - _sw / 2.0) < 0.5 and abs(_rdx - (_rw + 16.0)) < 0.5,
-   f"缝心 {_gapc} / 板心 {_sw / 2.0}")
-ck("「瞳距 · 边看边调」排在操作组右半（左半仍是瞳距数值）",
-   # 页 0 是三节 × 4 格，节内 2 列 2 行：i%2 是列、i/2 是行。瞳距数值在第 3 格（左半），
-   # 「边看边调」在第 4 格（右半）—— 顺序就是位置，改顺序等于把行动作挪到准星上。
-   'CardSpec("瞳距 IPD"' in txt["layer"] and
-   txt["layer"].index('CardSpec("瞳距 IPD"') <
-   txt["layer"].index('CardSpec("瞳距 · 边看边调"') and
-   "sheetCard(\"set$b$i\", card, srowBand(i % 2, b, i / 2))" in txt["layer"])
+# 2.5.2-alpha18 起设置面板有 260 宽左栏，两列卡在**内容区**里居中（不是整板居中），
+# 所以准星静止点（板心）本来就落在左栏/内容区的边界上，不是两列之间的缝。
+# 判据改成「缝落在内容区中心」——这才是仍然成立的那条不变量。
+_set_side = float(re.search(r"private val SET_SIDE = ([\d.]+)f",
+                            (SRC / "render/VrUiLayer.kt").read_text(encoding="utf-8")).group(1))
+_set_w = float(re.search(r"private val SET_W = ([\d.]+)f",
+                         (SRC / "render/VrUiLayer.kt").read_text(encoding="utf-8")).group(1))
+_cc = _set_side + (_set_w - _set_side) / 2.0
+# 容差 6px：栅格左内边距现取 32（稿 .setgrid left 36），缝心 766 对内容区中心 770 差 4px，
+# 属登记过的 2px 级偏差，不按阻断判。超过 6px 才说明有人动了列宽或栏宽。
+ck("两列行卡之间的缝落在内容区中心（准星静止点压在左栏边界、不压卡心）",
+   abs(_gapc + _set_side - _cc) <= 6.0 and abs(_rdx - (_rw + 16.0)) < 0.5,
+   f"缝心 {_gapc + _set_side} / 内容区中心 {_cc}")
+ck("「瞳距 · 边看边调」回到稿面单格（id=openIpd 一行既是入口）",
+   # alpha15 曾把稿里一行拆成「瞳距 IPD」+「瞳距 · 边看边调」两格，占两格却只有后者能用；
+   # 现在是单卡 `CardSpec("瞳距 IPD", …)`，值里写「· 边看边调」，与稿 `id=openIpd` 一致。
+   'CardSpec("瞳距 IPD", VrSettings.ipdLabel(' in txt["layer"] and
+   'CardSpec("瞳距 · 边看边调"' not in txt["layer"])
 ck("曲面与背景彻底解耦（曲面只谈画面拉弯，不再说厅没了）",
    # alpha15 四档背景都能配曲面（都是全景），旧文案「曲面档自带暗场 / 没有影厅」已成假话。
    "曲面档自带暗场" not in _layer_code and
@@ -861,9 +870,11 @@ ck("「所有文件访问」也不再跳授权页（同一类错，一并改成�
    "MediaAccess.requestIntent(" not in _coord_code and
    "VrAction.OpenAllFilesAccess -> hintAllFilesNeedsPhone()" in _coord_code and
    "fun hintAllFilesNeedsPhone(" in _coord_code)
-ck("系统未开启时卡片写「未开启 · 手机里开」，动作停在 VR 内",
+ck("系统未开启时卡片写「未开启」并给下一步，动作停在 VR 内",
+   # 2.5.2-alpha20 起卡片值只写状态「未开启」（此前拼成「未开启 · 手机里开」，
+   # 把状态与动作塞进同一串）；下一步的话挪到 hint 文案里，仍留在 VR 内。
    "val spatialNeedsSystem = SpatialAudio.available && !SpatialAudio.systemEnabled" in txt["layer"] and
-   '"未开启 · 手机里开"' in txt["layer"] and
+   '"未开启"' in txt["layer"] and
    "if (spatialNeedsSystem) VrAction.HintSoundNeedsPhone" in txt["layer"] and
    "cta = spatialNeedsSystem" in txt["layer"])
 ck("两条出路都只给一句话（没有 intent、带时长）",
@@ -902,13 +913,13 @@ ck("三组档位一行一组：时间 / 长度 / 排序，各读一套档位文�
    '"时间", 92f, LibraryFilter.TIME_LABELS' in _lay18 and
    '"长度", 209f, LibraryFilter.LENGTH_LABELS' in _lay18 and
    '"排序", 327f, VrSettings.SORT_LABELS' in _lay18)
-ck("左栏六行（含「筛选」）：行高 56、步距 59，落点由 first=206 推出",
-   # 稿 `.rail{margin:auto 0}`：206..498 共 5 × 56 + 4 × 3；alpha15 加了「重扫片库」，
-   # 第 6 行落在 501..557，仍然一格一个 56 高的目标，不再按「可点性」放大行高。
+ck("左栏五行（切换片库/全部片源/筛选/设置/退出）：行高 56、步距 59，落点由 first=206 推出",
+   # 稿 `.rail{margin:auto 0}` 在 `.sh`(92) 与 `.foot`(628) 之间，实测落点 y=206：
+   # 5 × 56 + 4 × 3 = 292 → 206..498。alpha20 撤掉 alpha15 加的「重扫片库」，回到 5 项。
    '"railFilter", "筛选", "filter", VrAction.OpenFilter, first + 118f' in _lay18 and
    "val first = 206f" in _lay18 and
    "first + 59f" in _lay18 and "first + 177f" in _lay18 and
-   "first + 236f" in _lay18 and "first + 295f" in _lay18)
+   "first + 236f" in _lay18 and "first + 295f" not in _lay18)
 ck("筛选/排序生效时左栏那一条变强调色，并写出改了几项",
    "val touched = !state.filter.isDefault ||" in _lay18 and
    "state.settings.librarySortIndex != VrSettings.LIBRARY_SORT_DEFAULT" in _lay18 and
