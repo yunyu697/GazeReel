@@ -193,11 +193,12 @@ object VisionShape {
             shade.maskFilter = BlurMaskFilter(radius * 2f + 10f, BlurMaskFilter.Blur.NORMAL)
             canvas.save()
             canvas.translate(rect.left, rect.top)
-            // 2.5.2-alpha23：**挖的是包围盒，不是圆角路径**。
-            // CSS 的 box-shadow 裁到 border-box 之外 —— 方角的三角区（包围盒减去圆角）
-            // 里一格像素都不该有投影。原来这里 clipOutPath(p) 只挖圆角，投影就落进那四块
-            // 三角区，被位图边缘硬切后变成「圆角外的黑直角」。
-            canvas.clipOutRect(0f, 0f, w, h)
+            // 2.5.2-alpha23：投影**不裁包围盒**，只把面板自己的圆角面挖掉。
+            // 裁包围盒（clipOutRect）会在包围盒四条边上留一刀硬边，方角三角区里又少了
+            // 本该有的柔和阴影，看起来就是「圆角外的直角」；全不裁又会把面板底染成黑板。
+            // 按 CSS 的实际画法：阴影是「圆角形状整体模糊后向下偏一点」，被面板自己的面
+            // 盖住中间，从圆角外面和四周自然淡出 —— 所以这里只 clipOutPath，不 clipOutRect。
+            canvas.clipOutPath(p)
             canvas.translate(0f, shadowDy)
             canvas.drawPath(p, shade)
             canvas.restore()
