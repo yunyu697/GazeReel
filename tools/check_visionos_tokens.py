@@ -131,8 +131,10 @@ SHAPE = ROOT / IMPL.get("shapeLib", "")
 ok(SHAPE.exists(), "VisionShape.kt 不存在")
 if SHAPE.exists():
     shp = text(SHAPE)
-    for key, pattern in (("extend", r"const val EXTEND = ([\d.]+)f"),
-                         ("ctrl", r"const val CTRL = ([\d.]+)f")):
+    # 2.5.2-alpha26 重定基线：squircle/贝塞尔平滑那套（EXTEND 1.28、CTRL 0.42）实测让四角
+    # 扫出直角与斜边（VisionShape 四角取样方向错误），已整体回退成「各自切点起始角 + 顺时针扫 90°」的正圆弧，
+    # 控制点常量 CTRL 随之删除。故此处只断言 EXTEND（现为 1f = 不额外外扩），不再断言不存在的 CTRL。
+    for key, pattern in (("extend", r"const val EXTEND = ([\d.]+)f"),):
         hit = re.search(pattern, shp)
         want = IMPL.get("shapeApprox", {}).get(key)
         ok(hit is not None and want is not None and abs(float(hit.group(1)) - float(want)) < 0.001,
