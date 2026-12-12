@@ -522,6 +522,8 @@ class VrUiLayer(
     private var gazeCursor: PointF? = null
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** 2.5.2-alpha25：胶囊顶亮线的裁剪轮廓（每帧复用，避免给每枚胶囊新建 Path）。 */
+    private val pillClip = Path()
     /** 播放控制台浮条的外投影专用：drawGlass 的模糊半径跟着圆角走，这里要自己定。 */
     private val barShadow = Paint(Paint.ANTI_ALIAS_FLAG)
     /** 稿 `.peek` 的投影：`0 16px 36px -14px rgba(0,0,0,.70)`，28 圆角给前者会糊成一团。 */
@@ -2144,10 +2146,21 @@ class VrUiLayer(
      * 否则第三个键会浮在胶囊外面。
      */
     private fun libPill(left: Float, width: Float = 90f) {
+        val r = RectF(left, 24f, left + width, 68f)
         fill.color = VrTheme.onLight(0x33000000, 0x0E0A0E16)
-        canvas.drawRoundRect(RectF(left, 24f, left + width, 68f), 22f, 22f, fill)
+        canvas.drawRoundRect(r, 22f, 22f, fill)
+        // 2.5.2-alpha25：顶亮线必须裁进胶囊轮廓。
+        // 稿写的是 `box-shadow: inset 0 .5px 0`（画在**轮廓内**），实现却画成
+        // `left+4 … left+width-4` 的直横条：胶囊 22 圆角，到 y≈25 这行侧边已内收
+        // 约 14px，横条只内收 4px → 左右各甩出 ~10px 悬空的白线，两组胶囊之间那条
+        // 「断头线」就是左边那组的尾巴。裁轮廓后线自然收在圆角里。
+        canvas.save()
+        pillClip.reset()
+        pillClip.addRoundRect(r, 22f, 22f, Path.Direction.CW)
+        canvas.clipPath(pillClip)
         fill.color = VrTheme.onLight(0x24FFFFFF, 0xE6FFFFFF)
-        canvas.drawRoundRect(RectF(left + 4f, 24.5f, left + width - 4f, 25.5f), 0.5f, 0.5f, fill)
+        canvas.drawRoundRect(RectF(left + 4f, 24.5f, left + width - 4f, 25.6f), 0f, 0f, fill)
+        canvas.restore()
     }
 
     /** 稿 `.vs b` / `.lv b`：40×36、圆角 999，选中白底深图标，图标 19。 */
