@@ -1961,14 +1961,21 @@ class VrUiLayer(
         )
 
         // 稿 `.vs` / `.lv`：两条 90 宽胶囊（4 + 40 + 2 + 40 + 4），高 44，间距 16，右缘 1244。
-        libPill(1006f, 132f)
-        libraryTool("libViewList", "list", 1010f, active = state.libraryList, action = VrAction.ToggleLibraryView)
-        libraryTool("libViewGrid", "grid4", 1052f, active = !state.libraryList && !state.libraryPoster, action = VrAction.ToggleLibraryView)
+        //
+        // 2.5.2-alpha23：**整组左移 44**（右缘 1244 → 1200）。稿的 `.win` 是
+        // `border-radius:46px;overflow:hidden`，而胶囊右缘 1244、纵向 24..68 正好压在
+        // 右上角圆弧上 —— 几何上第 1223 px 之外就是面板外了，太阳/月亮那两枚被圆角
+        // 切掉一截（用户原话「片库右上角的那些按钮看起来被裁切了」）。
+        // 这是稿面自身的越界，按 DPP 偏差登记：保持 5 枚按钮与 16 间距，整组内缩，
+        // 保证任何一枚都不跨到弧线外。改动后调试坐标 libLookDark ≈ 930,36、libLookLight ≈ 972,36。
+        libPill(962f, 132f)
+        libraryTool("libViewList", "list", 966f, active = state.libraryList, action = VrAction.ToggleLibraryView)
+        libraryTool("libViewGrid", "grid4", 1008f, active = !state.libraryList && !state.libraryPoster, action = VrAction.ToggleLibraryView)
         // 2.5.2-alpha15：第三档「海报墙」。1408 行起是竖版 2:3 卡网格。
-        libraryTool("libViewWall", "wall", 1094f, active = state.libraryPoster, action = VrAction.ToggleLibraryPoster)
-        libPill(1154f)
-        libraryTool("libLookDark", "moon", 1158f, active = state.look != ThemeStore.LIGHT, action = VrAction.CycleLook)
-        libraryTool("libLookLight", "sun", 1200f, active = state.look == ThemeStore.LIGHT, action = VrAction.CycleLook)
+        libraryTool("libViewWall", "wall", 1050f, active = state.libraryPoster, action = VrAction.ToggleLibraryPoster)
+        libPill(1110f)
+        libraryTool("libLookDark", "moon", 1114f, active = state.look != ThemeStore.LIGHT, action = VrAction.CycleLook)
+        libraryTool("libLookLight", "sun", 1156f, active = state.look == ThemeStore.LIGHT, action = VrAction.CycleLook)
 
         if (state.items.isEmpty()) {
             val cur = state.currentItem()
@@ -5130,11 +5137,25 @@ class VrUiLayer(
         // 2.5.1：分场景。片库/设置没有视频垫底，透到的是纯黑，25% 透光的板等于
         // 「不存在」；这两页用 PANEL_VEIL_LIT（#36363C）让板自己立起来。
         val base = GlassTune.veil ?: veilBase ?: if (isLitScene()) VrTheme.PANEL_VEIL_LIT else VrTheme.PANEL_VEIL
+        // 2.5.2-alpha23：**满幅面板不画外投影**（用户反复指的「圆角外的黑直角」就是它）。
+        //
+        // 片库/设置这两页的面板是 1280×720，直接铺满整张 UI 位图（实测 GL 端遮罩矩形
+        // 是 0,0,1024,576 = 整个画布）。drawGlass 的投影用的是 `clipOutPath(圆角路径)`
+        // —— 只挖掉圆角本身，四个角的**方角三角区**没挖，投影就落在那儿；而位图边缘
+        // 又把模糊尾巴硬切一刀，于是那四块变成带硬边的暗方块，形状正好是
+        // 「包围盒方角减去圆角」。放大图里能直接看到：圆角弧线外侧一条 45° 的暗带，
+        // 两端垂直/水平切口。
+        // 稿 `.win` 的 box-shadow 语义是「阴影只落在 border-box 之外」，面板既然铺满
+        // 画布，外面一格像素都没有，这条阴影本来就无处可落 —— 直接不画。
+        // 浮条、卡片这类有余量的元素照旧（rect 不满幅，shadow 正常传下去）。
+        val fullBleed = maskTmp.left <= 1f && maskTmp.top <= 1f &&
+            maskTmp.right >= W - 1f && maskTmp.bottom >= H - 1f
         VisionShape.drawGlass(
             canvas, rect, radius,
             GlassTune.veil ?: base,
             VrTheme.GLASS_TOP, VrTheme.GLASS_BOTTOM,
-            VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM, VrTheme.PANEL_SHADOW,
+            VrTheme.RIM_TOP, VrTheme.RIM_BOTTOM,
+            if (fullBleed) 0 else VrTheme.PANEL_SHADOW,
             backdrop = backdrop
         )
     }
