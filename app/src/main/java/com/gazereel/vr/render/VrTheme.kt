@@ -144,6 +144,28 @@ object VrTheme {
         applyFor(accentTheme)
     }
 
+    /**
+     * 2.5.2-alpha24：**帧内局部改档**。
+     *
+     * 设置板在稿里是「深玻璃 + 白字」两档同一套（`.styl{--gf-panel:rgba(24,26,32,.93);
+     * --gf-fg:rgba(255,255,255,.96)}`），它的卡片、轨道、分隔线也必须跟着是暗档那一套。
+     * 之前只钉了文字色，卡片仍跟着亮档走 —— 结果深板上浮起一排纯白空卡，
+     * 卡片上的字又按白墨画，实际等于没字（转储实测整页 13 张卡全空白）。
+     *
+     * 这里在绘制这一块期间真的把皮切到暗档，出去立刻切回，作用域内所有
+     * `onLight(...)` / `Ink` / `CARD_VEIL` 一次性对齐，不用为一个板重抄一套 token。
+     * 必须同步调用（绘制是单线程），且外层档位只读不缓存跨帧状态。
+     */
+    inline fun <T> scopedDark(block: () -> T): T {
+        if (mode == MODE_DARK) return block()
+        applyMode(MODE_DARK)
+        try {
+            return block()
+        } finally {
+            applyMode(MODE_LIGHT)
+        }
+    }
+
     /** 中性面 / 文字 / 玻璃在两种明暗下的全部取值。改这里就是改整张皮。 */
     private fun applyPalette() {
         if (mode == MODE_LIGHT) {

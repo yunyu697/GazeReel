@@ -2243,16 +2243,18 @@ class VrUiLayer(
                     }
                 }
             }
-            // 2.5.2-alpha15：第三档「海报墙」——两块竖版 2:3 面板（6.6×12，y5..17，
-            // 左 4 / 右 13.4），与 grid4 的四块方片区分开：一眼是「竖着的」。
+            // 2.5.2-alpha24：按稿 `.vs b[data-v=poster]` 的 svg 重描 —— **三块竖版**。
+            // 稿：`<rect x=3.6/9.6/15.6 y=4 w=5 h=16 rx=1.3>`，stroke 1.7。
+            // 之前画成两块 6.6×12（y5..17）：19px 下两条细高框并排，读出来就是「00」，
+            // 和列表（三条横线）、卡片（四块方片）三个形状糊在一起，分不出是哪一档。
             "wall" -> {
-                stroke.strokeWidth = 1.8f * k
-                canvas.drawRoundRect(
-                    RectF(x(4f), y(5f), x(10.6f), y(17f)), 1.8f * k, 1.8f * k, stroke
-                )
-                canvas.drawRoundRect(
-                    RectF(x(13.4f), y(5f), x(20f), y(17f)), 1.8f * k, 1.8f * k, stroke
-                )
+                stroke.strokeWidth = 1.7f * k
+                for (i in 0 until 3) {
+                    val l = 3.6f + i * 6f
+                    canvas.drawRoundRect(
+                        RectF(x(l), y(4f), x(l + 5f), y(20f)), 1.3f * k, 1.3f * k, stroke
+                    )
+                }
             }
             // 2.5.2-alpha15：重扫片库 —— 缺口朝右上的环（-55° 起逆时针 300°）+ 断口箭头。
             "refresh" -> {
@@ -4710,28 +4712,38 @@ class VrUiLayer(
     /** 整窗 + 左栏；左栏与内容都按 46 圆角裁，圆角外不再有直角块。 */
     private fun settingsFrame(body: () -> Unit) {
         canvas.save()
+        // 2.5.2-alpha24：**设置页也必须走同一套舞台**。
+        // 之前这里只缩 `UiGrid.DS`（0.8）：1280×720 → 1024×576，正好等于整张画布，
+        // 于是设置页铺满纹理、四边压在画布外，进 VR 直接被镜片视口切掉（转储实测
+        // sheet 从 (0,0) 起、右侧整列卡片落在画布外）。片库页早就缩到 2/3 并居中，
+        // 两页来回切时尺寸会跳一倍 —— 这里补上同一步 translate+scale，命中换算一起带。
+        canvas.translate(STAGE_X, STAGE_Y)
+        canvas.scale(STAGE_K, STAGE_K)
         canvas.scale(UiGrid.DS, UiGrid.DS)
         val s = hitScale
         val dx = hitDx
         val dy = hitDy
-        hitScale = UiGrid.DS
-        hitDx = 0f
-        hitDy = 0f
-        panel(RectF(0f, 0f, SET_W, SET_H), SET_R, SHEET_VEIL)
-        canvas.save()
-        canvas.clipPath(VisionShape.path(SET_W, SET_H, SET_R))
-        fill.color = VrTheme.onLight(0x4D04060A, 0x140A0E16)
-        canvas.drawRect(0f, 0f, SET_SIDE, SET_H, fill)
-        fill.color = VrTheme.onLight(0x21FFFFFF, 0x1A0A0E16)
-        canvas.drawRect(SET_SIDE - 1f, 0f, SET_SIDE, SET_H, fill)
-        canvas.restore()
-        body()
+        hitScale = UiGrid.DS * STAGE_K
+        hitDx = STAGE_X
+        hitDy = STAGE_Y
+        // alpha24：整块设置板按**稿的暗档**画 —— 深玻璃上白字、暗卡、暗轨道。
+        // 亮档只影响板外的画布（片库、浮条），板内不跟着翻白。
+        VrTheme.scopedDark {
+            panel(RectF(0f, 0f, SET_W, SET_H), SET_R, SHEET_VEIL)
+            canvas.save()
+            canvas.clipPath(VisionShape.path(SET_W, SET_H, SET_R))
+            fill.color = VrTheme.onLight(0x4D04060A, 0x140A0E16)
+            canvas.drawRect(0f, 0f, SET_SIDE, SET_H, fill)
+            fill.color = VrTheme.onLight(0x21FFFFFF, 0x1A0A0E16)
+            canvas.drawRect(SET_SIDE - 1f, 0f, SET_SIDE, SET_H, fill)
+            canvas.restore()
+            body()
+        }
         hitScale = s
         hitDx = dx
         hitDy = dy
         canvas.restore()
     }
-
     private fun drawSettings(state: VrUiState) {
         settingsFrame {
             settingsRail(state.settingsPage)
