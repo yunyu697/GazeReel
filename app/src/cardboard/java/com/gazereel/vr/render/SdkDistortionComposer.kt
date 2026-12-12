@@ -58,6 +58,11 @@ internal class SdkDistortionComposer(
     private var frameWidth = 0
     private var frameHeight = 0
 
+    /** 2.5.2-alpha23：取证用等视角直出（跳过畸变网格），默认关闭。 */
+    override var flatView: Boolean = false
+
+    private var flatProgram: GlProgram? = null
+
     override fun beginFrame(width: Int, height: Int): DistortionTargets? {
         if (failed || width <= 0 || height <= 0) return null
         if (!ensureTargets(width, height) || !ensureMesh()) {
@@ -81,6 +86,12 @@ internal class SdkDistortionComposer(
         // 留在那儿会让下一帧的清屏 / 抽帧靶全画进纹理，画面直接黑掉。
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         GLES20.glViewport(0, 0, frameWidth, frameHeight)
+
+        // 2.5.2-alpha23：取证档 —— 不做镜片预补偿，两眼镜像原样各贴半屏。
+        if (flatView) {
+            drawFlat()
+            return
+        }
         val renderer = distortionRenderer ?: return
 
         val texture = texId.toLong()
@@ -112,6 +123,44 @@ internal class SdkDistortionComposer(
         }
     }
 
+    /**
+     * 2.5.2-alpha23：等视角直出。
+     *
+     * 离屏纹理里左眼在 u∈[0,0.5]、右眼在 u∈[0.5,1]，两眼都占满整高。
+     * 各贴回对应半屏视口，一次全屏三角形（无顶点缓冲）采样一次 —— 不做任何重采样，
+     * 也不做任何形变。默认 framebuffer 上得到的就是「透过镜片」的画面。
+     */
+    private fun drawFlat() {
+        val program = flatProgram ?: GlProgram.flat().also { flatProgram = it }
+        val blendWasOn = GLES20.glIsEnabled(GLES20.GL_BLEND)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        program.use()
+        GLES20.glUniform1i(program.uniform("uSrc"), 0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+        val rectLoc = program.uniform("uRect")
+        val half = frameWidth / 2
+        // 左眼
+        GLES20.glViewport(0, 0, half, frameHeight)
+        GLES20.glUniform4f(rectLoc, 0f, 0f, 0.5f, 1f)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
+        // 右眼
+        GLES20.glViewport(half, 0, frameWidth - half, frameHeight)
+        GLES20.glUniform4f(rectLoc, 0.5f, 0f, 1f, 1f)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        if (blendWasOn) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        }
+        if (!flatLogged) {
+            flatLogged = true
+            RunLog.append("gl", "[C5] 等视角直出（跳过畸变）· ${frameWidth}×${frameHeight}")
+        }
+    }
+
+    private var flatLogged = false
+
     /** GL 线程。上下文重建 / 页面销毁都会走这里，重复调用必须安全。 */
     override fun release() {
         runCatching { distortionRenderer?.close() }
@@ -119,6 +168,8 @@ internal class SdkDistortionComposer(
                 RunLog.append("gl", "[C5] SDK DistortionRenderer 关闭失败：${it.message}")
             }
         distortionRenderer = null
+        flatProgram = null
+        flatLogged = false
         destroyTargets()
         failed = false
         loggedMesh = false

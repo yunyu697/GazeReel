@@ -562,6 +562,18 @@ class VrActivity : AppCompatActivity() {
             }
         }
 
+        // 2.5.2-alpha23：`warp:<0|1>` —— 取证通道。0 = 跳过镜片畸变，两眼镜像原样贴半屏。
+        //
+        // 畸变网格是给镜片做**预补偿**的：屏幕上弯，透过镜片才直。所以 `screencap`
+        // 拿到的帧天生弯，拿它判「圆角圆不圆 / 底边平不平」在物理上就不成立。
+        // warp:0 拍到的就是透过镜片的画面，这才是能拿去和稿面对图的证据。
+        tokens.firstOrNull { it.substringBefore(':', it) == "warp" }?.let { token ->
+            token.substringAfter(':', "").toIntOrNull()?.let { v ->
+                VrRenderer.debugFlatView = (v == 0)
+                RunLog.append(this, "debug", "等视角直出 warp:$v")
+            }
+        }
+
         // 2.5.2-alpha13：`hl:<0|1|2>` —— 稿 `.win::before` 顶部玻璃高光的三态取证开关。
         // 0 = 不做（发版默认）、1 = 稿面 19.44%、2 = 收窄 8%。同一台机、同一帧、
         // 只差这一个数，才谈得上「洗不洗白画面」这种主观判断。

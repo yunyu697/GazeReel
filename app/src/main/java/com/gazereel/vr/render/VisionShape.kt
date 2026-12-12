@@ -45,6 +45,8 @@ object VisionShape {
     /** 每角取样段数。正圆弧按角度等分即等弧长，12 段足够平滑。 */
     private const val CORNER_STEPS = 12
 
+    private const val HALF_PI = Math.PI / 2.0
+
     /** 整面提亮色（白 4%）。参数化会让调用点多出三个用不上的开关，固定成常量。 */
     private const val LIFT = 0x10FFFFFF
 
@@ -90,16 +92,26 @@ object VisionShape {
         val p = Path()
 
         // 2.5.2-alpha23：四角 = 半径 a 的正圆弧，按角度等分取样（圆上即等弧长）。
-        // (0,0) 起笔，顺时针一圈；直边长度由切点 a 决定。
+        //
+        // **每个角都必须「从切点扫到下一个切点、角度递增 90°」**。
+        // 之前四个角共用「u 从 π/2 递减到 0」这一套参数，只有右上、左下两个角
+        // 恰好对上：右下角扫回了它的起点 (w, h-a)，左上角扫回了 (0, a)，
+        // 于是路径里两条直边变成两条**斜边** ——
+        //   · `lineTo(a, h)` 变成从 (w, h-a) 斜拉到 (a, h)：面板底边整条是斜的，
+        //     右下角还被切掉一块（用户反复说的「底边是斜的，直接被裁切」就是这条）；
+        //   · `close()` 从 (0, a) 斜拉回 (a, 0)：左上角横跨一条弦，
+        //     圆角看起来不圆，角外还多出一片三角碎屑。
+        // 这两个角在**画布坐标**里就已经错了，与投影/畸变无关 —— 所以历轮无论怎么
+        // 查渲染链都查不出来，只有盯平面转储才看得见。
         p.moveTo(a, 0f)
         p.lineTo(w - a, 0f)
-        corner(p, w - a, a, 1f, -1f, a)          // 右上
+        corner(p, w - a, a, -HALF_PI, a)          // 右上 (w-a,0) → (w,a)
         p.lineTo(w, h - a)
-        corner(p, w - a, h - a, 1f, 1f, a)       // 右下
+        corner(p, w - a, h - a, 0.0, a)           // 右下 (w,h-a) → (w-a,h)
         p.lineTo(a, h)
-        corner(p, a, h - a, -1f, 1f, a)          // 左下
+        corner(p, a, h - a, HALF_PI, a)           // 左下 (a,h) → (0,h-a)
         p.lineTo(0f, a)
-        corner(p, a, a, -1f, -1f, a)             // 左上
+        corner(p, a, a, Math.PI, a)               // 左上 (0,a) → (a,0)
         p.close()
 
         cache[key] = p
@@ -107,15 +119,18 @@ object VisionShape {
     }
 
     /**
-     * 画一个圆角：圆心 (cx, cy)、半径 a，从上/左切点扫到右/下切点。
-     * [sx]/[sy] 决定这个角朝哪个象限外凸（右上 = +1/-1，左下 = -1/+1 …）。
+     * 画一个圆角：圆心 (cx, cy)、半径 a，从角度 [from] 起**递增**扫 90°。
+     *
+     * 角度是画布坐标（y 向下）里的标准角：0 = 圆心正右、π/2 = 正下、π = 正左、
+     * -π/2 = 正上。四个角各自传自己的起始角，见 [path]。**方向必须一致**，
+     * 一旦某个角反向扫回起点，那条直边就会变成斜边 —— 这不是观感问题，是路径错误。
      */
-    private fun corner(p: Path, cx: Float, cy: Float, sx: Float, sy: Float, a: Float) {
+    private fun corner(p: Path, cx: Float, cy: Float, from: Double, a: Float) {
         for (i in 1..CORNER_STEPS) {
-            val u = (Math.PI / 2.0) * (1.0 - i.toDouble() / CORNER_STEPS)
+            val t = from + HALF_PI * (i.toDouble() / CORNER_STEPS)
             p.lineTo(
-                cx + sx * (a * Math.cos(u).toFloat()),
-                cy + sy * (a * Math.sin(u).toFloat())
+                cx + (a * Math.cos(t)).toFloat(),
+                cy + (a * Math.sin(t)).toFloat()
             )
         }
     }

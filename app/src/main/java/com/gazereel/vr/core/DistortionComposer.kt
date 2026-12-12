@@ -25,6 +25,15 @@ package com.gazereel.vr.core
 interface DistortionComposer {
 
     /**
+     * 2.5.2-alpha23：取证开关 —— `true` 时跳过畸变网格，把两眼镜像原样贴回半屏。
+     *
+     * 畸变网格是**预变形**：屏幕上弯，透过镜片才直。所以 `screencap` 的帧天生是弯的，
+     * 拿它判「角圆不圆、底边平不平」不成立。打开这条通道，拍到的就是透过镜片的画面。
+     * 只影响取证截图，不影响真机观感（默认 `false`，仍走 SDK 畸变）。
+     */
+    var flatView: Boolean
+
+    /**
      * 每帧两眼绘制之前调用：创建 / 复用全屏离屏纹理并绑定它的 FBO。
      *
      * 返回 null 表示这一帧不可用（FBO 不完整、SDK 网格拿不到、缺 native 库），

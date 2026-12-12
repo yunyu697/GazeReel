@@ -275,6 +275,30 @@ object Shaders {
         }
     """.trimIndent()
 
+    /**
+     * 2.5.2-alpha23：**等视角直出**（取证专用）。
+     *
+     * SDK 的桶形畸变网格是给镜片做预补偿的：屏幕上那圈「弯」是**预变形**，
+     * 透过镜片看回来才是直的。也就是说 `screencap` 拿到的帧天生就是弯的 ——
+     * 拿它判断「圆角圆不圆、底边平不平」在物理上就不成立。
+     *
+     * 这条通道跳过畸变网格，把两眼画面按原样各贴到半屏。出来的就是**透过镜片
+     * 应该看到的样子**，也才是可以拿去和稿面对图的画面。只作为取证开关存在，
+     * 发版默认关闭（关闭时仍走 SDK 畸变，真机体验不变）。
+     */
+    val FLAT_FRAGMENT = """
+        #version 300 es
+        precision mediump float;
+        in vec2 vUv;
+        uniform sampler2D uSrc;
+        uniform vec4 uRect;
+        out vec4 fragColor;
+        void main() {
+            vec2 uv = uRect.xy + vUv * (uRect.zw - uRect.xy);
+            fragColor = texture(uSrc, uv);
+        }
+    """.trimIndent()
+
     val UI_VERTEX = """
         #version 300 es
         in vec4 aPosition;
@@ -332,6 +356,9 @@ class GlProgram(vertexSource: String, fragmentSource: String) {
         /** 玻璃背板：模糊纹理 + 面板圆角遮罩。 */
         fun panelBlur(): GlProgram =
             GlProgram(Shaders.UI_VERTEX, Shaders.PANEL_BLUR_FRAGMENT)
+
+        /** 取证用等视角直出：全屏三角形 + 原样采样（跳过畸变）。 */
+        fun flat(): GlProgram = GlProgram(Shaders.FULLSCREEN_VERTEX, Shaders.FLAT_FRAGMENT)
     }
 }
 

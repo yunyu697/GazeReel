@@ -409,6 +409,7 @@ class VrRenderer(
         // beginFrame 必须在 glClear 之前——清的是离屏纹理，不是屏幕；
         // 顺序反了会拿上一帧的合成结果当底。
         val activeComposer = distortion()
+        activeComposer.flatView = debugFlatView
         val targets = activeComposer.beginFrame(width, height)
         if (targets == null) {
             // SDK 畸变链这一帧没起来：解绑可能已绑定的离屏 FBO，跳过本帧。
@@ -1178,6 +1179,17 @@ class VrRenderer(
          */
         @Volatile
         var debugBlurScale = 1f
+
+        /**
+         * 2.5.2-alpha23：取证档 —— `true` 时跳过镜片畸变，两眼镜像原样贴回半屏。
+         *
+         * 为什么要这条：畸变网格是**预补偿**，屏幕上弯、透过镜片才直。`screencap`
+         * 拿到的帧天生是弯的，拿它判断「圆角圆不圆、底边平不平」根本立不住 ——
+         * 之前几轮把弯帧当证据，结论全错。打开这条通道，拍到的才是透过镜片的画面。
+         * 只改取证截图，不改真机观感；只有 debuggable 包的 `gazereel.debug.overlay` 能开。
+         */
+        @Volatile
+        var debugFlatView = false
 
         /** UI 位图的兜底刷新间隔：render 内部有淡出 / 超时动画，不能完全停更。 */
         private const val UI_MAX_INTERVAL_MS = 200L
