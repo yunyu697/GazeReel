@@ -3451,14 +3451,14 @@ class VrUiLayer(
         // 右上角：部数徽标（集合与单片唯一的显性差别，翻叠之前先看得见有几部）。
         if (stack.items.size > 1) {
             small.textSize = LIB_FS_TAG
-            val tag = "${stack.items.size} 部"
-            val w = small.measureText(tag) + 14f
+            val countText = "${stack.items.size} 部"
+            val w = small.measureText(countText) + 14f
             fill.color = 0xCC000000.toInt()
             canvas.drawRoundRect(
                 RectF(box.right - 8f - w, box.top + 8f, box.right - 8f, box.top + 27f), 5f, 5f, fill
             )
             small.color = 0xFFFFFFFF.toInt()
-            canvas.drawText(tag, box.right - 8f - w + 7f, box.top + 22f, small)
+            canvas.drawText(countText, box.right - 8f - w + 7f, box.top + 22f, small)
             small.textAlign = Paint.Align.CENTER
         }
 
