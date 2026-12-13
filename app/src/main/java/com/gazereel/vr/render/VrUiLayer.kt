@@ -1570,12 +1570,15 @@ class VrUiLayer(
         // 没有「悬停」这回事；但它要显示的就是**同一条浮条**，不另做一套顶部横条 ——
         // 两套画法各淡入淡出，凑在一起就是用户看到的「闪」。
         val holdKey = state.peekHoldKey?.takeIf { now < state.peekHoldUntilMs }
-        // 取证：驻留是否存在、剩下多少、alpha 到哪了（每秒最多一行，见 [peekHoldLogAt]）。
-        if (state.peekHoldKey != null && now - peekHoldLogAt > 1000L) {
+        // 取证：只记**还有效**的驻留（1.4s 窗口里最多两行）。过期后状态由
+        // `VrCoordinator.tick()` 清空并写一行「浮条驻留结束」，这里不再重复采样 ——
+        // 原来这里对 `peekHoldKey != null` 就每秒打一行，于是日志里永远挂着
+        // 「剩 -2xxxms a=0.0」，看着像浮条在闪，其实是状态没清。
+        if (holdKey != null && now - peekHoldLogAt > 1000L) {
             peekHoldLogAt = now
             RunLog.append(
                 "debug",
-                "[peek] hold=${state.peekHoldKey} 剩 ${state.peekHoldUntilMs - now}ms a=$peekA screen=${
+                "[peek] hold=$holdKey 剩 ${state.peekHoldUntilMs - now}ms a=$peekA screen=${
                     state.screen.name
                 } adj=${state.feedback?.key ?: "-"}"
             )
@@ -1649,22 +1652,20 @@ class VrUiLayer(
         val k = 1f - (1f - peekA) * (1f - peekA) * (1f - peekA)
         val alpha = (k * 255f).toInt().coerceIn(0, 255)
         val dy = 4f * (1f - k)
-        // 2.5.2-alpha33：**图层矩形必须在当前坐标系里给**。
+        // 2.5.5-alpha3：**图层矩形必须和内容在同一个坐标系里给**。
         //
-        // 这里拿到的 canvas 已经被 `render()` 按 2 倍缩放，坐标空间就是逻辑
-        // 1024×576；而原来这张矩形又按 `STAGE_X/STAGE_Y + 设计值*DS*STAGE_K`
-        // 换算了一次画布坐标 —— 等于把半屏宽的浮条裁成一小块，浮条**整条被切掉**。
-        // 症状正是「浮条只剩一个点 / 亮一下就没 / 有时干脆看不见」，而且因为
-        // `peekA` 每帧在变，裁剩下的那块区域也跟着变，看着就像闪烁。
-        // 现在只给逻辑坐标（stageApply 还没上，不能先算画布）。
-        val layer = canvas.saveLayerAlpha(
-            RectF(left - 8f, pillTop + dy - 30f, left + pillW + 8f, pillTop + 56f + dy + 34f),
-            alpha
-        )
+        // 原来先按「逻辑坐标」建图层、再 `stageApply` 把内容和坐标系一起换过去 ——
+        // 图层矩形留在旧坐标系里，于是它和浮条画出来的位置只交叠一小块：
+        // 整条 280×56 的胶囊被裁掉大半，屏幕上只剩中间那条中位线的一小截。
+        // 实测帧（`probe:vol;0.44`）：`drawPeekPill` 里的探针日志照常打、`peekA=1.0`，
+        // 但画面上一根线都没有 —— 画了，被裁了，不是「没画」。
+        // 现在的顺序是「先换坐标系、再建图层、再画」：矩形与内容共享同一个变换，
+        // 局部坐标 (-8,-30,288,90) 就是胶囊外扩阴影后的真实范围，不可能再错位。
         stageApply(UiGrid.DS, pillTop + dy, left)
+        val layer = canvas.saveLayerAlpha(RectF(-8f, -30f, pillW + 8f, 56f + 34f), alpha)
         drawPeekPill(fraction, left, drawKey)
-        stageRestore()
         canvas.restoreToCount(layer)
+        stageRestore()
     }
 
     private fun drawPeekPill(fraction: Float, left: Float, key: String) {

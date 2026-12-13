@@ -188,7 +188,17 @@ class HttpRandomAccessSource(
 class WebDavScanner(private val credentials: SmbCredentials) {
     private val client = LanHttpClient(credentials)
 
-    fun list(baseUrl: String): List<IndexEntry> {
+    fun list(baseUrl: String): List<IndexEntry> = listing(baseUrl, keepAll = false)
+
+    /**
+     * 2.5.5-alpha3：目录里的**全部**条目（含 `poster.jpg` / `.nfo` / `.srt`）。
+     *
+     * 只有封面判据用它 —— 片库列举必须继续走 [list]，否则字幕、nfo 会被当成片子。
+     * 分开两个入口，比给 [list] 加开关安全：谁调用错，片库立刻就能看出来。
+     */
+    fun listAll(baseUrl: String): List<IndexEntry> = listing(baseUrl, keepAll = true)
+
+    private fun listing(baseUrl: String, keepAll: Boolean): List<IndexEntry> {
         val body = """<?xml version="1.0" encoding="utf-8"?>""" +
             """<d:propfind xmlns:d="DAV:"><d:prop>""" +
             """<d:displayname/><d:getcontentlength/><d:resourcetype/>""" +
@@ -201,10 +211,10 @@ class WebDavScanner(private val credentials: SmbCredentials) {
         if (response.code !in 200..299) {
             throw IOException("WebDAV PROPFIND 返回 HTTP ${response.code}（检查地址与账号）")
         }
-        return parseMultiStatus(baseUrl, String(response.body, Charsets.UTF_8))
+        return parseMultiStatus(baseUrl, String(response.body, Charsets.UTF_8), keepAll)
     }
 
-    private fun parseMultiStatus(baseUrl: String, xml: String): List<IndexEntry> {
+    private fun parseMultiStatus(baseUrl: String, xml: String, keepAll: Boolean): List<IndexEntry> {
         val parser = Xml.newPullParser()
         parser.setInput(StringReader(xml))
         val result = mutableListOf<IndexEntry>()
@@ -241,7 +251,7 @@ class WebDavScanner(private val credentials: SmbCredentials) {
                             // V2.6：目录也要返回，FolderBrowser 才能让用户点选文件夹。
                             val dirUrl = absolute.trimEnd('/') + "/"
                             result += IndexEntry(dirUrl, titleOf(dirUrl), 0L, true)
-                        } else if (hasVideoExtension(absolute)) {
+                        } else if (keepAll || hasVideoExtension(absolute)) {
                             result += IndexEntry(absolute, titleOf(absolute), size)
                         }
                     }

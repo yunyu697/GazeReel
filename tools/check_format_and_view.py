@@ -963,13 +963,29 @@ ck("封面按 Jellyfin 约定找：<名>-poster → 同名 → 单条目录 post
    '"poster.jpg", "folder.jpg", "cover.jpg"' in _pos18 and
    "isOnlyVideoInFolder(" in _pos18 and
    # 2.5.4-alpha1：封面兜底换代 g3→g4，旧兜底图作废；否则修好路径后老图不会被重取。
-   'GENERATION = "g4"' in _pos18 and
+   # 2.5.5-alpha3：网络源这条修好后兜底图也得换代 g4→g5，否则旧兜底仍被当成「已是新封面」。
+   'GENERATION = "g5"' in _pos18 and
    # 2.5.5-alpha1：网络源也认目录级封面，但必须带「单条视频或刮削标记」这道闸。
    "networkDirLooksLikeMovie(" in _pos18 and "fetchNetworkPoster(" in _pos18)
 ck("取证通道 act:filter / filter:<t>;<l>;<s>（模拟器没有头姿，格子瞄不到）",
    '"act:filter"' in _act18 and '"filter"' in _act18 and
    "VrAction.SetFilterSort(it)" in _act18 and
    "is VrAction.SetFilterSort -> setLibrarySort(action.index)" in _ct18)
+
+# ── 2.5.5-alpha3：浮条图层必须在 stageApply 之后建 ────────────────────────
+# 这条钉的是「坐标系统一」：`saveLayerAlpha(rect)` 的 rect 用的就是**当前画布坐标系**。
+# 谁要在 `stageApply` 之前建图层，矩形和内容就隔着一个缩放 + 平移，交叠区只剩一小块 ——
+# 浮条整条被裁掉，屏幕上只剩中位线那一小截（用户看到的「闪一下就没 / 只剩个点」）。
+# 2.5.5-alpha3 实测：探针日志照常打、`peekA=1.0`，画面上一根线都没有 → 画了但被裁。
+_ph = _lay18.find("private fun drawPeekHover(")
+_ph_end = _lay18.find("private fun drawPeekPill(", _ph + 10)
+_ph_body = _lay18[_ph: _ph_end] if 0 <= _ph < _ph_end else ""
+ck("音量/亮度浮条：先换坐标系、再建图层（否则整条被裁成一条线）",
+   _ph_body != "" and
+   "stageApply(UiGrid.DS, pillTop + dy, left)" in _ph_body and
+   _ph_body.find("saveLayerAlpha(") > _ph_body.find("stageApply(UiGrid.DS, pillTop + dy, left)") and
+   "restoreToCount(layer)" in _ph_body and
+   "stageRestore()" in _ph_body)
 
 # ── 2.5.1-alpha19：Examples 页当版式基准（分档控件改回分段控件的形）──────────
 # 这一节钉的是「形」，不是尺寸：alpha18 把三组档位画成四个独立圆角块，那不是

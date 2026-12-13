@@ -2000,13 +2000,23 @@ class VrCoordinator(
      */
     private fun pushSliderState(next: VrSettings, key: String) {
         val now = SystemClock.elapsedRealtime()
+        // 2.5.5-alpha3：**只在浮条画得出来的界面驻留**。
+        //
+        // 浮条的锚点是播放页控制条上沿（`PEEK_TOP`），片库/设置页那条位置是面板正文；
+        // 在那里画一条 280×56 的胶囊只会盖住格子。原来不管在哪一屏都无条件写
+        // `peekHoldKey`，于是片库里按侧键 → 状态说「浮条开着」、屏幕上一片空白、
+        // 日志每秒刷一行 a=0.0。现在驻留的准入与绘制条件写成同一个判据。
+        val onPlayer = uiState.screen == VrScreen.PLAYER
         uiState = uiState.copy(
             settings = next,
             feedback = uiState.feedback?.takeIf { it.key != key },
-            peekHoldKey = key,
-            peekHoldUntilMs = now + ADJUST_HOLD_MS
+            peekHoldKey = if (onPlayer) key else null,
+            peekHoldUntilMs = if (onPlayer) now + ADJUST_HOLD_MS else 0L
         )
-        RunLog.append("ui", "浮条驻留 ← $key ${ADJUST_HOLD_MS}ms")
+        RunLog.append(
+            "ui",
+            if (onPlayer) "浮条驻留 ← $key ${ADJUST_HOLD_MS}ms" else "浮条不驻留 ← $key（不在播放页）"
+        )
     }
 
     /**
@@ -2907,6 +2917,18 @@ class VrCoordinator(
     fun tick(hoverId: String? = null) {
         val now = SystemClock.elapsedRealtime()
         val state = uiState
+        // 2.5.5-alpha3：**驻留窗口过期即清**。
+        //
+        // 原来只写不清：侧键调一次音量，`peekHoldKey` 就永远留在 state 里，绘制侧每秒
+        // 打一行 `[peek] hold=volume 剩 -2226ms a=0.0` —— 日志里看着像「浮条一直在闪」，
+        // 而真实的后果是 state 在说谎：它声称「浮条正开着」，实际早已关闭。凡是
+        // 「状态由 A 处写、只在 B 处按时间过滤」的写法，都会留下这种对不上账的窗口。
+        // 现在窗口到期由**写它的同一层**负责收尾，绘制侧不再需要猜。
+        val heldKey = state.peekHoldKey
+        if (heldKey != null && now >= state.peekHoldUntilMs) {
+            uiState = state.copy(peekHoldKey = null, peekHoldUntilMs = 0L)
+            RunLog.append("ui", "浮条驻留结束 ← $heldKey")
+        }
         if (state.message != null && state.messageUntilMs > 0L && now >= state.messageUntilMs) {
             uiState = state.copy(message = null, messageUntilMs = 0L)
         }

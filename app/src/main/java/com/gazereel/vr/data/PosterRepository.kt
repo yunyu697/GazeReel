@@ -13,6 +13,7 @@ import android.graphics.Shader
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.LruCache
+import com.gazereel.vr.core.MediaRef
 import com.gazereel.vr.core.SourceType
 import com.gazereel.vr.data.db.MediaItemEntity
 import com.gazereel.vr.data.db.SourceEntity
@@ -67,7 +68,15 @@ class PosterRepository(private val appContext: Context) {
  * **同图或抽帧兜底**的封面带的是 `_g3c_` / `_g3r_`，会被判成「已经是新封面」而跳过 ——
  * 用户装完新版，看到的还是同一批错图，以为白改了。换代就是让旧封面整体作废重取。
  */
-private const val GENERATION = "g4"
+private const val GENERATION = "g5"
+        /**
+         * 2.5.5-alpha3：`g4` → `g5`。
+         *
+         * 这一版把 **SMB 片源接进封面链**（原来 `SourceType.SMB` 落在 `else` 分支里，
+         * 永远只有生成图），并把目录级封面的判据从「数文件」改成「数视频」。
+         * 已入库的 `_g4*` 会被 `isCurrent()` 判成「已经是新封面」而跳过 ——
+         * 不换代，用户装完新版看到的还是同一批兜底图，等于白改。
+         */
 
         /** 找封面时依次试的图片扩展名。 */
         private val IMAGE_EXTS = arrayOf("jpg", "jpeg", "png", "webp")
@@ -117,7 +126,10 @@ private const val GENERATION = "g4"
             if (!shouldContinue()) break
             if (isCurrent(item.posterPath)) continue
             val real = when (type) {
-                SourceType.WEBDAV, SourceType.HTTP, SourceType.DLNA ->
+                // 2.5.5-alpha3：**SMB 原来落在 `else` 里**，于是网络片源的封面永远是生成图 ——
+                // 「刮削了也读不到海报」的根因不是路径拼错，是这个分支根本没进去。
+                // 现在 HTTP(S)/WebDAV/DLNA 与 SMB 走同一套候选，读取按协议分派。
+                SourceType.WEBDAV, SourceType.HTTP, SourceType.DLNA, SourceType.SMB ->
                     runCatching { fetchNetworkPoster(item.path, credentials) }.getOrNull()
                 SourceType.LOCAL ->
                     runCatching { fetchLocalSiblingImage(item) }.getOrNull()
@@ -283,15 +295,19 @@ private const val GENERATION = "g4"
         return Bitmap.createBitmap(scaled, x, y, POSTER_W, POSTER_H)
     }
 
-    // ── 网络：同名图片（与视频同路径换扩展名） ───────────────────────────
+    // ── 网络：同名图片 / 目录级 poster.jpg（HTTP(S) 与 SMB 同一套候选） ─────
+
+    /**
+     * 读封面用的 SMB 连接池。与播放的池分开：封面是「扫描期的小文件读」，
+     * 复用播放池会让扫描时的失败连带影响正在播的片子。
+     */
+    private val smbPool by lazy { SmbSessionPool() }
 
     private fun fetchNetworkPoster(url: String, credentials: SmbCredentials): Bitmap? {
-        val client = LanHttpClient(credentials)
         val base = url.substringBefore('?').substringBefore('#').substringBeforeLast('.')
         // 2.5.5-alpha1：目录级 poster.jpg / folder.jpg / cover.jpg 现在也认。
-        // 上一版把这条明确排除掉了，理由是「列一次目录太贵」——那是把成本算在了错的地方：
         // 电影目录（一个文件夹一部片、刮削器放一张 poster.jpg）正是这套约定的主场，
-        // 不认它等于「刮削了也读不到封面」，用户看到的就是同一张兜底图。
+        // 不认它等于「刮削了也读不到封面」。
         // 现在只在**目录里只有这一条视频**、或目录里有刮削标记（`<stem>.nfo` / `movie.nfo`）
         // 时才去取目录级图，相机目录那种几十条平铺的相册不会变成「几十格同一张图」。
         val slash = maxOf(base.lastIndexOf('/'), base.lastIndexOf('\\'))
@@ -307,29 +323,96 @@ private const val GENERATION = "g4"
             for (name in FOLDER_POSTERS) candidates += dir + name
         }
         for (candidate in candidates) {
-            val response = runCatching { client.request("GET", candidate) }.getOrNull() ?: continue
-            if (response.code !in 200..299 || response.body.isEmpty()) continue
-            val bitmap = BitmapFactory.decodeByteArray(response.body, 0, response.body.size)
-            if (bitmap != null) return centerCrop(bitmap)
+            val bytes = remoteBytes(candidate, credentials) ?: continue
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: continue
+            return centerCrop(bitmap)
+        }
+        return null
+    }
+
+    /** SMB 的目录/文件都是 UNC（`\\host\share\dir`）；其余按 URL 交给 OkHttp。 */
+    private fun isSmb(path: String): Boolean =
+        path.startsWith("\\\\") || path.startsWith("smb:", ignoreCase = true)
+
+    private fun remoteBytes(path: String, credentials: SmbCredentials): ByteArray? =
+        if (isSmb(path)) smbBytes(path, credentials) else httpBytes(path, credentials)
+
+    private fun httpBytes(url: String, credentials: SmbCredentials): ByteArray? {
+        val response = runCatching { LanHttpClient(credentials).request("GET", url) }.getOrNull()
+            ?: return null
+        if (response.code !in 200..299 || response.body.isEmpty()) return null
+        return response.body
+    }
+
+    private fun smbBytes(unc: String, credentials: SmbCredentials): ByteArray? {
+        val (host, share, relative) = parseUncFull(unc)
+        if (host.isBlank() || share.isBlank() || relative.isBlank()) return null
+        val ref = MediaRef(0L, SourceType.SMB, host, share, path = relative)
+        val file = runCatching { smbPool.openFile(ref, credentials) }.getOrNull() ?: return null
+        return try {
+            runCatching { file.inputStream.use { it.readBytes() } }.getOrNull()
+        } finally {
+            runCatching { file.close() }
+        }
+    }
+
+    /**
+     * 目录级封面允许放行的两种情形（与本地 `fetchLocalSiblingImage` 同一套判据）：
+     * 目录内**视频**恰好一条，或存在刮削标记文件。判定失败一律返回 false ——
+     * 宁可退到同名图/抽帧，也不要把一张目录图糊给几十条片子。
+     *
+     * 2.5.5-alpha3 修的两处：
+     * 1. **列一次目录就够**。原来先逐条 GET 探 `.nfo`（每部片 2 次请求，很多服务器还只回 404），
+     *    探不到再列目录 —— 目录一列，nfo 在与不在本来就在列表里，探针是纯浪费。
+     * 2. **数视频，不数文件**。判定原先写的是「目录里非目录条目 == 1」，而典型的电影目录
+     *    是 `Film.mkv + poster.jpg + movie.nfo + Film.srt` —— 4 个文件，判定 false，
+     *    于是「刮削好的电影」永远拿不到目录图。这正是用户反复说的「刮削了还是没封面」。
+     */
+    private fun networkDirLooksLikeMovie(
+        dir: String,
+        stem: String,
+        credentials: SmbCredentials
+    ): Boolean {
+        val entries = runCatching { remoteListing(dir, credentials) }.getOrNull() ?: return false
+        if (entries.any { !it.second && (it.first.equals("$stem.nfo", true) || it.first.equals("movie.nfo", true)) }) {
+            return true
+        }
+        return entries.count { !it.second && hasVideoExtension(it.first) } == 1
+    }
+
+    /** 目录里的条目（名字, 是否目录）。列不出来返回 null，调用方按「不放行」处理。 */
+    private fun remoteListing(dir: String, credentials: SmbCredentials): List<Pair<String, Boolean>>? {
+        if (isSmb(dir)) {
+            val (host, share, folder) = parseUncFull(dir)
+            if (host.isBlank() || share.isBlank()) return null
+            val ref = MediaRef(0L, SourceType.SMB, host, share, path = "")
+            return smbPool.list(ref, credentials, folder).map { it.name to it.isDirectory }
+        }
+        val base = dir.trimEnd('/') + "/"
+        // WebDAV 优先（PROPFIND 一次拿全）；纯 HTTP 目录列表退回 html 索引。
+        runCatching { WebDavScanner(credentials).listAll(base) }.getOrNull()?.let { list ->
+            return list.map { fileNameOf(it.path) to it.isDirectory }
+        }
+        runCatching { HttpDirectoryScanner(credentials).list(base) }.getOrNull()?.let { list ->
+            return list.map { fileNameOf(it.path) to it.isDirectory }
         }
         return null
     }
 
     /**
-     * 目录级封面允许放行的两种情形（与本地 `fetchLocalSiblingImage` 同一套判据）：
-     * 目录内视频恰好一条，或存在刮削标记文件。判定失败一律返回 false ——
-     * 宁可退到同名图/抽帧，也不要把一张目录图糊给几十条片子。
+     * 从 URL / UNC 里取**带扩展名的文件名**。
+     *
+     * 不能用 `titleOf()`：它会把 `.nfo`、`.mkv` 一起当扩展名剥掉，于是判据里
+     * `movie.nfo` 变成 `movie`、`Film.mkv` 变成 `Film` —— 视频数恒为 0、
+     * 刮削标记永远匹配不上，目录级封面必然被拒。（这一条是 2.5.5-alpha3 实测抓到的：
+     * 服务端 PROPFIND 明明白白回了四个条目，判定却一路 false。）
      */
-    private fun networkDirLooksLikeMovie(dir: String, stem: String, credentials: SmbCredentials): Boolean {
-        val client = LanHttpClient(credentials)
-        // 先试刮削标记：nfo 很小，一次 GET 就够；先查它比先列目录便宜。
-        for (marker in arrayOf("$dir$stem.nfo", "${dir}movie.nfo")) {
-            val response = runCatching { client.request("GET", marker) }.getOrNull() ?: continue
-            if (response.code in 200..299 && response.body.isNotEmpty()) return true
-        }
-        // 再列一次目录数视频条数（只在 WebDAV 可用；别的协议列不出来就按不放行处理）。
-        val entries = runCatching { WebDavScanner(credentials).list(dir) }.getOrNull() ?: return false
-        return entries.count { !it.isDirectory } == 1
+    private fun fileNameOf(urlOrPath: String): String {
+        val clean = urlOrPath.substringBefore('?').substringBefore('#')
+            .trimEnd('/').substringAfterLast('/').substringAfterLast('\\')
+        return runCatching {
+            java.net.URLDecoder.decode(clean.replace("+", "%2B"), "UTF-8")
+        }.getOrDefault(clean)
     }
 
     // ── 兜底封面：带身份信息，不是一个字母 ──────────────────────────────
