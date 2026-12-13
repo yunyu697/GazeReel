@@ -927,6 +927,12 @@ ck("筛选/排序生效时头行对应芯片变选中态（左栏撤掉了一行
    # 否则用户筛完之后界面上没有任何「我动过什么」的证据。
    'active = !state.filter.isDefault' in _lay18 and
    "state.settings.librarySortIndex != VrSettings.LIBRARY_SORT_DEFAULT" in _lay18)
+ck("片库头行菜单只有一个下闸口 closeLibMenu，按钮动作与侧键都从这里收（不许各分支各收一遍）",
+   # 实测两次：alpha1 只在 handle() 入口收，按侧键音量时菜单仍挂着 —— 因为侧键走 adjust()。
+   # 「谁该关浮层」的清单永远补不全，所以只钉结构：函数存在 + 两个外部入口都调它。
+   "private fun closeLibMenu(" in _ct18 and
+   'closeLibMenu(action.javaClass.simpleName)' in _ct18 and
+   'closeLibMenu("侧键 $key")' in _ct18)
 ck("筛选不落盘、排序落盘（一个是一次性视图，一个是偏好）",
    '"library_sort_index"' in _repo18 and "library_filters" not in _repo18 and
    "library_time_index" not in _repo18 and

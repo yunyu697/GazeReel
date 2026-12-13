@@ -1087,11 +1087,7 @@ class VrCoordinator(
         // 除了「再点一次同一个按钮」（ToggleLibMenu 自己处理）之外，任何动作都先收起菜单。
         // 返回键按「关掉最上面那层」的常规语义办：菜单开着就只关菜单，不退片库。
         if (uiState.libMenu.isNotEmpty() && action !is VrAction.ToggleLibMenu) {
-            val openMenu = uiState.libMenu
-            uiState = uiState.copy(libMenu = "")
-            RunLog.append(
-                "ui", "片库头行菜单自动收起（$openMenu）← ${action.javaClass.simpleName}"
-            )
+            closeLibMenu(action.javaClass.simpleName)
             if (action == VrAction.Back) return
         }
         // V2.33 / B13：「边看边调」只在「播放页 + 无浮层」成立。
@@ -2295,7 +2291,31 @@ class VrCoordinator(
      *    「点亮段数」，第 0 档（静音）也亮一段。现在**不再画段条**：一条轨道只按
      *    `fraction`（真实值 / 100）填充，静音 = 0 宽度，档位只由刻度线表达。
      */
+    /**
+     * 片库头行菜单的**唯一下闸口**。
+     *
+     * 2.5.5-alpha1 只把「收起」放在 `handle()` 的入口，实机一试就露馅：侧键音量/亮度
+     * 走的是 `adjust()`，根本不经过 `handle()` —— 键按下去了、浮条跳出来了，菜单还挂着。
+     * 用户说的「都操作其它按钮了，列表还不会自动隐藏」，指的就是这类「不算按钮的输入」。
+     *
+     * 所以判断标准不是「枚举哪些动作要关」，而是**除 ToggleLibMenu 之外的任何输入都关**：
+     * 每个能改状态的外部入口（handle / adjust / 其它键路径）第一行都调这里。
+     * 新加入口时忘了调，`tools/check_format_and_view.py` 里那条判据会红。
+     */
+    private fun closeLibMenu(why: String) {
+        if (uiState.libMenu.isEmpty()) return
+        val open = uiState.libMenu
+        uiState = uiState.copy(libMenu = "")
+        RunLog.append("ui", "片库头行菜单自动收起（$open）← $why")
+    }
+
+    /**
+     * 音量/亮度/瞳距的侧键入口。
+     *
+     * 这是「非按钮输入」，但它一样是用户在操作界面 —— 菜单必须让位。
+     */
     private fun adjust(key: String, delta: Int) {
+        closeLibMenu("侧键 $key")
         // 音量键走的是 InputChannel.SYSTEM，不经过 TriggerDispatcher，
         // 这里要自己把淡出计时推后，否则连按音量时控制台会中途消失。
         // 注意用 keepConsoleAlive 而不是 touch：按音量键不该把控制台叫出来。
