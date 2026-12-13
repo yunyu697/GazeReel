@@ -638,6 +638,7 @@ class VrUiLayer(
     private var lastScreen: VrScreen? = null
     private var lastOverlay: VrOverlay? = null
     private var gazeFrameNow = 0L
+    private var peekHoldLogAt = 0L
 
     /** 稿：满格停在峰值 200ms。 */
     private val GAZE_HOLD_MS = 200L
@@ -1565,8 +1566,30 @@ class VrUiLayer(
         val dt = if (peekAtPrev == 0L) 16f else (now - peekAtPrev).coerceIn(1L, 120L).toFloat()
         peekAtPrev = now
         var visible = false
+        // 2.5.3-alpha2：硬件侧键的驻留（见 `VrUiState.peekHoldKey`）。侧键不经过准星，
+        // 没有「悬停」这回事；但它要显示的就是**同一条浮条**，不另做一套顶部横条 ——
+        // 两套画法各淡入淡出，凑在一起就是用户看到的「闪」。
+        val holdKey = state.peekHoldKey?.takeIf { now < state.peekHoldUntilMs }
+        // 取证：驻留是否存在、剩下多少、alpha 到哪了（每秒最多一行，见 [peekHoldLogAt]）。
+        if (state.peekHoldKey != null && now - peekHoldLogAt > 1000L) {
+            peekHoldLogAt = now
+            RunLog.append(
+                "debug",
+                "[peek] hold=${state.peekHoldKey} 剩 ${state.peekHoldUntilMs - now}ms a=$peekA screen=${
+                    state.screen.name
+                } adj=${state.feedback?.key ?: "-"}"
+            )
+        }
         // debug 通道：强制显示某一条浮条，不受准星影响（见 [UiProbe]）。
-        if (UiProbe.forceKey != null && state.screen == VrScreen.PLAYER &&
+        if (holdKey != null && state.screen == VrScreen.PLAYER) {
+            visible = true
+            // 记进 peekKey，离开驻留后仍按 PEEK_LEAVE_MS 平滑淡出，而不是硬切。
+            if (peekKey != holdKey) {
+                peekKey = holdKey
+                peekHideAt = 0L
+                peekSinceAt = now
+            }
+        } else if (UiProbe.forceKey != null && state.screen == VrScreen.PLAYER &&
             state.overlay == VrOverlay.NONE
         ) {
             visible = true
@@ -1602,14 +1625,14 @@ class VrUiLayer(
         // 进场是 90ms 指数收敛，正常帧率下看不出来，但这条路径被用来抓单帧证据时，
         // 转储恰好落在收敛途中就会拍成「浮条不存在」，让人误判成没画。
         // 强制探针本来就是取证用的，不该受动画时序影响。
-        if (UiProbe.forceKey != null && visible) {
+        if ((UiProbe.forceKey != null || holdKey != null) && visible) {
             peekA = 1f
         } else {
             peekA += (target - peekA) * (1f - Math.exp((-dt / 90f).toDouble())).toFloat()
         }
         if (peekA < 0.004f) peekA = 0f
         if (peekA > 0.996f) peekA = 1f
-        val key = UiProbe.forceKey ?: peekKey
+        val key = UiProbe.forceKey ?: holdKey ?: peekKey
         if (key != null) peekDrawKey = key
         if (peekA <= 0f) return
         val drawKey = key ?: peekDrawKey ?: return

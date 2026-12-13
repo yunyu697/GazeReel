@@ -60,7 +60,14 @@ class PosterRepository(private val appContext: Context) {
          * `poster.jpg`。文件名的**选取规则**变了，旧封面必须作废重找，否则用户
          * 永远看不到新找到的那张。
          */
-        private const val GENERATION = "g3"
+        /**
+ * 2.5.3-alpha2：`g3` → `g4`。
+ *
+ * 光修「怎么找封面」不够：`isCurrent()` 只看文件名里有没有当前代号，旧库里那批
+ * **同图或抽帧兜底**的封面带的是 `_g3c_` / `_g3r_`，会被判成「已经是新封面」而跳过 ——
+ * 用户装完新版，看到的还是同一批错图，以为白改了。换代就是让旧封面整体作废重取。
+ */
+private const val GENERATION = "g4"
 
         /** 找封面时依次试的图片扩展名。 */
         private val IMAGE_EXTS = arrayOf("jpg", "jpeg", "png", "webp")
@@ -113,7 +120,7 @@ class PosterRepository(private val appContext: Context) {
                 SourceType.WEBDAV, SourceType.HTTP, SourceType.DLNA ->
                     runCatching { fetchNetworkPoster(item.path, credentials) }.getOrNull()
                 SourceType.LOCAL ->
-                    runCatching { fetchLocalSiblingImage(item.path) }.getOrNull()
+                    runCatching { fetchLocalSiblingImage(item) }.getOrNull()
                         ?: runCatching { fetchLocalFrame(item.path) }.getOrNull()
                 else -> null
             }
@@ -162,8 +169,12 @@ class PosterRepository(private val appContext: Context) {
      * 那正是 V2.19 修掉的「八个格子长一样等于没有格子」。而电影目录（一个文件夹一部片）
      * 恰恰就是这条约定的主场，所以按「目录里同扩展名文件数 == 1」放行。
      */
-    private fun fetchLocalSiblingImage(path: String): Bitmap? {
-        if (path.startsWith("content://")) return null
+    private fun fetchLocalSiblingImage(item: MediaItemEntity): Bitmap? {
+        // 2.5.3-alpha2：**这一行原来直接 `if (path.startsWith("content://")) return null`**，
+        // 而本地条目的 path 恰恰全是 content:// —— 于是刮削图永远被跳过。
+        // 现在改用扫描时带回来的真实路径（localPath）来谈「目录」。
+        val path = realPathOf(item)
+        if (path.startsWith("content://") || path.isBlank()) return null
         val base = path.substringBeforeLast('.')
         val slash = maxOf(base.lastIndexOf('/'), base.lastIndexOf('\\'))
         val dir = if (slash >= 0) base.substring(0, slash + 1) else ""
@@ -177,8 +188,46 @@ class PosterRepository(private val appContext: Context) {
             }
         }
 
-        if (!isOnlyVideoInFolder(path)) return null
-        for (name in FOLDER_POSTERS) {
+        // 3. 电影目录的目录级封面：除了「目录里只有这一条视频」，再加一条
+        //    「存在刮削标记」—— tinyMediaManager / Kodi 会在同一目录写 `<stem>.nfo`，
+        //    此时目录就是这部电影的目录，`poster.jpg` 不会误伤相机目录里平铺的几十条。
+        if (isOnlyVideoInFolder(path) || hasScraperMarker(dir, stem)) {
+            for (name in FOLDER_POSTERS) {
+                val file = File(dir + name)
+                if (!file.isFile) continue
+                BitmapFactory.decodeFile(file.absolutePath)?.let { return centerCrop(it) }
+            }
+        }
+
+        // 4. `.nfo` 里写明了图名的情况（刮削器会把 poster 改成任意名字）。
+        fetchNfoPoster(dir, stem)?.let { return it }
+        return null
+    }
+
+    /**
+     * 找封面用的路径：本地真实路径优先，拿不到才退回 `path`（网络源 / 老数据）。
+     */
+    private fun realPathOf(item: MediaItemEntity): String =
+        item.localPath.ifBlank { item.path }
+
+    /** 目录里有没有刮削器留下的 `<stem>.nfo`（或 `movie.nfo`）。 */
+    private fun hasScraperMarker(dir: String, stem: String): Boolean =
+        File(dir + "$stem.nfo").isFile || File(dir + "movie.nfo").isFile
+
+    /**
+     * 读 `<stem>.nfo` 里的 `<poster>` / `<thumb>`，把文件名解析成同目录下的图。
+     *
+     * 只认同目录内的相对名（刮削器就是这么写的）；如果是 `http` 或绝对路径，跳过 ——
+     * 这里不做联网取图，那是网络源分支的事。
+     */
+    private fun fetchNfoPoster(dir: String, stem: String): Bitmap? {
+        val nfo = listOf(File(dir + "$stem.nfo"), File(dir + "movie.nfo"))
+            .firstOrNull { it.isFile } ?: return null
+        val text = runCatching { nfo.readText() }.getOrNull() ?: return null
+        for (tag in arrayOf("poster", "thumb")) {
+            val m = Regex("<$tag\\s*>(.*?)</$tag>", RegexOption.IGNORE_CASE).find(text) ?: continue
+            val name = m.groupValues[1].trim()
+            if (name.isEmpty() || name.startsWith("http") || name.startsWith("/")) continue
             val file = File(dir + name)
             if (!file.isFile) continue
             BitmapFactory.decodeFile(file.absolutePath)?.let { return centerCrop(it) }

@@ -415,6 +415,9 @@ class VrActivity : AppCompatActivity() {
     private var pendingGazeSeq: android.graphics.PointF? = null
 
     /** `arm:1` 同理：coordinator 建好之后再上膛。 */
+    /** `hold:<vol|lum>` 在 onCreate 里就下发时 coordinator 还没建，先存这里（同 `arm:1`）。 */
+    private var pendingHoldKey: String? = null
+    private var pendingHoldMs: Long = 60_000L
     private var pendingArmGaze = false
 
     /**
@@ -556,6 +559,31 @@ class VrActivity : AppCompatActivity() {
                 this, "debug",
                 "浮条探针 key=${UiProbe.forceKey} 档位=${UiProbe.forceFraction} 试算x=${UiProbe.adjX}"
             )
+        }
+        // 2.5.3-alpha2：`hold:<vol|lum>[,<ms>]` —— **硬件侧键那条路径**的取证通道。
+        //
+        // 侧键调音量时浮条只驻留 1.4s，转储那一帧必须正好落在窗口里，手掐时间要么早要么晚
+        // （实测两次都拍在窗口外，误以为浮条没画）。这条通道把驻留按住（默认 60s），
+        // 用的是与侧键**同一个** state 字段（`peekHoldKey`），不是探针的 forceKey ——
+        // 所以它证明的是「侧键这条路会画出浮条」，而不是「探针能画」。
+        tokens.firstOrNull { it.substringBefore(':', it) == "hold" }?.let { token ->
+            val parts = token.substringAfter(':', "").split(';')
+            val key = when (parts.getOrNull(0)?.trim()) {
+                "vol" -> "volume"
+                "lum" -> "brightness"
+                else -> null
+            }
+            val ms = parts.getOrNull(1)?.trim()?.toLongOrNull() ?: 60_000L
+            if (key != null) {
+                if (::coordinator.isInitialized) {
+                    coordinator.debugHoldPeek(key, ms)
+                } else {
+                    // 冷启动这条路：onCreate 解析 token 时协调器还没建（与 `arm:1` 同坑）。
+                    pendingHoldKey = key
+                    pendingHoldMs = ms
+                }
+                RunLog.append(this, "debug", "侧键浮条驻留 key=$key ${ms}ms（转储通道）")
+            }
         }
         if (tokens.any { it == "arm:1" || it == "arm" }) {
             if (::coordinator.isInitialized) coordinator.debugArmGaze() else pendingArmGaze = true
@@ -1019,6 +1047,8 @@ class VrActivity : AppCompatActivity() {
         )
         // 同 `gaze:x;y`：`arm:1` 在 onCreate 里就下发，那时 coordinator 还没建。
         if (pendingArmGaze) coordinator.debugArmGaze()
+        // `hold:vol` 同理：冷启动时它比协调器先出生，建好之后才补上。
+        pendingHoldKey?.let { coordinator.debugHoldPeek(it, pendingHoldMs) }
 
         stage("inputs")
         // V2.14：不再把头动当「操作」。准星落点抖 8px 就调 touch()，

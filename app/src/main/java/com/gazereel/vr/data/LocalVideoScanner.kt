@@ -33,7 +33,11 @@ class LocalVideoScanner(private val context: Context) {
             // 附赠列（不多一次 IO）；不取它们，片库的「筛时间 / 筛长度 / 按时长排」
             // 就全建在 0 上——那是装饰，不是功能。
             MediaStore.Video.Media.DURATION,
-            MediaStore.Video.Media.DATE_MODIFIED
+            MediaStore.Video.Media.DATE_MODIFIED,
+            // 2.5.3-alpha2：真实路径。`path` 存的是 content://（播放要用它），
+            // 但「同一个目录里有没有 poster.jpg」和「这条片子属于哪个文件夹」
+            // 都只能靠这一列回答（见 `MediaItemEntity.localPath`）。
+            MediaStore.Video.Media.DATA
         )
         val selection = if (relativeDir.isBlank()) null
         else "${MediaStore.Video.Media.RELATIVE_PATH} LIKE ?"
@@ -53,6 +57,9 @@ class LocalVideoScanner(private val context: Context) {
                 val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
                 val durCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
                 val modCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_MODIFIED)
+                // `_data` 在部分 ROM / 云端条目上会是 NULL，取不到就留空 —— 后面
+                // 「找封面」与「分叠」都按「没有真实路径」退让，不会因此崩。
+                val dataCol = cursor.getColumnIndex(MediaStore.Video.Media.DATA)
                 while (cursor.moveToNext()) {
                     val name = cursor.getString(nameCol) ?: continue
                     val uri = ContentUris.withAppendedId(collection, cursor.getLong(idCol))
@@ -62,7 +69,8 @@ class LocalVideoScanner(private val context: Context) {
                         sizeBytes = cursor.getLong(sizeCol),
                         durationMs = cursor.getLong(durCol),
                         // DATE_MODIFIED 是**秒**，实体里存毫秒。
-                        mtimeMs = cursor.getLong(modCol) * 1_000L
+                        mtimeMs = cursor.getLong(modCol) * 1_000L,
+                        localPath = if (dataCol >= 0) cursor.getString(dataCol).orEmpty() else ""
                     )
                 }
             }

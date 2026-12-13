@@ -204,7 +204,11 @@ class MediaIndexer(
             // 只看 size 会让「大小没变」的旧条目永远停在 0，筛选与排序就永远对它们是假的。
             if (old != null && entry.sizeBytes > 0L && old.sizeBytes == entry.sizeBytes &&
                 old.durationMs == entry.durationMs &&
-                (entry.mtimeMs <= 0L || old.mtime == entry.mtimeMs)
+                (entry.mtimeMs <= 0L || old.mtime == entry.mtimeMs) &&
+                // 2.5.3-alpha2：真实路径也是判据。否则老库（local_path 还是空串）
+                // 重扫时会被「大小没变」整条跳过，封面找法与分叠永远拿不到路径，
+                // 用户装完新版重扫一遍，看到的还是老样子 —— 以为修复没生效。
+                old.localPath == entry.localPath
             ) continue
             val detected = detector.detect(entry.title)
             // V2.5：扫描期拿不到真实宽高，低置信度的猜测不再固化进库，
@@ -216,6 +220,8 @@ class MediaIndexer(
                 id = old?.id ?: 0L,
                 sourceId = source.id,
                 path = entry.path,
+                // 2.5.3-alpha2：本地条目的真实路径（找刮削封面、按文件夹分叠都要它）。
+                localPath = entry.localPath,
                 title = entry.title,
                 detectedFormat = remembered,
                 posterPath = old?.posterPath ?: "",

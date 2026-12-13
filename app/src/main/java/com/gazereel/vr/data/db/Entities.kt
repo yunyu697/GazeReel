@@ -14,6 +14,21 @@ data class MediaItemEntity(
     @ColumnInfo(name = "id") val id: Long = 0L,
     @ColumnInfo(name = "source_id") val sourceId: Long,
     @ColumnInfo(name = "path") val path: String,
+    /**
+     * 2.5.3-alpha2：**真实文件路径**（本地条目才有；SMB / WebDAV 留空）。
+     *
+     * `path` 存的是播放用的 `content://media/external/video/media/123`，它没有目录概念，
+     * 于是两件事一起坏掉：
+     * 1. 刮削出来的 `poster.jpg` / `folder.jpg` / `<名>-poster.jpg` 找不到 —— 那些约定
+     *    都挂在「同一个目录」上，而 content:// 里没有目录，`fetchLocalSiblingImage`
+     *    只能整段早退，封面永远是抽帧或生成的兜底图；
+     * 2. 片库的「叠」按文件夹分，content:// 分不出目录，只能退回按日期分 ——
+     *    用户看到的层级和手机里真实的文件夹结构对不上。
+     *
+     * 两处表象、一个根因：扫描时把真实路径丢了。现在 `_data` 一列顺手带回来，
+     * 播放仍用 content://，找封面与分叠用这个。
+     */
+    @ColumnInfo(name = "local_path") val localPath: String = "",
     @ColumnInfo(name = "title") val title: String,
     @ColumnInfo(name = "duration_ms") val durationMs: Long = 0L,
     @ColumnInfo(name = "width") val width: Int = 0,

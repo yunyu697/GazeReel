@@ -1930,33 +1930,51 @@ class VrCoordinator(
         val steps = VrSettings.VOLUME_STEPS
         val lv = level.coerceIn(0, steps.lastIndex)
         systemVolume.setPercent(steps[lv])
-        val next = settings.update { it.copy(volume = steps[lv]) }
-        showAdjust(
-            next = next,
-            key = "volume",
-            label = "音量",
-            detail = if (steps[lv] == 0) "静音" else VrSettings.levelLabel(lv),
-            // 10 档 → 9 段刻度；静音时轨道不填充。
-            steps = steps.size - 1,
-            fraction = steps[lv] / 100f,
-            hint = "音量键 ± · 凝视条直接落档 · 准星停在条上不会消失"
-        )
+        pushSliderState(settings.update { it.copy(volume = steps[lv]) }, "volume")
     }
 
     /** 亮度同理：只写本 App 窗口亮度，不碰系统亮度。 */
     private fun setBrightnessLevel(level: Int) {
         val steps = VrSettings.BRIGHTNESS_STEPS
         val lv = level.coerceIn(0, steps.lastIndex)
-        val next = settings.update { it.copy(brightness = steps[lv]) }
-        showAdjust(
-            next = next,
-            key = "brightness",
-            label = "亮度",
-            detail = VrSettings.brightnessLabel(lv),
-            steps = steps.size - 1,
-            fraction = steps[lv] / 100f,
-            hint = "凝视条直接落档 · 准星停在条上不会消失"
+        pushSliderState(settings.update { it.copy(brightness = steps[lv]) }, "brightness")
+    }
+
+    /**
+     * 2.5.3-alpha2：把「侧键浮条驻留」按住一段时间（debug 转储通道用，见 VrActivity 的 `hold:`）。
+     *
+     * 只写 state，不改值 —— 它模拟的是「侧键刚按过、浮条还在」的那一帧，
+     * 值必须由真实的侧键或凝视落档写入，否则这条通道就成了自己造数。
+     */
+    fun debugHoldPeek(key: String, ms: Long) {
+        val now = SystemClock.elapsedRealtime()
+        uiState = uiState.copy(peekHoldKey = key, peekHoldUntilMs = now + ms)
+    }
+
+    /** 侧键连按时，把已经按开的浮条再续这么久（不算短到会闪，不算长到挡视线）。 */
+    private val ADJUST_HOLD_MS = 1_400L
+
+    /**
+     * 2.5.3-alpha2：音量 / 亮度改值之后，**只剩一条浮条**。
+     *
+     * 原来这条路调 `showAdjust()` → `AdjustFeedback` → 顶部那条横条，而凝视路径显示的是
+     * 底部浮条 —— 同一个音量在同一屏上有两套画法，两套各有自己的淡入淡出与计时，
+     * 于是「调一下闪一下」「条子忽隐忽现」。用户要的是「所有滑块一个逻辑」，
+     * 所以这里不再造第二套界面：只更新值，然后把**底部那条浮条**按开一段时间
+     * （`VrUiState.peekHoldKey`，绘制侧与悬停浮条共用同一段代码）。
+     *
+     * 顺带把所有 key 的 `AdjustFeedback` 收掉：音量/亮度已经没有需要横条的理由，
+     * 留着只会在浮条淡出时突然冒出一条横条。
+     */
+    private fun pushSliderState(next: VrSettings, key: String) {
+        val now = SystemClock.elapsedRealtime()
+        uiState = uiState.copy(
+            settings = next,
+            feedback = uiState.feedback?.takeIf { it.key != key },
+            peekHoldKey = key,
+            peekHoldUntilMs = now + ADJUST_HOLD_MS
         )
+        RunLog.append("ui", "浮条驻留 ← $key ${ADJUST_HOLD_MS}ms")
     }
 
     /**

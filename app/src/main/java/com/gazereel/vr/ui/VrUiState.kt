@@ -990,6 +990,20 @@ data class VrUiState(
     /** V2.11 / V2.33：可操作的调节条；存在时绘制层注册凝视目标。 */
     val feedback: AdjustFeedback? = null,
     /**
+     * 2.5.3-alpha2：**硬件侧键调音量时的浮条驻留**。
+     *
+     * 侧键这条通道不经过准星，也就没有「悬停 150ms 才浮出」的入口 —— 原来它走的是
+     * 另一套 `AdjustFeedback` 横条，同一个音量于是有两套画法（一条悬停浮条 + 一条顶部
+     * 横条），谁淡入谁淡出凑在一起就是「闪」。
+     *
+     * 现在侧键只做一件事：把**同一条浮条**按住一段时间。视觉、墨色、读数、档位
+     * 全与凝视使用的那条共用（见 `VrUiLayer.drawPeekHover`），不再有第二套界面。
+     * 连按侧键就把截止时刻往后推，条子不闪、不清零。
+     */
+    val peekHoldKey: String? = null,
+    /** 驻留截止时刻（SystemClock.elapsedRealtime）；0 表示没有驻留。 */
+    val peekHoldUntilMs: Long = 0L,
+    /**
      * V2.33 / B13：瞳距「边看边调」态。为真时调节条不自动淡出、音量键临时借用、
      * 触发键单击切粗/微；长按退出后音量键立刻归还。
      */

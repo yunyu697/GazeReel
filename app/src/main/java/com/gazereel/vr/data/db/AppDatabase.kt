@@ -16,7 +16,7 @@ import com.gazereel.vr.data.RunLog
         FormatOverrideEntity::class,
         AppSettingEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -75,12 +75,28 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 2.5.3-alpha2：`media_item` 加 `local_path`（本地条目的真实路径）。
+         *
+         * 为什么要进库而不是每次现查 MediaStore：找封面与分叠都发生在渲染 / 扫描的
+         * 内循环里，每条一次 `_data` 查询会把 800 部的片库拖成幻灯片。
+         *
+         * 这次刻意**不**走 `fallbackToDestructiveMigration` 那条路：库一删，断点、
+         * 格式记忆、封面全没了 —— 加一列用 ALTER 就够，别让用户替我们付代价。
+         * 默认值必须与实体上 `localPath: String = ""` 对应（`NOT NULL DEFAULT ''`）。
+         */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE media_item ADD COLUMN local_path TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "cardboard_vr.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .fallbackToDestructiveMigration()
                 // V2.18：万一以后又出现迁移不匹配，至少要在日志里留下证据。
                 // 否则用户只会看到「断点没了」，而我这边什么都看不到。

@@ -34,6 +34,14 @@ data class IndexEntry(
      * 「未知」不等于「短片」——筛选层不许把未知的片子藏起来（见 `LibraryFilter`）。
      */
     val durationMs: Long = 0L,
+    /**
+     * 2.5.3-alpha2：本地条目的**真实文件路径**（`MediaStore.Video.Media.DATA`）。
+     *
+     * `path` 对本地来说是 `content://...`，没有目录、没有文件名，找刮削封面与按文件夹
+     * 分叠都要靠这一列（见 `MediaItemEntity.localPath` 的说明）。网络源没有这个概念，
+     * 保持空串。
+     */
+    val localPath: String = "",
     /** 2.5.1-alpha18：文件修改时间（毫秒）。0 = 未知，入库时退回「现在」。 */
     val mtimeMs: Long = 0L
 )

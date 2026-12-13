@@ -47,10 +47,17 @@ object StackBuilder {
         Regex("(\\d{4})-(\\d{2})-(\\d{2})[ _T](\\d{2})[:.](\\d{2})(?:[:.](\\d{2}))?")
 
     fun build(items: List<MediaItemEntity>): List<MediaStack> {
-        if (items.size < MIN_ITEMS) return emptyList()
-
+        // 2.5.3-alpha2：**先看文件夹，再论条数**。
+        //
+        // 原来第一行是 `if (items.size < MIN_ITEMS) return emptyList()`，23 部片
+        // （门槛是 8×3=24）就整库平铺 —— 用户明明按文件夹存了片子，片库却像一锅粥，
+        // 这就是「显示逻辑和实际文件夹结构不一样」的第二层原因。
+        // 条数门槛本来是为「按日期分叠」设的（几部片分三段日期没有意义），
+        // 而文件夹是用户自己造的结构，有三叠就该成三叠，不该被条数一票否决。
         val byFolder = groupByFolder(items)
         if (byFolder.size >= MIN_STACKS) return byFolder
+
+        if (items.size < MIN_ITEMS) return emptyList()
 
         val byDate = groupByDate(items)
         if (byDate.size >= MIN_STACKS) return byDate
@@ -58,9 +65,17 @@ object StackBuilder {
         return emptyList()
     }
 
-    /** `Movies\2024\a.mp4` → `Movies\2024`；`content://` 这种没有目录概念，返回 null。 */
+    /**
+     * `Movies\2024\a.mp4` → `Movies\2024`。
+     *
+     * 2.5.3-alpha2：本地条目优先用 `localPath`（扫描时带回来的真实路径）。
+     * 原来直接看 `path`，而本地条目的 path 是 `content://...` —— 没有目录概念，
+     * 于是整机视频**永远**分不出文件夹，只能退回按日期分叠，看起来和手机里的
+     * 目录结构对不上。这就是用户报的「片库层级和文件夹结构不一样」的根因。
+     * 真正没有目录可言的，只剩网络源的 URL 与非本地数据。
+     */
     private fun folderOf(item: MediaItemEntity): String? {
-        val path = item.path
+        val path = item.localPath.ifBlank { item.path }
         if (path.startsWith("content://", true)) return null
         if (path.startsWith("http://", true) || path.startsWith("https://", true)) {
             val clean = path.substringBefore('?').substringBefore('#').trimEnd('/')
