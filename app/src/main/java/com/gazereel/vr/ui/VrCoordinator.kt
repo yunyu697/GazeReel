@@ -1078,6 +1078,22 @@ class VrCoordinator(
             return
         }
         touch()
+        // 2.5.5-alpha1：片库头行菜单的收起不再由若干分支各自负责。
+        //
+        // 上一版只在「切排序 / 打开筛选 / 换场景」三处把 libMenu 置空，
+        // 于是翻页、换视图、重扫、进设置、开片、切主题……任何一个动作都会把一张菜单
+        // 留在屏幕上 —— 用户的原话是「都操作其它按钮了，列表还不会自动隐藏」。
+        // 这类「谁该关掉浮层」的清单永远补不全，所以收口到入口一处：
+        // 除了「再点一次同一个按钮」（ToggleLibMenu 自己处理）之外，任何动作都先收起菜单。
+        // 返回键按「关掉最上面那层」的常规语义办：菜单开着就只关菜单，不退片库。
+        if (uiState.libMenu.isNotEmpty() && action !is VrAction.ToggleLibMenu) {
+            val openMenu = uiState.libMenu
+            uiState = uiState.copy(libMenu = "")
+            RunLog.append(
+                "ui", "片库头行菜单自动收起（$openMenu）← ${action.javaClass.simpleName}"
+            )
+            if (action == VrAction.Back) return
+        }
         // V2.33 / B13：「边看边调」只在「播放页 + 无浮层」成立。
         // 任何换屏 / 退出动作都先把音量键还回去，否则用户进了设置浮层，
         // 侧键还在偷偷改瞳距——这是最典型的「借用不归还」。
