@@ -679,11 +679,14 @@ class VrActivity : AppCompatActivity() {
                 handler.postDelayed(pick, 1_500L)
             }
         }
-        // 剩下的 `settings:<page>` / `adjust:<key>` / `longpress` / `ovl:<name>` 一次只会有一条，取第一条。
-        val one = tokens.firstOrNull {
-            val k = it.substringBefore(':', it)
-            k == "settings" || k == "adjust" || k == "longpress" || k == "confirm" || k == "ovl" ||
-                k == "tune"
+        // 剩下的 `settings:<page>` / `adjust:<key>` / `longpress` / `ovl:<name>` 一次只认一条。
+        // 2.5.2-alpha32：原来按**参数里出现的先后**取第一条（`firstOrNull`），
+        // 于是 `arm:1,confirm:1,settings:1` 这种「先把佩戴确认放行、再开设置页」的常用组合
+        // 会被 `confirm` 抢走 —— 拍到的「设置页」其实是片库，白跑一整轮取证。
+        // 改成按**语义优先级**挑：浮层类（settings/ovl/tune）优先于一次性动作（confirm/longpress）。
+        val kinds = listOf("settings", "ovl", "tune", "adjust", "confirm", "longpress")
+        val one = kinds.firstNotNullOfOrNull { want ->
+            tokens.firstOrNull { it.substringBefore(':', it) == want }
         } ?: return
         val kind = one.substringBefore(':', one)
         val arg = one.substringAfter(':', if (kind == "settings") "0" else "")

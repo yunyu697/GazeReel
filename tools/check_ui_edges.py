@@ -272,6 +272,30 @@ def static_checks():
               % (len(full), env_uses_arm)) if full else "无整屏蒙层"
     out.append((ok8, "S8", s8_msg))
 
+    # S9 「白钮必须有投影」：稿 `.rail b` 是 16px 白圆 + `0 2px 7px rgba(0,0,0,.34)`。
+    #
+    # 症状：设置页「银幕张角」那行看着像一根分隔线 —— 轨是 6px 浅灰，钮是白圆，
+    # 亮档卡面近白（`.win[data-screen="set"]` 亮档 rgba(250,251,253,.92)），
+    # 白圆压在近白卡上没有硬边、也没有投影，就等于没画。值又恰好停在 40°（第一档、
+    # fraction=0 → 填充宽 0），整行只剩一条灰轨。用户说的「鬼样子」是这件事。
+    #
+    # 判据不是「画没画钮」，而是「钮有没有投影」：一颗过 `setShadowLayer` 的钮
+    # 在亮档也立得住，只画 `drawCircle` 的白圆立不住。同一函数管着设置页全部轨道行。
+    slider = func_body(strip_comments(open(src_path(), encoding="utf-8").read()), "setSlider")
+    has_shadow = "setShadowLayer" in slider
+    knob_uses_shadow = "drawCircle" in slider and "knobShadow" in slider
+    ok9 = has_shadow and knob_uses_shadow
+    out.append((ok9, "S9", "滑轨钮走投影画笔 = %s（setShadowLayer=%s / knobShadow=%s）"
+                % (ok9, has_shadow, knob_uses_shadow)))
+
+    # S10 「选中态必须看得见」：稿 `.chips button` 未选中是 6% 暗底 + `inset 0 0 0 1px` 描边，
+    # 选中才是纯白。少了这道描边，亮档下所有选项都是「近白底 + 深字」，选中那块纯白
+    # 压在同色卡纸上分不出来（投影模式 / 幕面 / 环境 / 主题 四行一起瞎）。
+    # 判据：`setChips` 里必须给未选中格子画一圈 STROKE。
+    chips = func_body(strip_comments(open(src_path(), encoding="utf-8").read()), "setChips")
+    ok10 = "Paint.Style.STROKE" in chips and "strokeWidth" in chips
+    out.append((ok10, "S10", "chips 未选中描边 = %s" % ok10))
+
     return out
 
 

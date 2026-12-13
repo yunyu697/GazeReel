@@ -550,6 +550,14 @@ class VrUiLayer(
     private var gazeCursor: PointF? = null
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    /**
+     * 稿 `.rail b` 的投影画笔（`0 2px 7px rgba(0,0,0,.34)`）。
+     *
+     * 亮档的设置卡是近白玻璃，白钮压在它上面**只靠这层投影才看得出是个把手**；
+     * 少画这一层，整行就只剩一根灰轨 —— 2.5.2-alpha32 前「银幕张角」那行就是这么坏的。
+     * 单开一支画笔，是因为 `setShadowLayer` 挂在共享的 [fill] 上会污染别处。
+     */
+    private val knobShadow = Paint(Paint.ANTI_ALIAS_FLAG)
     /** 2.5.2-alpha26：[surface] 的复用轮廓，避免每帧给每个面新建 Path。 */
     private val surfaceClip = Path()
     /** [stageApply] / [stageRestore] 的命中换算暂存（嵌套层级恒为 1）。 */
@@ -4881,7 +4889,19 @@ class VrUiLayer(
         canvas.drawCircle(if (on) left + 37f else left + 15f, rect.centerY(), 12.5f, fill)
     }
 
-    /** 稿 `.chips`：右端平铺，高 30、padding 0 14、圆角 100；选中是白底黑字。 */
+    /**
+     * 稿 `.chips`：右端平铺，高 30、padding 0 14、圆角 100。
+     *
+     * 令牌（`GazeReel-界面.html` 原文）：
+     *   未选中 · 暗 `background:rgba(0,0,0,.22)` / 亮 `rgba(10,14,22,.06)`，
+     *            外加 `box-shadow:inset 0 0 0 1px` —— 暗 `rgba(255,255,255,.12)` / 亮 `rgba(10,14,22,.10)`
+     *   选中   · `background:var(--gp-sel)`（两档都是 #fff）+ `color:var(--gp-sel-fg)` + 600 字重
+     *
+     * 2.5.2-alpha32：原来**未选中根本不画底**（`CARD_FACE` + 一点点 lift，压在近白卡上等于没有），
+     * 选中又是一块更白的元。于是「投影模式」「幕面」「环境」「主题」这些行在亮档下
+     * 所有选项看着一模一样 —— 用户分不出当前选的是哪一档。修法是补回未选中的
+     * 薄底 + 1px 内描边，让选中那块纯白**空出来**（白对灰，边界不用画也看得见）。
+     */
     private fun setChips(
         rect: RectF,
         items: List<String>,
@@ -4900,15 +4920,27 @@ class VrUiLayer(
             val pill = RectF(x, top, x + widths[i], top + 30f)
             val on = i == selected
             if (on) {
-                fill.color = VrTheme.onLight(0xFFF4F5F7, 0xFFFFFFFF)
+                fill.color = 0xFFFFFFFF.toInt()
                 canvas.drawRoundRect(pill, 15f, 15f, fill)
             } else {
-                VisionShape.drawMatte(
-                    canvas, pill, 15f, VrTheme.CARD_FACE, 0,
-                    VrTheme.onLight(0x1FFFFFFF, 0x14000000)
+                // 暗 rgba(0,0,0,.22) / 亮 rgba(10,14,22,.06)
+                fill.color = VrTheme.onLight(0x38000000, 0x0F0A0E16)
+                canvas.drawRoundRect(pill, 15f, 15f, fill)
+                // `inset 0 0 0 1px`：暗 rgba(255,255,255,.12) / 亮 rgba(10,14,22,.10)
+                fill.style = Paint.Style.STROKE
+                fill.strokeWidth = 1f
+                fill.color = VrTheme.onLight(0x1FFFFFFF, 0x1A0A0E16)
+                canvas.drawRoundRect(
+                    RectF(pill.left + 0.5f, pill.top + 0.5f, pill.right - 0.5f, pill.bottom - 0.5f),
+                    14.5f, 14.5f, fill
                 )
+                fill.style = Paint.Style.FILL
+                fill.strokeWidth = 0f
             }
-            sChip.color = if (on) 0xFF14161B.toInt() else C_MUTED
+            sChip.color = if (on) 0xFF14161B.toInt() else VrTheme.onLight(0xE0FFFFFF, 0xCC0E0F14)
+            sChip.typeface = Typeface.create(
+                "sans-serif-medium", if (on) Typeface.BOLD else Typeface.NORMAL
+            )
             canvas.drawText(text, pill.centerX(), pill.centerY() + 5.5f, sChip)
             if (ids != null && actions != null && i < actions.size) {
                 addHit(ids[i], text, pill, actions[i], lift = RectF(pill), liftRadius = 15f)
@@ -4917,27 +4949,52 @@ class VrUiLayer(
         }
     }
 
-    /** 稿 `.srow.trk`：轨压底 14、h6、钮 16。 */
+    /**
+     * 稿 `.srow.trk`：轨压底 14、h6、钮 16。颜色一律取令牌，不再手写近似值。
+     *
+     * `.rail`         background `--gp-track`：暗 rgba(255,255,255,.16) / 亮 rgba(10,14,22,.14)
+     * `.rail i`       background `--gp-sel`：两档都是 #fff（亮档白压在灰轨上，比灰亮）
+     * `.rail u`       background `--gp-hi` ：暗 rgba(255,255,255,.30) / 亮 rgba(255,255,255,.92)
+     * `.rail b`       16px #fff + `box-shadow:0 2px 7px rgba(0,0,0,.34)`
+     */
     private fun setSlider(rect: RectF, fraction: Float, ticks: Int = 0) {
         val l = rect.left + 24f
         val r = rect.right - 24f
         val cy = rect.bottom - 14f - 3f
-        fill.color = VrTheme.onLight(0x3DFFFFFF, 0x22000000)
+        fill.color = VrTheme.onLight(0x29FFFFFF, 0x240A0E16)
         canvas.drawRoundRect(RectF(l, cy - 3f, r, cy + 3f), 3f, 3f, fill)
         val w = (r - l) * fraction.coerceIn(0f, 1f)
         if (w > 0f) {
-            fill.color = VrTheme.onLight(0xFFF2F4F8, 0xFFFFFFFF)
+            fill.color = 0xFFFFFFFF.toInt()
             canvas.drawRoundRect(RectF(l, cy - 3f, l + w, cy + 3f), 3f, 3f, fill)
         }
         if (ticks > 1) {
-            fill.color = VrTheme.onLight(0x66FFFFFF, 0x33000000)
+            // 原来亮档把刻度画成 `.33` 黑：白轨上两道深灰竖线，把一条轨道切成三段，
+            // 看着像断痕。稿里刻度是**白**（`.92`），亮档本来就该几乎看不见。
+            fill.color = VrTheme.onLight(0x4DFFFFFF, 0xEBFFFFFF)
             for (i in 0 until ticks) {
                 val x = l + (r - l) * i / (ticks - 1)
                 canvas.drawRect(x - 0.75f, cy - 3f, x + 0.75f, cy + 3f, fill)
             }
         }
-        fill.color = 0xFFFFFFFF.toInt()
-        canvas.drawCircle(l + w, cy, 8f, fill)
+        // 钮：16px 白圆 + `0 2px 7px rgba(0,0,0,.34)`。
+        // 2.5.2-alpha32：这里原来是一颗**平铺白圆、没有投影**的钮，亮档下等于隐形，
+        // 于是「银幕张角 40°」那一行只剩一根 3px 灰线 —— 用户说的「鬼样子」根在这里，
+        // 不是布局，也不是档位算错。同一处 `setSlider` 管着设置页每一行轨道
+        // （银幕张角 / 播放倍速 / 凝视时长 / 界面大小 / 快退步长 / 重定倒计时 /
+        // 画面缩放 / 鱼眼张角 / 鱼眼画面圆），所以改这一处就是整类修复。
+        knobShadow.color = 0xFFFFFFFF.toInt()
+        knobShadow.setShadowLayer(7f, 0f, 2f, 0x57000000)
+        canvas.drawCircle(l + w, cy, 8f, knobShadow)
+        knobShadow.clearShadowLayer()
+        // `.ipdknob` 同款内描边 `inset 0 0 0 1.5px rgba(0,0,0,.10)`：给白钮一道硬边，
+        // 亮档白底上投影只有半圈时也能立住（投影会被卡面渐变吃掉一部分）。
+        fill.style = Paint.Style.STROKE
+        fill.strokeWidth = 1.5f
+        fill.color = 0x1A000000
+        canvas.drawCircle(l + w, cy, 7.25f, fill)
+        fill.style = Paint.Style.FILL
+        fill.strokeWidth = 0f
     }
 
     /** 居中的动作条（稿 `.srow.act`：`justify-self:center;width:360`，只有文字）。 */
