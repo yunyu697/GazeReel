@@ -1597,7 +1597,16 @@ class VrUiLayer(
         }
         // —— 单一连续量：向目标逼近，绝不因为状态跳变而在中途跳到满值 ——
         val target = if (visible) 1f else 0f
-        peekA += (target - peekA) * (1f - Math.exp((-dt / 90f).toDouble())).toFloat()
+        // 2.5.3-alpha1：探针路径（UiProbe.forceKey）**跳过进场动画**，直接给满值。
+        //
+        // 进场是 90ms 指数收敛，正常帧率下看不出来，但这条路径被用来抓单帧证据时，
+        // 转储恰好落在收敛途中就会拍成「浮条不存在」，让人误判成没画。
+        // 强制探针本来就是取证用的，不该受动画时序影响。
+        if (UiProbe.forceKey != null && visible) {
+            peekA = 1f
+        } else {
+            peekA += (target - peekA) * (1f - Math.exp((-dt / 90f).toDouble())).toFloat()
+        }
         if (peekA < 0.004f) peekA = 0f
         if (peekA > 0.996f) peekA = 1f
         val key = UiProbe.forceKey ?: peekKey
@@ -1617,11 +1626,16 @@ class VrUiLayer(
         val k = 1f - (1f - peekA) * (1f - peekA) * (1f - peekA)
         val alpha = (k * 255f).toInt().coerceIn(0, 255)
         val dy = 4f * (1f - k)
+        // 2.5.2-alpha33：**图层矩形必须在当前坐标系里给**。
+        //
+        // 这里拿到的 canvas 已经被 `render()` 按 2 倍缩放，坐标空间就是逻辑
+        // 1024×576；而原来这张矩形又按 `STAGE_X/STAGE_Y + 设计值*DS*STAGE_K`
+        // 换算了一次画布坐标 —— 等于把半屏宽的浮条裁成一小块，浮条**整条被切掉**。
+        // 症状正是「浮条只剩一个点 / 亮一下就没 / 有时干脆看不见」，而且因为
+        // `peekA` 每帧在变，裁剩下的那块区域也跟着变，看着就像闪烁。
+        // 现在只给逻辑坐标（stageApply 还没上，不能先算画布）。
         val layer = canvas.saveLayerAlpha(
-            RectF(
-                STAGE_X + (left - 8f) * UiGrid.DS * STAGE_K, STAGE_Y + (pillTop + dy - 30f) * UiGrid.DS * STAGE_K,
-                STAGE_X + (left + pillW + 8f) * UiGrid.DS * STAGE_K, STAGE_Y + (pillTop + 56f + dy + 34f) * UiGrid.DS * STAGE_K
-            ),
+            RectF(left - 8f, pillTop + dy - 30f, left + pillW + 8f, pillTop + 56f + dy + 34f),
             alpha
         )
         stageApply(UiGrid.DS, pillTop + dy, left)
