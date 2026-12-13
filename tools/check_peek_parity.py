@@ -131,8 +131,12 @@ def main():
 
     print("\n布局约束（用户否决项）")
     gap = 12
-    ck("胶囊底 = 进度轨上沿 504 − 12（不压进度条）",
-       "PROG_T - 12f" in src and gap + 56 <= 504 - (504 - 56 - gap))
+    ck("浮条底钉在与 hover 浮条同一个锚点（PEEK_TOP + PEEK_H = 510），不许再贴着进度轨上方",
+       # 2.5.2-alpha33 起旧写法 `PROG_T - 12`（492）已废：浮条比 hover 低 38px，
+       # 确认一次就跳一次，视线落到新命中带外 → 用户说的「只能显示、点不动」。
+       # 判据从「等于 492」改成「等于 hover 浮条底 + 明确不许回到旧写法」。
+       "pillBottom = if (isIpd) 692f else PEEK_TOP + PEEK_H" in src and
+       "PROG_T - 12f" not in src)
     ck("命中区向下只探 10（稿探 34 会抢进度条）", "56f + 10f" in body)
     ck("浮条按按钮心锚定（264 / 344），不按画布中心",
        "LUM_BTN_X" in src and "VOL_BTN_X" in src and
