@@ -164,6 +164,16 @@ def main() -> int:
     print(f"annotated tag 且命名 v$VERSION  {'OK' if annotated else 'FAIL'}")
     ok &= annotated
 
+    # 2.5.5-alpha1 实测：打 tag 那一整块被 `if [ "$COMMIT" = "1" ]` 套住，
+    # `--no-bump --publish` 于是「包好了、清单有了、推送炸在 src refspec 不存在」。
+    # 判据：tag 必须抽成幂等函数 ensure_tag，并在 --publish 段里再调一次。
+    ensure_def = bool(re.search(r"^ensure_tag\(\) \{", body, re.M))
+    publish_i = body.find('if [ "$PUBLISH" = "1" ]')
+    publish_calls = publish_i != -1 and "ensure_tag" in body[publish_i:]
+    print(f"tag 抽成 ensure_tag 函数且在 --publish 段内调用  "
+          f"{'OK' if ensure_def and publish_calls else 'FAIL publish 不带 commit 时没有 tag'}")
+    ok &= ensure_def and publish_calls
+
     # 2.5.5-alpha1：远端这一步从「人工提醒」变成脚本里的 --publish 段落。
     # 判据随之改成「必须有推送路径」——提示或脚本自己 push 都算，两者都没有就是没路径。
     push_hint = ("git push origin v$VERSION" in text) or ('git push -f origin "v$VERSION"' in body)

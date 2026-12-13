@@ -294,7 +294,20 @@ else
     die "生成更新清单失败：客户端拿不到可用的清单"
 fi
 
-# ── 7. 打 tag（仅 --commit）──────────────────────────────────────────────
+# ── 7. 打 tag ────────────────────────────────────────────────────────────
+# 2026-12-13 修：打 tag 这一段原来整块套在 `if --commit` 里。于是
+# `release.sh --no-bump --publish` 会「包好了、清单有了、推送时 tag 不存在」：
+#   error: src refspec v2.5.5-alpha1 does not match any
+# 一条命令发版，tag 和推送不该依赖一个跟发布无关的开关 —— 拆成幂等函数，两条路径都调。
+ensure_tag() {
+    if git rev-parse -q --verify "refs/tags/v$VERSION" > /dev/null 2>&1; then
+        echo "tag v$VERSION 已存在，保持不动"
+    else
+        git tag -a "v$VERSION" -m "$VERSION"
+        echo "tag v$VERSION 已建"
+    fi
+}
+
 if [ "$COMMIT" = "1" ]; then
     say "打 tag"
     # 版本号在步骤 1 就已经提交了（为了中断可续）。这里的 add/commit 是兜底：
@@ -309,11 +322,7 @@ if [ "$COMMIT" = "1" ]; then
 一键发版：全量断言通过（明细见各 tools/check_*.py 输出），clean 构建通过，
 产物符号清单已核。真机状态见 PROJECT_PLAN.md §6 验收清单。"
     fi
-    if git rev-parse -q --verify "refs/tags/v$VERSION" > /dev/null 2>&1; then
-        echo "tag v$VERSION 已存在，保持不动"
-    else
-        git tag -a "v$VERSION" -m "$VERSION"
-    fi
+    ensure_tag
     git log -1 --oneline
     echo "tag: $(git tag -l "v$VERSION")"
     echo "提醒：要发到远端请加 --publish（本地 tag 不会自动上去）"
@@ -330,6 +339,9 @@ fi
 # 两条都不是代码 bug，是「发版后半段靠人记」。现在它跟前面几步一样，漏一步就失败。
 if [ "$PUBLISH" = "1" ]; then
     command -v gh > /dev/null 2>&1 || die "找不到 gh（GitHub CLI）。装好或把它的路径加进 PATH 再发"
+    # 只带 --publish 不带 --commit 时，tag 在步骤 7 没被打过；这里补一次（幂等）。
+    say "确保 tag 存在"
+    ensure_tag
     say "推远端"
     git push origin HEAD
     git push -f origin "v$VERSION"
