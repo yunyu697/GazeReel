@@ -227,6 +227,20 @@ class VrCoordinator(
      * 侧栏在左、开关在右上，模拟器的准星钉死在画布中心，靠凝视进不去这两种视图；
      * 没有这条通道，「集合 + 列表」这个组合根本拍不出来。
      */
+    /**
+     * 2.5.3-alpha2：取证口 —— 直接把片库头行的下拉菜单摆开（`scene` / `sort` / `-` 收起）。
+     *
+     * 菜单是凝视点开的，模拟器里虚拟准星瞄不到 40×36 的 chip；没有这条通道，
+     * 「菜单长什么样」就只能靠猜。它只改 uiState 的一个字段，不碰设置、不落盘。
+     */
+    fun debugLibMenu(key: String) {
+        val next = when (key) {
+            "scene", "sort" -> key
+            else -> ""
+        }
+        uiState = uiState.copy(libMenu = next)
+        RunLog.append("ui", "debug 片库头行菜单 → " + next.ifEmpty { "收起" })
+    }
     fun debugSetLibraryView(list: Boolean? = null, stacks: Boolean? = null, poster: Boolean? = null) {
         if (list != null) uiState = uiState.copy(libraryList = list, libraryPoster = false)
         if (poster != null) uiState = uiState.copy(libraryPoster = poster, libraryList = false)
@@ -937,7 +951,7 @@ class VrCoordinator(
     private fun setLibrarySort(index: Int) {
         val i = index.coerceIn(0, VrSettings.SORT_LABELS.lastIndex)
         val next = settings.update { it.copy(librarySortIndex = i) }
-        uiState = uiState.copy(settings = next, page = 0)
+        uiState = uiState.copy(settings = next, page = 0, libMenu = "")
         RunLog.append("ui", "片库排序 → ${VrSettings.sortLabel(i)}")
         probeUnsupportedForCurrentPage()
     }
@@ -1148,7 +1162,13 @@ class VrCoordinator(
             VrAction.OpenFilter -> {
                 RunLog.append("ui", "打开筛选层 · ${uiState.filter.timeLabel()} / " +
                     "${uiState.filter.lengthLabel()} / ${VrSettings.sortLabel(uiState.settings.librarySortIndex)}")
-                uiState = uiState.copy(overlay = VrOverlay.FILTER)
+                uiState = uiState.copy(overlay = VrOverlay.FILTER, libMenu = "")
+            }
+            // 2.5.3-alpha2：头行 chip 的下拉菜单。再点同一个收起，点另一个换张。
+            is VrAction.ToggleLibMenu -> {
+                val next = if (uiState.libMenu == action.key) "" else action.key
+                RunLog.append("ui", "片库头行菜单 · " + (next.ifEmpty { "收起" }))
+                uiState = uiState.copy(libMenu = next)
             }
             is VrAction.SetFilterTime -> setLibraryFilter(timeIndex = action.index)
             is VrAction.SetFilterLength -> setLibraryFilter(lengthIndex = action.index)
@@ -2507,7 +2527,7 @@ class VrCoordinator(
                 panoIndex = if (item.third >= 0) item.third else cur.panoIndex
             )
         }
-        uiState = uiState.copy(settings = next)
+        uiState = uiState.copy(settings = next, libMenu = "")
         RunLog.append(
             "gl",
             "背景 → ${item.first}（直选 ${index + 1}/${com.gazereel.vr.render.PanoSky.backdrops().size} · " +

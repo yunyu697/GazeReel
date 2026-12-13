@@ -468,6 +468,12 @@ class VrActivity : AppCompatActivity() {
                 coordinator.debugRescanLibrary()
                 routed = true
             }
+            // `libmenu:<scene|sort|->`：把片库头行的下拉菜单直接摆开/收起，供像素对照拍图。
+            // 菜单是靠凝视点开的，模拟器上的虚拟准星瞄不到 40×36 的 chip，所以留这条取证通道。
+            if (kind == "libmenu") {
+                coordinator.debugLibMenu(token.substringAfter(':', ""))
+                routed = true
+            }
             if (kind == "lib") {
                 when (token.substringAfter(':', "")) {
                     "list" -> coordinator.debugSetLibraryView(list = true)

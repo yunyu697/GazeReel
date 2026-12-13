@@ -435,6 +435,13 @@ sealed class VrAction {
      */
     object ToggleLibraryPoster : VrAction()
     /**
+     * 2.5.3-alpha2：片库头行 chip 的下拉菜单（`"scene"` / `"sort"`）。
+     *
+     * 参数是菜单名而不是布尔：同一时刻只有一张菜单，再点同一个 chip 要收起
+     * （`key` 相等 → 置空），点另一个 chip 要换张 —— 这两条都在协调器一处表达。
+     */
+    data class ToggleLibMenu(val key: String) : VrAction()
+    /**
      * 2.5.2-alpha15：VR 内「重扫片库」。
      *
      * 一直没有这个入口，是因为扫描只长在配置页上：想扫新片就得把手机取出盒子、

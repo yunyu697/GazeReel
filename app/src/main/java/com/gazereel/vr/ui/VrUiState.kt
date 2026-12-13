@@ -825,7 +825,15 @@ data class VrUiState(
      * `libraryList` 已经被渲染层、调试通道、UiSnapshot 十几处读着，改类型是纯风险；
      * 两档互斥 + 一个新位，绘制侧 `when` 出来就是三路。
      */
-    val libraryPoster: Boolean = false,    /** 18:2x：设置浮层页码。第 1 页 11 格排满，两项新参数放第 2 页，不压字号。 */
+    val libraryPoster: Boolean = false,
+    /**
+     * 2.5.3-alpha2：片库头行 chip 的下拉菜单 —— `""` 收起，`"scene"` 场景表，`"sort"` 排序表。
+     *
+     * 头行只放 40×36 的 chip，四个场景名/三个排序名塞不进 chip 本身，所以菜单挂在
+     * 点开的那个 chip 正下方（绘制见 `VrUiLayer.drawLibMenu`）。一个字段装两种菜单：
+     * 同一时刻只可能有一张，另开一个字段就是两份要同步的状态。
+     */
+    val libMenu: String = "",    /** 18:2x：设置浮层页码。第 1 页 11 格排满，两项新参数放第 2 页，不压字号。 */
     val settingsPage: Int = 0,
     val items: List<MediaItemEntity> = emptyList(),
     /**

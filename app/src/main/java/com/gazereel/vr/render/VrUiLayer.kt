@@ -2178,13 +2178,36 @@ class VrUiLayer(
         // sans-serif-medium 才是同一档；标题类一律走 medium。
         medium.textSize = LIB_FS_TITLE
         mediumLabel(
-            ellipsize(title, 700f, medium), 296f,
+            // 2.5.3-alpha2：宽度从 700 收到 430 —— 头行右侧让出 174 给「重扫 / 排序 / 筛选 / 场景」
+            // 那组 chip（x 768..942）。原来 700 宽会被这组盖住，长集合名直接压在按钮上。
+            ellipsize(title, 430f, medium), 296f,
             baselineIn(29.5f, 33f, medium), LIB_FS_TITLE, C_TEXT
         )
 
         // 稿 `.vs` / `.lv`：两条 90 宽胶囊（4 + 40 + 2 + 40 + 4），高 44，间距 16，右缘 1244。
         //
-        // 2.5.2-alpha23：**整组左移 44**（右缘 1244 → 1200）。稿的 `.win` 是
+        // 2.5.3-alpha2：头行左半段（标题右缘 726 → 原胶囊左缘 962，空 236）新挂一组四个
+        // 高频键：重扫 / 排序 / 筛选 / 场景。宽度 4 + 40 + 2 + 40 + 2 + 40 + 2 + 40 + 4 = 174，
+        // 右缘 942，与原组留 20 缝 —— 与两组的内部缝（16）同档，不另造一个间距值。
+        // 用户原话「片库是高频率界面，标题栏留白可以放其它按钮，减少进设置的几率」；
+        // 另加一条「场景切换：凝视之后在按钮下面显示场景列表」（见 drawLibMenu）。
+        libPill(768f, 174f)
+        libraryTool(
+            "libRescan", "refresh", 772f, active = false, action = VrAction.RescanLibrary
+        )
+        libraryTool(
+            "libSort", "sort", 814f, active = state.libMenu == "sort",
+            action = VrAction.ToggleLibMenu("sort")
+        )
+        libraryTool(
+            "libFilter", "filter", 856f, active = false, action = VrAction.OpenFilter
+        )
+        libraryTool(
+            "libScene", "scene", 898f, active = state.libMenu == "scene",
+            action = VrAction.ToggleLibMenu("scene")
+        )
+
+        // 2.5.2-alpha23：**视图/明暗这组整组左移 44**（右缘 1244 → 1200）。稿的 `.win` 是
         // `border-radius:46px;overflow:hidden`，而胶囊右缘 1244、纵向 24..68 正好压在
         // 右上角圆弧上 —— 几何上第 1223 px 之外就是面板外了，太阳/月亮那两枚被圆角
         // 切掉一截（用户原话「片库右上角的那些按钮看起来被裁切了」）。
@@ -2334,7 +2357,81 @@ class VrUiLayer(
             page < pageCount - 1
         )
 
+        // 2.5.3-alpha2：头行 chip 的下拉菜单画在**最后**。它落在 76..268 这一段，
+        // 正是网格第一行（LIB_TOP[0] ≈ 108）的地盘；先画会被卡片盖住，
+        // 所以这一句必须在所有格子之后、stageRestore() 之前。
+        if (state.libMenu.isNotEmpty()) drawLibMenu(state)
+
         stageRestore()
+    }
+
+    /**
+     * 2.5.3-alpha2：片库头行 chip 的下拉菜单。
+     *
+     * 用户的诉求原话：「增加一个场景切换，凝视之后在这个按钮下面显示场景列表」。
+     * chip 只有 40×36，四个场景名（起居厅 / 放映厅 / 夜露天台 / 暗室）塞不进去，
+     * 所以在点开的那个 chip 正下方挂一张 176 宽的玻璃小卡，一行一项、行高 34。
+     *
+     * 位置不另抄左边距：右缘对齐那组 chip 的胶囊右缘（942），左缘由宽度反算；
+     * 顶边是胶囊底 68 + 8。菜单内容与「设置 · 画面」里那张背景表**同一份数据**
+     * （`PanoSky.backdrops()`），强调的那一项是 `backdropOf(envInView, panoIndex)`
+     * 算出来的当前值 —— 两处只要有一处口径变了，另一处会立刻不一致。
+     */
+    private fun drawLibMenu(state: VrUiState) {
+        val items: List<Triple<String, VrAction, Boolean>> = when (state.libMenu) {
+            "scene" -> {
+                val cur = com.gazereel.vr.render.PanoSky.backdropOf(
+                    state.settings.envInView, state.settings.panoIndex
+                )
+                com.gazereel.vr.render.PanoSky.backdrops().mapIndexed { i, item ->
+                    Triple(item.first, VrAction.PickBackdrop(i), i == cur)
+                }
+            }
+            "sort" -> VrSettings.SORT_LABELS.mapIndexed { i, name ->
+                Triple(name, VrAction.SetFilterSort(i), i == state.settings.librarySortIndex)
+            }
+            else -> return
+        }
+        val w = 176f
+        val rowH = 34f
+        val pad = 6f
+        val top = 76f
+        val left = 942f - w
+        val h = pad * 2f + rowH * items.size
+        // 材质用**卡片**那一档而不是玻璃 `surface()`：这张菜单是压在格子上的浮层，
+        // 半透明会把下面卡片的标题（第一版实测「Movies / 18 部」）透出来，读成「菜单糊了」。
+        // 与设置页分段控件同一套：CARD_FACE + 1px 亮边。
+        VisionShape.drawMatte(
+            canvas, RectF(left, top, left + w, top + h), 16f,
+            VrTheme.CARD_FACE, 0, VrTheme.onLight(0x24FFFFFF, 0x140A0E16)
+        )
+        items.forEachIndexed { i, item ->
+            val name = item.first
+            val action = item.second
+            val on = item.third
+            val rowTop = top + pad + rowH * i
+            val rect = RectF(left + pad, rowTop, left + w - pad, rowTop + rowH)
+            val id = "libMenu:" + state.libMenu + ":" + i
+            val hot = gazeHot(id)
+            if (on || hot) {
+                fill.color = if (on) {
+                    VrTheme.onLight(0x26FFFFFF, 0x1A0A0E16)
+                } else {
+                    VrTheme.onLight(0x1FFFFFFF, 0x120A0E16)
+                }
+                canvas.drawRoundRect(rect, 10f, 10f, fill)
+            }
+            val ink = if (on) C_TEXT else VrTheme.onLight(0xB3FFFFFF, 0xB30A0E16)
+            medium.textSize = 15f
+            mediumLabel(name, left + 18f, baselineIn(rowTop + 4f, rowH - 8f, medium), 15f, ink)
+            if (on) {
+                // 当前值只用一个点标记，不额外画对勾图形 —— 一行一项的表里，
+                // 「右侧有个墨点」比任何图标都快认出当前档。
+                fill.color = VrTheme.onLight(0xFF12121A, 0xFFFFFFFF)
+                canvas.drawCircle(left + w - 20f, rowTop + rowH / 2f, 3f, fill)
+            }
+            addHit(id, name, rect, action, lift = rect, liftRadius = 10f)
+        }
     }
 
     /**
@@ -2471,6 +2568,42 @@ class VrUiLayer(
                 )
                 canvas.drawLine(x(17.1f), y(6.2f), x(14.0f), y(4.5f), stroke)
                 canvas.drawLine(x(17.1f), y(6.2f), x(17.6f), y(9.2f), stroke)
+            }
+            /**
+             * 2.5.3-alpha2：排序 —— 一对上下箭头（↑↓）。
+             *
+             * 为什么不复用「筛选」那三条递减横线：两条并排的 chip 只差 42px，
+             * 若都用「横线」系列，余光扫过就是同一团墨；而筛选（三线）与排序（双箭头）
+             * 在形状上必须一眼能分。
+             */
+            "sort" -> {
+                stroke.strokeWidth = 1.8f * k
+                canvas.drawLine(x(8.6f), y(17.4f), x(8.6f), y(6.6f), stroke)
+                canvas.drawLine(x(6.4f), y(8.8f), x(8.6f), y(6.4f), stroke)
+                canvas.drawLine(x(10.8f), y(8.8f), x(8.6f), y(6.4f), stroke)
+                canvas.drawLine(x(15.4f), y(6.6f), x(15.4f), y(17.4f), stroke)
+                canvas.drawLine(x(13.2f), y(15.2f), x(15.4f), y(17.6f), stroke)
+                canvas.drawLine(x(17.6f), y(15.2f), x(15.4f), y(17.6f), stroke)
+            }
+            /**
+             * 2.5.3-alpha2：场景切换 —— 一张相框里落日与山脊。
+             *
+             * 场景就是「你坐在哪儿看电影」，能描述的视觉是背景本身：框 + 地平线 + 太阳。
+             * 不用房子/齿轮那些：「房子」会被读成「主页」，「齿轮」会和设置冲突。
+             */
+            "scene" -> {
+                stroke.strokeWidth = 1.7f * k
+                canvas.drawRoundRect(
+                    RectF(x(4f), y(5.2f), x(20f), y(19f)), 2f * k, 2f * k, stroke
+                )
+                canvas.drawCircle(x(8.8f), y(9.4f), 1.5f * k, stroke)
+                val ridge = Path()
+                ridge.moveTo(x(4.6f), y(16.2f))
+                ridge.lineTo(x(9.4f), y(11.4f))
+                ridge.lineTo(x(12.4f), y(14.4f))
+                ridge.lineTo(x(15.2f), y(11.8f))
+                ridge.lineTo(x(19.4f), y(16.2f))
+                canvas.drawPath(ridge, stroke)
             }
             // 稿 `.lv b svg`：`M19.4 14.6A8 8 0 0 1 9.4 4.6a8.2 8.2 0 1 0 10 10z`。
             // 两段圆弧的圆心/角度是按 SVG 的 rx,ry,large-arc,sweep 解出来的：
@@ -2933,8 +3066,15 @@ class VrUiLayer(
         medium.textSize = LIB_FS_HEAD
         mediumLabel("片库", 22f, baselineIn(19.13f, 35f, medium), LIB_FS_HEAD, C_TEXT)
         small.textSize = LIB_FS_META
+        // 2.5.3-alpha2：集合视图下这行原来写的是 `stacks.size 部` —— 3 个集合被读成
+        // 「3 部」，和头上「3 个集合」自相矛盾，也与真实片数（23）无关。集合模式报集合数。
+        val countText = if (state.showingStacks) {
+            state.stacks.size.toString() + " 个集合"
+        } else {
+            state.visibleItems.size.toString() + " 部"
+        }
         label(
-            (if (state.showingStacks) state.stacks.size else state.visibleItems.size).toString() + " 部",
+            countText,
             22f, baselineIn(57.13f, 21.75f, small), LIB_FS_META,
             VrTheme.onLight(0x61FFFFFF, 0x610A0E16)
         )
@@ -2950,26 +3090,15 @@ class VrUiLayer(
             "railCloseStack", "全部片源", "stacks", VrAction.CloseStack, first + 59f,
             enabled = state.activeStack != null
         )
-        val touched = !state.filter.isDefault ||
-            state.settings.librarySortIndex != VrSettings.LIBRARY_SORT_DEFAULT
-        railItem(
-            "railFilter", "筛选", "filter", VrAction.OpenFilter, first + 118f,
-            enabled = true, accent = touched,
-            key = if (!touched) {
-                null
-            } else {
-                val n = (if (state.filter.timeIndex != 0) 1 else 0) +
-                    (if (state.filter.lengthIndex != 0) 1 else 0) +
-                    (if (state.settings.librarySortIndex != VrSettings.LIBRARY_SORT_DEFAULT) 1 else 0)
-                n.toString() + " 项"
-            }
-        )
-        railItem("railSettings", "设置", "settings", VrAction.OpenSettings, first + 177f, enabled = true)
-        // 2.5.2-alpha20：撤掉「重扫片库」这一格 —— 稿 `.rail` 只有 5 项
+        // 2.5.3-alpha2：筛选从左栏搬到头行（用户同意的那一版方案）。左栏只剩
+        // 切换片库 / 全部片源 / 设置 / 退出 四行，行距仍是 59，自上而下不留洞 ——
+        // 若为了保持位置把第三格空着，中间会多出一个 56 高的空档，比搬走更难看。
+        railItem("railSettings", "设置", "settings", VrAction.OpenSettings, first + 118f, enabled = true)
+        // 2.5.2-alpha20：撤掉「重扫片库」那一格 —— 稿 `.rail` 只有 5 项
         // （切换片库 / 全部片源 / 筛选 / 设置 / 退出），实测块高 5×56+4×3=292。
         // 代价是**VR 内没有重扫入口了**（回到 alpha15 之前的行为：重扫在配置页）。
-        // 要留入口就得占第 6 格，与稿不符 —— 这一档取舍写在交付说明里，等用户定。
-        railItem("railExit", "退出", "exit", VrAction.Exit, first + 236f, enabled = true, danger = true)
+        // 2.5.3-alpha2：重扫回到头行 chip，左栏不再需要这一格。
+        railItem("railExit", "退出", "exit", VrAction.Exit, first + 177f, enabled = true, danger = true)
 
         // 稿 `.foot::before{left:20;right:20;top:-12;height:1px}`。
         fill.color = VrTheme.onLight(0x1AFFFFFF, 0x1A0A0E16)
