@@ -174,9 +174,21 @@ def main() -> int:
           f"{'OK' if ensure_def and publish_calls else 'FAIL publish 不带 commit 时没有 tag'}")
     ok &= ensure_def and publish_calls
 
+    # 2.5.5-alpha1 实测第二次：本机到 github.com:443 时通时断，单次 `git push` 693ms 的通，
+    # 下一分钟就 21s 超时，整个发版因为一次连接抖动判失败。判据：推送必须走重试包装，
+    # 且失败判据要落到「远端到底有没有这个 ref」而不是命令返回值。
+    retry_def = bool(re.search(r"^push_retry\(\) \{", body, re.M))
+    retried = "push_retry HEAD" in body and 'push_retry "v$VERSION"' in body
+    lsremote = 'git ls-remote origin "$ref"' in body
+    print(f"推送走重试 + 以远端 ref 为准  "
+          f"{'OK' if retry_def and retried and lsremote else 'FAIL 一次连接抖动就会判发版失败'}")
+    ok &= retry_def and retried and lsremote
+
     # 2.5.5-alpha1：远端这一步从「人工提醒」变成脚本里的 --publish 段落。
     # 判据随之改成「必须有推送路径」——提示或脚本自己 push 都算，两者都没有就是没路径。
-    push_hint = ("git push origin v$VERSION" in text) or ('git push -f origin "v$VERSION"' in body)
+    push_hint = (("git push origin v$VERSION" in text)
+                 or ('git push -f origin "v$VERSION"' in body)
+                 or ('push_retry "v$VERSION"' in body))
     print(f"tag 有推送路径（提示或 --publish 自动推）  {'OK' if push_hint else 'FAIL 容易以为已发到远端'}")
     ok &= push_hint
 

@@ -337,14 +337,31 @@ fi
 #   只打 tag 不建 release → releases/latest 指针不动 → 所有客户端「检查更新」永远是最新；
 #   资产名写成 manifest-<版本>.json → 通道固定请求 manifest.json → 404。
 # 两条都不是代码 bug，是「发版后半段靠人记」。现在它跟前面几步一样，漏一步就失败。
+push_retry() {  # $1 = refspec；$2 = 1 表示 -f
+    local ref="$1" force="${2:-0}" n=0
+    while [ "$n" -lt 5 ]; do
+        if [ "$force" = "1" ]; then
+            git push -f origin "$ref" && return 0
+        else
+            git push origin "$ref" && return 0
+        fi
+        n=$((n + 1))
+        echo "  push $ref 失败，第 $n/5 次重试（本机到 github.com:443 时通时断）"
+        sleep 10
+    done
+    # 最后一次判据不看命令返回值，看远端到底有没有这个 ref：
+    # 连接抖一下不该判「发版失败」，但远端真没有也不许放过。
+    git ls-remote origin "$ref" > /dev/null 2>&1 && echo "  远端已有 $ref（连接抖动，按成功处理）" || return 1
+}
+
 if [ "$PUBLISH" = "1" ]; then
     command -v gh > /dev/null 2>&1 || die "找不到 gh（GitHub CLI）。装好或把它的路径加进 PATH 再发"
     # 只带 --publish 不带 --commit 时，tag 在步骤 7 没被打过；这里补一次（幂等）。
     say "确保 tag 存在"
     ensure_tag
     say "推远端"
-    git push origin HEAD
-    git push -f origin "v$VERSION"
+    push_retry HEAD || die "推 HEAD 失败：远端没有这次发版的提交"
+    push_retry "v$VERSION" 1 || die "推 tag v$VERSION 失败：远端没有 release 对应的 tag"
 
     say "建 release（latest 指针动不动的关键一步）"
     if gh release view "v$VERSION" --json tagName -q .tagName > /dev/null 2>&1; then
