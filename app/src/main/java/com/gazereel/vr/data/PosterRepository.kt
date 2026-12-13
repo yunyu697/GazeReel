@@ -105,6 +105,9 @@ private const val GENERATION = "g5"
     }
 
     private val dir = File(appContext.filesDir, "posters").apply { mkdirs() }
+
+    /** 2.5.5-alpha4：兜底封面的退避重试账本（见 [PosterRetryStore]）。 */
+    private val retry = PosterRetryStore(appContext)
     private val cache = object : LruCache<String, Bitmap>(CACHE_KB) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
     }
@@ -122,9 +125,26 @@ private const val GENERATION = "g5"
     ): Map<Long, String> {
         val type = runCatching { SourceType.valueOf(source.type) }.getOrDefault(SourceType.LOCAL)
         val out = HashMap<Long, String>()
+        val now = System.currentTimeMillis()
+        var retried = 0
+        var rebuilt = 0
         for (item in items) {
             if (!shouldContinue()) break
-            if (isCurrent(item.posterPath)) continue
+            val current = isCurrent(item.posterPath)
+            // 2.5.5-alpha4：**「有当前代号」不等于「已是最佳封面」**。
+            //
+            // 原来这里一句 `if (isCurrent(...)) continue` 就把 `_g5c_`（画出来的兜底图）
+            // 和 `_g5r_`（真封面）一起当成终态 —— 网络抖一下、或者刮削晚一步写 poster.jpg，
+            // 那张兜底图就永久留在库里，只能等下次换代。现在拆开：
+            //   · 真封面（`r`）→ 终态，跳过；
+            //   · 兜底图（`c`）→ 走 [PosterRetryStore] 的退避重试，拿到了就换掉。
+            val generatedNow = current && isGeneratedCover(item.posterPath)
+            if (current && !generatedNow) continue
+            val retryKey = retry.keyOf(item.sourceId, item.path)
+            val retryNow = generatedNow && retry.allow(retryKey, item.mtime, now)
+            if (generatedNow && !retryNow) continue
+            val attempt = if (generatedNow) retry.attemptNo(retryKey, item.mtime) else 0
+            if (generatedNow) retried++
             val real = when (type) {
                 // 2.5.5-alpha3：**SMB 原来落在 `else` 里**，于是网络片源的封面永远是生成图 ——
                 // 「刮削了也读不到海报」的根因不是路径拼错，是这个分支根本没进去。
@@ -136,13 +156,35 @@ private const val GENERATION = "g5"
                         ?: runCatching { fetchLocalFrame(item.path) }.getOrNull()
                 else -> null
             }
+            if (real != null && generatedNow) {
+                retry.success(retryKey)
+                RunLog.append("poster", "封面重试命中 ← ${item.path}（第 $attempt 次）")
+            } else if (real == null && generatedNow) {
+                // 还是没有：记一次账、排下一次，**别重画**那张兜底图（同名同内容，白烧 CPU）。
+                val nextAt = retry.fail(retryKey, item.mtime, now)
+                RunLog.append(
+                    "poster",
+                    "封面重试排期 ← ${item.path} 第 $attempt 次失败，${
+                        ((nextAt - now) / 1000L)
+                    }s 后再试"
+                )
+                continue
+            }
             val bitmap = real ?: generateCover(item)
+            if (real == null) rebuilt++
 
             val file = File(dir, fileNameOf(item, generated = real == null))
             val saved = runCatching {
                 FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
             }.isSuccess
             if (saved) out[item.id] = file.absolutePath
+        }
+        retry.prune(now)
+        if (retried > 0) {
+            RunLog.append(
+                "poster",
+                "封面重试窗口 · ${source.displayName} 兜底待重试 $retried 部、新画 $rebuilt 张、待排期 ${retry.pendingCount(now)} 部"
+            )
         }
         trimFiles()
         return out

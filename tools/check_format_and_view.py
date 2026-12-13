@@ -42,6 +42,7 @@ FILES = {
     "library": SRC / "data/LibraryRepository.kt",
     "entities": SRC / "data/db/Entities.kt",
     "poster": SRC / "data/PosterRepository.kt",
+    "retry": SRC / "data/PosterRetryStore.kt",
     "readme": ROOT / "README.md",
 }
 txt = {k: v.read_text(encoding="utf-8") for k, v in FILES.items()}
@@ -971,6 +972,24 @@ ck("取证通道 act:filter / filter:<t>;<l>;<s>（模拟器没有头姿，格�
    '"act:filter"' in _act18 and '"filter"' in _act18 and
    "VrAction.SetFilterSort(it)" in _act18 and
    "is VrAction.SetFilterSort -> setLibrarySort(action.index)" in _ct18)
+
+# ── 2.5.5-alpha4：兜底封面必须有重试，不许「带代号就算完事」 ────────────────
+# 原来 `refresh()` 一句 `if (isCurrent(item.posterPath)) continue` 把抽帧兜底图当终态，
+# 网络抖一下 / 刮削晚一步，那张画出来的封面就永久留在库里。判据钉三件事：
+#   ① 不再有那句「有当前代号就跳过」的短路；② 兜底图（c）走 retry.allow/allow 的退避；
+#   ③ 账本是持久化的，且退避有封顶（不是无限重试，也不是不重试）。
+_rt = txt["retry"]
+ck("兜底封面有退避重试（代号只是兜底标记，不是终态）",
+   "if (isCurrent(item.posterPath)) continue" not in _pos18 and
+   "generatedNow" in _pos18 and
+   "retry.allow(" in _pos18 and
+   "retry.success(" in _pos18 and
+   "retry.fail(" in _pos18 and
+   "PosterRetryStore(" in _pos18 and
+   # 账本必须落盘：冷启动不许把整库又重试一遍
+   'getSharedPreferences("poster_retry"' in _rt and
+   # 退避阶梯必须封顶（24h）
+   "86_400_000L" in _rt)
 
 # ── 2.5.5-alpha3：浮条图层必须在 stageApply 之后建 ────────────────────────
 # 这条钉的是「坐标系统一」：`saveLayerAlpha(rect)` 的 rect 用的就是**当前画布坐标系**。
