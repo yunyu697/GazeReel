@@ -1179,6 +1179,14 @@ class VrActivity : AppCompatActivity() {
         // 让 getIntent() 与当前真正在处理的那一份保持一致，
         // 否则后续任何读 intent 的代码拿到的还是第一次进来的 URI。
         setIntent(intent)
+        // 2.5.2-alpha30：热启动也认取证 token。
+        //
+        // 起因：音量/亮度浮条只在「控制台已显示 + 准星压在按钮上」才出现，
+        // 而控制台要按一下触发键才出来 —— 于是冷启动时把准星钉住的那一次，
+        // 浮条根本不存在，永远拍不到它。这里让第二次 intent 能把准星重新钉一次：
+        // 先 `input keyevent 66` 唤出控制台，再 `am start … --es gazereel.debug.overlay 'gazeseq:…'`。
+        // 只动 debug 通道，正式包里这个 extra 读都不读。
+        debugOpenOverlay()
         val uri = intent.takeIf { it.action == Intent.ACTION_VIEW }?.data
             ?.takeIf { it.scheme == "content" || it.scheme == "file" } ?: return
         if (!::coordinator.isInitialized) return

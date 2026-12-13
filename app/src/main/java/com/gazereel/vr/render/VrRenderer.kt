@@ -499,7 +499,17 @@ class VrRenderer(
             screenSpanDeg >= 60 -> 0.78f
             else -> 1f
         }
-        val envDim = (1f - 0.60f * dimMix) * spanDim
+        // 2.5.2-alpha30：整屏暗幕必须压在**全景自己**身上。
+        //
+        // 佩戴确认那份稿写的是 `.mask{inset:0;background:#0b0c10}` —— 整屏暗幕。
+        // 但 UI 层在 VR 里不是一块铺满眼睛的贴图：它由 `mesh.uiQuad(...)` 贴成
+        // **舞台窗口那么大**的一块四边形（VrUiLayer.W×H 对应面板那一块）。
+        // 于是 `drawArmPrompt` 里那条 `drawRect(0,0,W,H)` 只会把**窗口内**压暗，
+        // 窗口外（画面上下两条）还是全景原样 —— 实机帧逐行量得出来：有幕/无幕
+        // 同姿态比值，y=300 是 0.62、y=120 是 0.99、y=900 是 0.97。
+        // 所以整屏暗幕不能画在 UI 上，要直接压环境：这里把 envDim 乘一档。
+        val armDim = if (!state.gazeArmed) 0.30f else 1f
+        val envDim = (1f - 0.60f * dimMix) * spanDim * armDim
 
         for (eye in listOf(Eye.LEFT, Eye.RIGHT)) {
             val viewport = targets.viewportOf(eye)
