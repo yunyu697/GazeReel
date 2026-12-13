@@ -66,8 +66,18 @@ check("diagnose 内部没被换成 best() 判定",
 
 print()
 print("── 三、不写库 / 不碰 Room 迁移 ──")
-check("AppDatabase 仍是 version 3", bool(re.search(r"version\s*=\s*3\b", DB)))
-check("没有新增 MIGRATION_3_4", "MIGRATION_3_4" not in DB)
+# 2.5.4-alpha1：这条原本钉的是「这个功能不许碰 Room」。后来 local_path 是有意的迁移
+# （本地条目只存 content:// 就永远找不到同目录刮削图），所以判据改成「迁移必须是非破坏的」：
+# version 4、三支迁移都注册上、MIGRATION_3_4 的体内只 ADD COLUMN（不 drop / 不重建表）。
+# 注意 `.fallbackToDestructiveMigration()` 仍在链上，它只在静默不匹配时兜底并打日志，
+# 所以判据不能简单禁掉这个字符串 —— 要禁的是「在 3→4 里动刀」。
+_mig4 = DB.split("MIGRATION_3_4 = object", 1)[1][:400] if "MIGRATION_3_4 = object" in DB else ""
+check("AppDatabase 升到 version 4（local_path 迁移）",
+      bool(re.search(r"version\s*=\s*4\b", DB)))
+check("MIGRATION_3_4 存在、已注册，且体内只 ADD COLUMN（不 drop / 不重建表）",
+      "ADD COLUMN local_path TEXT NOT NULL DEFAULT" in DB
+      and ".addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)" in DB
+      and "DROP" not in _mig4 and "RENAME" not in _mig4)
 check("VrUiState 有 unsupportedKeys: Set<String>",
       "val unsupportedKeys: Set<String> = emptySet()" in STATE)
 check("Entities 没新增字段（零迁移风险）",

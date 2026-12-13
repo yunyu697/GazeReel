@@ -913,18 +913,20 @@ ck("三组档位一行一组：时间 / 长度 / 排序，各读一套档位文�
    '"时间", 92f, LibraryFilter.TIME_LABELS' in _lay18 and
    '"长度", 209f, LibraryFilter.LENGTH_LABELS' in _lay18 and
    '"排序", 327f, VrSettings.SORT_LABELS' in _lay18)
-ck("左栏五行（切换片库/全部片源/筛选/设置/退出）：行高 56、步距 59，落点由 first=206 推出",
+ck("左栏四行（切换片库/全部片源/设置/退出）：行高 56、步距 59，落点由 first=206 推出",
    # 稿 `.rail{margin:auto 0}` 在 `.sh`(92) 与 `.foot`(628) 之间，实测落点 y=206：
-   # 5 × 56 + 4 × 3 = 292 → 206..498。alpha20 撤掉 alpha15 加的「重扫片库」，回到 5 项。
-   '"railFilter", "筛选", "filter", VrAction.OpenFilter, first + 118f' in _lay18 and
+   # 4 × 56 + 3 × 3 = 233 → 206..439。2.5.4-alpha1 把「筛选」搬到头行芯片，左栏回到 4 项。
    "val first = 206f" in _lay18 and
-   "first + 59f" in _lay18 and "first + 177f" in _lay18 and
-   "first + 236f" in _lay18 and "first + 295f" not in _lay18)
-ck("筛选/排序生效时左栏那一条变强调色，并写出改了几项",
-   "val touched = !state.filter.isDefault ||" in _lay18 and
-   "state.settings.librarySortIndex != VrSettings.LIBRARY_SORT_DEFAULT" in _lay18 and
-   "accent = touched" in _lay18 and
-   "accent: Boolean = false" in _lay18 and '" 项"' in _lay18)
+   "first + 59f" in _lay18 and
+   "first + 118f" in _lay18 and
+   "first + 177f" in _lay18 and
+   "first + 236f" not in _lay18 and
+   "railFilter" not in _lay18)
+ck("筛选/排序生效时头行对应芯片变选中态（左栏撤掉了一行，强调必须搬到芯片上）",
+   # 2.5.4-alpha1 起左栏不再有「筛选」行；状态改由 libSort / libFilter 两枚芯片表达，
+   # 否则用户筛完之后界面上没有任何「我动过什么」的证据。
+   'active = !state.filter.isDefault' in _lay18 and
+   "state.settings.librarySortIndex != VrSettings.LIBRARY_SORT_DEFAULT" in _lay18)
 ck("筛选不落盘、排序落盘（一个是一次性视图，一个是偏好）",
    '"library_sort_index"' in _repo18 and "library_filters" not in _repo18 and
    "library_time_index" not in _repo18 and
@@ -954,7 +956,10 @@ ck("封面按 Jellyfin 约定找：<名>-poster → 同名 → 单条目录 post
    '"$stem-poster.$ext"' in _pos18 and '"$stem.$ext"' in _pos18 and
    '"poster.jpg", "folder.jpg", "cover.jpg"' in _pos18 and
    "isOnlyVideoInFolder(" in _pos18 and
-   'GENERATION = "g3"' in _pos18)
+   # 2.5.4-alpha1：封面兜底换代 g3→g4，旧兜底图作废；否则修好路径后老图不会被重取。
+   'GENERATION = "g4"' in _pos18 and
+   # 2.5.5-alpha1：网络源也认目录级封面，但必须带「单条视频或刮削标记」这道闸。
+   "networkDirLooksLikeMovie(" in _pos18 and "fetchNetworkPoster(" in _pos18)
 ck("取证通道 act:filter / filter:<t>;<l>;<s>（模拟器没有头姿，格子瞄不到）",
    '"act:filter"' in _act18 and '"filter"' in _act18 and
    "VrAction.SetFilterSort(it)" in _act18 and

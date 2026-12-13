@@ -2196,11 +2196,16 @@ class VrUiLayer(
             "libRescan", "refresh", 772f, active = false, action = VrAction.RescanLibrary
         )
         libraryTool(
-            "libSort", "sort", 814f, active = state.libMenu == "sort",
+            "libSort", "sort", 814f,
+            // 菜单开着算选中；排序不是默认档也算 —— 左栏撤掉筛选那一行之后，
+            // 「现在这个库被筛过/排过」必须有一处可见，否则用户看不出自己动过什么。
+            active = state.libMenu == "sort" ||
+                state.settings.librarySortIndex != VrSettings.LIBRARY_SORT_DEFAULT,
             action = VrAction.ToggleLibMenu("sort")
         )
         libraryTool(
-            "libFilter", "filter", 856f, active = false, action = VrAction.OpenFilter
+            "libFilter", "filter", 856f,
+            active = !state.filter.isDefault, action = VrAction.OpenFilter
         )
         libraryTool(
             "libScene", "scene", 898f, active = state.libMenu == "scene",

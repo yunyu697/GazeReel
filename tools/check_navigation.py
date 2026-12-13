@@ -253,7 +253,9 @@ ok("VrSettings.indexedSteps" in coord,
 # `indexedSteps` + `indexAt` 把同一个 fraction 解析成档位。
 ok("track.width() * fraction" in layer,
    "浮条填充与落档没有共用同一个 fraction（看到的填充位置会和落到的那一档对不上）")
-ok("VrSettings.indexAt(steps, fraction)" in coord,
+# 2.5.5-alpha1：协调器里这个 fraction 的变量名是 `f`（`indexAt(steps, f)`），
+# 判据原先逐字写 `indexAt(steps, fraction)` —— 改名就红，红得与行为无关。
+ok("VrSettings.indexAt(steps, " in coord,
    "档位型项没有按序号落档（不均匀档位会让条中段落到不是用户指的地方）")
 
 print("== 导航可达性门禁 ==")
