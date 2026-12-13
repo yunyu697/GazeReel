@@ -259,6 +259,16 @@ class VrCoordinator(
         )
     }
 
+    /** 2.5.5-alpha5：取证通道 —— 直接翻进第 i 叠（无头模拟器上没有可瞄的集合卡）。 */
+    fun debugOpenStack(index: Int) {
+        val st = uiState.stacks.getOrNull(index) ?: run {
+            RunLog.append("ui", "debug 翻叠 $index 不存在（共 ${uiState.stacks.size} 叠）")
+            return
+        }
+        uiState = uiState.copy(activeStack = st.key, page = 0)
+        RunLog.append("ui", "debug 翻叠 → ${st.label}（${st.items.size} 部）")
+    }
+
     /** 退出 VR 时注销系统音量监听。 */
     fun release() {
         context?.let { systemVolume.stopObserving(it) }

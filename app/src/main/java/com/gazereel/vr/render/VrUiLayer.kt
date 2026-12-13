@@ -550,6 +550,8 @@ class VrUiLayer(
     private var gazeCursor: PointF? = null
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** 2.5.5-alpha5：准星定位线的专用画笔（1px 细线，不复用共享 stroke）。 */
+    private val cursorLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     /**
      * 稿 `.rail b` 的投影画笔（`0 2px 7px rgba(0,0,0,.34)`）。
      *
@@ -1159,7 +1161,11 @@ class VrUiLayer(
         liftGlow.style = Paint.Style.STROKE
         liftGlow.strokeWidth = 6f
         liftGlow.maskFilter = BlurMaskFilter(9f, BlurMaskFilter.Blur.NORMAL)
-        liftGlow.color = ((p * 0.96f * 255f).toInt().coerceIn(0, 255) shl 24) or 0x00FFFFFF
+        liftGlow.color = ((p * 0.96f * 255f).toInt().coerceIn(0, 255) shl 24) or
+            // 2.5.5-alpha5：光晕是**白光**写在暗档里 —— 亮档（浅玻璃/浅卡面）上这圈白
+            // 与底色几乎同亮度，用户原话「亮色主题的充能效果也是白色，完全看不出来」。
+            // 与其余浮层同一口径：亮档给深墨，暗档维持稿面的白。
+            (VrTheme.onLight(0x00FFFFFF, 0x0014161B) and 0x00FFFFFF)
         canvas.drawRoundRect(
             RectF(box.left - 3f, box.top - 3f, box.right + 3f, box.bottom + 3f),
             radius + 3f, radius + 3f, liftGlow
@@ -1172,7 +1178,9 @@ class VrUiLayer(
             (C_ACCENT and 0x00FFFFFF)
         canvas.drawRoundRect(box, radius, radius, liftGlow)
         // 稿 `.lift` 的 `background:rgba(255,255,255,.07)`，整体 opacity 仍由 --p 给。
-        liftFill.color = ((p * 0.07f * 255f).toInt().coerceIn(0, 255) shl 24) or 0x00FFFFFF
+        // 亮档同上一段：白 7% 叠浅卡面等于没叠，换深墨才读得出来。
+        liftFill.color = ((p * 0.07f * 255f).toInt().coerceIn(0, 255) shl 24) or
+            (VrTheme.onLight(0x00FFFFFF, 0x0014161B) and 0x00FFFFFF)
         canvas.drawRoundRect(box, radius, radius, liftFill)
     }
 
@@ -1192,6 +1200,15 @@ class VrUiLayer(
         ) return
         // 视线落到面板之外时，画面里没有可瞄的东西，画一个贴边的假光标只会误导。
         if (point.x < 0f || point.y < 0f || point.x > W || point.y > H) return
+
+        // 2.5.5-alpha5：**定位线**。用户原话「凝视的位置要有定位线」。
+        // 只有一枚 r11 环时，准星压在 CJK 字行/细轨上落点只凭环心估，压到哪一像素
+        // 谁也说不准；这里补一条十字：竖线 60、横线 28，1px、半透明，画在环**之下**，
+        // 环心仍是唯一落点。暗档取白、亮档取深墨，与环同一档色。
+        cursorLine.strokeWidth = 1f
+        cursorLine.color = VrTheme.onLight(0x66EAF2FA, 0x6614161B)
+        canvas.drawLine(point.x, point.y - 30f, point.x, point.y + 30f, cursorLine)
+        canvas.drawLine(point.x - 14f, point.y, point.x + 14f, point.y, cursorLine)
 
         ring.strokeWidth = 3f
         ring.color = VrTheme.onLight(0xCCEAF2FA, 0xCC14161B)
@@ -1705,21 +1722,35 @@ class VrUiLayer(
         // 全看不见 —— 平面帧里就只剩一粒投影灰圈，用户说的「浮条只剩个钮」。
         // 改成按 `VrTheme.onLight` 取墨色：暗档维持原稿的白，亮档换成深墨。
         val track = RectF(16f, 24f, 224f, 32f)
+        // 2.5.5-alpha5：**滑块位置只认视线点**，与进度条 / 瞳距胶囊同一个口径
+        // （见 `drawConsole` 与 `drawIpdPill` 的「滑块位置只认一处真源：视线点」）。
+        // 原来这里画的是「已落的值」：准星压在 78% 时钮还停在 30%，读数也不动，
+        // 用户看到的「滑块的位置和凝视的位置根本就不一样」就是这一行。
+        // 分段项（音量 10 档 / 亮度 10 档）的差别只在**读数吸档**与轨道刻度，
+        // 钮跟着准星走 —— 「差别只是有没有分段」，不是「能不能操作」。
+        val gazeLocal = gazeCursor
+            ?.takeIf { activeGazeTargetId == "adjTrack" && hitScale != 0f }
+            ?.let { (it.x - hitDx) / hitScale }
+            ?.coerceIn(track.left, track.right)
+        val knobAt = gazeLocal ?: (track.left + track.width() * fraction.coerceIn(0f, 1f))
         fill.color = VrTheme.onLight(0x38FFFFFFL, 0x1F000000L)
         canvas.drawRoundRect(track, 4f, 4f, fill)
-        val filled = track.width() * fraction
+        val filled = knobAt - track.left
         if (filled > 0.5f) {
             fill.color = VrTheme.onLight(0xFFFFFFFFL, 0xFF14161AL)
             canvas.drawRoundRect(RectF(track.left, track.top, track.left + filled, track.bottom), 4f, 4f, fill)
         }
+        // 分段刻度：**不画**。稿 `.pk-n` 那 10 段刻度早前被用户否决（见
+        // `tools/check_peek_parity.py` 的对账条目「浮条分段线」），这里只保留
+        //「钮跟着准星走」这一条；读数吸档本身就说明了分段，不必在轨上再加刻度。
 
         // 中位线：`.pk-trk u` 左 50% / 上 −4 / 1.5×16 / rgba(0,0,0,.50)。稿里只有这一条。
         fill.color = VrTheme.onLight(0x80000000L, 0x59000000L)
         canvas.drawRect(RectF(track.left + track.width() / 2f - 0.75f, track.top - 4f,
             track.left + track.width() / 2f + 0.75f, track.top + 12f), fill)
 
-        // 滑块：`.pk-knob` 20 白圆，圆心 = 轨道左 + 208·f；充能环长在滑块自己身上。
-        val knobX = track.left + track.width() * fraction
+        // 滑块：`.pk-knob` 20 白圆，圆心 = 准星在轨道上的 x（没在瞄这条时回落到值的 x）。
+        val knobX = knobAt
         val knobY = track.top + 4f
         val charge = if (activeGazeTargetId == "adjTrack") gazeHoldProgress.coerceIn(0f, 1f) else 0f
         // 2026-12-09：稿 `.pk-knob` 的蓄力是**两件事**同时发生 —— 本体
@@ -2280,12 +2311,12 @@ class VrUiLayer(
                 // 集合也要跟着视图档走：之前这里不判 libraryList，
                 // 切到列表后集合仍铺四列卡面，看起来像没切换。
                 if (state.libraryPoster) {
-                    // 集合卡在「海报墙」档不换形态：`stackCard` 是 225×168 的横版构图
-                    // （缩略图 + 集合名 + 计数三处定位都按 225 算），塞进 148×222 会脱框。
-                    // 集合这一层本来就没有竖版海报，硬造一款只会多一套要维护的数值。
-                    val left = LIB_LEFT[slot % 4]
-                    val top = LIB_TOP[slot / 4]
-                    stackCard(st, RectF(left, top, left + 225f, top + 168f), hover = hover)
+                    // 2.5.5-alpha5：集合跟着视图档一起换形态。
+                    val left = LIB_WALL_LEFT[slot % VrUiState.WALL_COLS]
+                    val top = LIB_WALL_TOP[slot / VrUiState.WALL_COLS]
+                    wallStack(
+                        st, RectF(left, top, left + LIB_WALL_W, top + LIB_WALL_H), hover = hover
+                    )
                 } else if (state.libraryList) {
                     val left = LIB_LIST_LEFT[slot % 2]
                     val top = LIB_LIST_TOP[slot / 2]
@@ -3205,6 +3236,46 @@ class VrUiLayer(
         )
         fill.color = C_POSTER
         canvas.drawRoundRect(box, VrTheme.R_CARD, VrTheme.R_CARD, fill)
+        // 2.5.5-alpha5：集合卡原来**一张封面都不画** —— 只有一块色板 + 名字 + 部数，
+        // 于是「切到海报墙/格子，看到的是没有海报的集合」。用户原话「海报完全无法识别」。
+        // 现在把里面的封面铺成拼块（同 [stackRow] 的 2×2 口径），再压一层底部渐变，
+        // 名字与部数照旧压在最上面。
+        val covers = stack.items.filter { it.posterPath.isNotBlank() }.take(4)
+        if (covers.isNotEmpty()) {
+            canvas.save()
+            val clipFace = Path()
+            clipFace.addRoundRect(box, VrTheme.R_CARD, VrTheme.R_CARD, Path.Direction.CW)
+            canvas.clipPath(clipFace)
+            fill.color = 0xFF12141A.toInt()
+            canvas.drawRect(box, fill)
+            if (covers.size == 1) {
+                drawPosterInto(covers[0], box, 0f)
+            } else {
+                val hw = box.width() / 2f
+                val hh = box.height() / 2f
+                val quads = listOf(
+                    RectF(box.left, box.top, box.left + hw, box.top + hh),
+                    RectF(box.left + hw, box.top, box.right, box.top + hh),
+                    RectF(box.left, box.top + hh, box.left + hw, box.bottom),
+                    RectF(box.left + hw, box.top + hh, box.right, box.bottom)
+                )
+                covers.forEachIndexed { i, it -> drawPosterInto(it, quads[i], 0f) }
+                // 拼块之间留一道缝，否则四张图糊成一张。
+                fill.color = 0x66000000
+                canvas.drawRect(RectF(box.centerX() - 0.6f, box.top, box.centerX() + 0.6f, box.bottom), fill)
+                if (covers.size >= 4) {
+                    canvas.drawRect(RectF(box.left, box.centerY() - 0.6f, box.right, box.centerY() + 0.6f), fill)
+                }
+            }
+            // 名字与部数要压在封面上：下半张压一层 0 → 88% 的渐变，否则花色底上读不出字。
+            val scT = box.top + box.height() * 0.42f
+            scrimPaint.shader = LinearGradient(
+                0f, scT, 0f, box.bottom, 0x00000000, 0xE0000000.toInt(), Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(RectF(box.left, scT, box.right, box.bottom), scrimPaint)
+            scrimPaint.shader = null
+            canvas.restore()
+        }
         // 2.5.1：悬停时整块面提亮（白 9%），删掉左侧 5px 强调竖条 —— 竖条是
         // 列表控件的标记法，visionOS 的选中靠容器自身变亮。
         if (hover) {
@@ -3218,17 +3289,19 @@ class VrUiLayer(
         strong.textSize = VrTheme.BODY
         val lines = wrapTwoLines(stack.label, box.width() - 30f)
         val baseY = box.centerY() - (lines.size - 1) * 12f - 4f
+        // 有封面时字压在渐变上，两档都必须是白字（亮档的深墨字压在照片上会糊掉）。
+        val nameColor = if (covers.isNotEmpty()) 0xFFFFFFFF.toInt() else C_TEXT
         lines.forEachIndexed { index, line ->
             strongLabel(
                 line, box.centerX() + 4f, baseY + index * 24f, 20f,
-                C_TEXT, Paint.Align.CENTER
+                nameColor, Paint.Align.CENTER
             )
         }
         small.textSize = 14f
         label(
             ellipsize(stack.detail, box.width() - 30f, small),
             box.centerX() + 4f, baseY + lines.size * 24f + 4f, 14f,
-            C_ACCENT, Paint.Align.CENTER
+            if (covers.isNotEmpty()) 0xFFA9C6FF.toInt() else C_ACCENT, Paint.Align.CENTER
         )
         // 名字/部数在卡内已经够读，叠卡不再往卡外写第二行，免得和下一行撞。
     }
@@ -3301,6 +3374,101 @@ class VrUiLayer(
             th.right + 16f, rect.centerY() + 19f, small
         )
         small.textAlign = Paint.Align.CENTER
+    }
+
+    /**
+     * 2.5.5-alpha5：集合在**海报墙**档的形态。
+     *
+     * 原来这一档直接把 225×168 的横版 [stackCard] 塞进墙格（连坐标都还是 4 列网格的），
+     * 于是「切到海报墙」之后集合这一层仍是横卡 —— 用户原话「有些也还是卡片视图」。
+     * 集合本来没有一张竖版海报，但它**有一叠封面**：后两片错位探出 5/10px 做出厚度，
+     * 前面一张吃整张封面（与 [wallCard] 同一套「压暗裁满 + 整张 contain」），
+     * 名字与部数压在底部渐变上，右上角一枚部数徽标。
+     */
+    private fun wallStack(stack: MediaStack, rect: RectF, hover: Boolean = false) {
+        val id = "stack:${stack.key}"
+        val lift = gazePower(id)
+        val k = 1f + 0.024f * lift
+        val box = RectF(
+            rect.centerX() - rect.width() * k / 2f, rect.centerY() - rect.height() * k / 2f,
+            rect.centerX() + rect.width() * k / 2f, rect.centerY() + rect.height() * k / 2f
+        )
+        val radius = 18f
+        addHit(id, stack.label, RectF(rect), VrAction.OpenStack(stack.key), lift = RectF(box), liftRadius = radius)
+
+        val covers = stack.items.filter { it.posterPath.isNotBlank() }.take(3)
+        // 厚度：后片向左上错位，压暗一点，读起来是「叠着好几部」。
+        for (i in covers.size - 1 downTo 1) {
+            val off = 5f * i
+            val back = RectF(box.left - off, box.top - off, box.right - off, box.bottom - off)
+            fill.color = if (i == 1) 0xFF1C1F26.toInt() else 0xFF15171C.toInt()
+            canvas.drawRoundRect(back, radius, radius, fill)
+        }
+
+        fill.color = 0xFF12141A.toInt()
+        canvas.drawRoundRect(box, radius, radius, fill)
+        val front = covers.firstOrNull()
+        if (front != null) {
+            val poster = posterLoader(front.posterPath)
+            if (poster != null && poster.width > 0 && poster.height > 0) {
+                drawCoverBackdrop(poster, box, radius)
+                drawCoverFit(poster, box, radius)
+            } else {
+                drawPosterInto(front, box, 0f)
+            }
+        } else {
+            stack.items.firstOrNull()?.let { drawIdentity(it, box) }
+        }
+
+        // 底部渐变压字，口径同 [wallCard]：只压最后 68px。
+        val scT = box.bottom - 68f
+        scrimPaint.shader = LinearGradient(
+            0f, scT, 0f, box.bottom, 0x00000000, 0x8C000000.toInt(), Shader.TileMode.CLAMP
+        )
+        canvas.save()
+        val clipCard = Path()
+        clipCard.addRoundRect(box, radius, radius, Path.Direction.CW)
+        canvas.clipPath(clipCard)
+        canvas.drawRect(RectF(box.left, scT, box.right, box.bottom), scrimPaint)
+        canvas.restore()
+        scrimPaint.shader = null
+
+        small.textSize = LIB_FS_META
+        small.color = 0xFFFFFFFF.toInt()
+        small.textAlign = Paint.Align.LEFT
+        canvas.drawText(
+            ellipsize(stack.label, box.width() - 20f, small),
+            box.left + 10f, box.bottom - 14f, small
+        )
+        small.textSize = LIB_FS_BAD
+        small.color = 0xB3FFFFFF.toInt()
+        canvas.drawText(
+            ellipsize(stack.detail, box.width() - 20f, small),
+            box.left + 10f, box.bottom - 3f, small
+        )
+        small.textAlign = Paint.Align.CENTER
+
+        // 右上角：部数徽标（集合与单片唯一的显性差别，翻叠之前先看得见有几部）。
+        if (stack.items.size > 1) {
+            small.textSize = LIB_FS_TAG
+            val tag = "${stack.items.size} 部"
+            val w = small.measureText(tag) + 14f
+            fill.color = 0xCC000000.toInt()
+            canvas.drawRoundRect(
+                RectF(box.right - 8f - w, box.top + 8f, box.right - 8f, box.top + 27f), 5f, 5f, fill
+            )
+            small.color = 0xFFFFFFFF.toInt()
+            canvas.drawText(tag, box.right - 8f - w + 7f, box.top + 22f, small)
+            small.textAlign = Paint.Align.CENTER
+        }
+
+        if (hover) {
+            fill.color = VrTheme.onLight(0x18FFFFFF, 0x0A000000)
+            canvas.drawRoundRect(box, radius, radius, fill)
+        }
+        stroke.color = if (hover) VrTheme.onLight(0xCCFFFFFF, 0xCC14161B) else C_BORDER
+        stroke.strokeWidth = 1.5f
+        canvas.drawRoundRect(box, radius, radius, stroke)
     }
 
     /**
@@ -5239,9 +5407,18 @@ class VrUiLayer(
         fill.color = VrTheme.onLight(0x29FFFFFF, 0x240A0E16)
         canvas.drawRoundRect(RectF(l, cy - 3f, r, cy + 3f), 3f, 3f, fill)
         val w = (r - l) * fraction.coerceIn(0f, 1f)
-        if (w > 0f) {
+        // 2.5.5-alpha5：这一行的钮也认视线点。原来是「钮 = 值的 x」，准星压在同一行
+        // 的另一处时钮不动 —— 与音量浮条同一类错，一次改在这里就覆盖设置页全部轨道
+        //（银幕张角 / 播放倍速 / 凝视时长 / 界面大小 / 快退步长 / 倒计时 / 画面缩放 /
+        // 鱼眼两张）。落档仍由协调器按档位表吸附，钮只负责「我瞄的是这里」。
+        val gazeX = gazeCursor
+            ?.takeIf { key != null && activeGazeTargetId == "trk_" + key && hitScale > 0f }
+            ?.let { (it.x - hitDx) / hitScale }
+            ?.coerceIn(l, r)
+        val fillTo = gazeX ?: (l + w)
+        if (fillTo - l > 0f) {
             fill.color = 0xFFFFFFFF.toInt()
-            canvas.drawRoundRect(RectF(l, cy - 3f, l + w, cy + 3f), 3f, 3f, fill)
+            canvas.drawRoundRect(RectF(l, cy - 3f, fillTo, cy + 3f), 3f, 3f, fill)
         }
         if (ticks > 1) {
             // 原来亮档把刻度画成 `.33` 黑：白轨上两道深灰竖线，把一条轨道切成三段，
@@ -5260,14 +5437,14 @@ class VrUiLayer(
         // 画面缩放 / 鱼眼张角 / 鱼眼画面圆），所以改这一处就是整类修复。
         knobShadow.color = 0xFFFFFFFF.toInt()
         knobShadow.setShadowLayer(7f, 0f, 2f, 0x57000000)
-        canvas.drawCircle(l + w, cy, 8f, knobShadow)
+        canvas.drawCircle(fillTo, cy, 8f, knobShadow)
         knobShadow.clearShadowLayer()
         // `.ipdknob` 同款内描边 `inset 0 0 0 1.5px rgba(0,0,0,.10)`：给白钮一道硬边，
         // 亮档白底上投影只有半圈时也能立住（投影会被卡面渐变吃掉一部分）。
         fill.style = Paint.Style.STROKE
         fill.strokeWidth = 1.5f
         fill.color = 0x1A000000
-        canvas.drawCircle(l + w, cy, 7.25f, fill)
+        canvas.drawCircle(fillTo, cy, 7.25f, fill)
         fill.style = Paint.Style.FILL
         fill.strokeWidth = 0f
 

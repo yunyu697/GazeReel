@@ -1037,6 +1037,44 @@ ck("controls.segmented 带容器/段/内距/缝四项，且段宽是 88pt 换算
    _seg19.get("padPt") == 4 and _seg19.get("gapPt") == 4 and
    abs(float(_seg19.get("segPx", 0)) - 56.7) < 0.01)
 
+# ── 六、2.5.5-alpha5：滑块/准星/集合封面的「同类一次改全」判据 ─────────────
+# 这一节的用处：用户连着两轮报「滑块的位置和凝视的位置不一样」「凝视要有定位线」
+# 「切到海报墙还是卡片」「充能是白色看不出来」。这些都不是数值问题，而是
+# **同一条实现契约被四处各写一遍**。每条判据钉一个来源，改一处漏三处的路就走不通。
+def _fn(src, name):
+    i = src.find("private fun " + name + "(")
+    if i < 0:
+        return ""
+    j = src.find("\n    private fun ", i + 10)
+    return src[i: j if j > 0 else len(src)]
+
+_peek5 = _fn(_lay18, "drawPeekPill")
+_slider5 = _fn(_lay18, "setSlider")
+_cur5 = _fn(_lay18, "drawCursor")
+_stack5 = _fn(_lay18, "stackCard")
+_wstack5 = _fn(_lay18, "wallStack")
+_lift5 = _fn(_lay18, "gazeLift")
+
+ck("音量/亮度浮条的钮认视线点（不是已落的值）",
+   "gazeLocal" in _peek5 and "activeGazeTargetId == \"adjTrack\"" in _peek5 and
+   "val knobX = knobAt" in _peek5)
+ck("设置页每一行轨道的钮同一口径（一处改覆盖整类）",
+   "val gazeX = gazeCursor" in _slider5 and "activeGazeTargetId == \"trk_\"" in _slider5 and
+   "canvas.drawCircle(fillTo, cy, 8f, knobShadow)" in _slider5)
+ck("准星带定位线（竖 60 / 横 28，画在环之下）",
+   "canvas.drawLine(point.x, point.y - 30f, point.x, point.y + 30f, cursorLine)" in _cur5 and
+   "canvas.drawLine(point.x - 14f, point.y, point.x + 14f, point.y, cursorLine)" in _cur5 and
+   _cur5.index("cursorLine") < _cur5.index("drawCircle(point.x, point.y, 11f, ring)"))
+ck("集合卡必须画出封面拼块（否则「海报完全无法识别」）",
+   "val covers = stack.items.filter { it.posterPath.isNotBlank() }.take(4)" in _stack5 and
+   "drawPosterInto(covers[0], box, 0f)" in _stack5 and "quads[i]" in _stack5)
+ck("海报墙档的集合换竖版形态（不再塞 225×168 横卡）",
+   # 只钉「海报墙分支」这一段：网格档仍用横卡是正常的，别把整份文件都禁掉。
+   "if (state.libraryPoster) {\n                    // 2.5.5-alpha5" in _lay18 and
+   "wallStack(" in _lay18 and "LIB_WALL_W, top + LIB_WALL_H" in _lay18)
+ck("充能光晕按主题取色（亮档不能是白）",
+   "VrTheme.onLight(0x00FFFFFF, 0x0014161B)" in _lift5)
+
 # ── 汇总 ────────────────────────────────────────────────────────────────
 print("\n── 判定 ──")
 bad = 0

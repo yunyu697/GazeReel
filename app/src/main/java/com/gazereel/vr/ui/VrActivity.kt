@@ -475,7 +475,8 @@ class VrActivity : AppCompatActivity() {
                 routed = true
             }
             if (kind == "lib") {
-                when (token.substringAfter(':', "")) {
+                val sub = token.substringAfter(':', "")
+                when (sub) {
                     "list" -> coordinator.debugSetLibraryView(list = true)
                     "grid" -> coordinator.debugSetLibraryView(list = false)
                     "poster" -> coordinator.debugSetLibraryView(poster = true)
@@ -486,6 +487,12 @@ class VrActivity : AppCompatActivity() {
                     "list-stacks" -> coordinator.debugSetLibraryView(list = true, stacks = true)
                     "grid-stacks" -> coordinator.debugSetLibraryView(list = false, stacks = true)
                     else -> {}
+                }
+                // `lib:open:<序号>`：直接翻进第 i 叠，取证「叠里的片子列表长什么样」。
+                if (sub.startsWith("open:")) {
+                    val i = sub.removePrefix("open:").toIntOrNull()
+                    if (i != null) coordinator.debugOpenStack(i)
+                    else RunLog.append(this, "debug", "lib:open 序号不是整数：$sub")
                 }
                 routed = true
             }
