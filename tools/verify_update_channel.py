@@ -90,13 +90,20 @@ def main():
     if doc.get("versionName") and "latest" not in used and args.expect and doc["versionName"] != args.expect:
         bad.append(f"latest 指针指向 {doc['versionName']}，期望 {args.expect}（tag 建了但 release 没建？）")
 
-    # url 相对解析：与 App 的 base.resolve(raw) 同语义
-    base = used
+    # url 相对解析：与 App 的 base.resolve(raw) 同语义 —— **按权威地址解，不按这次是谁给的**。
+    #
+    # 2.5.5-alpha4：这里原来用 `used`（实际取到清单的那条 URL）当 base。可直连和镜像都会
+    # 302 到 `release-assets.githubusercontent.com` 的**签名地址**，`fetch()` 回的是最终 URL，
+    # 于是 urljoin 把包名挂到签名 URL 上，拼出 `https://gh-proxy.com/https:/github.com/...`
+    # 这种畸形地址 —— 三条通道全红，看着像「发版失败」，其实发得好好的。
+    # App 侧一直是按 `source.manifestUrl`（权威 github 地址）解析的，所以这是脚本自己的错。
+    base = urljoin(args.manifest_url.strip(), ".")
     apk_url = urljoin(base, str(doc.get("url", "")).strip())
     print(f"[i ] 清单 {doc.get('versionName')} / {doc.get('versionCode')}，包地址 {apk_url}")
 
     apk_ok = False
-    for candidate in candidates(apk_url) + [m + apk_url for m in MIRRORS if apk_url.startswith("https://")]:
+    # candidates() 已经带镜像；别再叠一层，否则会拼出 ghfast.top/https://gh-proxy.com/...
+    for candidate in candidates(apk_url):
         try:
             code, data, final = fetch(candidate)
             if code != 200 or not data:

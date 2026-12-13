@@ -293,6 +293,20 @@ def main() -> int:
         print("bash -n 解析  跳过（本机无 bash）")
 
     print()
+    print("=== 14. 通道自检脚本的 url 解析 ===")
+    # 2.5.5-alpha4：`verify_update_channel.py` 原来拿「实际取到清单的那条 URL」当 base。
+    # 直连和镜像都会 302 到 release-assets 的**签名地址**，urljoin 把包名挂到签名 URL 上，
+    # 拼出 `https://gh-proxy.com/https:/github.com/...` 这种畸形地址 —— 三条通道全红，
+    # 把一次发得好好的版判成失败。判据两条：按权威地址解；镜像只加一层。
+    verifier = ROOT / "tools" / "verify_update_channel.py"
+    text = verifier.read_text(encoding="utf-8") if verifier.exists() else ""
+    auth_ok = 'urljoin(args.manifest_url.strip(), ".")' in text and "base = used" not in text
+    single_mirror = "for candidate in candidates(apk_url):" in text
+    print(f"清单 url 按权威地址解析  {'OK' if auth_ok else 'FAIL'}")
+    print(f"镜像前缀只叠一层  {'OK' if single_mirror else 'FAIL'}")
+    ok &= auth_ok and single_mirror
+
+    print()
     print("结论：" + ("全部通过" if ok else "存在 FAIL"))
     return 0 if ok else 1
 
