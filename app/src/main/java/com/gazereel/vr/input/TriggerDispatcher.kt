@@ -87,10 +87,11 @@ class TriggerDispatcher(
                 return
             }
             val rotation = headset.headRotation()
-            val target = uiLayer.targetAt(rotation, before)
+            val point = uiLayer.gazePoint(rotation, before)
+            val target = uiLayer.targetAt(point)
             if (target != null) {
                 dispatcher.dispatch(
-                    uiLayer.resolveAction(target.action, rotation, before),
+                    uiLayer.resolveAction(target.action, point),
                     InputChannel.TRIGGER
                 )
             } else {
@@ -126,10 +127,11 @@ class TriggerDispatcher(
         // 若被绑定抢走，整片界面就只剩「看一眼」的能力。
         if (event.kind == TriggerKind.CLICK) {
             val rotation = headset.headRotation()
-            val target = uiLayer.targetAt(rotation, before)
+            val point = uiLayer.gazePoint(rotation, before)
+            val target = uiLayer.targetAt(point)
             if (target != null) {
                 dispatcher.dispatch(
-                    uiLayer.resolveAction(target.action, rotation, before),
+                    uiLayer.resolveAction(target.action, point),
                     InputChannel.TRIGGER
                 )
                 return

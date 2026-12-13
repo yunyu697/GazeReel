@@ -78,6 +78,20 @@ sealed class VrAction {
     object AdjustAt : VrAction()
 
     /**
+     * 2.5.2-alpha33：**一条轨自己带范围**的落档动作，所有滑块共用。
+     *
+     * alpha32 之前，轨道范围靠 `pendingAdjLeft/Right/Key` 这组「上一块画到哪儿」的
+     * 全局变量传给输入层：浮条、设置行、瞳距胶囊各写一份，谁最后画谁生效。于是
+     * 「你看的那条轨」和「值换算用的那条轨」随时可能不是同一条 —— 用户遇到的
+     * 「看得见、点不动」「只能到 100」都出在这个缝里。
+     *
+     * 现在范围在**画这条轨的那一行代码里**直接算好（[left]/[right] 已是画布坐标，
+     * 与命中矩形同一个 `canvasX`），随动作一起走：范围不可能和视觉分家。
+     * `key` 用 `"seek"` 表示播放进度，其余是设置项 / volume / brightness / ipd。
+     */
+    data class TrackAt(val key: String, val left: Float, val right: Float) : VrAction()
+
+    /**
      * 2026-12-10：稿 `GazeReel-界面.html:1288` 的浮条规则 ——
      * 「悬停按钮 150ms 浮出（不走凝视确认）→ 10 档，每档凝视 1.2s 才落值，读数即预览」。
      *

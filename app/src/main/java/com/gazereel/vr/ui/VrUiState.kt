@@ -598,8 +598,10 @@ data class VrSettings(
          * 同一句提示，把两种空态写成两个词只会让人多想。
          */
         fun audioTrackLabel(tracks: List<String>, index: Int): String = when {
+            // 2.5.2-alpha33：只有一条轨时原来显示「1 条」—— 用户读到的信息量为零
+            // （「1 条什么？」），空表又显示「—」（看起来像坏了）。有一条就报它的名字。
             tracks.isEmpty() -> "—"
-            tracks.size == 1 -> "1 条"
+            tracks.size == 1 -> tracks[0]
             else -> {
                 val i = index.coerceIn(0, tracks.lastIndex)
                 "${i + 1}/${tracks.size} · ${tracks[i]}"

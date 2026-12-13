@@ -1282,10 +1282,15 @@ class VrCoordinator(
             // 2.5.0-alpha2：条上凝视落档（绝对位置）。也和 SeekAt 一样，
             // 未经 resolve 就到这里说明输入通道漏接线，宁可不动。
             is VrAction.SetAdjust -> setAdjustGaze(action.key, action.fraction)
-            // 2026-12-10：稿 1288 的两段式。悬停键只把浮条留着；条上第一次确认只送预览，
-            // 原地停满 ADJUST_COMMIT_MS 才落值（见 [previewAdjust] / [tick]）。
+            // 2026-12-12：`PreviewAdjust` 这条两段式已撤销 —— 停一次就落档，
+            // 与进度条同一个契约。旧动作仍接住，直接落值，不再等 1.2s。
             is VrAction.PeekAdjust -> keepConsoleAlive()
-            is VrAction.PreviewAdjust -> previewAdjust(action.key, action.fraction)
+            is VrAction.PreviewAdjust -> setAdjustGaze(action.key, action.fraction)
+            // 2.5.2-alpha33：带范围的轨道动作必须先在 `resolveAction` 里按准星 x
+            // 换算成 SetAdjust / SeekTo。走到这里说明输入通道漏了 resolve。
+            is VrAction.TrackAt -> RunLog.append(
+                "ui", "TrackAt(${action.key}) 未经 resolve 到达 coordinator，本次落档已忽略"
+            )
             // 2.5.1-alpha8：设置卡点一下 → 直接出调节轨道，不等一级一级点。
             is VrAction.OpenAdjust -> openAdjustTrack(action.key)
             // 2.5.0-alpha2：AdjustAt 同样只该在 resolve 之后变成 SetAdjust。
@@ -1975,22 +1980,94 @@ class VrCoordinator(
 
     private fun setAdjustGaze(key: String, fraction: Float) {
         if (key.isEmpty()) return
+        val f = fraction.coerceIn(0f, 1f)
+        // 2026-12-12：一行「落档回执」。滑块统一成轨道式之后，唯一能证明
+        // 「看到的位置 = 落到的位置」的就是这三个数（key / 准星比例 / 结果值）。
+        RunLog.append("ui", "轨道落档 ← $key f=${"%.3f".format(f)}")
         // 2.5.1-alpha8：档位型项（银幕宽度 / 画面缩放 / 鱼眼 / 界面大小 / 步长）
         // 按**序号**落档。它们的档位不均匀（80,85,…,110,125,…,250），按数值比例
         // 换算会让「凝视条中段」落到 160% 这种不是用户指的地方。
         VrSettings.indexedSteps(key)?.let { steps ->
-            commitIndexed(key, steps[VrSettings.indexAt(steps, fraction)])
-            openAdjustTrack(key)
+            commitIndexed(key, steps[VrSettings.indexAt(steps, f)])
+            refreshAdjustIfOpen(key)
             keepConsoleAlive()
             return
         }
-        val percent = Math.round(fraction.coerceIn(0f, 1f) * 100f)
         when (key) {
-            "volume" -> setVolumeLevel(VrSettings.stepOf(VrSettings.VOLUME_STEPS, percent))
-            "brightness" -> setBrightnessLevel(VrSettings.stepOf(VrSettings.BRIGHTNESS_STEPS, percent))
+            "volume" -> setVolumeLevel(VrSettings.stepOf(VrSettings.VOLUME_STEPS, Math.round(f * 100f)))
+            "brightness" -> setBrightnessLevel(VrSettings.stepOf(VrSettings.BRIGHTNESS_STEPS, Math.round(f * 100f)))
+            // 2.5.2-alpha33：剩下这三项原来是「按一下 +1 档」的循环键，轨道只能看。
+            // 档位表本来就有（3 档凝视 / 5 档倍速 / 3 档倒计时），按序号吸附即可，
+            // 不必为它们各写一套手势。
+            "gaze" -> {
+                val levels = longArrayOf(600L, 900L, 1_200L)
+                val i = Math.round(f * (levels.size - 1)).coerceIn(0, levels.lastIndex)
+                uiState = uiState.copy(settings = settings.update { it.copy(gazeDurationMs = levels[i]) })
+                RunLog.append("ui", "凝视时长 → ${levels[i]} ms（轨道落档）")
+            }
+            "speed" -> {
+                val n = VrSettings.SPEED_STEPS.size
+                val i = Math.round(f * (n - 1)).coerceIn(0, n - 1)
+                uiState = uiState.copy(settings = settings.update { it.copy(speedIndex = i) })
+                player.setSpeed(VrSettings.speedOf(i))
+                RunLog.append("play", "倍速 → ${VrSettings.speedLabel(i)}（轨道落档）")
+            }
+            "alignCount" -> {
+                val n = VrSettings.ALIGN_STEPS_MS.size
+                val i = Math.round(f * (n - 1)).coerceIn(0, n - 1)
+                uiState = uiState.copy(
+                    settings = settings.update { it.copy(alignCountdownMs = VrSettings.ALIGN_STEPS_MS[i]) }
+                )
+                RunLog.append("pose", "重定倒计时 → ${VrSettings.alignSeconds(VrSettings.ALIGN_STEPS_MS[i])} 秒")
+            }
+            // 瞳距是连续量（没有档位表），但和上面一样按轨道比例落值；
+            // 粗/微调只决定读数的吸附粒度，不再是「必须按音量键才能改」。
+            "ipd" -> {
+                val coarse = uiState.feedback?.takeIf { it.key == "ipd" }?.coarse ?: true
+                val minH = VrSettings.IPD_MIN_HALF
+                val maxH = VrSettings.IPD_MAX_HALF
+                val raw = minH + f * (maxH - minH)
+                val step = if (coarse) VrSettings.IPD_COARSE_HALF else VrSettings.IPD_FINE_HALF
+                val snapped = (Math.round(raw / step) * step).coerceIn(minH, maxH)
+                val next = settings.update { it.copy(ipdHalfMm = snapped) }
+                val tuning = uiState.ipdTuning
+                showAdjust(
+                    next = next,
+                    key = "ipd",
+                    label = if (tuning) "瞳距 · 边看边调" else "瞳距",
+                    detail = VrSettings.ipdLabel(next.ipdHalfMm) +
+                        " · 每眼 ${"%.1f".format(Optics.lensShiftDeg(next.ipdMm))}°",
+                    steps = 0,
+                    fraction = ipdFraction(next.ipdHalfMm),
+                    hint = if (tuning) ipdHint(coarse) else "凝视线上一档 · 音量键 ± 也行",
+                    coarse = coarse
+                )
+                RunLog.append("ui", "瞳距 → ${VrSettings.ipdLabel(next.ipdHalfMm)}（轨道落档）")
+            }
             else -> return
         }
+        refreshAdjustIfOpen(key)
         keepConsoleAlive()
+    }
+
+    /**
+     * 2.5.2-alpha33：轨道落档后**只在浮条本来开着时**刷新它。
+     *
+     * 设置页的行轨道现在是就地控件（`setSlider` 自己注册 `TrackAt`）。原来每次
+     * 落档都无条件 `openAdjustTrack`，于是「拖一行设置」会顺带弹出一条盖住板底的
+     * 浮条 —— 用户要的是「拖到哪就是哪」，不是「每拖一次弹一个窗」。
+     */
+    private fun refreshAdjustIfOpen(key: String) {
+        val open = uiState.feedback?.key == key
+        if (!open) return
+        // 只管档位型设置项：它们的读数是 `openAdjustTrack` 从当前值重算的，安全。
+        // 音量和亮度**不能走这里** —— `openAdjustTrack` 对它们调 `adjust(key, 0)`，
+        // 而 `adjust` 是「以系统实时值为基准 ±1 档」的相对路径：0 就是
+        // 「把当前系统值再写一遍」。一旦轨道落档把系统值写满，下一次落档读到的
+        // 就是 100，于是自锁在 100（实测 2026-12-12：x=0.87 落 89，下一帧被这条
+        // 重写成 100）。它们的浮条本来就由 `setVolumeLevel` / `setBrightnessLevel`
+        // 里的 `showAdjust` 刷新，不需要二次调用。
+        if (VrSettings.indexedSteps(key) != null) openAdjustTrack(key)
     }
 
     /**

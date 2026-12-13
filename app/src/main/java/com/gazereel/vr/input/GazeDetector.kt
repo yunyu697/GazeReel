@@ -197,7 +197,8 @@ class GazeDetector(
         lastX = point.x
         lastY = point.y
 
-        val target = uiLayer.currentTargets().firstOrNull { it.rect.contains(point.x, point.y) }
+        // 2.5.2-alpha33：命中也走「这一个落点」，与下面的落值换算共用同一个 PointF。
+        val target = uiLayer.targetAt(point)
         hoveredId = target?.id
         // GZDBG：只在 debugPoint 钉住时打，用来确认「gaze:x;y 的坐标系」。
         // 之前两次取证都打偏，根因就是没人知道这个点是 canvas 还是 design 空间。
@@ -299,7 +300,7 @@ class GazeDetector(
             val stillOn = t != null && t.id == id && canRepeat(t.action, state)
             if (repeat.due(stillOn, now)) {
                 dispatcher.dispatch(
-                    uiLayer.resolveAction(t!!.action, rotation, state),
+                    uiLayer.resolveAction(t!!.action, point),
                     InputChannel.GAZE,
                     gazeCompleted = true,
                     // 节拍 800ms 比分发层的 900ms 凝视冷却短，必须走节拍专用口子，
@@ -380,7 +381,7 @@ class GazeDetector(
             // alpha35：SeekAt 这类动态动作在确认这一刻按真实落点换成具体值，
             // 凝视与触发键两条通道共用同一个换算点（VrUiLayer.resolveAction）。
             dispatcher.dispatch(
-                uiLayer.resolveAction(target.action, rotation, state),
+                uiLayer.resolveAction(target.action, point),
                 InputChannel.GAZE,
                 gazeCompleted = true
             )

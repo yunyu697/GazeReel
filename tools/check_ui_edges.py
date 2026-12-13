@@ -296,6 +296,51 @@ def static_checks():
     ok10 = "Paint.Style.STROKE" in chips and "strokeWidth" in chips
     out.append((ok10, "S10", "chips 未选中描边 = %s" % ok10))
 
+    # S11 「命中与落值必须是同一个落点」：滑块「看得见、点不对」的结构性根因。
+    #
+    # 症状：准星明明压在轨道 50% 的位置，落下去的却是 0 或 100。历史上这处
+    # 反复修不干净，真正的病根是两个 x 源 —— 命中用输入层算好的 PointF，
+    # 落值却在 `resolveAction` 里按头姿再算一遍。只要两个数差一点，玩家看到的
+    # 位置就不是落到的位置；调试钉点、帧延迟都会踩到。
+    #
+    # 判据：输入层调用 resolveAction 必须交同一个 point（禁止再传 rotation/state
+    # 让它自己重算）；VrUiLayer 内部不允许在 resolveAction 里自己调 gazePoint。
+    ui_src_s = strip_comments(open(src_path(), encoding="utf-8").read())
+    resolved_body = func_body(ui_src_s, "resolveAction")
+    ok11a = "gazePoint(" not in resolved_body
+    callers = []
+    for kt in ["input/GazeDetector.kt", "input/TriggerDispatcher.kt"]:
+        p = os.path.join(ROOT, "..", "app", "src", "main", "java", "com", "gazereel", "vr", kt)
+        callers.append(strip_comments(open(p, encoding="utf-8").read()))
+    bad_calls = []
+    for c in callers:
+        for m in re.finditer(r"resolveAction\(([^)]*)\)", c):
+            args = m.group(1)
+            if "rotation" in args or args.count(",") < 1:
+                bad_calls.append(m.group(0).strip())
+    ok11 = ok11a and not bad_calls
+    out.append((ok11, "S11", "命中即落点 = %s（resolveAction 内重算=%s / 旧签名调用 %d 处）"
+                % (ok11, "gazePoint(" in resolved_body, len(bad_calls))))
+
+    # S12 「轨道范围必须画布化」：TrackAt 的 left/right 会被直接拿来和画布 x 比，
+    # 传设计坐标（16 / 224）进去就会 clamp 成 0 或 1 —— 正是「只能调到 100」。
+    # 判据：除定义文件外，每一处 `VrAction.TrackAt(` 的两个数值实参都必须包在 canvasX() 里。
+    track_srcs = []
+    for kt in ["render/VrUiLayer.kt", "ui/VrCoordinator.kt", "input/GazeDetector.kt"]:
+        p = os.path.join(ROOT, "..", "app", "src", "main", "java", "com", "gazereel", "vr", kt)
+        track_srcs.append(strip_comments(
+            open(src_path(), encoding="utf-8").read() if kt.startswith("render/")
+            else open(p, encoding="utf-8").read()))
+    bad_trk = []
+    for c in track_srcs:
+        for m in re.finditer(r"TrackAt\(\s*([^,]+),\s*([^,()]+|canvasX\([^)]*\))\s*,\s*([^)]+)\)", c):
+            l = m.group(2).strip()
+            r = m.group(3).strip()
+            if not l.startswith("canvasX(") or not r.startswith("canvasX("):
+                bad_trk.append(m.group(0).strip()[:60])
+    ok12 = not bad_trk
+    out.append((ok12, "S12", "TrackAt 范围画布化 = %s（裸坐标 %d 处）" % (ok12, len(bad_trk))))
+
     return out
 
 

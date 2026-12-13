@@ -739,20 +739,45 @@ class VrUiLayer(
      * 这里的 x 取 [gazePoint]，与 [drawCursor] 用的是同一个落点，所以「看到的准星」
      * 和「跳到的位置」是同一个数。凝视通道与触发键通道都必须走这里。
      */
-    fun resolveAction(action: VrAction, rotation: FloatArray, state: VrUiState): VrAction {
+    fun resolveAction(action: VrAction, rotation: FloatArray, state: VrUiState): VrAction =
+        resolveAction(action, gazePoint(rotation, state))
+
+    /**
+     * 2.5.2-alpha33：**只吃「已经算好的那一个落点」**，不再自己重算。
+     *
+     * 这是「看得见、点不对」的结构性根因：命中用的是输入层那个 PointF，
+     * 落值却又按头姿重算一遍 x，两个数只要差一点，玩家看到的位置就不是
+     * 落到的位置。现在输入层把命中的同一个 PointF 交下来，命中与落值必然一致。
+     */
+    fun resolveAction(action: VrAction, point: PointF): VrAction {
+        // 2.5.2-alpha33：**滑块只剩这一条换算路**。
+        //
+        // 进度条（SeekAt / TrackAt("seek")）、音量 / 亮度浮条、设置页每一行轨道、
+        // 瞳距胶囊，全部按同一契约：准星压在轨道上的 x，线性映射成 0..1，就是落点。
+        // 有分段的（音量 10 档、张角 4 档…）由协调器按档位表吸附；没有分段的
+        // （进度、瞳距）直接连续落值。差别只在「要不要吸档」，不在「能不能操作」。
+        if (action is VrAction.TrackAt) {
+            if (action.right <= action.left) return VrAction.SetAdjust("", 0f)
+            val x = UiProbe.adjX ?: point.x
+            val f = ((x - action.left) / (action.right - action.left)).coerceIn(0f, 1f)
+            RunLog.append(
+                "dbg",
+                "轨道换算 ${action.key} l=${"%.1f".format(action.left)} r=${"%.1f".format(action.right)} " +
+                    "x=${"%.1f".format(x)} f=${"%.3f".format(f)} probe=${UiProbe.adjX}"
+            )
+            return if (action.key == "seek") VrAction.SeekTo(f) else VrAction.SetAdjust(action.key, f)
+        }
         if (action === VrAction.AdjustAt) {
-            // 2.5.0-alpha2：调节条上的「凝视落档」。与进度条同一套契约——
-            // 看到的准星 x 就是落档位置，不是「切成 N 段、每段取段心」。
+            // 瞳距胶囊仍走这组快照（它只有一条轨，且是独占层，没有第二条会覆盖它）。
             val snap = snapshot
             if (snap.adjKey.isEmpty() || snap.adjRight <= snap.adjLeft) return VrAction.SetAdjust("", 0f)
-            val x = UiProbe.adjX ?: gazePoint(rotation, state).x
+            val x = UiProbe.adjX ?: point.x
             val f = ((x - snap.adjLeft) / (snap.adjRight - snap.adjLeft)).coerceIn(0f, 1f)
-            // 2026-12-10：稿 1288 对音量 / 亮度浮条的要求是「读数即预览 → 原地停 1.2s
-            // 才落值」。确认那一刻只送预览位置，落值交给协调器计时；档位型设置项
-            // （银幕张角 / 鱼眼…）不动，仍是「凝视即落档」。
-            return if (snap.adjKey == "volume" || snap.adjKey == "brightness")
-                VrAction.PreviewAdjust(snap.adjKey, f)
-            else VrAction.SetAdjust(snap.adjKey, f)
+            // 2026-12-12：**不再有「预览」第二段**。稿 1288 的 1.2s 停留与凝视本身的
+            // 确认时长（gaze_ms_v2 900ms）叠在一起，等于要求用户在一条会移动的浮条上
+            // 停两次；而浮条 600ms 就收，第二段永远落不下来 —— 这正是「只能显示、
+            // 无法操作」。停一次（凝视确认）就落档，与进度条完全一致。
+            return VrAction.SetAdjust(snap.adjKey, f)
         }
         if (action !== VrAction.SeekAt) return action
         // 一次拿到同一帧的轨道范围；不能用两个独立字段，见 UiTargets 的注释。
@@ -761,15 +786,23 @@ class VrUiLayer(
         val right = snap.seekRight
         // 控制台已经收起 / 目标还没注册时，不猜一个位置：宁可不动，也不要乱跳。
         if (right <= left) return VrAction.SeekTo(0.5f)
-        val x = gazePoint(rotation, state).x
+        val x = point.x
         return VrAction.SeekTo(((x - left) / (right - left)).coerceIn(0f, 1f))
     }
 
     /** 准星射线与 UI 平面的交点命中哪个目标；凝视与触发键共用此判定。 */
-    fun targetAt(rotation: FloatArray, state: VrUiState): GazeTarget? {
-        val point = gazePoint(rotation, state)
-        return currentTargets().firstOrNull { it.rect.contains(point.x, point.y) }
-    }
+    fun targetAt(rotation: FloatArray, state: VrUiState): GazeTarget? =
+        targetAt(gazePoint(rotation, state))
+
+    /**
+     * 2.5.2-alpha33：**按「已算好的那一个落点」命中**。
+     *
+     * 输入层的落点可以来自真实头姿，也可以来自调试钉点（`GazeDetector.debugPoint`）。
+     * 命中与落值必须是**同一个 PointF**，否则「准星看到压在轨道上」而
+     * 「换算时又按头姿重新算了一个 x」—— 玩家看到的是前者，落下的是后者。
+     */
+    fun targetAt(point: PointF): GazeTarget? =
+        currentTargets().firstOrNull { it.rect.contains(point.x, point.y) }
 
     /** 播放控制台置于视野下方约 13°，其余界面居中（PRD 3.5）。 */
     fun panelPitch(state: VrUiState): Float = panelSpec(state).pitch
@@ -1417,8 +1450,14 @@ class VrUiLayer(
         val pillW = if (isIpd) 628f else 280f
         val pillH = if (isIpd) 132f else 56f
         // 瞳距贴底（底边 692，距屏底 28）：调的时候控制台整套收起，它独占底部一条；
-        // 其余 key 仍锚在进度轨上沿 504 − 12。
-        val pillBottom = if (isIpd) 692f else PROG_T - 12f
+        // 其余 key **钉在与 hover 浮条完全同一个锚点**（PEEK_TOP + PEEK_H）。
+        //
+        // 2.5.2-alpha33：原来这里是 `PROG_T - 12`（492），比 hover 浮条（454）低 38px。
+        // 后果不是「不好看」，而是**用不了**：你对着 454 那条轨凝视确认后，浮条跳到
+        // 492 重画一次，视线就落到了新浮条命中带之外；随后 tick 判「离开浮条」把
+        // 待落值作废 —— 这正是用户说的「浮条只能显示、点不动、只能到 100」。
+        // 同一块皮、同一个位置，视线不动，浮条就不会从脚下滑走。
+        val pillBottom = if (isIpd) 692f else PEEK_TOP + PEEK_H
         val anchorX = when (feedback.key) {
             "volume" -> VOL_BTN_X
             "brightness" -> LUM_BTN_X
@@ -1432,13 +1471,20 @@ class VrUiLayer(
         // 原来的时间差判据在静止浮层上会自杀：两次绘制相隔超过 600ms（静止时上传层
         // 本来就稀），每帧都把 adjRevealAt 推到当前时间，revealT 永远 0、alpha 永远 0，
         // 瞳距胶囊在屏幕和图里都是空的。
+        // 2.5.2-alpha33：**连按音量键时浮条不再重放进场动画**。
+        //
+        // 每次按键都会造一个新的 `AdjustFeedback`（新值、新 untilMs），旧判据
+        // 「引用变了就重放」于是每按一下就 alpha 0→1 走一遍 160ms —— 用户看到的
+        // 就是「浮条闪烁」。进场只在「换了一条」或「真的消失过」时重放；
+        // 同一条还在屏上时只改数值，不重启动画。
         if (adjFeedbackRef !== feedback) {
+            val keyChanged = adjKeyLast != feedback.key
+            val wasGone = now - adjSeenAt > 400L
             adjFeedbackRef = feedback
-            adjRevealAt = now
-            fillAnimFrom = feedback.fraction
+            if (keyChanged || wasGone) adjRevealAt = now
+            fillAnimFrom = fillAnimCurrent
             fillAnimAt = now
             fillAnimTo = feedback.fraction
-            fillAnimCurrent = feedback.fraction
         }
         adjKeyLast = feedback.key
         adjSeenAt = now
@@ -1585,6 +1631,12 @@ class VrUiLayer(
     }
 
     private fun drawPeekPill(fraction: Float, left: Float, key: String) {
+        if (UiProbe.forceKey != null) {
+            RunLog.append(
+                "debug",
+                "[peek] key=$key left=$left f=${"%.3f".format(fraction)} 轨道[${"%.1f".format(canvasX(16f))},${"%.1f".format(canvasX(224f))}]"
+            )
+        }
         // 稿 `0 16px 36px -14px rgba(0,0,0,.70)`：紧一点、只往下，别用 drawGlass 的
         // 模糊半径（它按圆角算，28 圆角会给到 66px，落成一团黑晕）。
         pillShadow.color = 0x59000000
@@ -1609,17 +1661,22 @@ class VrUiLayer(
         )
 
         // 轨道：`.pk-trk` 左 16 / 上 24 / 208×8 / R4 / rgba(255,255,255,.22)
+        //
+        // 2.5.2-alpha33：**这三处白色原来写死在亮档里等于隐形**。亮档浮条走
+        // `floatVeil` 的浅玻璃，白轨（22%）、白填充、白钮、白读数叠在浅玻璃上
+        // 全看不见 —— 平面帧里就只剩一粒投影灰圈，用户说的「浮条只剩个钮」。
+        // 改成按 `VrTheme.onLight` 取墨色：暗档维持原稿的白，亮档换成深墨。
         val track = RectF(16f, 24f, 224f, 32f)
-        fill.color = 0x38FFFFFF
+        fill.color = VrTheme.onLight(0x38FFFFFFL, 0x1F000000L)
         canvas.drawRoundRect(track, 4f, 4f, fill)
         val filled = track.width() * fraction
         if (filled > 0.5f) {
-            fill.color = 0xFFFFFFFF.toInt()
+            fill.color = VrTheme.onLight(0xFFFFFFFFL, 0xFF14161AL)
             canvas.drawRoundRect(RectF(track.left, track.top, track.left + filled, track.bottom), 4f, 4f, fill)
         }
 
         // 中位线：`.pk-trk u` 左 50% / 上 −4 / 1.5×16 / rgba(0,0,0,.50)。稿里只有这一条。
-        fill.color = 0x80000000.toInt()
+        fill.color = VrTheme.onLight(0x80000000L, 0x59000000L)
         canvas.drawRect(RectF(track.left + track.width() / 2f - 0.75f, track.top - 4f,
             track.left + track.width() / 2f + 0.75f, track.top + 12f), fill)
 
@@ -1640,42 +1697,57 @@ class VrUiLayer(
         val knobScale = 1f + charge * 0.06f
         val knobR = 10f * knobScale
         if (adjDone) {
-            fill.color = 0x26FFFFFF
+            fill.color = VrTheme.onLight(0x26FFFFFFL, 0x1A000000L)
             canvas.drawCircle(knobX, knobY, 10f + 18f, fill)
-            fill.color = 0x38FFFFFF
+            fill.color = VrTheme.onLight(0x38FFFFFFL, 0x26000000L)
             canvas.drawCircle(knobX, knobY, 10f + 7f, fill)
         } else if (charge > 0f) {
-            fill.color = 0x26FFFFFF
+            fill.color = VrTheme.onLight(0x26FFFFFFL, 0x1A000000L)
             canvas.drawCircle(knobX, knobY, 10f + charge * 6f, fill)
         }
         fill.color = 0x66000000
         canvas.drawCircle(knobX, knobY + 1f, knobR + 0.8f, fill)
-        fill.color = 0xFFFFFFFF.toInt()
+        fill.color = VrTheme.onLight(0xFFFFFFFFL, 0xFF14161AL)
         canvas.drawCircle(knobX, knobY, knobR, fill)
 
         // 读数：`.pk-val` 右 16 / 18px / #fff。稿音量读数 60、亮度 80，即百分比整数。
         val value = Math.round(fraction * 100f).toString()
-        label(value, 264f, 34.5f, 18f, 0xFFFFFFFF.toInt(), Paint.Align.RIGHT, shadow = true)
+        label(value, 264f, 34.5f, 18f,
+            VrTheme.onLight(0xFFFFFFFFL, 0xFF14161AL), Paint.Align.RIGHT, shadow = VrTheme.mode != VrTheme.MODE_LIGHT)
 
         // 命中区：整条轨道（含胶囊内上下余量）→ AdjustAt，落档按准星 x 连续换算。
         // 向下探 34：稿 `.peek::before{inset -18px -30px -34px -30px}`，正好把命中区连到
         // 控制条顶（510 + 34 = 544 ≈ 546），准星从浮条滑到按键中途不会丢。
         // 2.5.2-alpha27：帧内轨道坐标（16…224）走 [canvasX]，与命中矩形同一套映射。
-        // 原来写 `(left + 16f) * UiGrid.DS`，缺 `STAGE_X + … * STAGE_K`，比真实轨道
-        // 左移了 340 px 左右 → 凝视点减左边界后远超右边界 → fraction 恒 1（只能调到 100）。
-        pendingAdjLeft = canvasX(left + 16f)
-        pendingAdjRight = canvasX(left + 224f)
+        //
+        // 2.5.2-alpha33：**这里原来多算了一遍 left** —— `stageApply(…, innerX = left)`
+        // 已经把漂移吃进 `hitDx`，再写 `canvasX(left + 16f)` 就等于把胶囊自身左边界
+        // 又加了一次（54.7 设计像素 ≈ 108 画布像素）。于是命中带在图上的真实位置，
+        // 值范围却整体右移一百多像素：准星压左边得到 0.5、压中间直接 clamp 成 1 ——
+        // 用户看到的「只能调到 100、其余档位调不了」就是这一行。
+        //
+        // 现在值范围和命中矩形**同源**：都只取局部坐标，随 [VrAction.TrackAt]
+        // 一起发布，不再依赖任何跨函数的 `pendingAdj*`。
+        pendingAdjLeft = canvasX(16f)
+        pendingAdjRight = canvasX(224f)
         pendingAdjKey = key
         if (UiProbe.adjX != null) {
             RunLog.append(
                 "debug",
                 "[peek] left=%.1f 轨道[%.1f, %.1f] 命中矩形[%.1f, %.1f]".format(
                     left, pendingAdjLeft, pendingAdjRight,
-                    canvasX(left + 16f - 30f), canvasX(left + 224f + 30f)
+                    canvasX(16f - 30f), canvasX(224f + 30f)
                 )
             )
         }
-        addHit("adjTrack", "凝视这一档落档", RectF(16f - 30f, 24f - 18f, 224f + 30f, 56f + 34f), VrAction.AdjustAt)
+        // 命中区：整条轨道（含胶囊内上下余量）→ 带范围落档，按准星 x 连续换算。
+        // 向下探 34：稿 `.peek::before{inset -18px -30px -34px -30px}`，正好把命中区连到
+        // 控制条顶（510 + 34 = 544 ≈ 546），准星从浮条滑到按键中途不会丢。
+        addHit(
+            "adjTrack", "凝视这一档落档",
+            RectF(16f - 30f, 24f - 18f, 224f + 30f, 56f + 34f),
+            VrAction.TrackAt(key, canvasX(16f), canvasX(224f))
+        )
         // 满格不再补一颗 r17 的大白盘：稿的峰值就是上面那圈 6px spread 走到头。
     }
 
@@ -1929,8 +2001,13 @@ class VrUiLayer(
         // 画布在调用方已经 translate 到 pillLeft），再走 [canvasX]。
         // 原来 `(left + track.left) * UiGrid.DS` 少了 STAGE_X/STAGE_K；命中矩形更漏了
         // left —— 眼距轨道整条因此偏了半个胶囊宽，值也落不到凝视点。
-        pendingAdjLeft = canvasX(left + track.left + 1f)
-        pendingAdjRight = canvasX(left + track.right + 1f)
+        // 2.5.2-alpha33：局部坐标就是局部坐标 —— 画布已经在 [drawAdjustFeedback] 里
+        // 用 `stageApply(…, pillLeft)` 挪过了，`hitDx` 自带这一份漂移。
+        // 原来这里写 `left + track.left`，等于把胶囊左边界又加一次（326 设计像素 ≈
+        // 174 画布像素）：命中带整条右移近半个胶囊，值范围也跟着右移，瞳距只能往
+        // 一个方向调。和音量浮条同一处病，同一处改。
+        pendingAdjLeft = canvasX(track.left + 1f)
+        pendingAdjRight = canvasX(track.right + 1f)
         pendingAdjKey = feedback.key
         if (UiProbe.adjX != null) {
             RunLog.append(
@@ -1940,9 +2017,11 @@ class VrUiLayer(
                 )
             )
         }
-        addHit("adjTrack", "凝视这一档落档",
-            RectF(left + track.left + 1f, track.top - 17f, left + track.right + 1f, track.bottom + 23f),
-            VrAction.AdjustAt)
+        addHit(
+            "adjTrack", "凝视这一档落档",
+            RectF(track.left + 1f, track.top - 17f, track.right + 1f, track.bottom + 23f),
+            VrAction.TrackAt(feedback.key, canvasX(track.left + 1f), canvasX(track.right + 1f))
+        )
     }
 
     private fun bar(cx: Float, cy: Float, w: Float, h: Float) {
@@ -2480,13 +2559,29 @@ class VrUiLayer(
         closeId: String? = null,
         closeAction: VrAction = VrAction.CloseOverlay,
         closeGlyph: Glyph = Glyph.CHEVRON_LEFT,
+        h: Float = UiGrid.SHEET_H,
         body: () -> Unit
     ) {
-        sheetFrame(UiGrid.SHEET_H) {
+        // 2.5.2-alpha33：板高可以按内容给，**同时仍然居中**。
+        // 原来只有固定 640 一个值，于是「自动 / 关」两行字幕轨就顶着一条 640 高的空板，
+        // 中间一大片什么都没有。居中位置由同一套舞台常量反算，不另抄一份数字。
+        sheetFrame(h, sheetTopFor(h)) {
             mediumLabel(title, OV_PAD, ovBase(titleTop, 25f), 25f, C_TEXT)
             if (closeId != null) overlayClose(closeId, closeAction, closeGlyph)
             body()
         }
+    }
+
+    /**
+     * 给定板高，反算它在画布上**竖直居中**时需要的设计单位 top。
+     *
+     * 舞台是 `translate(STAGE_X, STAGE_Y) → scale(STAGE_K) → scale(DS) → translate(0, top)`，
+     * 所以 1 设计单位 = `DS * STAGE_K` 画布像素（0.5333）。默认 640 时算出来正是
+     * `UiGrid.SHEET_T = 40` —— 这条公式不引入新的智造数字，只是把已有的居中关系写出来。
+     */
+    private fun sheetTopFor(h: Float): Float {
+        val k = UiGrid.DS * STAGE_K
+        return (((H.toFloat() - h * k) / 2f) - STAGE_Y) / k
     }
 
     /** 稿 `.fx` / `.cab .cabx`：right 32 / top 26 / 70×70 / 圆角 20 / 底色白 14% / 图标 30。 */
@@ -3952,7 +4047,25 @@ class VrUiLayer(
      * 动作行 (470) 左右各 450、底钮 230×70 (375,556)。
      */
     private fun drawSubtitleTracks(state: VrUiState) {
-        overlayFrame("字幕轨", 30f) {
+        val current = state.settings.subtitleTrack
+        val options = buildList {
+            add(VrSettings.SUBTITLE_TRACK_AUTO to "自动")
+            add(VrSettings.SUBTITLE_TRACK_OFF to "关")
+            for (ext in state.subtitleTracks) {
+                add(ext to "外挂 ${ext.uppercase()}")
+            }
+        }
+        // 一行一个、占满 916（命中高 70 = 4.8°）：轨道最多 4 项（自动 / 关 / srt / vtt）。
+        val rows = options.take(4)
+        // 2.5.2-alpha33：**板高跟着行数走**。原来钉死 640 + 动作行钉死 470，两行时就
+        // 在列表下面留 200 多像素的空洞（用户说的「中段一大片空白」）。现在
+        // 列表 → 动作行 → 关闭 → 底边，全部按实际行数顺排，板也跟着收紧、仍居中。
+        val listTop = 105f
+        val listBottom = listTop + rows.size * 70f + (rows.size - 1).coerceAtLeast(0) * 6f
+        val actTop = listBottom + 12f
+        val closeTop = actTop + OV_BTN_H + 14f
+        val sheetH = closeTop + OV_BTN_H + 16f
+        overlayFrame("字幕轨", 30f, h = sheetH) {
             // alpha9：说明挪到标题右侧。原来它在底部 418f，而浮层底部现在是「动作行」
             // （369–425），两行会叠在一起。这里按状态换一句话，信息一条不丢。
             label(
@@ -3965,18 +4078,8 @@ class VrUiLayer(
             )
 
             val current = state.settings.subtitleTrack
-            val options = buildList {
-                add(VrSettings.SUBTITLE_TRACK_AUTO to "自动")
-                add(VrSettings.SUBTITLE_TRACK_OFF to "关")
-                for (ext in state.subtitleTracks) {
-                    add(ext to "外挂 ${ext.uppercase()}")
-                }
-            }
-            // 一行一个、占满 916（命中高 70 = 4.8°）：轨道最多 4 项（自动 / 关 / srt / vtt），
-            // 正好铺到动作行上方，不挤也不空。
-            val rows = options.take(4)
             rows.forEachIndexed { i, (key, name) ->
-                val rowTop = 105f + i * (70f + 6f)
+                val rowTop = listTop + i * (70f + 6f)
                 ovCell(
                     "subTrack$key", name,
                     RectF(OV_PAD, rowTop, OV_PAD + OV_W, rowTop + 70f),
@@ -3987,9 +4090,9 @@ class VrUiLayer(
             }
             // alpha9 动作行：左「从文件选字幕…」（零权限，和同名无关），
             // 右「开启所有文件访问」（只在真缺权限时出现）。
-            // 位置钉在稿的 470：4 轨时正好接在列表下面，少几轨时也不至于漂到板中间
-            // —— 按钮位置会跳的界面，凝视很难打准。
-            val actTop = 470f
+            // 2.5.2-alpha33：位置从「稿的 470」改为**紧跟列表**：行数变了它也跟得上，
+            // 板高同样按它算，于是按钮不会漂到板中间，也不会有空洞。凝视打准的前提
+            // 是「它一直在你上次看到的位置」，而不是一个固定数字。
             if (!state.allFilesAccess) {
                 ovButton(
                     "subPick", "选择字幕文件…",
@@ -4013,7 +4116,7 @@ class VrUiLayer(
 
             ovButton(
                 "subTrackBack", "关闭",
-                RectF(OV_CX, OV_BTN_T, OV_CX + OV_BTN_W, OV_BTN_T + OV_BTN_H),
+                RectF(OV_CX, closeTop, OV_CX + OV_BTN_W, closeTop + OV_BTN_H),
                 VrAction.CloseOverlay
             )
         }
@@ -4957,7 +5060,7 @@ class VrUiLayer(
      * `.rail u`       background `--gp-hi` ：暗 rgba(255,255,255,.30) / 亮 rgba(255,255,255,.92)
      * `.rail b`       16px #fff + `box-shadow:0 2px 7px rgba(0,0,0,.34)`
      */
-    private fun setSlider(rect: RectF, fraction: Float, ticks: Int = 0) {
+    private fun setSlider(rect: RectF, fraction: Float, ticks: Int = 0, key: String? = null) {
         val l = rect.left + 24f
         val r = rect.right - 24f
         val cy = rect.bottom - 14f - 3f
@@ -4995,6 +5098,21 @@ class VrUiLayer(
         canvas.drawCircle(l + w, cy, 7.25f, fill)
         fill.style = Paint.Style.FILL
         fill.strokeWidth = 0f
+
+        // 2.5.2-alpha33：**这一行轨道自己就是控件**。
+        //
+        // 命中带取「行底 34px × 整宽」（轨在 bottom−17，上下各留 17），值范围用
+        // 画轨的同两个端点 l / r 过一次 canvasX 后随动作发布 —— 与进度条同一个
+        // 契约：看到的准星 x 就是落档位置。alpha32 之前这里只有「凝视整行 →
+        // 弹出浮条 → 再在浮条上凝视」，多一层中转，用户看到的就是
+        // 「滑块只能显示、不能拖」。
+        if (key != null) {
+            addHit(
+                "trk_$key", "凝视轨道落档",
+                RectF(l - 24f, rect.bottom - 34f, r + 24f, rect.bottom - 4f),
+                VrAction.TrackAt(key, canvasX(l), canvasX(r))
+            )
+        }
     }
 
     /** 居中的动作条（稿 `.srow.act`：`justify-self:center;width:360`，只有文字）。 */
@@ -5058,7 +5176,13 @@ class VrUiLayer(
         val gaze = setRow(1, 3)
         setRowBase(gaze, "凝视时长", trk = true)
         setValue(gaze, "${s.gazeDurationMs} ms", trk = true)
-        setSlider(gaze, ((s.gazeDurationMs - 600f) / 1000f).coerceIn(0f, 1f))
+        // 稿 `data-lv="600;900;1200"`：三档，按序号铺满整条（原来按 (ms-600)/1000 换算，
+        // 1200 只到 60% 的位置，看着像还有第四档）。
+        val gazeLevels = longArrayOf(600L, 900L, 1_200L)
+        val gazeIdx = gazeLevels.indices.minByOrNull {
+            Math.abs(gazeLevels[it] - s.gazeDurationMs)
+        } ?: 1
+        setSlider(gaze, gazeIdx.toFloat() / (gazeLevels.size - 1).toFloat(), gazeLevels.size, key = "gaze")
         addHit("setGaze", "凝视时长", gaze, VrAction.Adjust("gaze", 1),
             lift = RectF(gaze), liftRadius = 18f)
 
@@ -5068,7 +5192,8 @@ class VrUiLayer(
         setSlider(
             speed,
             s.speedIndex.toFloat() / (VrSettings.SPEED_STEPS.size - 1).toFloat(),
-            VrSettings.SPEED_STEPS.size
+            VrSettings.SPEED_STEPS.size,
+            key = "speed"
         )
         addHit("setSpeed", "播放倍速", speed, VrAction.CycleSpeed,
             lift = RectF(speed), liftRadius = 18f)
@@ -5124,7 +5249,7 @@ class VrUiLayer(
         setRowBase(span, "银幕张角", trk = true)
         setValue(span, "${s.screenSpanDeg}°", trk = true)
         val steps = VrSettings.indexedSteps("screenSpan") ?: intArrayOf(s.screenSpanDeg)
-        setSlider(span, VrSettings.indexFraction(steps, s.screenSpanDeg), steps.size)
+        setSlider(span, VrSettings.indexFraction(steps, s.screenSpanDeg), steps.size, key = "screenSpan")
         addHit("setSpan", "银幕张角", span, VrAction.OpenAdjust("screenSpan"),
             lift = RectF(span), liftRadius = 18f)
 
@@ -5150,7 +5275,14 @@ class VrUiLayer(
             )
         )
 
-        val env = setRow(0, 3, span = 2)
+        // 稿 `.pg1` 在「银幕尺寸」下面还有一行「影厅 4.2 m」。实现里幕面距离是
+        // 固定的 5.0 m（`ProjectionMesh.SCREEN_DISTANCE`），没有可调档位 ——
+        // 所以这里按**实测量**做成只读行，不造一个改了也没用的滑块。
+        val hall = setRow(0, 3)
+        setRowBase(hall, "影厅")
+        setValue(hall, String.format(Locale.US, "%.1f m · 固定", ProjectionMesh.SCREEN_DISTANCE))
+
+        val env = setRow(0, 4, span = 2)
         setRowBase(env, "环境")
         val bd = PanoSky.backdrops()
         val bdSel = PanoSky.backdropOf(s.envInView, s.panoIndex)
@@ -5160,7 +5292,7 @@ class VrUiLayer(
             actions = bd.indices.map { VrAction.PickBackdrop(it) }
         )
 
-        setAction(setRow(0, 4, span = 2), "清除格式记忆", "clearMem", VrAction.ClearFormatMemory)
+        setAction(setRow(0, 5, span = 2), "清除格式记忆", "clearMem", VrAction.ClearFormatMemory)
     }
 
     // ── 页 2 · 界面与手势（稿 `.pg2`：7 项 + 主题 wide）──────────────────
@@ -5170,7 +5302,7 @@ class VrUiLayer(
         setRowBase(ui, "界面大小", trk = true)
         setValue(ui, VrSettings.uiScaleLabel(s.uiScalePercent), trk = true)
         val uiSteps = VrSettings.indexedSteps("uiScale") ?: intArrayOf(s.uiScalePercent)
-        setSlider(ui, VrSettings.indexFraction(uiSteps, s.uiScalePercent), uiSteps.size)
+        setSlider(ui, VrSettings.indexFraction(uiSteps, s.uiScalePercent), uiSteps.size, key = "uiScale")
         addHit("setUi0", "界面大小", ui, VrAction.OpenAdjust("uiScale"),
             lift = RectF(ui), liftRadius = 18f)
 
@@ -5178,7 +5310,7 @@ class VrUiLayer(
         setRowBase(seek, "快退 / 快进步长", trk = true)
         setValue(seek, VrSettings.seekStepLabel(s.seekStepSeconds), trk = true)
         val seekSteps = VrSettings.indexedSteps("seekStep") ?: intArrayOf(s.seekStepSeconds)
-        setSlider(seek, VrSettings.indexFraction(seekSteps, s.seekStepSeconds), seekSteps.size)
+        setSlider(seek, VrSettings.indexFraction(seekSteps, s.seekStepSeconds), seekSteps.size, key = "seekStep")
         addHit("setUi1", "快退 / 快进步长", seek, VrAction.OpenAdjust("seekStep"),
             lift = RectF(seek), liftRadius = 18f)
 
@@ -5190,7 +5322,8 @@ class VrUiLayer(
         setSlider(
             align,
             alignIdx.toFloat() / (alignSteps.size - 1).toFloat(),
-            alignSteps.size
+            alignSteps.size,
+            key = "alignCount"
         )
         addHit("setUi2", "重定倒计时", align, VrAction.Adjust("alignCount", 1),
             lift = RectF(align), liftRadius = 18f)
