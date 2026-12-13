@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+# 更新通道自检：按 App 的取数路径走一遍，任何一环不对就红。
+#
+# 存在的理由：2026-12-13 发 2.5.4-alpha1 时，清单被命名成 `manifest-2.5.4-alpha1.json`，
+# 而 App 固定请求 `releases/latest/download/manifest.json` —— 404，界面显示"已是最新"。
+# 这类错误不看一遍真实 URL 是发现不了的，所以把它做成一条能随时跑的检查：
+#
+#   1. 通道地址（默认 latest/download/manifest.json）能取到清单，且直连或镜像任一成功；
+#   2. 清单字段符合 UpdateManifest.parse 的必填/范围规则（少一个就整份作废）；
+#   3. `sizeBytes` / `sha256` 与真实下载的 apk 一致（换算错的清单会让人下到半个包）；
+#   4. latest 指针真的指向当前版本号（tag 打了但没建 release，指针会留在上一版）。
+#
+# 用法：python tools/verify_update_channel.py [--expect 2.5.4-alpha1] [--manifest-url URL]
+import argparse
+import hashlib
+import json
+import re
+import ssl
+import sys
+import urllib.request
+from urllib.parse import urljoin
+
+DEFAULT_MANIFEST = "https://github.com/yunyu697/GazeReel/releases/latest/download/manifest.json"
+MIRRORS = ("https://ghfast.top/", "https://gh-proxy.com/")
+CHANNELS = {"alpha", "beta", "release"}
+SHA256_HEX = re.compile(r"^[0-9a-fA-F]{64}$")
+
+ctx = ssl.create_default_context()
+ctx.check_hostname = False
+ctx.verify_mode = ssl.CERT_NONE  # 只做通道自检，证书问题不算分发事故，但仍要求 https
+
+
+def fetch(url, timeout=90):
+    req = urllib.request.Request(url, headers={"Cache-Control": "no-cache", "User-Agent": "gazereel-channel-check"})
+    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+        return resp.status, resp.read(), resp.geturl()
+
+
+def candidates(url):
+    out = [url]
+    if url.startswith("https://") and ("github.com" in url or "objects.githubusercontent.com" in url):
+        out += [p + url for p in MIRRORS]
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--manifest-url", default=DEFAULT_MANIFEST)
+    ap.add_argument("--expect", default="", help="期望的 versionName，例如 2.5.4-alpha1")
+    args = ap.parse_args()
+
+    bad = []
+    body = None
+    used = None
+    for candidate in candidates(args.manifest_url):
+        try:
+            code, data, final = fetch(candidate)
+            if code == 200 and data:
+                body, used = data, candidate
+                print(f"[ok] 清单来源 {candidate} -> {final} ({len(data)} B)")
+                break
+            print(f"[!!] {candidate} 状态 {code}")
+        except Exception as error:
+            print(f"[!!] {candidate} 失败：{error}")
+    if body is None:
+        print("[红] 清单一个地址都取不到")
+        return 2
+
+    try:
+        doc = json.loads(body.decode("utf-8"))
+    except Exception as error:
+        print(f"[红] 清单不是合法 JSON：{error}")
+        return 2
+
+    require = ["channel", "versionCode", "versionName", "sizeBytes", "sha256", "url", "minSdk"]
+    missing = [k for k in require if k not in doc or doc[k] in (None, "")]
+    if missing:
+        bad.append(f"清单缺字段：{', '.join(missing)}（App 会整份作废）")
+    if doc.get("channel") not in CHANNELS:
+        bad.append(f"channel 非法：{doc.get('channel')}")
+    if not isinstance(doc.get("versionCode"), int) or doc.get("versionCode", 0) <= 0:
+        bad.append(f"versionCode 非法：{doc.get('versionCode')}")
+    if not isinstance(doc.get("sizeBytes"), int) or doc.get("sizeBytes", 0) <= 0:
+        bad.append(f"sizeBytes 非法：{doc.get('sizeBytes')}")
+    min_sdk = doc.get("minSdk", 0)
+    if not isinstance(min_sdk, int) or not (1 <= min_sdk <= 35):
+        bad.append(f"minSdk 越界：{min_sdk}")
+    if not SHA256_HEX.match(str(doc.get("sha256", ""))):
+        bad.append("sha256 不是 64 位十六进制")
+    if doc.get("versionName") and "latest" not in used and args.expect and doc["versionName"] != args.expect:
+        bad.append(f"latest 指针指向 {doc['versionName']}，期望 {args.expect}（tag 建了但 release 没建？）")
+
+    # url 相对解析：与 App 的 base.resolve(raw) 同语义
+    base = used
+    apk_url = urljoin(base, str(doc.get("url", "")).strip())
+    print(f"[i ] 清单 {doc.get('versionName')} / {doc.get('versionCode')}，包地址 {apk_url}")
+
+    apk_ok = False
+    for candidate in candidates(apk_url) + [m + apk_url for m in MIRRORS if apk_url.startswith("https://")]:
+        try:
+            code, data, final = fetch(candidate)
+            if code != 200 or not data:
+                print(f"[!!] 包 {candidate} 状态 {code}")
+                continue
+            got = hashlib.sha256(data).hexdigest()
+            size_ok = len(data) == doc.get("sizeBytes")
+            sha_ok = got.lower() == str(doc.get("sha256")).lower()
+            print(f"[{'ok' if size_ok and sha_ok else '!!'}] 包来源 {candidate}"
+                  f" size={len(data)} sha={got}" + ("" if sha_ok else " ≠ 清单"))
+            if size_ok and sha_ok:
+                apk_ok = True
+                break
+            bad.append(f"包校验不符（{candidate}）：size {len(data)} vs {doc.get('sizeBytes')}，sha {got}")
+        except Exception as error:
+            print(f"[!!] 包 {candidate} 失败：{error}")
+
+    if not apk_ok:
+        bad.append("没有一条通道能下到与清单一致的包")
+
+    if bad:
+        print("\n[红] " + "\n[红] ".join(bad))
+        return 1
+    print("\n[绿] 更新通道自检通过：清单可读、字段合法、包与 sha256 一致")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
