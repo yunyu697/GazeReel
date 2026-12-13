@@ -354,6 +354,19 @@ push_retry() {  # $1 = refspec；$2 = 1 表示 -f
     git ls-remote origin "$ref" > /dev/null 2>&1 && echo "  远端已有 $ref（连接抖动，按成功处理）" || return 1
 }
 
+# gh 走 api.github.com，跟 git 的 github.com 是两条独立链路，会分别断。
+# 同一分钟内实测过「git push 通、gh 报 connectex 超时」，所以 gh 也得包一层重试。
+gh_retry() {
+    local n=0
+    while [ "$n" -lt 5 ]; do
+        gh "$@" && return 0
+        n=$((n + 1))
+        echo "  gh $1 失败，第 $n/5 次重试（api.github.com 时通时断）"
+        sleep 10
+    done
+    return 1
+}
+
 if [ "$PUBLISH" = "1" ]; then
     command -v gh > /dev/null 2>&1 || die "找不到 gh（GitHub CLI）。装好或把它的路径加进 PATH 再发"
     # 只带 --publish 不带 --commit 时，tag 在步骤 7 没被打过；这里补一次（幂等）。
@@ -364,24 +377,27 @@ if [ "$PUBLISH" = "1" ]; then
     push_retry "v$VERSION" 1 || die "推 tag v$VERSION 失败：远端没有 release 对应的 tag"
 
     say "建 release（latest 指针动不动的关键一步）"
-    if gh release view "v$VERSION" --json tagName -q .tagName > /dev/null 2>&1; then
+    if gh_retry release view "v$VERSION" --json tagName -q .tagName > /dev/null 2>&1; then
         echo "release v$VERSION 已存在：改走上传覆盖（重发当前版本）"
     else
-        gh release create "v$VERSION" \
+        gh_retry release create "v$VERSION" \
             --title "GazeReel $VERSION" \
             --notes "GazeReel $VERSION" \
             "../output/GazeReel-$VERSION.apk" \
             "../output/GazeReel-$VERSION.apk.zip" \
-            "../output/manifest.json" > /dev/null
+            "../output/manifest.json" > /dev/null \
+            || die "建 release v$VERSION 失败：latest 指针不会动，客户端收不到这个版本"
         echo "release v$VERSION 已创建"
     fi
-    gh release upload "v$VERSION" \
+    gh_retry release upload "v$VERSION" \
         "../output/GazeReel-$VERSION.apk" \
         "../output/GazeReel-$VERSION.apk.zip" \
-        "../output/manifest.json" --clobber > /dev/null
+        "../output/manifest.json" --clobber > /dev/null \
+        || die "上传资产失败：通道会拿到旧包或 404"
 
     # 资产名单必须含名字就叫 manifest.json 的那一份；名字错一位，通道就是 404。
-    ASSETS=$(gh release view "v$VERSION" --json assets -q '.assets[].name')
+    ASSETS=$(gh_retry release view "v$VERSION" --json assets -q '.assets[].name') \
+        || die "读不到 release 资产名单（网络或权限），无法核对 manifest.json 是否挂上"
     printf '%s\n' "$ASSETS" | grep -qx 'manifest.json' \
         || die "release v$VERSION 里没有 manifest.json（通道会 404）。现有资产：
 $ASSETS"

@@ -194,9 +194,19 @@ def main() -> int:
 
     print()
     print("=== 8b. 远端发布契约（2026-12-13 连错两次的那三项） ===")
-    creates_release = bool(re.search(r"gh release create", body))
+    creates_release = bool(re.search(r"gh(_retry)? release create", body))
     print(f"自己建 release（不是只打 tag）  {'OK' if creates_release else 'FAIL latest 指针不会动'}")
     ok &= creates_release
+
+    # 2.5.5-alpha1 实测：git push 通的同一分钟，`gh release create` 报
+    # connectex 到 api.github.com 超时 —— 两条链路各自会断。gh 调用必须走 gh_retry。
+    gh_def = bool(re.search(r"^gh_retry\(\) \{", body, re.M))
+    bare_gh = [ln.strip() for ln in body.splitlines()
+               if re.search(r"\bgh release", ln) and "gh_retry" not in ln
+               and not ln.strip().startswith("#")]
+    print(f"gh 调用全部走 gh_retry（裸 gh 0 处）  "
+          f"{'OK' if gh_def and not bare_gh else 'FAIL 一次 api.github.com 抖动就判发版失败'}")
+    ok &= gh_def and not bare_gh
 
     # 资产名必须**恰好**是 manifest.json：通道固定请求这个名字，带版本号就是 404。
     manifest_guard = bool(re.search(r"grep -qx 'manifest\.json'", body))
