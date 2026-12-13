@@ -164,9 +164,26 @@ def main() -> int:
     print(f"annotated tag 且命名 v$VERSION  {'OK' if annotated else 'FAIL'}")
     ok &= annotated
 
-    push_hint = "git push origin v$VERSION" in text
-    print(f"提示 tag 需单独推送  {'OK' if push_hint else 'FAIL 容易以为已发到远端'}")
+    # 2.5.5-alpha1：远端这一步从「人工提醒」变成脚本里的 --publish 段落。
+    # 判据随之改成「必须有推送路径」——提示或脚本自己 push 都算，两者都没有就是没路径。
+    push_hint = ("git push origin v$VERSION" in text) or ('git push -f origin "v$VERSION"' in body)
+    print(f"tag 有推送路径（提示或 --publish 自动推）  {'OK' if push_hint else 'FAIL 容易以为已发到远端'}")
     ok &= push_hint
+
+    print()
+    print("=== 8b. 远端发布契约（2026-12-13 连错两次的那三项） ===")
+    creates_release = bool(re.search(r"gh release create", body))
+    print(f"自己建 release（不是只打 tag）  {'OK' if creates_release else 'FAIL latest 指针不会动'}")
+    ok &= creates_release
+
+    # 资产名必须**恰好**是 manifest.json：通道固定请求这个名字，带版本号就是 404。
+    manifest_guard = bool(re.search(r"grep -qx 'manifest\.json'", body))
+    print(f"断言资产名恰为 manifest.json  {'OK' if manifest_guard else 'FAIL 名字错一位通道就 404'}")
+    ok &= manifest_guard
+
+    verify_tail = "verify_update_channel.py --expect" in body
+    print(f"以通道自检收尾  {'OK' if verify_tail else 'FAIL 发完不核验等于没发'}")
+    ok &= verify_tail
 
     print()
     print("=== 9. 产物与版本号一致性 ===")
