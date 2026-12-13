@@ -1,27 +1,35 @@
 #!/usr/bin/env bash
-# 一键发版：升版本 → 全量断言 → 构建 → 复制改名 → 核对产物
+# 一键发版：升版本 → 全量断言 → 构建 → 复制改名 → 核对产物 → 清单 →（--publish）推远端并核验通道
 #
 # 用法：
 #   tools/release.sh alpha            升 alpha 编号后发版（只构建，不提交）
 #   tools/release.sh alpha --commit   发版并提交 + 打 tag
 #   tools/release.sh --no-bump        不升版本，重出当前版本（用于验证脚本本身）
+#   tools/release.sh patch --commit --publish
+#                                     真发布：提交 + 推 tag + 建 release + 挂资产 + 通道自检
 #
 # 设计原则：
 #   1. 断言不过就不构建 —— 不让「看起来能装」的包流出去。
 #   2. 产物名与版本号由同一处（version.properties）推出，不手写。
 #   3. 默认不提交：提交是独立决定，不是发版的副作用。
+#   4. 2026-12-13 补：远端那一段以前没有入口。脚本只管到「本地 tag + 本地 manifest」，
+#      push / gh release create / 上传资产 / 通道核验全靠人临时打命令 —— 于是连错两次
+#      （一次 tag 建了 release 没建，latest 指针不动；一次清单命名成 manifest-<版本>.json，通道 404）。
+#      现在这一整段也进脚本，--publish 一条命令走完，最后一步通道自检不过就 exit 1。
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 BUMP="alpha"
 COMMIT=0
+PUBLISH=0
 for arg in "$@"; do
     case "$arg" in
         alpha|patch|minor|major) BUMP="$arg" ;;
         --no-bump) BUMP="none" ;;
         --commit) COMMIT=1 ;;
-        -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+        --publish) PUBLISH=1 ;;
+        -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
         *) echo "未知参数：$arg" >&2; exit 2 ;;
     esac
 done
@@ -158,6 +166,28 @@ cp "$APK" "$DEST"
 SIZE=$(wc -c < "$DEST" | tr -d ' ')
 say "产物 $DEST（$SIZE B）"
 
+# ── 4b. 压 zip（发版规范：二进制只发 zip，附内外双 sha256）────────────────
+# 以前这一步不在脚本里，--publish 上传 zip 时会找不到文件；而 zip 缺席的后果是
+# 交付侧只有裸 apk —— 与「二进制先压 zip」的规矩冲突。现在由脚本统一产出。
+say "压 zip 并算双 sha256"
+python - "$DEST" "../output/GazeReel-$VERSION.apk.zip" <<'PY'
+import hashlib, sys, zipfile, os
+src, dst = sys.argv[1], sys.argv[2]
+if os.path.exists(dst):
+    os.remove(dst)
+with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    z.write(src, os.path.basename(src))
+def sha(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+print(f"  apk {os.path.getsize(src)} B  sha256 {sha(src)}")
+print(f"  zip {os.path.getsize(dst)} B  sha256 {sha(dst)}")
+PY
+[ -f "../output/GazeReel-$VERSION.apk.zip" ] || die "zip 没生成"
+
 # ── 5. 核对：版本名进清单、新特性符号进 dex ──────────────────────────────
 # 注意：版本名在 AndroidManifest（二进制 AXML），**不在 dex** —— App.kt 是运行时
 # 读 PackageManager.versionName，编译期常量不进 dex。曾经在这里 grep dex 导致误报。
@@ -279,14 +309,60 @@ if [ "$COMMIT" = "1" ]; then
 一键发版：全量断言通过（明细见各 tools/check_*.py 输出），clean 构建通过，
 产物符号清单已核。真机状态见 PROJECT_PLAN.md §6 验收清单。"
     fi
-    git tag -a "v$VERSION" -m "$VERSION"
+    if git rev-parse -q --verify "refs/tags/v$VERSION" > /dev/null 2>&1; then
+        echo "tag v$VERSION 已存在，保持不动"
+    else
+        git tag -a "v$VERSION" -m "$VERSION"
+    fi
     git log -1 --oneline
     echo "tag: $(git tag -l "v$VERSION")"
-    echo "提醒：tag 只在本地，推送需另跑 git push origin v$VERSION"
+    echo "提醒：要发到远端请加 --publish（本地 tag 不会自动上去）"
 else
     say "未提交（要提交请加 --commit）"
     echo "当前工作树："
     git status --short
+fi
+
+# ── 8. 推远端 + 建 release + 挂资产（仅 --publish）──────────────────────
+# 这一段是 2026-12-13 补进来的。它以前根本不存在：
+#   只打 tag 不建 release → releases/latest 指针不动 → 所有客户端「检查更新」永远是最新；
+#   资产名写成 manifest-<版本>.json → 通道固定请求 manifest.json → 404。
+# 两条都不是代码 bug，是「发版后半段靠人记」。现在它跟前面几步一样，漏一步就失败。
+if [ "$PUBLISH" = "1" ]; then
+    command -v gh > /dev/null 2>&1 || die "找不到 gh（GitHub CLI）。装好或把它的路径加进 PATH 再发"
+    say "推远端"
+    git push origin HEAD
+    git push -f origin "v$VERSION"
+
+    say "建 release（latest 指针动不动的关键一步）"
+    if gh release view "v$VERSION" --json tagName -q .tagName > /dev/null 2>&1; then
+        echo "release v$VERSION 已存在：改走上传覆盖（重发当前版本）"
+    else
+        gh release create "v$VERSION" \
+            --title "GazeReel $VERSION" \
+            --notes "GazeReel $VERSION" \
+            "../output/GazeReel-$VERSION.apk" \
+            "../output/GazeReel-$VERSION.apk.zip" \
+            "../output/manifest.json" > /dev/null
+        echo "release v$VERSION 已创建"
+    fi
+    gh release upload "v$VERSION" \
+        "../output/GazeReel-$VERSION.apk" \
+        "../output/GazeReel-$VERSION.apk.zip" \
+        "../output/manifest.json" --clobber > /dev/null
+
+    # 资产名单必须含名字就叫 manifest.json 的那一份；名字错一位，通道就是 404。
+    ASSETS=$(gh release view "v$VERSION" --json assets -q '.assets[].name')
+    printf '%s\n' "$ASSETS" | grep -qx 'manifest.json' \
+        || die "release v$VERSION 里没有 manifest.json（通道会 404）。现有资产：
+$ASSETS"
+    printf '  %-24s OK\n' "release assets"
+    printf '%s\n' "$ASSETS" | sed 's/^/      /'
+
+    # ── 9. 通道自检：不通过就不算发完 ──────────────────────────────────
+    say "更新通道自检（直连 / 镜像 / 清单字段 / 包 sha256 / latest 指针）"
+    python tools/verify_update_channel.py --expect "$VERSION" \
+        || die "通道自检未通过：设备大概率收不到 $VERSION。上面哪条红就先修哪条，别宣布发版"
 fi
 
 say "完成 · $VERSION"

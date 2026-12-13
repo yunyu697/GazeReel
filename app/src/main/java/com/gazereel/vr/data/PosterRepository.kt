@@ -288,13 +288,23 @@ private const val GENERATION = "g4"
     private fun fetchNetworkPoster(url: String, credentials: SmbCredentials): Bitmap? {
         val client = LanHttpClient(credentials)
         val base = url.substringBefore('?').substringBefore('#').substringBeforeLast('.')
+        // 2.5.5-alpha1：目录级 poster.jpg / folder.jpg / cover.jpg 现在也认。
+        // 上一版把这条明确排除掉了，理由是「列一次目录太贵」——那是把成本算在了错的地方：
+        // 电影目录（一个文件夹一部片、刮削器放一张 poster.jpg）正是这套约定的主场，
+        // 不认它等于「刮削了也读不到封面」，用户看到的就是同一张兜底图。
+        // 现在只在**目录里只有这一条视频**、或目录里有刮削标记（`<stem>.nfo` / `movie.nfo`）
+        // 时才去取目录级图，相机目录那种几十条平铺的相册不会变成「几十格同一张图」。
+        val slash = maxOf(base.lastIndexOf('/'), base.lastIndexOf('\\'))
+        val dir = if (slash >= 0) base.substring(0, slash + 1) else ""
+        val stem = base.substring(slash + 1)
         // 2.5.1-alpha18：逐条命名的 `<名>-poster.jpg` 优先，其次同名图片。
-        // 不做目录级 poster.jpg：SMB / WebDAV 上「这个目录有几条视频」要额外列一次目录，
-        // 而列目录正是扫描阶段最贵的一步；按条命名已经能表达同一个意图。
-        val candidates = ArrayList<String>(IMAGE_EXTS.size * 2)
+        val candidates = ArrayList<String>(IMAGE_EXTS.size * 2 + FOLDER_POSTERS.size)
         for (ext in IMAGE_EXTS) {
             candidates += "$base-poster.$ext"
             candidates += "$base.$ext"
+        }
+        if (dir.isNotEmpty() && networkDirLooksLikeMovie(dir, stem, credentials)) {
+            for (name in FOLDER_POSTERS) candidates += dir + name
         }
         for (candidate in candidates) {
             val response = runCatching { client.request("GET", candidate) }.getOrNull() ?: continue
@@ -303,6 +313,23 @@ private const val GENERATION = "g4"
             if (bitmap != null) return centerCrop(bitmap)
         }
         return null
+    }
+
+    /**
+     * 目录级封面允许放行的两种情形（与本地 `fetchLocalSiblingImage` 同一套判据）：
+     * 目录内视频恰好一条，或存在刮削标记文件。判定失败一律返回 false ——
+     * 宁可退到同名图/抽帧，也不要把一张目录图糊给几十条片子。
+     */
+    private fun networkDirLooksLikeMovie(dir: String, stem: String, credentials: SmbCredentials): Boolean {
+        val client = LanHttpClient(credentials)
+        // 先试刮削标记：nfo 很小，一次 GET 就够；先查它比先列目录便宜。
+        for (marker in arrayOf("$dir$stem.nfo", "${dir}movie.nfo")) {
+            val response = runCatching { client.request("GET", marker) }.getOrNull() ?: continue
+            if (response.code in 200..299 && response.body.isNotEmpty()) return true
+        }
+        // 再列一次目录数视频条数（只在 WebDAV 可用；别的协议列不出来就按不放行处理）。
+        val entries = runCatching { WebDavScanner(credentials).list(dir) }.getOrNull() ?: return false
+        return entries.count { !it.isDirectory } == 1
     }
 
     // ── 兜底封面：带身份信息，不是一个字母 ──────────────────────────────
