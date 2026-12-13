@@ -44,7 +44,28 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
+import com.gazereel.vr.data.RunLog
 import com.gazereel.vr.data.db.mediaKeyOf
+
+/**
+ * **只给 debug 包用的取证通道。**
+ *
+ * 音量 / 亮度浮条只有在「控制台已显示 + 准星压在键上 150ms」才出现，而模拟器上
+ * 准星钉不住（`GazeDetector` 的 `mustClear` 闸门、`keyevent 66` 又是「切换」不是
+ * 「开」），于是这条链路以前只能靠运气拍。这里把两个变量单独暴露出来：
+ *
+ * - [forceKey]：`volume` / `brightness`。非空时浮条按 [forceFraction] 恒定显示，
+ *   不再由准星决定（用于拍「档位渲染对不对」和「会不会闪」）；
+ * - [adjX]：非空时，落档算术里的 x 用它取代真实凝视点（用于验「准星 x → 档位」
+ *   这一段，正是「只能调到 100」出问题的地方）。
+ *
+ * 生产包里两个字段恒为 null，没有分支成本。
+ */
+object UiProbe {
+    var forceKey: String? = null
+    var forceFraction: Float? = null
+    var adjX: Float? = null
+}
 
 /**
  * PRD 4.4 / 4.3：把世界锁定 UI 用 Canvas 画到一张纹理，再由 VrRenderer
@@ -716,7 +737,7 @@ class VrUiLayer(
             // 看到的准星 x 就是落档位置，不是「切成 N 段、每段取段心」。
             val snap = snapshot
             if (snap.adjKey.isEmpty() || snap.adjRight <= snap.adjLeft) return VrAction.SetAdjust("", 0f)
-            val x = gazePoint(rotation, state).x
+            val x = UiProbe.adjX ?: gazePoint(rotation, state).x
             val f = ((x - snap.adjLeft) / (snap.adjRight - snap.adjLeft)).coerceIn(0f, 1f)
             // 2026-12-10：稿 1288 对音量 / 亮度浮条的要求是「读数即预览 → 原地停 1.2s
             // 才落值」。确认那一刻只送预览位置，落值交给协调器计时；档位型设置项
@@ -999,6 +1020,23 @@ class VrUiLayer(
         // 是自创的第二套凝视反馈，稿里没有。已删除，改由下面的 [gazeLift] 按稿
         // 把**目标自己**照亮（`.gz`：opacity = --p、满格停 200ms、淡出 300ms）。
         // 唤醒区仍走它自己的徽标纹理，不参加这一层。
+        // debug 通道：按给定画布 x 走一遍落档算术并落日志（见 [UiProbe.adjX]）。
+        // 这是「只能调到 100」唯一可复现的取证点：轨道范围与准星 x 取自同一帧的
+        // snapshot，算出来的 f 就是真机上会落的那个值，不依赖模拟器摆准星。
+        UiProbe.adjX?.let { probeX ->
+            val snap = snapshot
+            if (snap.adjRight > snap.adjLeft) {
+                val f = ((probeX - snap.adjLeft) / (snap.adjRight - snap.adjLeft)).coerceIn(0f, 1f)
+                RunLog.append(
+                    "debug",
+                    "落档 %s x=%.1f 轨道[%.1f, %.1f] f=%.3f → 值 %.0f".format(
+                        snap.adjKey, probeX, snap.adjLeft, snap.adjRight, f, f * 100f
+                    )
+                )
+                UiProbe.adjX = null
+            }
+        }
+
         return bitmap
     }
 
@@ -1139,27 +1177,36 @@ class VrUiLayer(
         // 2026-12-05：这屏是「进 VR 看到的第一眼」，却一直是纯色板 + 3px 硬黄边 ——
         // 正是当初被点名「山寨感」的那个画法。它当时没被算进「三处浮层」，
         // 因为那次是按 drawGlass 的调用点去数的，而它压根没走玻璃，自然数不到。
-        VisionShape.drawGlass(
-            canvas, card, VrTheme.R_PANEL,
-            sceneVeil(VrTheme.PILL_VEIL), VrTheme.onLight(0x1AFFFFFF, 0x0A000000), VrTheme.onLight(0x33000000, 0x1F000000),
-            (C_ACCENT and 0x00FFFFFF) or 0xAA000000.toInt(),
-            (C_ACCENT and 0x00FFFFFF) or 0x4D000000,
-            0xA6000000.toInt(),
-            backdrop = backdrop
-        )
+        //
+        // 2.5.2-alpha31：这张卡改成**恒定深玻璃**，与它身下那层恒定暗幕同档。
+        // 稿 `.arm` 亮档给的是 `rgba(252,253,255,.96)` 近白卡；但这一屏不是内容面，
+        // 是压在暗幕上的系统级前置屏 —— 整幅都压到 0.30 了，正中还浮一块 96% 的白，
+        // 用户连着两轮报的「一块很大的白背景」就是它。手法与设置板同一套（见
+        // `VrTheme.scopedDark`）：把这块局部切到暗档，卡底 / 顶光 / 描边 / 文字 /
+        // 强调色一次性对齐，出去立刻切回，片库与设置页的亮档不受影响。
+        VrTheme.scopedDark {
+            VisionShape.drawGlass(
+                canvas, card, VrTheme.R_PANEL,
+                sceneVeil(VrTheme.PILL_VEIL), VrTheme.GLASS_TOP, VrTheme.GLASS_BOTTOM,
+                (C_ACCENT and 0x00FFFFFF) or 0xAA000000.toInt(),
+                (C_ACCENT and 0x00FFFFFF) or 0x4D000000,
+                0xA6000000.toInt(),
+                backdrop = backdrop
+            )
 
-        heading("佩戴确认", 212f)
-        label(
-            "按 Cardboard 触发键开始",
-            W / 2f, 276f, 34f, C_ACCENT, Paint.Align.CENTER
-        )
-        // 15:0x：顺手修一处文案错误 —— 全工程 `PageFlip` 只有底栏按钮一个触发源，
-        // 没有摇头手势。alpha2 只改了片库那处，这屏漏了，仍写着「摇头翻页」，
-        // 会让人真的去摇。按 R2 以「底栏翻页」为唯一口径。
-        label(
-            "首次按键后启用凝视 · 确认 ${"%.1f".format(state.settings.gazeDurationMs / 1000f)} 秒",
-            W / 2f, 318f, 22f, C_MUTED, Paint.Align.CENTER
-        )
+            heading("佩戴确认", 212f)
+            label(
+                "按 Cardboard 触发键开始",
+                W / 2f, 276f, 34f, C_ACCENT, Paint.Align.CENTER
+            )
+            // 15:0x：顺手修一处文案错误 —— 全工程 `PageFlip` 只有底栏按钮一个触发源，
+            // 没有摇头手势。alpha2 只改了片库那处，这屏漏了，仍写着「摇头翻页」，
+            // 会让人真的去摇。按 R2 以「底栏翻页」为唯一口径。
+            label(
+                "首次按键后启用凝视 · 确认 ${"%.1f".format(state.settings.gazeDurationMs / 1000f)} 秒",
+                W / 2f, 318f, 22f, C_MUTED, Paint.Align.CENTER
+            )
+        }
     }
 
     /**
@@ -1464,7 +1511,12 @@ class VrUiLayer(
         val dt = if (peekAtPrev == 0L) 16f else (now - peekAtPrev).coerceIn(1L, 120L).toFloat()
         peekAtPrev = now
         var visible = false
-        if (state.screen == VrScreen.PLAYER && state.overlay == VrOverlay.NONE) {
+        // debug 通道：强制显示某一条浮条，不受准星影响（见 [UiProbe]）。
+        if (UiProbe.forceKey != null && state.screen == VrScreen.PLAYER &&
+            state.overlay == VrOverlay.NONE
+        ) {
+            visible = true
+        } else if (state.screen == VrScreen.PLAYER && state.overlay == VrOverlay.NONE) {
             val hoverKey = peekKeyOf(activeGazeTargetId ?: "")
             if (hoverKey != null) {
                 if (peekKey != hoverKey) {
@@ -1494,15 +1546,16 @@ class VrUiLayer(
         peekA += (target - peekA) * (1f - Math.exp((-dt / 90f).toDouble())).toFloat()
         if (peekA < 0.004f) peekA = 0f
         if (peekA > 0.996f) peekA = 1f
-        val key = peekKey
+        val key = UiProbe.forceKey ?: peekKey
         if (key != null) peekDrawKey = key
         if (peekA <= 0f) return
         val drawKey = key ?: peekDrawKey ?: return
         val cx = if (drawKey == "volume") VOL_BTN_X else LUM_BTN_X
-        val fraction = when (drawKey) {
+        // 档位：debug 给了 forceFraction 就画它，否则画真实设置值。
+        val fraction = (UiProbe.forceFraction ?: when (drawKey) {
             "volume" -> state.settings.volume / 100f
             else -> state.settings.brightness / 100f
-        }.coerceIn(0f, 1f)
+        }).coerceIn(0f, 1f)
         val pillW = PEEK_W
         val pillTop = PEEK_TOP
         val left = cx - pillW / 2f
@@ -1605,6 +1658,15 @@ class VrUiLayer(
         pendingAdjLeft = canvasX(left + 16f)
         pendingAdjRight = canvasX(left + 224f)
         pendingAdjKey = key
+        if (UiProbe.adjX != null) {
+            RunLog.append(
+                "debug",
+                "[peek] left=%.1f 轨道[%.1f, %.1f] 命中矩形[%.1f, %.1f]".format(
+                    left, pendingAdjLeft, pendingAdjRight,
+                    canvasX(left + 16f - 30f), canvasX(left + 224f + 30f)
+                )
+            )
+        }
         addHit("adjTrack", "凝视这一档落档", RectF(16f - 30f, 24f - 18f, 224f + 30f, 56f + 34f), VrAction.AdjustAt)
         // 满格不再补一颗 r17 的大白盘：稿的峰值就是上面那圈 6px spread 走到头。
     }
@@ -1862,6 +1924,14 @@ class VrUiLayer(
         pendingAdjLeft = canvasX(left + track.left + 1f)
         pendingAdjRight = canvasX(left + track.right + 1f)
         pendingAdjKey = feedback.key
+        if (UiProbe.adjX != null) {
+            RunLog.append(
+                "debug",
+                "[adjust] left=%.1f track[%.1f, %.1f] 轨道[%.1f, %.1f]".format(
+                    left, track.left, track.right, pendingAdjLeft, pendingAdjRight
+                )
+            )
+        }
         addHit("adjTrack", "凝视这一档落档",
             RectF(left + track.left + 1f, track.top - 17f, left + track.right + 1f, track.bottom + 23f),
             VrAction.AdjustAt)

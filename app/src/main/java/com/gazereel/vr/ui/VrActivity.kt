@@ -49,6 +49,7 @@ import com.gazereel.vr.player.SystemVolume
 import com.gazereel.vr.player.SubtitleRepository
 import com.gazereel.vr.render.CenterLineView
 import com.gazereel.vr.render.GlassTune
+import com.gazereel.vr.render.UiProbe
 import com.gazereel.vr.render.VrRenderer
 import com.gazereel.vr.render.VrSurfaceView
 import com.gazereel.vr.render.VrUiLayer
@@ -532,6 +533,29 @@ class VrActivity : AppCompatActivity() {
                 if (::gaze.isInitialized) gaze.debugPoint = pendingDebugGaze
                 RunLog.append(this, "debug", "准星两步：(${p1[0]},${p1[1]}) → (${p2[0]},${p2[1]})")
             }
+        }
+        // 2.5.2-alpha31：`probe:<vol|lum>[,<档位>[,<画布x>]]` —— 音量 / 亮度浮条的取证通道。
+        //
+        // 为什么需要它：浮条只在「控制台已显示 + 准星压在键上 150ms」才出，而模拟器
+        // 上准星钉不住（`GazeDetector` 的 mustClear 闸门 + `keyevent 66` 是切换不是开），
+        // 这条链路以前只能靠运气拍。「只能调到 100」的真正考点是**准星 x → 档位**那段
+        // 算术（`pendingAdjLeft/Right`），所以这里把两个变量拆开注入：
+        //   档位 → 强制浮条按该档位画（看图、看会不会闪）；
+        //   画布x → 取代真实凝视点走一遍落档算术，结果写进 run_log.txt（看数）。
+        // 例：`probe:vol;0.5;411.7` = 浮条画 50%，同时按画布 x=411.7 试算档位。
+        // 分隔符用 `;` 而不是 `,`：overlay 的逗号 / 竖线是「多项」的分隔符。
+        tokens.firstOrNull { it.substringBefore(':', it) == "probe" }?.let { token ->
+            val parts = token.substringAfter(':', "").split(';')
+            when (parts.getOrNull(0)?.trim()) {
+                "vol" -> UiProbe.forceKey = "volume"
+                "lum" -> UiProbe.forceKey = "brightness"
+            }
+            parts.getOrNull(1)?.trim()?.toFloatOrNull()?.let { UiProbe.forceFraction = it.coerceIn(0f, 1f) }
+            parts.getOrNull(2)?.trim()?.toFloatOrNull()?.let { UiProbe.adjX = it }
+            RunLog.append(
+                this, "debug",
+                "浮条探针 key=${UiProbe.forceKey} 档位=${UiProbe.forceFraction} 试算x=${UiProbe.adjX}"
+            )
         }
         if (tokens.any { it == "arm:1" || it == "arm" }) {
             if (::coordinator.isInitialized) coordinator.debugArmGaze() else pendingArmGaze = true
