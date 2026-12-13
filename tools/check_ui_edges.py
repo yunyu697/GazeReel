@@ -18,6 +18,10 @@
      —— 新页面忘了走舞台，尺寸会跳一倍。
   S4 `libPill` 必须走 `surface(`，且不得自己 `drawRoundRect`
      —— 回归防护：胶囊顶亮线那次就是这么漏的。
+  S8 有整屏蒙层（`drawRect(RectF(0f,0f,W,H))`）时，`VrRenderer` 必须让 `armDim`
+     参与 `envDim` —— UI 层只是 mesh.uiQuad 贴出的一块舞台窗口，
+     画布「整屏」不等于眼睛的整屏，上下两条全景压不到。
+     反证：`--rnd <一份去掉 armDim 的副本>`，S8 必须红。
 
 像素（转储级，`--dump`）
   P1 面板宽度 = 画布宽 × 2/3（±40 转储 px）—— 页面真的进了舞台。
@@ -240,6 +244,33 @@ def static_checks():
     else:
         s7_msg = "PanoSky 未声明 horizonPitchDeg"
     out.append((ok7, "S7", s7_msg))
+
+    # S8 「整屏蒙层」在 VR 里不是整屏：UI 层只贴成一块舞台窗口大小的四边形
+    #
+    # 症状：佩戴确认的 `.mask{inset:0}` 写成 drawRect(0,0,W,H)，实机只有窗口那一段变暗，
+    # 上下两条全景还是亮的（同姿态有幕/无幕逐行比值 0.99 / 0.62 / 0.97）。
+    # 因为 VR 里 UI 是 mesh.uiQuad(yaw,pitch,width,height) 贴出来的一块面板，
+    # 不是铺满眼睛的贴图 —— 画布坐标的 (0,0,W,H) 只等于这块面板。
+    #
+    # 所以判据不是「蒙古层画了没有」，而是「画了整屏蒙层的地方，环境自己也压了没有」。
+    ui_src = open(os.path.join(
+        ROOT, "..", "app", "src", "main", "java", "com", "gazereel", "vr", "render", "VrUiLayer.kt"),
+        encoding="utf-8").read()
+    rnd_path = os.path.join(
+        ROOT, "..", "app", "src", "main", "java", "com", "gazereel", "vr", "render", "VrRenderer.kt")
+    if "--rnd" in sys.argv:  # 反证入口：拿一份故意去掉 armDim 的副本跑，S8 必须红
+        rnd_path = sys.argv[sys.argv.index("--rnd") + 1]
+    rnd_src = open(rnd_path, encoding="utf-8").read()
+
+    full = re.findall(r"drawRect\(\s*RectF\(\s*0f\s*,\s*0f\s*,\s*W\.toFloat\(\)\s*,\s*H\.toFloat\(\)", ui_src)
+    # 环境侧：必须在未 armed 时压，且 armDim 要真的乘进 envDim
+    arm_decl = re.search(r"val\s+armDim\s*=\s*if\s*\(\s*!\s*state\.gazeArmed\s*\)", rnd_src)
+    env_line = re.search(r"val\s+envDim\s*=\s*([^\n]+)", rnd_src)
+    env_uses_arm = bool(env_line) and "armDim" in env_line.group(1)
+    ok8 = (not full) or (bool(arm_decl) and env_uses_arm)
+    s8_msg = ("整屏蒙层 %d 处，环境侧 armDim 参与 envDim = %s"
+              % (len(full), env_uses_arm)) if full else "无整屏蒙层"
+    out.append((ok8, "S8", s8_msg))
 
     return out
 
