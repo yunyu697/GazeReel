@@ -959,15 +959,25 @@ ck("筛空时给一句实话 + 唯一出口（不画空格子）",
    '"这个筛选里没有片子"' in _lay18 and
    "if (!state.showingStacks && state.visibleItems.isEmpty())" in _lay18 and
    "VrAction.ResetLibraryView" in _lay18)
-ck("封面按 Jellyfin 约定找：<名>-poster → 同名 → 单条目录 poster（多片的目录不许套）",
-   '"$stem-poster.$ext"' in _pos18 and '"$stem.$ext"' in _pos18 and
-   '"poster.jpg", "folder.jpg", "cover.jpg"' in _pos18 and
-   "isOnlyVideoInFolder(" in _pos18 and
-   # 2.5.4-alpha1：封面兜底换代 g3→g4，旧兜底图作废；否则修好路径后老图不会被重取。
-   # 2.5.5-alpha3：网络源这条修好后兜底图也得换代 g4→g5，否则旧兜底仍被当成「已是新封面」。
+ck("封面按 Jellyfin 约定找：索引走 MediaStore（File 只是兜底），电影目录才认目录级 poster",
+   'MediaStore.Images.Media.EXTERNAL_CONTENT_URI' in _pos18 and
+   'MediaStore.Images.Media.RELATIVE_PATH' in _pos18 and
+   'private fun imageIndex(' in _pos18 and
+   '"$stem-poster", "$stem.poster", stem' in _pos18 and
+   '"poster", "folder", "cover", "movie"' in _pos18 and
+   'isMovieFolder(' in _pos18 and
+   'BAD_SIBLING' in _pos18 and 'BAD_COVER' in _pos18 and
+   # 老判据「同扩展名只有 1 条」已被取代：带 sample/trailer 的电影目录过不了它。
+   'isOnlyVideoInFolder(' not in _pos18 and
    'GENERATION = "g5"' in _pos18 and
-   # 2.5.5-alpha1：网络源也认目录级封面，但必须带「单条视频或刮削标记」这道闸。
    "networkDirLooksLikeMovie(" in _pos18 and "fetchNetworkPoster(" in _pos18)
+# 2.5.5-alpha6：海报读不出的**根因是权限**——只申请视频权限时 MediaStore.Images 查不到
+# 同目录的 poster.jpg，File 在分区存储下也 stat 不到，永远只剩生成封面。
+ck("图片只读权限进了清单，也在运行期申请链路里（否则刮削封面永远读不到）",
+   'android.permission.READ_MEDIA_IMAGES'
+   in (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8") and
+   'Manifest.permission.READ_MEDIA_IMAGES' in txt["setup"] and
+   'RequestMultiplePermissions' in txt["setup"])
 ck("取证通道 act:filter / filter:<t>;<l>;<s>（模拟器没有头姿，格子瞄不到）",
    '"act:filter"' in _act18 and '"filter"' in _act18 and
    "VrAction.SetFilterSort(it)" in _act18 and
@@ -1055,16 +1065,47 @@ _stack5 = _fn(_lay18, "stackCard")
 _wstack5 = _fn(_lay18, "wallStack")
 _lift5 = _fn(_lay18, "gazeLift")
 
-ck("音量/亮度浮条的钮认视线点（不是已落的值）",
-   "gazeLocal" in _peek5 and "activeGazeTargetId == \"adjTrack\"" in _peek5 and
-   "val knobX = knobAt" in _peek5)
+ck("音量/亮度浮条的钮认视线点（不是已落的值）", "gazeLocal = gazeLocalX()" in _peek5
+   and 'activeGazeTargetId == "adjTrack"' in _peek5 and "val knobX = knobAt" in _peek5)
 ck("设置页每一行轨道的钮同一口径（一处改覆盖整类）",
-   "val gazeX = gazeCursor" in _slider5 and "activeGazeTargetId == \"trk_\"" in _slider5 and
+   "val gazeX = gazeLocalX()" in _slider5 and 'activeGazeTargetId == "trk_"' in _slider5 and
    "canvas.drawCircle(fillTo, cy, 8f, knobShadow)" in _slider5)
-ck("准星带定位线（竖 60 / 横 28，画在环之下）",
-   "canvas.drawLine(point.x, point.y - 30f, point.x, point.y + 30f, cursorLine)" in _cur5 and
-   "canvas.drawLine(point.x - 14f, point.y, point.x + 14f, point.y, cursorLine)" in _cur5 and
-   _cur5.index("cursorLine") < _cur5.index("drawCircle(point.x, point.y, 11f, ring)"))
+# 2.5.5-alpha6：**换算不许再有第二份**。
+# 老判据放过了 `gazeCursor?.x?.div(UiGrid.DS)` —— 那是假的逆变换：真实链路是
+# canvas.scale(2) → translate(STAGE_X) → scale(2/3·innerScale)，只在画布正中
+# (x/DS == 512) 与真值相等，越靠边偏得越多（用户原话「只有在中间能对上」）。
+# 现在四条轨道只认 localXOf / gazeLocalX 一个入口，谁再手抄一份逆变换这里就红。
+ck("滑块换算只有一个入口：localXOf（画布矩阵取逆），四处轨道全走它",
+   "private fun localXOf(" in _lay18 and "canvas.getMatrix(inverseTmp)" in
+   _fn(_lay18, "localXOf") and
+   _lay18.count("gazeCursor?.x?.div(UiGrid.DS)") == 0 and
+   _lay18.count("- hitDx) / hitScale") == 0 and
+   "gazeLocalX()" in _fn(_lay18, "drawPeekPill") and
+   "gazeLocalX()" in _fn(_lay18, "drawIpdCapsule") and
+   "gazeLocalX()" in _fn(_lay18, "drawConsole"))
+ck("定位线是轨道上的小竖线（gazeTick），不是准星上的十字",
+   "private fun gazeTick(" in _lay18 and
+   "cursorLine.strokeWidth = 2f * k" in _fn(_lay18, "gazeTick") and
+   "canvas.drawLine(x, cy - half, x, cy + half, cursorLine)" in _fn(_lay18, "gazeTick") and
+   "gazeTick(gazeX, cy, 8f)" in _slider5 and
+   "cursorLine" not in _cur5)
+# 2.5.5-alpha6：线的颜色必须与钮**反相**（钮暗档白 / 亮档墨），否则白压白、墨压墨，
+# 两档都是零对比 —— 这正是「加了线也看不出来」。
+ck("定位线是双色刻痕（外圈浅 + 内芯深），四类底至少一半高对比",
+   "cursorTickHalo.strokeWidth = 4f * k" in _fn(_lay18, "gazeTick") and
+   "cursorTickHalo.color = VrTheme.onLight(0x8CFFFFFFL, 0x8C14161BL)" in _fn(_lay18, "gazeTick") and
+   "cursorLine.color = VrTheme.onLight(0xE614161BL, 0xE6FFFFFFL)" in _fn(_lay18, "gazeTick") and
+   "canvas.drawLine(x, cy - half, x, cy + half, cursorTickHalo)" in _fn(_lay18, "gazeTick"))
+# 2.5.5-alpha6：定位线按**画布像素**定长，且要比准星环半径（11）长 ——
+# 局部单位定长会在缩放小的画布上缩没：浮条缩放 ≈0.53，上下各 14 局部只剩 7 画布像素，
+# 整根线缩在钮与环之间，看上去就是没画。
+ck("四条轨道的定位线按「钮半径 + 2.5 画布像素」定长",
+   "gazeTick(knobAt, track.centerY(), 10f)" in _peek5 and
+   "gazeTick(adjGazeX, knobCy, knobR)" in _fn(_lay18, "drawIpdCapsule") and
+   "canvas.drawRoundRect(RectF(mkX - 2f, mkTop, mkX + 2f, mkTop + mkH), 1f, 1f, fill)" in _fn(_lay18, "drawConsole") and
+   "gazeTick(gazeAtSeek" not in _fn(_lay18, "drawConsole") and
+   "gazeTick(gazeX, cy, 8f)" in _slider5 and
+   "val half = knobRadius + 2.5f * k" in _fn(_lay18, "gazeTick"))
 ck("集合卡必须画出封面拼块（否则「海报完全无法识别」）",
    "val covers = stack.items.filter { it.posterPath.isNotBlank() }.take(4)" in _stack5 and
    "drawPosterInto(covers[0], box, 0f)" in _stack5 and "quads[i]" in _stack5)

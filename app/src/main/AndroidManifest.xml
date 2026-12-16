@@ -19,6 +19,16 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <!--
+      2.5.5-alpha6：刮削封面要这条。
+
+      之前只申请 READ_MEDIA_VIDEO：分区存储下「同目录找 poster.jpg」用的是
+      java.io.File，而 File 连 /storage/emulated/0/Movies/… 都 stat 不到，isFile 恒 false，
+      于是刮削好的电影永远只显示抽帧生成封面（用户连着几轮反馈「读不出海报」）。
+      现在封面统一走 MediaStore.Images（content://），必须只读图片权限；
+      被拒不影响播放，只是退回生成封面。
+    -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <!--
       2.5.0-alpha8：读取片子旁边的外挂字幕（.srt / .vtt）与 poster.jpg。
 
       为什么非要这条：Android 11 起的分区存储下，字幕文件是「非媒体文件」，

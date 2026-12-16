@@ -516,6 +516,9 @@ class VrActivity : AppCompatActivity() {
             fun applyPoint(p: android.graphics.PointF?) {
                 pendingDebugGaze = p
                 if (::gaze.isInitialized) gaze.debugPoint = p
+                // 2.5.5-alpha6：同一个点也交给渲染器当「画出来的准星」。模拟器头姿恒定，
+                // 不这么做准星永远在画布正中，滑块跟不跟准星就永远验不出来。
+                if (::renderer.isInitialized) renderer.debugCursor = p
             }
             if (v == "off") {
                 applyPoint(null)
@@ -1072,7 +1075,7 @@ class VrActivity : AppCompatActivity() {
         )
         // debugOpenOverlay() 跑在 boot() 之前，`gaze` 那时还没建（lateinit），
         // 所以 `gaze:x;y` 先把落点存在这里，等探测器建好再交过去。
-        pendingDebugGaze?.let { gaze.debugPoint = it }
+        pendingDebugGaze?.let { gaze.debugPoint = it; if (::renderer.isInitialized) renderer.debugCursor = it }
         trigger = TriggerDispatcher(
             uiLayer, headset, dispatcher, settings,
             { coordinator.uiState }, { coordinator.touch() }

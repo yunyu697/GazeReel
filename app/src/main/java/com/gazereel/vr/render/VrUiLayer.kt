@@ -495,6 +495,37 @@ class VrUiLayer(
     private fun canvasY(y: Float) = y * hitScale + hitDy
 
     /**
+     * 2.5.5-alpha6：**画布点 → 当前坐标系**，从 `canvas.getMatrix()` 反算。
+     *
+     * 为什么非要有这一条：alpha5 之前「滑块该画在哪」有四种写法 ——
+     *   · 进度条 `gazeCursor.x / UiGrid.DS`（**漏了 STAGE_X 与 STAGE_K**）；
+     *   · 瞳距胶囊同一句；
+     *   · 浮条与设置行 `(x − hitDx) ÷ hitScale`（对，但手动抄了逆变换）。
+     * 第一种在画布正中恰好对得上、越往两边偏得越多 —— `STAGE_X = (W - 1280·DS·K)/2`
+     * 只有在中点才与 `x/DS` 相等。用户原话「只有在进度条中间是能对上的，离中间越远
+     * 偏离得越厉害」就是这条公式。手抄逆变换那种是第二颗雷：任何新加一层
+     * `translate/scale`（例如片库的 COL_L、浮条的 innerX）都会让手抄的 dx 过期。
+     *
+     * 现在只认这一处：任意嵌套变换下都把准星换回**当前正在绘制的局部坐标**，
+     * 轨道范围与钮、填充、定位线全部用它的输出。位图坐标 = 画布坐标 × [TEX_SCALE]，
+     * 所以先乘回去再乘逆矩阵。
+     */
+    private val inverseTmp = android.graphics.Matrix()
+    private val localPt = FloatArray(2)
+
+    private fun localXOf(p: PointF): Float {
+        canvas.getMatrix(inverseTmp)
+        if (!inverseTmp.invert(inverseTmp)) return p.x
+        localPt[0] = p.x * TEX_SCALE
+        localPt[1] = p.y * TEX_SCALE
+        inverseTmp.mapPoints(localPt)
+        return localPt[0]
+    }
+
+    /** 准星在**当前绘制坐标系**里的 x；没上膛/没画准星时 null。 */
+    private fun gazeLocalX(): Float? = gazeCursor?.let { localXOf(it) }
+
+    /**
      * 注册凝视目标：矩形先按当前坐标系换算回画布。
      *
      * [repeatable] 为 true 表示按住可连发（播放页的双翼快退快进用它）。
@@ -549,9 +580,16 @@ class VrUiLayer(
     /** 本帧的真实凝视落点；drawPlayer() 用它画「将跳到这里」的轨道标记。 */
     private var gazeCursor: PointF? = null
 
+    /**
+     * 2.5.5-alpha6：取证用的准星落点覆盖（`gaze:x;y` 令牌）。
+     * 只影响这一帧画在哪，不参与命中判定；正常运行恒为 null。
+     */
+    var debugCursor: PointF? = null
+
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     /** 2.5.5-alpha5：准星定位线的专用画笔（1px 细线，不复用共享 stroke）。 */
     private val cursorLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val cursorTickHalo = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     /**
      * 稿 `.rail b` 的投影画笔（`0 2px 7px rgba(0,0,0,.34)`）。
      *
@@ -937,7 +975,11 @@ class VrUiLayer(
         pendingAdjLeft = 0f
         pendingAdjRight = 0f
         pendingAdjKey = ""
-        gazeCursor = cursor
+        // 2.5.5-alpha6：取证口。模拟器没有陀螺仪，头姿恒定 → 准星永远钉在画布正中，
+        // 「滑块跟不跟准星」在正中恰好是对的（`x/DS` 与真值只在中点相等），于是
+        // 这个缺陷在模拟器上永远是假绿。所以 `gaze:x;y` 除了喂探测器，也把这一帧
+        // **画出来的准星**移到同一点：只有准星能离开中点，这条判据才验得出来。
+        gazeCursor = debugCursor ?: cursor
         // 2026-12-09：每帧从「画布坐标」起步。各块画布（片库 / 窗口 / 板）各自
         // 发布自己的换算，退出时还原；这里兜一次底，是为了「上一帧在板里、
         // 这一帧在画布上」这种切换帧不会带进残留的比例。
@@ -1201,20 +1243,76 @@ class VrUiLayer(
         // 视线落到面板之外时，画面里没有可瞄的东西，画一个贴边的假光标只会误导。
         if (point.x < 0f || point.y < 0f || point.x > W || point.y > H) return
 
-        // 2.5.5-alpha5：**定位线**。用户原话「凝视的位置要有定位线」。
-        // 只有一枚 r11 环时，准星压在 CJK 字行/细轨上落点只凭环心估，压到哪一像素
-        // 谁也说不准；这里补一条十字：竖线 60、横线 28，1px、半透明，画在环**之下**，
-        // 环心仍是唯一落点。暗档取白、亮档取深墨，与环同一档色。
-        cursorLine.strokeWidth = 1f
-        cursorLine.color = VrTheme.onLight(0x66EAF2FA, 0x6614161B)
-        canvas.drawLine(point.x, point.y - 30f, point.x, point.y + 30f, cursorLine)
-        canvas.drawLine(point.x - 14f, point.y, point.x + 14f, point.y, cursorLine)
-
+        // 2.5.5-alpha6：准星**不画十字**。
+        // alpha5 把「定位线」理解成准星加十字，用户当场否掉：「叫你加指示线是在进度条、
+        // 音量条这些地方加条小竖线，你倒好，给我加到准星上去了」。准星回到「环 + 心点」，
+        // 定位线改由 [gazeTick] 画在轨道上（见进度条 / 音量亮度浮条 / 设置行 / 瞳距胶囊）。
         ring.strokeWidth = 3f
         ring.color = VrTheme.onLight(0xCCEAF2FA, 0xCC14161B)
         canvas.drawCircle(point.x, point.y, 11f, ring)
         fill.color = C_ACCENT
         canvas.drawCircle(point.x, point.y, 3f, fill)
+    }
+
+    /**
+     * 2.5.5-alpha6：**当前坐标系下 1 个画布像素等于多少局部单位**。
+     *
+     * 为什么定位线非要这个：四块画布的缩放差得很远 —— 设置面板 ≈0.69、浮条 ≈0.53、
+     * 播放控制台 ≈1。同一个「上下各出头 12」的局部值，在浮条上缩完只剩 6 个画布像素，
+     * 而准星环半径是 11 画布像素 —— 线整根落在钮与环之间，看上去就是没画。
+     */
+    private fun localPerCanvas(): Float {
+        canvas.getMatrix(inverseTmp)
+        if (!inverseTmp.invert(inverseTmp)) return 1f
+        localPt[0] = 0f
+        localPt[1] = 0f
+        inverseTmp.mapPoints(localPt)
+        val x0 = localPt[0]
+        val y0 = localPt[1]
+        localPt[0] = TEX_SCALE.toFloat()
+        localPt[1] = 0f
+        inverseTmp.mapPoints(localPt)
+        val dx = localPt[0] - x0
+        val dy = localPt[1] - y0
+        val len = kotlin.math.hypot(dx, dy)
+        return if (len > 0.0001f) len else 1f
+    }
+
+    /**
+     * 2.5.5-alpha6：**凝视定位线**（轨道上的小竖线）。
+     *
+     * 用户的原话是「在进度条、音量条这些地方加条小竖线」。所以它属于**轨道**，不属于准星：
+     * 宽 2 画布像素、画在钮**之下**，上下各比钮多出头 2.5 画布像素 —— 钮是圆盘，
+     * 线从圆心穿过只露出上下两小截，正好把「我瞄的是哪一点」标出来，
+     * 而不在画面正中多一根十字。
+     *
+     * [knobRadius] 传**钮自己的局部半径**，长度在这里换算：线的长度必须跟钮成比例。
+     * alpha6 第一版把长度写成固定 16/18 画布像素，结果进度条上那根线有钮的两倍高、
+     * 从玻璃控制台上方戳出去，看着像画坏了（见 TASK 台账「定位线三连坑」的第四坑）。
+     */
+    private fun gazeTick(x: Float, cy: Float, knobRadius: Float) {
+        val k = localPerCanvas()
+        // k = 1 画布像素对应多少局部单位；2.5 画布像素的出头量换算成局部就是 2.5*k。
+        val half = knobRadius + 2.5f * k
+        // 2.5.5-alpha6：**靠一种颜色解决不了，必须是双色。**
+        // 暗档的 Accent 就是纯白、钮也是白，第一版「跟强调色」白压白零对比；
+        // 第二版「跟钮反相」墨线在钮上看得见、露出钮外落在深玻璃上又看不见。
+        // 所以外圈用 4 画布像素的浅色、内芯用 2 画布像素的深色（亮档整体反过来）：
+        // 白钮上内芯深、深玻璃上外圈浅，四种底至少有一半高对比，形如「I」的刻痕。
+        cursorTickHalo.strokeWidth = 4f * k
+        cursorTickHalo.color = VrTheme.onLight(0x8CFFFFFFL, 0x8C14161BL)
+        canvas.drawLine(x, cy - half, x, cy + half, cursorTickHalo)
+        cursorLine.strokeWidth = 2f * k
+        cursorLine.color = VrTheme.onLight(0xE614161BL, 0xE6FFFFFFL)
+        if (debugCursor != null) {
+            android.util.Log.w(
+                "GZTICK",
+                "x=$x cy=$cy half=$half(knobR=$knobRadius, k=$k) " +
+                    "canvas=(${canvasX(x)},${canvasY(cy)}) core=${cursorLine.color} " +
+                    "halo=${cursorTickHalo.color}"
+            )
+        }
+        canvas.drawLine(x, cy - half, x, cy + half, cursorLine)
     }
 
     /**
@@ -1728,11 +1826,18 @@ class VrUiLayer(
         // 用户看到的「滑块的位置和凝视的位置根本就不一样」就是这一行。
         // 分段项（音量 10 档 / 亮度 10 档）的差别只在**读数吸档**与轨道刻度，
         // 钮跟着准星走 —— 「差别只是有没有分段」，不是「能不能操作」。
-        val gazeLocal = gazeCursor
-            ?.takeIf { activeGazeTargetId == "adjTrack" && hitScale != 0f }
-            ?.let { (it.x - hitDx) / hitScale }
+        val gazeLocal = gazeLocalX()
+            ?.takeIf { activeGazeTargetId == "adjTrack" }
             ?.coerceIn(track.left, track.right)
         val knobAt = gazeLocal ?: (track.left + track.width() * fraction.coerceIn(0f, 1f))
+        // 取证：只有 `gaze:x;y` 钉住准星时才打，正常运行零开销。
+        if (debugCursor != null) {
+            android.util.Log.w(
+                "GZPEEK",
+                "knobAt=$knobAt gazeLocal=$gazeLocal target=$activeGazeTargetId " +
+                    "track=[${canvasX(16f)},${canvasX(224f)}] cursor=${gazeCursor?.x},${gazeCursor?.y}"
+            )
+        }
         fill.color = VrTheme.onLight(0x38FFFFFFL, 0x1F000000L)
         canvas.drawRoundRect(track, 4f, 4f, fill)
         val filled = knobAt - track.left
@@ -1743,6 +1848,10 @@ class VrUiLayer(
         // 分段刻度：**不画**。稿 `.pk-n` 那 10 段刻度早前被用户否决（见
         // `tools/check_peek_parity.py` 的对账条目「浮条分段线」），这里只保留
         //「钮跟着准星走」这一条；读数吸档本身就说明了分段，不必在轨上再加刻度。
+        // 凝视定位线：竖 2×28，压在轨道中点；画在钮之前，钮盖住中段只露上下两截。
+        // 2.5.5-alpha6：`half` 必须**明显大于钮半径**（这里是 10）—— 原来写 10，
+        // 与钮等半径，线整根被钮吃掉，用户看到的还是「只有一颗球」。现在上下各露 4。
+        if (gazeLocal != null) gazeTick(knobAt, track.centerY(), 10f)
 
         // 中位线：`.pk-trk u` 左 50% / 上 −4 / 1.5×16 / rgba(0,0,0,.50)。稿里只有这一条。
         fill.color = VrTheme.onLight(0x80000000L, 0x59000000L)
@@ -2000,15 +2109,18 @@ class VrUiLayer(
         val adjP = if (gazingAdj) gazeHoldProgress.coerceIn(0f, 1f) else 0f
         val litAdj = gazeDoneId == "adjTrack" && gazeFrameNow - gazeDoneAt < 420L
         val adjGazeX =
-            if (gazingAdj) gazeCursor?.x?.div(UiGrid.DS)?.coerceIn(track.left, track.right) else null
+            if (gazingAdj) gazeLocalX()?.coerceIn(track.left, track.right) else null
         // 滑块位置只认一处真源：视线点，否则值位置（**不记上次落点**，否则按 −/+ 滑块不动）
         val knobX = adjGazeX ?: (track.left + track.width() * fraction)
         val knobScale = if (litAdj) 1.14f else 1f + adjP * 0.18f
         val knobR = 9f * knobScale                    // `.ipdknob` 18px
         val knobCy = track.centerY()
+        if (adjGazeX != null) gazeTick(adjGazeX, knobCy, knobR)
         // `0 0 0 calc(p*9px) rgba(255,255,255,.20)`：外扩环，滑块盖住圆心就是一圈
         if (adjP > 0f) {
-            fill.color = 0x33FFFFFF
+            // 2.5.5-alpha6：蓄力环不能写死白色 —— 日间主题的白玻璃上等于没有
+            //（用户报的「亮色主题充能完全看不出来」就是这个令牌的问题）。
+            fill.color = VrTheme.onLight(0x33FFFFFFL, 0x26000000L)
             canvas.drawCircle(knobX, knobCy, knobR + adjP * 9f, fill)
         }
         // `0 4px 12px rgba(0,0,0,.45)`：向下 4、模糊 12
@@ -4116,13 +4228,18 @@ class VrUiLayer(
         val seekP = if (gazingSeek) gazeHoldProgress.coerceIn(0f, 1f) else 0f
         val litSeek = gazeDoneId == "seekBar" && gazeFrameNow - gazeDoneAt < 420L
         val gazeAtSeek =
-            if (gazingSeek) gazeCursor?.x?.div(UiGrid.DS)?.coerceIn(progL, progR) else null
+            if (gazingSeek) gazeLocalX()?.coerceIn(progL, progR) else null
         if (gazingSeek && gazeAtSeek != null) lastSeekX = gazeAtSeek
         val knobX = gazeAtSeek ?: lastSeekX ?: (progL + (progR - progL) * played)
+        // 2.5.5-alpha6：进度条**不另加线** —— 稿的 `.posmark`（2×24 竖线）本来就是这条
+        // 「定位线」，再叠一根只会出现两根差几像素的线。看不见的原因是它的颜色：
+        // 稿写的是 rgba(255,255,255,.62)，压在亮画面上等于隐形（用户报的正是这个）。
+        // 所以在下面把 `.posmark` 改成「白芯 + 深色描边」，亮片暗片都能立住。
         val knobScale = if (litSeek) 1.14f else 1f + seekP * 0.18f
         val knobR = 11f * knobScale
         if (seekP > 0f) {
-            fill.color = 0x33FFFFFF
+            // 2.5.5-alpha6：同上，蓄力环按主题取色。
+            fill.color = VrTheme.onLight(0x33FFFFFFL, 0x26000000L)
             canvas.drawCircle(knobX, knobCy, knobR + seekP * 9f, fill)
         }
         fill.color = 0x3D000000
@@ -4138,9 +4255,14 @@ class VrUiLayer(
             val mkX = gazeAtSeek ?: lastSeekX
             if (mkX != null) {
                 val done = !gazingSeek
-                fill.color = if (done) 0x47FFFFFF else 0x9EFFFFFF.toInt()
+                // 2.5.5-alpha6：白芯改成两段画 —— 先 4px 深色描边、再 2px 白芯。
+                // 稿只给了白线（rgba(255,255,255,.62)），压在亮画面上零对比；
+                // 描边让它在任何画面上都有边界，白芯保留稿的观感。
                 val mkTop = if (done) 504f else 500f
                 val mkH = if (done) 16f else 24f
+                fill.color = 0x59000000
+                canvas.drawRoundRect(RectF(mkX - 2f, mkTop, mkX + 2f, mkTop + mkH), 1f, 1f, fill)
+                fill.color = if (done) 0x47FFFFFF else 0x9EFFFFFF.toInt()
                 canvas.drawRoundRect(RectF(mkX - 1f, mkTop, mkX + 1f, mkTop + mkH), 1f, 1f, fill)
                 val targetMs =
                     (state.durationMs * ((mkX - progL) / (progR - progL)).coerceIn(0f, 1f)).toLong()
@@ -5411,11 +5533,12 @@ class VrUiLayer(
         // 的另一处时钮不动 —— 与音量浮条同一类错，一次改在这里就覆盖设置页全部轨道
         //（银幕张角 / 播放倍速 / 凝视时长 / 界面大小 / 快退步长 / 倒计时 / 画面缩放 /
         // 鱼眼两张）。落档仍由协调器按档位表吸附，钮只负责「我瞄的是这里」。
-        val gazeX = gazeCursor
-            ?.takeIf { key != null && activeGazeTargetId == "trk_" + key && hitScale > 0f }
-            ?.let { (it.x - hitDx) / hitScale }
+        val gazeX = gazeLocalX()
+            ?.takeIf { key != null && activeGazeTargetId == "trk_" + key }
             ?.coerceIn(l, r)
         val fillTo = gazeX ?: (l + w)
+        // 凝视定位线：与浮条/瞳距同一条（`gazeTick`），画在填充与钮之前。
+        if (gazeX != null) gazeTick(gazeX, cy, 8f)
         if (fillTo - l > 0f) {
             fill.color = 0xFFFFFFFF.toInt()
             canvas.drawRoundRect(RectF(l, cy - 3f, fillTo, cy + 3f), 3f, 3f, fill)

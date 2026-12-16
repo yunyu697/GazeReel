@@ -1,5 +1,6 @@
 package com.gazereel.vr.data
 
+import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -12,6 +13,7 @@ import android.graphics.Path
 import android.graphics.Shader
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.provider.MediaStore
 import android.util.LruCache
 import com.gazereel.vr.core.MediaRef
 import com.gazereel.vr.core.SourceType
@@ -83,6 +85,21 @@ private const val GENERATION = "g5"
 
         /** 单条目录里认这三个文件名当封面（Jellyfin / Kodi / Infuse 的共同约定）。 */
         private val FOLDER_POSTERS = arrayOf("poster.jpg", "folder.jpg", "cover.jpg")
+
+        /** 视频扩展名：判断「这个目录里还有几条别的片」用。 */
+        private val VIDEO_EXTS = arrayOf(
+            "mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "m4v", "ts", "m2ts", "mpg", "mpeg", "rmvb", "3gp"
+        )
+
+        /** 同目录里这些名字不是「另一部片」：刮削器的样片/预告/花絮。 */
+        private val BAD_SIBLING = arrayOf(
+            "sample", "trailer", "featurette", "extras", "behind", "interview", "teaser", "deleted"
+        )
+
+        /** 兜底取「目录里唯一一张图」时要跳过的杂物图（海报类名字不在此列）。 */
+        private val BAD_COVER = arrayOf(
+            "fanart", "backdrop", "landscape", "logo", "clearart", "thumb", "banner", "disc"
+        )
 
         /**
          * 文件名里的来源标记：`r` = 真画面（抽帧或同名图片），`c` = 生成的兜底封面。
@@ -207,96 +224,223 @@ private const val GENERATION = "g5"
         return "${item.sourceId}$mark%08x".format(item.path.hashCode()) + ".png"
     }
 
-    // ── 本地：逐条命名的封面 → 同名图片 → 单条目录的 poster.jpg → 真实抽帧 ──
+    // ── 本地：目录索引（MediaStore 优先 / File 兜底）→ 逐条命名 → 目录级 → .nfo → 抽帧 ──
+
+    private class Folder(val abs: String, val rel: String, val stem: String)
 
     /**
-     * 2.5.1-alpha18：按 Jellyfin / Kodi 那套目录约定找封面。
+     * 2.5.5-alpha6：**「读不出海报」的根，在这段。**
      *
-     * 优先级（先命中先返回）：
-     * 1. `<名字>-poster.jpg` / `<名字>.poster.jpg` —— 一个文件夹里多部片时唯一不歧义的写法；
-     * 2. `<名字>.jpg` 等同名图片 —— V2.19 起就在用的约定；
-     * 3. **该目录只有这一条视频时**的 `poster.jpg` / `folder.jpg` / `cover.jpg`；
-     * 4. 都不命中 → 调用方去抽帧。
+     * 之前整条「同目录找图」只用 `java.io.File`：`File(dir + "poster.jpg").isFile`。
+     * 而 app 只申请了 `READ_MEDIA_VIDEO`，既没有 `READ_MEDIA_IMAGES`，运行期也不去要
+     * `MANAGE_EXTERNAL_STORAGE` —— 分区存储下 MediaStore 能看见视频，`File` 却连
+     * `/storage/emulated/0/Movies/…` 都 stat 不到，`isFile` 恒 false。
      *
-     * 第 3 条为什么要加「只有这一条视频」这个条件：相机目录（`DCIM/Camera`）里几十条
-     * `VID_*.mp4` 平铺着，目录级 `poster.jpg` 会变成**几十个格子同一张封面** ——
-     * 那正是 V2.19 修掉的「八个格子长一样等于没有格子」。而电影目录（一个文件夹一部片）
-     * 恰恰就是这条约定的主场，所以按「目录里同扩展名文件数 == 1」放行。
+     * 这也解释了我们自己的测试为什么一直「看起来是好的」：模拟器每次装完都手工
+     * `adb shell appops set com.gazereel.vr MANAGE_EXTERNAL_STORAGE allow`，于是
+     * File 能读、海报能出；真机没这一步，永远是生成封面。用户连着几轮问「读不出海报」，
+     * 是**权限路径**的问题，不是候选文件名的问题。
+     *
+     * 现在：目录索引以 **MediaStore.Images** 为主（content://，只需 READ_MEDIA_IMAGES），
+     * File 列表只在「已经拿到所有文件访问」时作为兜底。索引按**小写文件名**建，
+     * `Poster.JPG` / `poster.JPG` 与 `poster.jpg` 等价 —— 刮削器写大写扩展名的以前全漏。
      */
-    private fun fetchLocalSiblingImage(item: MediaItemEntity): Bitmap? {
-        // 2.5.3-alpha2：**这一行原来直接 `if (path.startsWith("content://")) return null`**，
-        // 而本地条目的 path 恰恰全是 content:// —— 于是刮削图永远被跳过。
-        // 现在改用扫描时带回来的真实路径（localPath）来谈「目录」。
-        val path = realPathOf(item)
-        if (path.startsWith("content://") || path.isBlank()) return null
-        val base = path.substringBeforeLast('.')
-        val slash = maxOf(base.lastIndexOf('/'), base.lastIndexOf('\\'))
-        val dir = if (slash >= 0) base.substring(0, slash + 1) else ""
-        val stem = base.substring(slash + 1)
+    private fun openStream(uri: Uri): java.io.InputStream? =
+        runCatching { appContext.contentResolver.openInputStream(uri) }.getOrNull()
 
-        for (ext in IMAGE_EXTS) {
-            for (name in arrayOf("$stem-poster.$ext", "$stem.poster.$ext", "$stem.$ext")) {
-                val file = File(dir + name)
-                if (!file.isFile) continue
-                BitmapFactory.decodeFile(file.absolutePath)?.let { return centerCrop(it) }
+    private fun decodeStream(open: () -> java.io.InputStream?): Bitmap? =
+        runCatching { open()?.use { BitmapFactory.decodeStream(it) } }.getOrNull()
+
+    /** 小写文件名 → 打开方式。MediaStore 查不到（无图片权限 / 未入库）时退回目录列表。 */
+    private fun imageIndex(absDir: String, relDir: String): Map<String, () -> java.io.InputStream?> {
+        val out = HashMap<String, () -> java.io.InputStream?>()
+        if (relDir.isNotBlank()) {
+            val proj = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME)
+            runCatching {
+                appContext.contentResolver.query(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    proj,
+                    "${MediaStore.Images.Media.RELATIVE_PATH} = ?",
+                    arrayOf(relDir),
+                    null
+                )?.use { c ->
+                    val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                    val nameCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+                    while (c.moveToNext()) {
+                        val name = c.getString(nameCol) ?: continue
+                        val uri = ContentUris.withAppendedId(
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(idCol)
+                        )
+                        val key = name.lowercase()
+                        if (!out.containsKey(key)) out[key] = { openStream(uri) }
+                    }
+                }
             }
         }
-
-        // 3. 电影目录的目录级封面：除了「目录里只有这一条视频」，再加一条
-        //    「存在刮削标记」—— tinyMediaManager / Kodi 会在同一目录写 `<stem>.nfo`，
-        //    此时目录就是这部电影的目录，`poster.jpg` 不会误伤相机目录里平铺的几十条。
-        if (isOnlyVideoInFolder(path) || hasScraperMarker(dir, stem)) {
-            for (name in FOLDER_POSTERS) {
-                val file = File(dir + name)
-                if (!file.isFile) continue
-                BitmapFactory.decodeFile(file.absolutePath)?.let { return centerCrop(it) }
+        if (out.isEmpty() && absDir.isNotBlank()) {
+            runCatching { File(absDir).listFiles() }.getOrNull()?.forEach { f ->
+                if (f.isFile && f.extension.lowercase() in IMAGE_EXTS) {
+                    val key = f.name.lowercase()
+                    if (!out.containsKey(key)) {
+                        out[key] = { runCatching { f.inputStream() }.getOrNull() }
+                    }
+                }
             }
         }
+        return out
+    }
 
-        // 4. `.nfo` 里写明了图名的情况（刮削器会把 poster 改成任意名字）。
-        fetchNfoPoster(dir, stem)?.let { return it }
+    /** 按基名在索引里找图：扩展名大小写无关，`.tbn` 是老 XBMC 的约定。 */
+    private fun fromIndex(index: Map<String, () -> java.io.InputStream?>, base: String): Bitmap? {
+        for (ext in IMAGE_EXTS + "tbn") {
+            val open = index[("$base.$ext").lowercase()] ?: continue
+            decodeStream(open)?.let { return it }
+        }
         return null
     }
 
-    /**
-     * 找封面用的路径：本地真实路径优先，拿不到才退回 `path`（网络源 / 老数据）。
-     */
-    private fun realPathOf(item: MediaItemEntity): String =
-        item.localPath.ifBlank { item.path }
+    /** 绝对路径 → 外部存储相对路径（`Movies/Xxx/`）；不在主存储下就返回空串。 */
+    private fun relDirOf(absDir: String): String {
+        val root = android.os.Environment.getExternalStorageDirectory().absolutePath.trimEnd('/') + "/"
+        return when {
+            absDir.startsWith(root) -> absDir.substring(root.length)
+            absDir.startsWith("/sdcard/") -> absDir.substring("/sdcard/".length)
+            else -> ""
+        }
+    }
 
-    /** 目录里有没有刮削器留下的 `<stem>.nfo`（或 `movie.nfo`）。 */
+    /**
+     * 这条片子的目录：本地条目用 `localPath`；`localPath` 为空（老库 / 云端条目）
+     * 就拿 `content://` 回 MediaStore 问它自己的 `RELATIVE_PATH` 与显示名。
+     */
+    private fun locateFolder(item: MediaItemEntity): Folder? {
+        val local = item.localPath
+        if (local.startsWith("/")) {
+            val base = local.substringBeforeLast('.')
+            val slash = base.lastIndexOf('/')
+            if (slash < 0) return null
+            val abs = base.substring(0, slash + 1)
+            return Folder(abs, relDirOf(abs), base.substring(slash + 1))
+        }
+        val uri = runCatching { Uri.parse(item.path) }.getOrNull() ?: return null
+        if (uri.scheme != "content") return null
+        val proj = arrayOf(MediaStore.Video.Media.RELATIVE_PATH, MediaStore.Video.Media.DISPLAY_NAME)
+        return runCatching {
+            appContext.contentResolver.query(uri, proj, null, null, null)?.use { c ->
+                if (!c.moveToFirst()) return@use null
+                val rel = c.getString(0).orEmpty()
+                val name = c.getString(1).orEmpty()
+                if (rel.isBlank() || name.isBlank()) {
+                    null
+                } else {
+                    val root = android.os.Environment.getExternalStorageDirectory().absolutePath.trimEnd('/') + "/"
+                    Folder(root + rel, rel, name.substringBeforeLast('.'))
+                }
+            }
+        }.getOrNull()
+    }
+
+    /** 目录里有没有刮削器留下的 `<stem>.nfo`（或 `movie.nfo`）。无文件权限时会返回 false。 */
     private fun hasScraperMarker(dir: String, stem: String): Boolean =
         File(dir + "$stem.nfo").isFile || File(dir + "movie.nfo").isFile
 
+    /** 正片还是花絮：`sample` / `trailer` / 花絮命名不算「这个目录里有几部片」。 */
+    private fun isMainVideo(name: String): Boolean {
+        val n = name.lowercase()
+        return BAD_SIBLING.none { n.contains(it) }
+    }
+
     /**
-     * 读 `<stem>.nfo` 里的 `<poster>` / `<thumb>`，把文件名解析成同目录下的图。
+     * 这个目录是不是「一部电影一个文件夹」。
      *
-     * 只认同目录内的相对名（刮削器就是这么写的）；如果是 `http` 或绝对路径，跳过 ——
-     * 这里不做联网取图，那是网络源分支的事。
+     * 判据放宽了两处（都是真机常见布置）：
+     * 1. 目录里除正片外还躺着 `sample.mkv` / `trailer.mp4` 时，老判据「同扩展名只有 1 条」
+     *    直接判否 —— 于是这类刮削好的电影永远读不到 `poster.jpg`；
+     * 2. 目录读不到（分区存储没给所有文件访问）时，改问 MediaStore 同一目录里有几条视频。
      */
-    private fun fetchNfoPoster(dir: String, stem: String): Bitmap? {
-        val nfo = listOf(File(dir + "$stem.nfo"), File(dir + "movie.nfo"))
-            .firstOrNull { it.isFile } ?: return null
-        val text = runCatching { nfo.readText() }.getOrNull() ?: return null
-        for (tag in arrayOf("poster", "thumb")) {
-            val m = Regex("<$tag\\s*>(.*?)</$tag>", RegexOption.IGNORE_CASE).find(text) ?: continue
-            val name = m.groupValues[1].trim()
-            if (name.isEmpty() || name.startsWith("http") || name.startsWith("/")) continue
-            val file = File(dir + name)
-            if (!file.isFile) continue
-            BitmapFactory.decodeFile(file.absolutePath)?.let { return centerCrop(it) }
+    private fun isMovieFolder(folder: Folder): Boolean {
+        if (hasScraperMarker(folder.abs, folder.stem)) return true
+        val names = runCatching { File(folder.abs).list() }.getOrNull()
+        if (names != null) {
+            val videos = names.filter {
+                it.substringAfterLast('.').lowercase() in VIDEO_EXTS && isMainVideo(it)
+            }
+            return videos.size <= 1
+        }
+        if (folder.rel.isBlank()) return false
+        var count = 0
+        var readable = false
+        runCatching {
+            appContext.contentResolver.query(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Video.Media.DISPLAY_NAME),
+                "${MediaStore.Video.Media.RELATIVE_PATH} = ?",
+                arrayOf(folder.rel),
+                null
+            )?.use { c ->
+                readable = true
+                while (c.moveToNext()) {
+                    if (isMainVideo(c.getString(0).orEmpty())) count++
+                }
+            }
+        }
+        return readable && count == 1
+    }
+
+    /**
+     * 按 Jellyfin / Kodi 那套目录约定找封面（先命中先返回）：
+     * 1. `<名字>-poster` / `<名字>.poster` / `<名字>`；
+     * 2. 电影目录再试 `poster` / `folder` / `cover` / `movie` / `<目录名>`；
+     * 3. `.nfo` 里写明的图名（`<thumb aspect="poster">` 这种带属性的也要认）；
+     * 4. 电影目录里只有一张「不像杂物」的图 → 就是它；
+     * 5. 都不命中 → 调用方去抽帧。
+     */
+    private fun fetchLocalSiblingImage(item: MediaItemEntity): Bitmap? {
+        val folder = locateFolder(item) ?: return null
+        val index = imageIndex(folder.abs, folder.rel)
+        if (index.isEmpty()) return null
+        val stem = folder.stem
+        val folderName = folder.abs.trimEnd('/').substringAfterLast('/')
+        val movieFolder = isMovieFolder(folder)
+
+        for (base in arrayOf("$stem-poster", "$stem.poster", stem)) {
+            fromIndex(index, base)?.let { return centerCrop(it) }
+        }
+        if (movieFolder) {
+            for (base in arrayOf("poster", "folder", "cover", "movie", "$folderName-poster", folderName)) {
+                fromIndex(index, base)?.let { return centerCrop(it) }
+            }
+        }
+        fetchNfoPoster(folder, index)?.let { return centerCrop(it) }
+        if (movieFolder) {
+            val only = index.keys.filter { name ->
+                IMAGE_EXTS.any { name.endsWith(".$it") } && BAD_COVER.none { name.contains(it) }
+            }
+            if (only.size == 1) fromIndex(index, only[0].substringBeforeLast('.'))?.let { return centerCrop(it) }
         }
         return null
     }
 
-    /** 目录里同扩展名的文件是不是只有这一条；读不到目录时按「不是」处理（宁可不套目录封面）。 */
-    private fun isOnlyVideoInFolder(path: String): Boolean {
-        val file = File(path)
-        val parent = file.parentFile ?: return false
-        val ext = file.extension.lowercase()
-        if (ext.isEmpty()) return false
-        val siblings = runCatching { parent.listFiles() }.getOrNull() ?: return false
-        return siblings.count { it.isFile && it.extension.equals(ext, ignoreCase = true) } == 1
+    /**
+     * 读 `<stem>.nfo` / `movie.nfo` 里的 `<poster>` / `<thumb>`。
+     *
+     * 2.5.5-alpha6：正则原来写死 `<thumb>`，而 tinyMediaManager 写的是
+     * `<thumb aspect="poster">poster.jpg</thumb>` —— 带属性一律不匹配，这一路等于不存在。
+     * 现在允许标签带任意属性；名字交给 [fromIndex] 按扩展名与大小写重试。
+     */
+    private fun fetchNfoPoster(folder: Folder, index: Map<String, () -> java.io.InputStream?>): Bitmap? {
+        val nfo = listOf(File(folder.abs + "${folder.stem}.nfo"), File(folder.abs + "movie.nfo"))
+            .firstOrNull { it.isFile } ?: return null
+        val text = runCatching { nfo.readText() }.getOrNull() ?: return null
+        for (tag in arrayOf("poster", "thumb")) {
+            val re = Regex("<$tag(?:\\s[^>]*)?>\\s*([^<]+?)\\s*</$tag>", RegexOption.IGNORE_CASE)
+            for (m in re.findAll(text)) {
+                val raw = m.groupValues[1].trim()
+                if (raw.isEmpty() || raw.startsWith("http") || raw.startsWith("/")) continue
+                fromIndex(index, raw.substringBeforeLast('.'))?.let { return it }
+            }
+        }
+        return null
     }
 
     /**

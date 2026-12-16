@@ -166,8 +166,13 @@ class SetupActivity : AppCompatActivity() {
     private var pendingRecursive = true
 
     private val mediaPermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        // 2.5.5-alpha6：**视频与图片一起要**。视频是播放的门槛；图片是刮削封面的门槛 ——
+        // 只要视频权限时，MediaStore.Images 查不到同目录的 poster.jpg，
+        // 片库永远只有生成封面（用户连着几轮问的「读不出海报」）。
+        // 图片被拒不算失败：封面退回生成图，播放不受影响。
+        val granted = result[mediaPermissionName()] == true
         if (granted) {
             permissionDenied = false
             addLocalVideos()
@@ -826,6 +831,23 @@ class SetupActivity : AppCompatActivity() {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
 
+    /**
+     * 2.5.5-alpha6：一次要两个权限。
+     *
+     * `READ_MEDIA_IMAGES` 是刮削封面的门槛：`PosterRepository` 现在走 MediaStore.Images
+     * 按目录查 `poster.jpg` / `folder.jpg` / `.nfo` 指的图，没有这个权限查出来是空的，
+     * 片库就只能显示生成封面。视频权限仍然是播放门槛，图片权限被拒只是少封面。
+     */
+    private fun mediaPermissionNames(): Array<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            arrayOf(
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_IMAGES
+            )
+        } else {
+            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+
     private fun hasMediaPermission(): Boolean =
         ContextCompat.checkSelfPermission(this, mediaPermissionName()) ==
             PackageManager.PERMISSION_GRANTED
@@ -848,7 +870,7 @@ class SetupActivity : AppCompatActivity() {
         val rationale = ActivityCompat.shouldShowRequestPermissionRationale(this, name)
         val goToSettings = permissionDenied && !rationale
         if (!rationale && !permissionDenied) {
-            mediaPermission.launch(name)
+            mediaPermission.launch(mediaPermissionNames())
             return
         }
         AlertDialog.Builder(this, R.style.SetupDialog)
@@ -861,7 +883,7 @@ class SetupActivity : AppCompatActivity() {
             )
             .setNegativeButton(R.string.setup_permission_later, null)
             .setPositiveButton(R.string.setup_permission_action) { _, _ ->
-                if (goToSettings) openAppSettings() else mediaPermission.launch(name)
+                if (goToSettings) openAppSettings() else mediaPermission.launch(mediaPermissionNames())
             }
             .show()
     }

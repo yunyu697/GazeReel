@@ -93,6 +93,16 @@ class VrRenderer(
     // 舒适俯角是连续量，缓动期间每帧都在变，所以按 panelSpec 现算并按需重建。
     private var uiGeometry: ProjectionMesh.Geometry? = null
     private var uiSpec: VrUiLayer.PanelSpec? = null
+
+    /**
+     * 2.5.5-alpha6：取证口 —— 把**画出来的准星**钉到指定画布点（`gaze:x;y` 令牌）。
+     *
+     * 为什么非要这一条：模拟器没有陀螺仪，头姿恒定 → 准星永远在画布正中，而
+     * `STAGE_X = (W − 1280·DS·K)/2` 恰好让「按 x/DS 换算」在中点等于真值。
+     * 也就是说**滑块错位这个缺陷在模拟器上永远看不出来**，之前的取证全是假绿。
+     * 只有准星能离开中点，`localXOf` 的效果才验得出来。正常运行恒为 null。
+     */
+    var debugCursor: android.graphics.PointF? = null
     /**
      * 17:6x：唤出徽标。热区在 ±38°，主画布（播放页 ±16.7°）画不到，所以单开
      * 一张 512×160 纹理 + 一个独立 quad。几何只有上和下两个，按角度缓存。
@@ -385,7 +395,9 @@ class VrRenderer(
 
         val (gazeId, gazeProgress) = gazeProvider()        // V2.14：光标画在真实视线落点上，由这里算好交给绘制层——
         // 绘制层拿不到头部姿态，而准星钉在画布正中正是「定位不准」的根源。
-        val cursor = uiLayer.gazePoint(headset.headRotation(), state)
+        // 2.5.5-alpha6：取证口透传进图层（图层自己也要知道「准星是钉住的」）。
+        uiLayer.debugCursor = debugCursor
+        val cursor = debugCursor ?: uiLayer.gazePoint(headset.headRotation(), state)
         // V2.31：UI 是 1024×512 的 ARGB_8888，全量 render + texSubImage2D 每帧要
         // 重画并上传 2MB。看片时画面几乎不变，这笔开销却每帧都在，直接挤占解码
         // 与 SMB 读取的时间。改成「内容签名 + 静止时最多 10fps」按需上传：签名一变
