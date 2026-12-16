@@ -3792,9 +3792,14 @@ class VrUiLayer(
                 RectF(UiGrid.SHEET_W - OV_PAD - 220f, OV_BTN_T, UiGrid.SHEET_W - OV_PAD, OV_BTN_T + OV_BTN_H),
                 VrAction.RescanLibrary, size = 19f
             )
+            // 2.5.5-alpha7：这句说明原来落在 `ovBase(580, 15)` 并且**右对齐到跟「重扫片库」
+            // 同一个右缘** —— 按钮行是 556..626，580 的基线（墨迹 581..595）整段压在
+            // 按钮里：文字被按钮的底色盖住一半，看起来就是「重扫按钮和提示叠在一起」。
+            // 现在挪到标题下面那一行（板内 62..77），左对齐；卡片从 105 起，右上是电源钮
+            // (878..948 × 26..96)，两端都不碰。
             label(
                 "凝视一个柜子就切过去 · 每柜的片子不混在一起",
-                UiGrid.SHEET_W - OV_PAD, ovBase(580f, 15f), 15f, C_DIM, Paint.Align.RIGHT
+                OV_PAD, ovBase(62f, 15f), 15f, C_DIM
             )
         }
     }

@@ -242,17 +242,54 @@ class SmbSessionPool {
      * V2.29：diskShare() 只在临界区持锁，operation（真正的网络 IO）在锁外，
      * 因此列文件夹、补封面、打开片源和扫描四条路径能并行跑。
      */
-    private inline fun <T> withShare(
+    private fun <T> withShare(
         ref: MediaRef,
         credentials: SmbCredentials,
         operation: (DiskShare) -> T
-    ): T = try {
-        operation(diskShare(ref, credentials))
-    } catch (t: RuntimeException) {
-        if (!isDeadShare(t)) throw t
+    ): T {
+        val share = diskShare(ref, credentials)
+        return try {
+            operation(share)
+        } catch (t: RuntimeException) {
+            if (!isDeadShare(t)) throw t
+            operation(recoverShare(ref, credentials, share))
+        }
+    }
+
+    /**
+     * 2.5.5-alpha7：只换掉「刚刚失败的那一条」，不盲删缓存。
+     *
+     * 扫描是多线程并发枚举（[ENUM_WORKERS] 个 worker 共用同一个 share）。
+     * 旧写法 `evictShare` 无条件 close 并重建，于是出现这样一条链：
+     * worker A 撞到死连接 → evict（关掉）→ 重建 C1；worker B 同时也在用旧连接，
+     * 撞到同一个死连接 → evict 把 A 刚建好的 C1 **又关掉**；A 拿着 C1 继续 list
+     * → `DiskShare has already been closed` 冒到扫描层 → 用户点「重扫」第一次必失败、
+     * 再点一次才成功（真机 SMB 重扫就这个症状）。
+     *
+     * 现在进临界区先比对身份：缓存里已经是别人新建的那条就直接用；仍是失败那条
+     * 才关闭重建。整个判断+重建在同一把锁内，不会再互相把新连接关上。
+     */
+    private fun recoverShare(
+        ref: MediaRef,
+        credentials: SmbCredentials,
+        failed: DiskShare
+    ): DiskShare = synchronized(this) {
+        val key = "${ref.host}|${ref.share}|${credentials.user}"
+        val current = shares[key]
+        if (current != null && current !== failed) {
+            RunLog.append("smb", "共享已由其它线程重建，直接复用 · ${ref.share}")
+            return@synchronized current
+        }
+        shares.remove(key)?.let { runCatching { it.close() } }
+        val fresh = runCatching {
+            session(ref.host, credentials).connectShare(ref.share) as DiskShare
+        }.getOrElse {
+            closeQuietly()
+            session(ref.host, credentials).connectShare(ref.share) as DiskShare
+        }
+        shares[key] = fresh
         RunLog.append("smb", "共享连接已失效，剔除后重建 · ${ref.share}")
-        evictShare(ref, credentials)
-        operation(diskShare(ref, credentials))
+        fresh
     }
 
     /** 只看「连接死了」这一类，找不到就当普通错误交给上层。 */

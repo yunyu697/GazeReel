@@ -474,6 +474,13 @@ class VrActivity : AppCompatActivity() {
                 coordinator.debugLibMenu(token.substringAfter(':', ""))
                 routed = true
             }
+            // `cabinets:<1|0>`：直接把「切换片库」浮层摆开 / 收起，供像素对照拍图。
+            // 模拟器上只有一个片源，而 `railCabinets` 要求 `cabinets.size > 2` 才注册命中区，
+            // 这一层在手头这台机器上根本点不到 —— 没有这条通道，它的版面只能靠纸上算。
+            if (kind == "cabinets") {
+                coordinator.debugOpenCabinets(token.substringAfter(':', "1") != "0")
+                routed = true
+            }
             if (kind == "lib") {
                 val sub = token.substringAfter(':', "")
                 when (sub) {

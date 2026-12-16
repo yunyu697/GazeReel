@@ -70,7 +70,16 @@ class PosterRepository(private val appContext: Context) {
  * **同图或抽帧兜底**的封面带的是 `_g3c_` / `_g3r_`，会被判成「已经是新封面」而跳过 ——
  * 用户装完新版，看到的还是同一批错图，以为白改了。换代就是让旧封面整体作废重取。
  */
-private const val GENERATION = "g5"
+private const val GENERATION = "g6"
+        /**
+         * 2.5.5-alpha7：`g5` → `g6`。
+         *
+         * `g5` 那一版以为「SMB 已经接进封面链」，实际到手的 `item.path` 是**共享内相对路径**
+         * （`Movies\Film\Film.mkv`，见 MediaIndexer.expand），`isSmb()` 只认 `\\host\share`
+         * 与 `smb:` 前缀 → 每一条候选都被当成 HTTP URL 丢给 OkHttp，SMB 片源的封面
+         * 永远落空、只剩画出来的兜底图。SMB 用户装完 g5 看到的还是同一批兜底图。
+         * 修好路径之后的封面与 g5 那张不同，必须换代重取，否则 `isCurrent()` 直接跳过。
+         */
         /**
          * 2.5.5-alpha3：`g4` → `g5`。
          *
@@ -163,10 +172,16 @@ private const val GENERATION = "g5"
             val attempt = if (generatedNow) retry.attemptNo(retryKey, item.mtime) else 0
             if (generatedNow) retried++
             val real = when (type) {
-                // 2.5.5-alpha3：**SMB 原来落在 `else` 里**，于是网络片源的封面永远是生成图 ——
-                // 「刮削了也读不到海报」的根因不是路径拼错，是这个分支根本没进去。
-                // 现在 HTTP(S)/WebDAV/DLNA 与 SMB 走同一套候选，读取按协议分派。
-                SourceType.WEBDAV, SourceType.HTTP, SourceType.DLNA, SourceType.SMB ->
+                // 2.5.5-alpha3：**SMB 原来落在 `else` 里**，于是网络片源的封面永远是生成图。
+                // 2.5.5-alpha7：更要命的是 alpha3 只把 SMB 挪进了这个分支，**没换路径**——
+                // 索引层给的 `item.path` 是共享内相对路径（`Movies\Film\Film.mkv`），
+                // `isSmb()` 认不出它，每条候选都被当成 HTTP URL，SMB 的封面一次都没发出去过。
+                // 现在 SMB 先补成 `\\host\share\…` 的完整 UNC 再进同一条候选链。
+                SourceType.SMB ->
+                    runCatching {
+                        fetchNetworkPoster(smbAbsolute(source.address, item.path), credentials)
+                    }.getOrNull()
+                SourceType.WEBDAV, SourceType.HTTP, SourceType.DLNA ->
                     runCatching { fetchNetworkPoster(item.path, credentials) }.getOrNull()
                 SourceType.LOCAL ->
                     runCatching { fetchLocalSiblingImage(item) }.getOrNull()
@@ -513,12 +528,38 @@ private const val GENERATION = "g5"
             val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: continue
             return centerCrop(bitmap)
         }
+        // 一条都没读到：把「探测了哪条、按什么协议走」写进运行日志。上一版这里全静默，
+        // 于是「SMB 的候选其实被当成 HTTP URL」这件事在日志里一个字都看不到。
+        if (candidates.isNotEmpty()) {
+            RunLog.append(
+                "poster",
+                "网络封面未命中 ← ${candidates.first()} · 共 ${candidates.size} 条 · " +
+                    (if (isSmb(candidates.first())) "SMB" else "HTTP")
+            )
+        }
         return null
     }
 
     /** SMB 的目录/文件都是 UNC（`\\host\share\dir`）；其余按 URL 交给 OkHttp。 */
     private fun isSmb(path: String): Boolean =
         path.startsWith("\\\\") || path.startsWith("smb:", ignoreCase = true)
+
+    /**
+     * 2.5.5-alpha7：把 SMB 条目补成完整 UNC。
+     *
+     * `MediaIndexer.expand` 存进库里的是**共享内相对路径**（`Movies\Film\Film.mkv`），
+     * 因为播放侧（`SmbRandomAccessSource`）自己带 host / share。封面链拿到的也是这个
+     * 相对路径，而 [isSmb] 只认 `\\host\share`，于是每条候选都被当成 HTTP URL ——
+     * SMB 片源的封面请求一次都没真正发到共享上，这就是「刮削好了还是没海报」的落点。
+     */
+    private fun smbAbsolute(address: String, path: String): String {
+        if (isSmb(path)) return path
+        val (host, share, _) = parseUncFull(address)
+        if (host.isBlank() || share.isBlank()) return path
+        val rel = path.trim().replace('/', '\\').trimStart('\\')
+        if (rel.isBlank()) return path
+        return "\\\\$host\\$share\\$rel"
+    }
 
     private fun remoteBytes(path: String, credentials: SmbCredentials): ByteArray? =
         if (isSmb(path)) smbBytes(path, credentials) else httpBytes(path, credentials)

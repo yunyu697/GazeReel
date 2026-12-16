@@ -259,8 +259,19 @@ class VrCoordinator(
         )
     }
 
-    /** 2.5.5-alpha5：取证通道 —— 直接翻进第 i 叠（无头模拟器上没有可瞄的集合卡）。 */
-    fun debugOpenStack(index: Int) {
+    /**
+     * 2.5.5-alpha7：取证通道 —— 直接把「切换片库」浮层摆开 / 收起。
+     *
+     * 左栏那一格要求 `cabinets.size > 2` 才注册命中区，模拟器上只有一个片源，
+     * 于是这层浮层（含「重扫片库」按钮和它下面那句说明）从来没被实拍校验过。
+     * 它只改 `cabinetsOpen` 一个字段，不碰设置、不落盘。
+     */
+    fun debugOpenCabinets(open: Boolean) {
+        uiState = uiState.copy(cabinetsOpen = open)
+        RunLog.append("ui", "debug 切换片库浮层 → " + if (open) "摆开" else "收起")
+    }
+
+    /** 2.5.5-alpha5：取证通道 —— 直接翻进第 i 叠（无头模拟器上没有可瞄的集合卡）。 */    fun debugOpenStack(index: Int) {
         val st = uiState.stacks.getOrNull(index) ?: run {
             RunLog.append("ui", "debug 翻叠 $index 不存在（共 ${uiState.stacks.size} 叠）")
             return

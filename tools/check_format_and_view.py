@@ -43,6 +43,7 @@ FILES = {
     "entities": SRC / "data/db/Entities.kt",
     "poster": SRC / "data/PosterRepository.kt",
     "retry": SRC / "data/PosterRetryStore.kt",
+    "smb": SRC / "data/SmbSessionPool.kt",
     "readme": ROOT / "README.md",
 }
 txt = {k: v.read_text(encoding="utf-8") for k, v in FILES.items()}
@@ -969,7 +970,8 @@ ck("封面按 Jellyfin 约定找：索引走 MediaStore（File 只是兜底）�
    'BAD_SIBLING' in _pos18 and 'BAD_COVER' in _pos18 and
    # 老判据「同扩展名只有 1 条」已被取代：带 sample/trailer 的电影目录过不了它。
    'isOnlyVideoInFolder(' not in _pos18 and
-   'GENERATION = "g5"' in _pos18 and
+   # 代际号会随缓存格式进位，钉死某个数字只会让下一次进位误红；这里只钉「有代际」。
+   re.search(r'GENERATION = "g\d{1,2}"', _pos18) and
    "networkDirLooksLikeMovie(" in _pos18 and "fetchNetworkPoster(" in _pos18)
 # 2.5.5-alpha6：海报读不出的**根因是权限**——只申请视频权限时 MediaStore.Images 查不到
 # 同目录的 poster.jpg，File 在分区存储下也 stat 不到，永远只剩生成封面。
@@ -1115,6 +1117,36 @@ ck("海报墙档的集合换竖版形态（不再塞 225×168 横卡）",
    "wallStack(" in _lay18 and "LIB_WALL_W, top + LIB_WALL_H" in _lay18)
 ck("充能光晕按主题取色（亮档不能是白）",
    "VrTheme.onLight(0x00FFFFFF, 0x0014161B)" in _lift5)
+
+# 2.5.5-alpha7：SMB 片源的海报（用户连报三轮「SMB 读不出海报」）。
+# 根因不是候选名单不全，是**路径形态**：索引层写进库的 item.path 是共享内相对路径
+# （`Film\Film.mp4`），isSmb() 只认 `\\` / `smb:`，于是每条候选都被当 HTTP URL，
+# 一次都没发到共享上，日志还全静默 —— 所以这里既钉 UNC 转换，也钉落空必须有日志。
+ck("SMB 封面先补 UNC 再取（库内是共享内相对路径，直接当 URL 必失败）",
+   "private fun smbAbsolute(" in txt["poster"] and
+   "// 现在 SMB 先补成 `\\\\host\\share\\…` 的完整 UNC 再进同一条候选链。" in txt["poster"] and
+   "fetchNetworkPoster(smbAbsolute(source.address, item.path), credentials)" in txt["poster"] and
+   'return "' + "\\" * 4 + "$host" + "\\" * 2 + "$share" + "\\" * 2 + '$rel"' in txt["poster"])
+ck("封面代际写在 MARK 里（老库的旧代兜底图必须判为非终态，否则永不再取）",
+   re.search(r'GENERATION = "g\d{1,2}"', txt["poster"]) and
+   'MARK_COVER = "_${GENERATION}c_"' in txt["poster"] and
+   'path.contains("_$GENERATION")' in txt["poster"])
+ck("网络封面候选全落空必须留日志（上一版全静默，才让根因藏了三轮）",
+   'RunLog.append(\n                "poster",' in txt["poster"] and
+   "网络封面未命中" in txt["poster"])
+# 2.5.5-alpha7：并发扫描的「死连接重建」改成按身份恢复。
+# 旧写法无条件 evict+close：worker A 刚建好的新连接会被 worker B 的 evict 关掉，
+# 于是「重扫」第一次必报 DiskShare has already been closed、再点一次才成功。
+ck("SMB 死连接只换失败的那一条，新连接不许被并发关掉",
+   "private fun recoverShare(" in txt["smb"] and
+   "current !== failed" in txt["smb"] and
+   "evictShare(ref, credentials)" not in _fn(txt["smb"], "withShare"))
+# 2.5.5-alpha6：切换片库浮层的说明行曾整句压在「重扫片库」按钮矩形内（右对齐到同一右缘）。
+ck("切换片库说明行在标题下方左对齐，不落按钮带",
+   '"凝视一个柜子就切过去 · 每柜的片子不混在一起",' in _fn(_lay18, "drawCabinets") and
+   "OV_PAD, ovBase(62f, 15f), 15f, C_DIM" in _fn(_lay18, "drawCabinets") and
+   # 旧写法右对齐到按钮同一右缘、基线 580（落在 556..626 的按钮带内），不许回来。
+   "ovBase(580f, 15f)" not in _fn(_lay18, "drawCabinets"))
 
 # ── 汇总 ────────────────────────────────────────────────────────────────
 print("\n── 判定 ──")
