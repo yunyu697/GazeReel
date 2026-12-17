@@ -135,8 +135,12 @@ class SettingsRepository(context: Context) {
         // （昨天筛「今天」，今天进 VR 会看到空片库）。越界值夹回合法档 ——
         // 第 0 档必须仍是文件名升序，那是 alpha35 定的默认。
         librarySortIndex = prefs.getInt("library_sort_index", VrSettings.LIBRARY_SORT_DEFAULT)
-            .coerceIn(0, VrSettings.SORT_LABELS.lastIndex)
-        )
+            .coerceIn(0, VrSettings.SORT_LABELS.lastIndex),
+        // 2.5.5-alpha8：片库视图档。以前这一项只在内存里，重开 App 就回卡片格，
+        // 用户读成「视图设置没生效」。越界值夹回合法档，坏值不会落成第四个视图。
+        libraryView = prefs.getInt("library_view", VrSettings.LIBRARY_VIEW_DEFAULT)
+            .coerceIn(0, VrSettings.LIBRARY_VIEW_POSTER)
+    )
     }
 
     /** 旧版总闸；只用于升级时的三开关继承值。 */
@@ -236,6 +240,7 @@ class SettingsRepository(context: Context) {
             .putInt("subtitle_delay_ms", next.subtitleDelayMs)
             .putInt("playback_speed_index", next.speedIndex)
             .putInt("library_sort_index", next.librarySortIndex)
+            .putInt("library_view", next.libraryView)
             .apply()
         return next
     }

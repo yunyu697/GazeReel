@@ -2363,10 +2363,21 @@ class VrUiLayer(
         // 这是稿面自身的越界，按 DPP 偏差登记：保持 5 枚按钮与 16 间距，整组内缩，
         // 保证任何一枚都不跨到弧线外。改动后调试坐标 libLookDark ≈ 930,36、libLookLight ≈ 972,36。
         libPill(962f, 132f)
-        libraryTool("libViewList", "list", 966f, active = state.libraryList, action = VrAction.ToggleLibraryView)
-        libraryTool("libViewGrid", "grid4", 1008f, active = !state.libraryList && !state.libraryPoster, action = VrAction.ToggleLibraryView)
+        // 2.5.5-alpha8：三枚键改成「点谁进谁」（[VrAction.SetLibraryView]）。原来三枚都发
+        // Toggle，从海报墙点「卡片格」会落到列表 —— 点谁没进谁。
+        libraryTool(
+            "libViewList", "list", 966f, active = state.libraryList,
+            action = VrAction.SetLibraryView(VrSettings.LIBRARY_VIEW_LIST)
+        )
+        libraryTool(
+            "libViewGrid", "grid4", 1008f, active = !state.libraryList && !state.libraryPoster,
+            action = VrAction.SetLibraryView(VrSettings.LIBRARY_VIEW_GRID)
+        )
         // 2.5.2-alpha15：第三档「海报墙」。1408 行起是竖版 2:3 卡网格。
-        libraryTool("libViewWall", "wall", 1050f, active = state.libraryPoster, action = VrAction.ToggleLibraryPoster)
+        libraryTool(
+            "libViewWall", "wall", 1050f, active = state.libraryPoster,
+            action = VrAction.SetLibraryView(VrSettings.LIBRARY_VIEW_POSTER)
+        )
         libPill(1110f)
         libraryTool("libLookDark", "moon", 1114f, active = state.look != ThemeStore.LIGHT, action = VrAction.CycleLook)
         libraryTool("libLookLight", "sun", 1156f, active = state.look == ThemeStore.LIGHT, action = VrAction.CycleLook)
@@ -2574,10 +2585,18 @@ class VrUiLayer(
             medium.textSize = 15f
             mediumLabel(name, left + 18f, baselineIn(rowTop + 4f, rowH - 8f, medium), 15f, ink)
             if (on) {
-                // 当前值只用一个点标记，不额外画对勾图形 —— 一行一项的表里，
-                // 「右侧有个墨点」比任何图标都快认出当前档。
-                fill.color = VrTheme.onLight(0xFF12121A, 0xFFFFFFFF)
-                canvas.drawCircle(left + w - 20f, rowTop + rowH / 2f, 3f, fill)
+                // 2.5.5-alpha8：当前档原来只画一个 r=3 的点（2x 下 6px），转储里看着像
+                // 一处脏点，读不出「这是选中」。改成两道线的对勾：同样不引入图形库，
+                // 但 12px 的勾在 2x 下是 24px，一眼能认。
+                val cx = left + w - 26f
+                val cy = rowTop + rowH / 2f
+                stroke.color = VrTheme.onLight(0xFF12121A, 0xFFFFFFFF)
+                stroke.style = Paint.Style.STROKE
+                stroke.strokeWidth = 2f
+                stroke.strokeCap = Paint.Cap.ROUND
+                stroke.strokeJoin = Paint.Join.ROUND
+                canvas.drawLine(cx - 5f, cy, cx - 1f, cy + 4f, stroke)
+                canvas.drawLine(cx - 1f, cy + 4f, cx + 5f, cy - 4f, stroke)
             }
             addHit(id, name, rect, action, lift = rect, liftRadius = 10f)
         }
@@ -2864,6 +2883,28 @@ class VrUiLayer(
     private val OV_BTN_T = 556f
     private val OV_CX = (UiGrid.SHEET_W - OV_BTN_W) / 2f   // 375：居中的那枚底板钮
 
+    // ── 2.5.5-alpha8：动作钮规范（浮层共用，几何只有这一个入口）──────────
+    //
+    // 用户原话：「按钮也是长长短短」「每个界面各做各的，一点儿都不像完整的产品」。
+    // 此前五个浮层的底钮各写一套矩形：筛选 230、片库柜 448、重扫 220、字幕 450、
+    // 字幕样式 230，字号还有 21 / 19 两种 —— 同一层级的「动作键」在五张板里长得
+    // 五种样。现在一律：**高 70、圆角 18、字号 20**，宽度只在 916 栅格里按等分取
+    // （1 列 = 916、2 列 = 448+448、3 列 = 292×3），不许再手写 RectF。
+    private val CTL_TEXT = 20f
+    private val CTL_GAP = 20f
+
+    /**
+     * 浮层动作钮的唯一几何入口：[total] 等分整行，[index] 取第几列，[span] 跨几列。
+     * 传 [top] 是为了「板高跟着内容走」的浮层（字幕轨）能紧跟列表排。
+     */
+    private fun ovCol(index: Int, total: Int = 1, span: Int = 1, top: Float = OV_BTN_T): RectF {
+        val n = total.coerceAtLeast(1)
+        val w = (OV_W - CTL_GAP * (n - 1)) / n
+        val left = OV_PAD + index * (w + CTL_GAP)
+        val right = left + w * span + CTL_GAP * (span - 1)
+        return RectF(left, top, right, top + OV_BTN_H)
+    }
+
     /** 稿的绝对 `top` + 字号 → 文本基线。CSS 的 top 是文字框上沿，不是基线。 */
     private fun ovBase(top: Float, size: Float): Float = top + size * 0.78f
 
@@ -2914,13 +2955,24 @@ class VrUiLayer(
         addHit(id, "退出", r, action)
     }
 
-    /** 稿的扁平底板按钮：圆角 18、底色白 14%、字号 21（动作行 19）。 */
+    /**
+     * 2.5.5-alpha8：浮层头行的**唯一**说明入口 —— 标题 (32,30) 下面一行 15px 灰字 (32,62)。
+     *
+     * 此前四张板各写一种：切库左对齐在 62、字幕轨/字幕样式右对齐挤在标题同一行、
+     * 筛选右对齐挂在板底、格式干脆没有。同一个位置（标题下方第一行）在四个界面里
+     * 长成四种样，正是用户说的「不像一个完整的产品」。现在只从这里出。
+     */
+    private fun ovNote(text: String) {
+        label(text, OV_PAD, ovBase(62f, 15f), 15f, C_DIM)
+    }
+
+    /** 稿的扁平底板按钮：圆角 18、底色白 14%、字号走 [CTL_TEXT]（不再逐层 21/19）。 */
     private fun ovButton(
         id: String,
         text: String,
         rect: RectF,
         action: VrAction,
-        size: Float = 21f,
+        size: Float = CTL_TEXT,
         enabled: Boolean = true
     ) {
         if (enabled) addHit(id, text, rect, action)
@@ -2943,7 +2995,7 @@ class VrUiLayer(
         rect: RectF,
         action: VrAction,
         radius: Float = 18f,
-        size: Float = 19f,
+        size: Float = CTL_TEXT,
         selected: Boolean = false,
         sub: String? = null,
         align: Paint.Align = Paint.Align.CENTER
@@ -2976,16 +3028,20 @@ class VrUiLayer(
      * 命中数 (32,462) 21px、说明 (right 32,496) 17px、两枚 230×70 底钮 (top 536) 左 32 / 左 532。
      */
     private fun drawFilter(state: VrUiState) {
-        overlayFrame("筛选与排序", 32f, closeId = "exitFilter", closeAction = VrAction.CloseOverlay) {
+        // 2.5.5-alpha8：头行统一成「标题 (32,30) + 一行 15px 说明 (32,62) + 内容 105 起」，
+        // 与切换片库 / 字幕轨 / 字幕样式同一套骨架。原来这一层标题在 32、内容从 92 起、
+        // 说明又右对齐挂在 496 —— 四点五处各写各的，是「每个界面各做各的」的典型。
+        overlayFrame("筛选与排序", 30f, closeId = "exitFilter", closeAction = VrAction.CloseOverlay) {
+            ovNote("筛选只影响这一次 · 排序会被记住")
             val sortIndex = state.settings.librarySortIndex
             filterRow(
-                "时间", 92f, LibraryFilter.TIME_LABELS, state.filter.timeIndex, "filterTime"
+                "时间", 105f, LibraryFilter.TIME_LABELS, state.filter.timeIndex, "filterTime"
             ) { VrAction.SetFilterTime(it) }
             filterRow(
-                "长度", 209f, LibraryFilter.LENGTH_LABELS, state.filter.lengthIndex, "filterLength"
+                "长度", 222f, LibraryFilter.LENGTH_LABELS, state.filter.lengthIndex, "filterLength"
             ) { VrAction.SetFilterLength(it) }
             filterRow(
-                "排序", 327f, VrSettings.SORT_LABELS, sortIndex, "filterSort"
+                "排序", 339f, VrSettings.SORT_LABELS, sortIndex, "filterSort"
             ) { VrAction.SetFilterSort(it) }
 
             // 命中数是这一层唯一的「结果反馈」：改一档就能看见 340 → 12，
@@ -3001,21 +3057,15 @@ class VrUiLayer(
                 if (unknown > 0) append(" · 另 $unknown 部片长未知")
             }
             label(
-                countText, OV_PAD, ovBase(462f, 21f), 21f,
+                countText, OV_PAD, ovBase(474f, 21f), 21f,
                 if (state.filter.isDefault) C_MUTED else C_ACCENT
-            )
-            label(
-                "筛选仅本次有效 · 排序会被记住",
-                UiGrid.SHEET_W - OV_PAD, ovBase(496f, 17f), 17f, C_DIM, Paint.Align.RIGHT
             )
 
             ovButton(
-                "closeFilter", "← 返回片库",
-                RectF(OV_PAD, 536f, OV_PAD + OV_BTN_W, 536f + OV_BTN_H), VrAction.CloseOverlay
+                "closeFilter", "← 返回片库", ovCol(0, 2), VrAction.CloseOverlay
             )
             ovButton(
-                "resetFilter", "恢复默认",
-                RectF(532f, 536f, 532f + OV_BTN_W, 536f + OV_BTN_H), VrAction.ResetLibraryView
+                "resetFilter", "恢复默认", ovCol(1, 2), VrAction.ResetLibraryView
             )
         }
     }
@@ -3489,6 +3539,39 @@ class VrUiLayer(
     }
 
     /**
+     * 2.5.5-alpha8：海报墙卡（[wallCard]）与海报墙上的集合卡（[wallStack]）的**同一条**说明带。
+     *
+     * 两处原来各抄一遍同样的数字：片名基线 = 卡底 − 14、副行 = 卡底 − 3。副行基线离边只有
+     * 3px，2x 转储里「18 部」直接贴着卡沿、下缘被圆角切掉半截，读起来就是「字掉出卡了」。
+     * 现在竖排回两条 20px 行距：片名 −32、副行 −12，渐变也抬到 76px 兜住两行。
+     */
+    private fun wallCaption(box: RectF, title: String, meta: String?, radius: Float) {
+        val scT = box.bottom - 76f
+        scrimPaint.shader = LinearGradient(
+            0f, scT, 0f, box.bottom, 0x00000000, 0x8C000000.toInt(), Shader.TileMode.CLAMP
+        )
+        canvas.save()
+        val clip = Path()
+        clip.addRoundRect(box, radius, radius, Path.Direction.CW)
+        canvas.clipPath(clip)
+        canvas.drawRect(RectF(box.left, scT, box.right, box.bottom), scrimPaint)
+        canvas.restore()
+        scrimPaint.shader = null
+
+        small.textSize = LIB_FS_META
+        small.color = 0xFFFFFFFF.toInt()
+        small.textAlign = Paint.Align.LEFT
+        canvas.drawText(ellipsize(title, box.width() - 20f, small), box.left + 10f, box.bottom - 32f, small)
+        if (!meta.isNullOrBlank()) {
+            small.textSize = LIB_FS_BAD
+            small.color = 0xB3FFFFFF.toInt()
+            canvas.drawText(ellipsize(meta, box.width() - 20f, small), box.left + 10f, box.bottom - 12f, small)
+        }
+        small.textAlign = Paint.Align.CENTER
+        small.color = C_MUTED
+    }
+
+    /**
      * 2.5.5-alpha5：集合在**海报墙**档的形态。
      *
      * 原来这一档直接把 225×168 的横版 [stackCard] 塞进墙格（连坐标都还是 4 列网格的），
@@ -3532,33 +3615,8 @@ class VrUiLayer(
             stack.items.firstOrNull()?.let { drawIdentity(it, box) }
         }
 
-        // 底部渐变压字，口径同 [wallCard]：只压最后 68px。
-        val scT = box.bottom - 68f
-        scrimPaint.shader = LinearGradient(
-            0f, scT, 0f, box.bottom, 0x00000000, 0x8C000000.toInt(), Shader.TileMode.CLAMP
-        )
-        canvas.save()
-        val clipCard = Path()
-        clipCard.addRoundRect(box, radius, radius, Path.Direction.CW)
-        canvas.clipPath(clipCard)
-        canvas.drawRect(RectF(box.left, scT, box.right, box.bottom), scrimPaint)
-        canvas.restore()
-        scrimPaint.shader = null
-
-        small.textSize = LIB_FS_META
-        small.color = 0xFFFFFFFF.toInt()
-        small.textAlign = Paint.Align.LEFT
-        canvas.drawText(
-            ellipsize(stack.label, box.width() - 20f, small),
-            box.left + 10f, box.bottom - 14f, small
-        )
-        small.textSize = LIB_FS_BAD
-        small.color = 0xB3FFFFFF.toInt()
-        canvas.drawText(
-            ellipsize(stack.detail, box.width() - 20f, small),
-            box.left + 10f, box.bottom - 3f, small
-        )
-        small.textAlign = Paint.Align.CENTER
+        // 底部渐变压字，口径同 [wallCard]：都走 [wallCaption]（片名 −32 / 副行 −12）。
+        wallCaption(box, stack.label, stack.detail, radius)
 
         // 右上角：部数徽标（集合与单片唯一的显性差别，翻叠之前先看得见有几部）。
         if (stack.items.size > 1) {
@@ -3745,58 +3803,62 @@ class VrUiLayer(
      * 行高 138 + 行缝 6、底钮 448×70 (32,556)、说明 (right 32,580) 15px、空态 (32..948,320) 20px。
      */
     private fun drawCabinets(state: VrUiState) {
-        overlayFrame(
-            "切换片库", 30f,
-            closeId = "exitCabinets", closeAction = VrAction.Exit, closeGlyph = Glyph.POWER
-        ) {
-            val cabinets = state.cabinets.take(6)
-            if (cabinets.isEmpty()) {
+        // 2.5.5-alpha8：这一屏被用户点名为「设计得非常粗糙」。三个病根一起改：
+        // ① 板高钉死 640，两个片源时下面空出一大片，看着像没做完 —— 改成**板高跟内容**；
+        // ② 两枚底钮一个 448 一个 220（「按钮长长短短」）—— 改成 916 栅格里等分两列；
+        // ③ 选中态用的是「提亮灰面 + 白环」，在别的板里那是「不可用」的读法 ——
+        //    统一成全应用同一套选中语言（AccentFill + OnAccent），并补一枚「正在看」角标。
+        val cabinets = state.cabinets.take(6)
+        val cardTop = 105f
+        val cardH = 138f
+        val rowGap = 6f
+        val rows = ((cabinets.size + 1) / 2).coerceAtLeast(1)
+        val listBottom = cardTop + rows * cardH + (rows - 1) * rowGap
+        val btnTop = listBottom + 28f
+        val sheetH = btnTop + OV_BTN_H + 32f
+
+        if (cabinets.isEmpty()) {
+            // 2.5.1-alpha21：空态不能只剩右上电源钮（那是退出播放器）。空库是死路 ——
+            // 戴着头显的人第一反应是找「回去」，不是找电源。
+            overlayFrame(
+                "切换片库", 30f,
+                closeId = "exitCabinets", closeAction = VrAction.Exit, closeGlyph = Glyph.POWER,
+                h = 372f
+            ) {
                 centerText(
                     "还没有片源 · 请回到戴镜前配置添加共享",
-                    ovBase(320f, 20f), 20f, C_MUTED, UiGrid.SHEET_W / 2f
+                    ovBase(214f, 20f), 20f, C_MUTED, UiGrid.SHEET_W / 2f
                 )
-                // 2.5.1-alpha21：空态原来直接 return，只剩右上电源钮（那是退出播放器）。
-                // 空库是死路 —— 戴着头显的人第一反应是找「回去」，不是找电源。
                 ovButton(
-                    "closeCabinetsEmpty", "← 返回片库",
-                    RectF(OV_PAD, OV_BTN_T, OV_PAD + 448f, OV_BTN_T + OV_BTN_H),
-                    VrAction.CloseCabinets, size = 19f
+                    "closeCabinetsEmpty", "← 返回片库", ovCol(0, 1, top = 270f),
+                    VrAction.CloseCabinets
                 )
-                return@overlayFrame
             }
+            return
+        }
 
+        overlayFrame(
+            "切换片库", 30f,
+            closeId = "exitCabinets", closeAction = VrAction.Exit, closeGlyph = Glyph.POWER,
+            h = sheetH
+        ) {
             // 稿 `grid-template-columns:repeat(2,448px);gap:6px 20px;grid-auto-rows:138px`。
-            // 384→448 是稿的决定：柜名常常很长（「NAS-客厅」「T7 Shield」），448 一行放得下。
+            // 448 是稿的决定：柜名常常很长（「NAS-客厅」「T7 Shield」），一行放得下。
             for ((slot, cabinet) in cabinets.withIndex()) {
-                val col = slot % 2
-                val row = slot / 2
-                val left = OV_PAD + col * (448f + 20f)
-                val cardTop = 105f + row * (138f + 6f)
-                cabinetCard(
-                    cabinet,
-                    RectF(left, cardTop, left + 448f, cardTop + 138f),
-                    selected = cabinet.sourceId == state.cabinet
-                )
+                val card = ovCol(
+                    slot % 2, total = 2, top = cardTop + (slot / 2) * (cardH + rowGap)
+                ).let { RectF(it.left, it.top, it.right, it.top + cardH) }
+                cabinetCard(cabinet, card, selected = cabinet.sourceId == state.cabinet)
             }
 
-            ovButton(
-                "closeCabinets", "← 返回片库",
-                RectF(OV_PAD, OV_BTN_T, OV_PAD + 448f, OV_BTN_T + OV_BTN_H),
-                VrAction.CloseCabinets, size = 19f
-            )
-            // alpha20：片库左栏按稿收成 5 格后，VR 内就没有重扫入口了（等于功能消失：
-            // 用户新拷进片子看不到，只能退出 VR）。这里挂在「全部片源」层右下，
-            // 与「返回片库」同一行 —— 一层之内两条都是「离开这一层」的近路。
-            ovButton(
-                "rescanCabinets", "重扫片库",
-                RectF(UiGrid.SHEET_W - OV_PAD - 220f, OV_BTN_T, UiGrid.SHEET_W - OV_PAD, OV_BTN_T + OV_BTN_H),
-                VrAction.RescanLibrary, size = 19f
-            )
-            // 2.5.5-alpha7：这句说明原来落在 `ovBase(580, 15)` 并且**右对齐到跟「重扫片库」
-            // 同一个右缘** —— 按钮行是 556..626，580 的基线（墨迹 581..595）整段压在
-            // 按钮里：文字被按钮的底色盖住一半，看起来就是「重扫按钮和提示叠在一起」。
-            // 现在挪到标题下面那一行（板内 62..77），左对齐；卡片从 105 起，右上是电源钮
-            // (878..948 × 26..96)，两端都不碰。
+            // 两枚底钮在 916 栅格里等分：448 + 20 + 448，与上面的柜卡同一套列线。
+            ovButton("closeCabinets", "← 返回片库", ovCol(0, 2, top = btnTop), VrAction.CloseCabinets)
+            // 片库左栏按稿收成 5 格后，VR 内就没有重扫入口了（新拷进片子看不到）。
+            // 挂在「全部片源」层右下，与「返回片库」同一行 —— 一层之内两条都是离开这一层的近路。
+            ovButton("rescanCabinets", "重扫片库", ovCol(1, 2, top = btnTop), VrAction.RescanLibrary)
+
+            // 说明行留在标题下方（板内 62..77），左对齐；不许再右对齐到按钮右缘 ——
+            // 那一版整句压在「重扫片库」按钮矩形里（DT-933）。
             label(
                 "凝视一个柜子就切过去 · 每柜的片子不混在一起",
                 OV_PAD, ovBase(62f, 15f), 15f, C_DIM
@@ -3804,34 +3866,46 @@ class VrUiLayer(
         }
     }
 
-    /** 稿 `.ccard`：圆角 16、名字 20/600、详情 15、选中整块面提亮 + 1.5px 白环。 */
+    /** 稿 `.ccard`：圆角 16、名字 20/600、详情 15；选中与全应用同一套语言（AccentFill + OnAccent）。 */
     private fun cabinetCard(cabinet: Cabinet, rect: RectF, selected: Boolean) {
         addHit(
             "cabinet:${cabinet.sourceId}", cabinet.label, rect,
             VrAction.SwitchCabinet(cabinet.sourceId)
         )
-        VisionShape.drawMatte(
-            canvas, rect, 16f,
-            if (selected) VrTheme.onLight(0x30FFFFFF, 0xFFFFFFFF) else VrTheme.CARD_FACE,
-            if (selected) 0 else VrTheme.CARD_LIFT,
-            if (selected) VrTheme.onLight(0xD1FFFFFF, 0xA814161B)
-            else VrTheme.onLight(0x29FFFFFF, 0x1A000000)
-        )
+        // 2.5.5-alpha8：选中态原来是一块「提亮灰面 + 1.5px 白环」——同一套界面里，
+        // 提亮灰面读起来是「不可用」，而真正的选中语言（筛选段 / 格式格 / 字幕轨）
+        // 一直是 AccentFill + OnAccent。这里归到同一套，不再每种卡自己发明一个选中。
+        if (selected) {
+            fill.color = VrTheme.AccentFill
+            canvas.drawRoundRect(rect, 16f, 16f, fill)
+        } else {
+            VisionShape.drawMatte(
+                canvas, rect, 16f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
+                VrTheme.onLight(0x29FFFFFF, 0x1A000000)
+            )
+        }
 
+        val ink = if (selected) VrTheme.OnAccent else C_TEXT
+        val dim = if (selected) VrTheme.onLight(0x8F000000, 0xB3000000) else C_DIM
         val lines = wrapTwoLines(cabinet.label, rect.width() - 52f)
         // `.ccard` 是 flex column + gap 6：名字行盒 26（20px × 1.3），详情 15px 紧随其下。
         val bBase = rect.centerY() - if (lines.size > 1) 16f else 6f
         lines.forEachIndexed { index, line ->
             mediumLabel(
-                line, rect.centerX(), bBase + index * 26f, 20f, C_TEXT, Paint.Align.CENTER
+                line, rect.centerX(), bBase + index * 26f, 20f, ink, Paint.Align.CENTER
             )
         }
         val detail = if (cabinet.chip.isBlank()) "${cabinet.count} 部"
         else "${cabinet.chip} · ${cabinet.count} 部"
-        label(
-            detail, rect.centerX(), rect.centerY() + 28f, 15f,
-            if (selected) C_TEXT else C_DIM, Paint.Align.CENTER
-        )
+        label(detail, rect.centerX(), rect.centerY() + 28f, 15f, dim, Paint.Align.CENTER)
+
+        // 选中角标：一眼看出「现在看的就是这一柜」，不靠底色深浅去猜。
+        if (selected) {
+            val chip = RectF(rect.right - 16f - 66f, rect.top + 14f, rect.right - 16f, rect.top + 42f)
+            fill.color = VrTheme.onLight(0x2E000000, 0x1F000000)
+            canvas.drawRoundRect(chip, 14f, 14f, fill)
+            label("正在看", chip.centerX(), chip.centerY() + 5f, 13f, ink, Paint.Align.CENTER)
+        }
     }
 
     /**
@@ -4533,15 +4607,14 @@ class VrUiLayer(
         val closeTop = actTop + OV_BTN_H + 14f
         val sheetH = closeTop + OV_BTN_H + 16f
         overlayFrame("字幕轨", 30f, h = sheetH) {
-            // alpha9：说明挪到标题右侧。原来它在底部 418f，而浮层底部现在是「动作行」
-            // （369–425），两行会叠在一起。这里按状态换一句话，信息一条不丢。
-            label(
+            // alpha9：说明原来在底部 418f，会和动作行叠在一起；alpha8 起固定挂在
+            // 标题下方那一行（[ovNote]），四张浮层同一个位置、同一种对齐。
+            ovNote(
                 when {
                     state.pickedSubtitleName != null -> "当前用你选的字幕：${state.pickedSubtitleName}"
                     !state.allFilesAccess -> "同名读不到时，从文件选一条也行"
                     else -> "「关」等于这一部不看字幕"
-                },
-                UiGrid.SHEET_W - OV_PAD, ovBase(40f, 15f), 15f, C_MUTED, Paint.Align.RIGHT
+                }
             )
 
             val current = state.settings.subtitleTrack
@@ -4562,30 +4635,23 @@ class VrUiLayer(
             // 是「它一直在你上次看到的位置」，而不是一个固定数字。
             if (!state.allFilesAccess) {
                 ovButton(
-                    "subPick", "选择字幕文件…",
-                    RectF(OV_PAD, actTop, OV_PAD + 450f, actTop + OV_BTN_H),
-                    VrAction.PickSubtitleFile, size = 19f
+                    "subPick", "选择字幕文件…", ovCol(0, 2, top = actTop),
+                    VrAction.PickSubtitleFile
                 )
                 // 手机本地片子的 .srt 是非媒体文件，没有这一项授权，
                 // App 在文件表里连它的行都看不到。
                 ovButton(
-                    "subAllFiles", "授予「所有文件访问」",
-                    RectF(498f, actTop, 498f + 450f, actTop + OV_BTN_H),
-                    VrAction.OpenAllFilesAccess, size = 19f
+                    "subAllFiles", "授予「所有文件访问」", ovCol(1, 2, top = actTop),
+                    VrAction.OpenAllFilesAccess
                 )
             } else {
                 ovButton(
-                    "subPick", "选择字幕文件…（支持不同名）",
-                    RectF(OV_PAD, actTop, OV_PAD + OV_W, actTop + OV_BTN_H),
-                    VrAction.PickSubtitleFile, size = 19f
+                    "subPick", "选择字幕文件…（支持不同名）", ovCol(0, 1, top = actTop),
+                    VrAction.PickSubtitleFile
                 )
             }
 
-            ovButton(
-                "subTrackBack", "关闭",
-                RectF(OV_CX, closeTop, OV_CX + OV_BTN_W, closeTop + OV_BTN_H),
-                VrAction.CloseOverlay
-            )
+            ovButton("subTrackBack", "关闭", ovCol(0, 1, top = closeTop), VrAction.CloseOverlay)
         }
     }
 
@@ -4598,10 +4664,7 @@ class VrUiLayer(
      */
     private fun drawSubtitleStyle(state: VrUiState) {
         overlayFrame("字幕样式", 30f) {
-            label(
-                "改动即时生效 · 仅影响外观",
-                UiGrid.SHEET_W - OV_PAD, ovBase(40f, 15f), 15f, C_MUTED, Paint.Align.RIGHT
-            )
+            ovNote("改动即时生效 · 仅影响外观")
 
             val s = state.settings
             data class Group(val title: String, val labels: Array<String>, val index: Int, val key: String)
@@ -4662,15 +4725,13 @@ class VrUiLayer(
             }
             ovCell("subDelayZero", "0s", cells[2], VrAction.SetSubtitleDelay(0))
 
-            centerText(
+            // 2.5.5-alpha8：底注与头行说明同一套对齐（左齐 32），不再这一句居中、
+            // 上一句右对齐地各写一种。
+            label(
                 "「晚」= 字幕推后出现，用于字幕总是抢在说话前头；「早」相反",
-                ovBase(512f, 14f), 14f, C_MUTED, UiGrid.SHEET_W / 2f
+                OV_PAD, ovBase(512f, 14f), 14f, C_MUTED
             )
-            ovButton(
-                "subStyleBack", "关闭",
-                RectF(OV_CX, 548f, OV_CX + OV_BTN_W, 548f + OV_BTN_H),
-                VrAction.CloseOverlay
-            )
+            ovButton("subStyleBack", "关闭", ovCol(0, 1), VrAction.CloseOverlay)
         }
     }
 
@@ -4680,7 +4741,11 @@ class VrUiLayer(
      * 行高 120 + 行缝 6、底钮 230×70 (375,556)。格内 19/600 + 13px 的「· 建议 ·」。
      */
     private fun drawFormat(state: VrUiState) {
-        overlayFrame("确认视频格式", 24f) {
+        overlayFrame("确认视频格式", 30f) {
+            // 2.5.5-alpha8：这一层原先标题 24、没有说明行，标题到格栅之间空着一整条
+            // （约 100px）—— 四张板里唯一一张「头下面什么都不写」的。补上同一句
+            // 来由（这一层是「这一部片子怎么摆」），头行骨架与其它板对齐。
+            ovNote("按这一部片子的画幅选 · 选错画面会被拉伸或压扁")
             // 十二项（10 + 鱼眼 Mono/SBS）正好铺满 4×3，不出现「最后一行只剩两格」。
             VrFormat.QUICK_CHOICES.forEachIndexed { i, format ->
                 val col = i % 4
@@ -4691,16 +4756,13 @@ class VrUiLayer(
                 ovCell(
                     "fmt$i", format.shortLabel,
                     RectF(left, cellTop, left + 217f, cellTop + 120f),
-                    VrAction.SetFormat(format),
-                    radius = 20f, size = 19f,
+                    action = VrAction.SetFormat(format),
                     selected = sug,
                     sub = if (sug) "· 建议 ·" else null
                 )
             }
             ovButton(
-                "fmtBack", "返回",
-                RectF(OV_CX, OV_BTN_T, OV_CX + OV_BTN_W, OV_BTN_T + OV_BTN_H),
-                VrAction.CloseOverlay
+                "fmtBack", "返回", ovCol(0, 1), VrAction.CloseOverlay
             )
         }
     }
@@ -5348,8 +5410,6 @@ class VrUiLayer(
     private val SET_COL_GAP = 16f
     private val SET_ROW_H = 82f
     private val SET_ROW_GAP = 8f
-    /** 稿 `.swt` 的选中色。**不是强调色**：强调色在暗皮里是白的，而稿里开关是蓝的。 */
-    private val SWITCH_ON = 0xFF3478F6.toInt()
     private val sChip = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         textSize = 15f
@@ -5448,14 +5508,22 @@ class VrUiLayer(
             18f, color, Paint.Align.RIGHT)
     }
 
+    /**
+     * 2.5.5-alpha8：开关的「开」必须跟**主题强调色**走。
+     *
+     * 原来这里钉的是 iOS 蓝 `#3478F6`：整套界面里唯一一处蓝色，换主题（青 / 琥珀 / 靛蓝）
+     * 也不跟着变，旁边所有「选中」都是白色实心块 —— 同一屏里两套「开」的语言。
+     * 现在开 = `AccentFill` 轨道 + `OnAccent` 钮（与分段控件、格式格、柜卡同一套），
+     * 关 = 深轨道 + 白钮。
+     */
     private fun setSwitch(rect: RectF, on: Boolean) {
         val w = 52f
         val h = 30f
         val left = rect.right - 24f - w
         val top = rect.centerY() - h / 2f
-        fill.color = if (on) SWITCH_ON else VrTheme.onLight(0xFF3A3A40, 0xFFCFD4DC)
+        fill.color = if (on) VrTheme.AccentFill else VrTheme.onLight(0xFF3A3A40, 0xFFCFD4DC)
         canvas.drawRoundRect(RectF(left, top, left + w, top + h), h / 2f, h / 2f, fill)
-        fill.color = 0xFFFFFFFF.toInt()
+        fill.color = if (on) VrTheme.OnAccent else 0xFFFFFFFF.toInt()
         canvas.drawCircle(if (on) left + 37f else left + 15f, rect.centerY(), 12.5f, fill)
     }
 
@@ -5755,7 +5823,10 @@ class VrUiLayer(
         // 稿 `.pg1` 在「银幕尺寸」下面还有一行「影厅 4.2 m」。实现里幕面距离是
         // 固定的 5.0 m（`ProjectionMesh.SCREEN_DISTANCE`），没有可调档位 ——
         // 所以这里按**实测量**做成只读行，不造一个改了也没用的滑块。
-        val hall = setRow(0, 3)
+        // 2.5.5-alpha8：这一行改成占满整行。它是「一个名字 + 一个值」，和上面
+        // 「银幕尺寸」同一种行；留在半宽时右侧那半格是空的，转储里就是一个豁口 ——
+        // 用户说的「界面粗糙」大半来自这种无意的洞。
+        val hall = setRow(0, 3, span = 2)
         setRowBase(hall, "影厅")
         setValue(hall, String.format(Locale.US, "%.1f m · 固定", ProjectionMesh.SCREEN_DISTANCE))
 
@@ -6158,32 +6229,13 @@ class VrUiLayer(
             drawCoverFit(poster, box, radius)
         }
 
-        // 底部渐变压字：0 → 55% 黑，只压最后 68px，海报主体不被糊掉。
-        val scT = box.bottom - 68f
-        scrimPaint.shader = LinearGradient(
-            0f, scT, 0f, box.bottom, 0x00000000, 0x8C000000.toInt(), Shader.TileMode.CLAMP
+        // 底部渐变压字（片名 −32 / 副行 −12）：与海报墙上的集合卡共用 [wallCaption]，
+        // 一张卡一个数、两张卡两套数 —— 那正是「各做各的」。
+        wallCaption(
+            box, prettyName(item.title),
+            if (item.durationMs > 0L) formatTime(item.durationMs) else null,
+            radius
         )
-        canvas.save()
-        val clipCard = Path()
-        clipCard.addRoundRect(box, radius, radius, Path.Direction.CW)
-        canvas.clipPath(clipCard)
-        canvas.drawRect(RectF(box.left, scT, box.right, box.bottom), scrimPaint)
-        canvas.restore()
-        scrimPaint.shader = null
-
-        // 片名：15px（稿字阶 --fs-meta 那一档），单行省略，两行时第二行留给时长。
-        small.textSize = LIB_FS_META
-        small.color = 0xFFFFFFFF.toInt()
-        small.textAlign = Paint.Align.LEFT
-        canvas.drawText(
-            ellipsize(prettyName(item.title), box.width() - 20f, small),
-            box.left + 10f, box.bottom - 14f, small
-        )
-        if (item.durationMs > 0L) {
-            small.textSize = LIB_FS_BAD
-            small.color = 0xB3FFFFFF.toInt()
-            canvas.drawText(formatTime(item.durationMs), box.left + 10f, box.bottom - 3f, small)
-        }
 
         // 续播角标与进度：位置对齐全尺寸卡（左上 8 / 顶 8），条宽跟卡走。
         if (badge != null) {

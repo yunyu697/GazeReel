@@ -93,7 +93,11 @@ class VrCoordinator(
             settings = settings.current,
             themeId = themeIdNow(),
             look = lookNow(),
-            allFilesAccess = context?.let { MediaAccess.hasAllFiles(it) } ?: true
+            allFilesAccess = context?.let { MediaAccess.hasAllFiles(it) } ?: true,
+            // 2.5.5-alpha8：视图档回填。否则 `libraryList/libraryPoster` 恒为构造默认，
+            // 用户上次选的海报墙在重开后被静默摁回卡片格。
+            libraryList = settings.current.libraryView == VrSettings.LIBRARY_VIEW_LIST,
+            libraryPoster = settings.current.libraryView == VrSettings.LIBRARY_VIEW_POSTER
         )
         // 2.5.0-alpha2：手机端主题的强调色必须在第一帧之前就生效，
         // 否则进 VR 会先闪一帧琥珀再变。
@@ -148,9 +152,13 @@ class VrCoordinator(
         // 列表档一页仍是 12（2×6），所以页码不用重锚；但若从海报墙（10/页）切回来，
         // 仍按「当前第一格」找回对应页，避免跨页漂一格。
         val anchor = uiState.page * uiState.perPage
-        uiState = uiState.copy(libraryList = next, libraryPoster = false)
+        // 2.5.5-alpha8：视图档落盘（[VrSettings.libraryView]），重开 App 不再弹回卡片格。
+        val saved = settings.update {
+            it.copy(libraryView = if (next) VrSettings.LIBRARY_VIEW_LIST else VrSettings.LIBRARY_VIEW_GRID)
+        }
+        uiState = uiState.copy(settings = saved, libraryList = next, libraryPoster = false)
         uiState = uiState.copy(page = pageForIndex(anchor))
-        RunLog.append("ui", "片库视图 → ${if (next) "列表" else "海报格"}")
+        RunLog.append("ui", "片库视图 → ${if (next) "列表" else "海报格"} · 已记住")
     }
 
     /**
@@ -164,9 +172,34 @@ class VrCoordinator(
         // 三档一页格数不同（12 / 12 / 10），切档必须重锚页码，否则「第 3 页」会
         // 在换排法后指向另一批片子 —— 看起来像丢了内容。
         val anchor = uiState.page * uiState.perPage
-        uiState = uiState.copy(libraryPoster = next, libraryList = false)
+        // 2.5.5-alpha8：视图档落盘。海报墙是用户特意选过的偏好，不该每次重开都丢。
+        val saved = settings.update {
+            it.copy(
+                libraryView = if (next) VrSettings.LIBRARY_VIEW_POSTER else VrSettings.LIBRARY_VIEW_GRID
+            )
+        }
+        uiState = uiState.copy(settings = saved, libraryPoster = next, libraryList = false)
         uiState = uiState.copy(page = pageForIndex(anchor))
-        RunLog.append("ui", "片库视图 → ${if (next) "海报墙" else "海报格"}")
+        RunLog.append("ui", "片库视图 → ${if (next) "海报墙" else "海报格"} · 已记住")
+    }
+
+    /**
+     * 2.5.5-alpha8：三枚视图键「点谁进谁」。
+     *
+     * 与 [toggleLibraryView] / [toggleLibraryPoster] 的区别只在语义：那两支是「再点一次
+     * 换一档」，配在各自高亮的图标键上会出现「点卡片格却进列表」（从海报墙出发时）。
+     * 页码仍按「当前第一格」重锚 —— 三档一页 12 / 12 / 10，不重锚就会换一批片子。
+     */
+    private fun setLibraryView(mode: Int) {
+        val want = mode.coerceIn(VrSettings.LIBRARY_VIEW_GRID, VrSettings.LIBRARY_VIEW_POSTER)
+        val list = want == VrSettings.LIBRARY_VIEW_LIST
+        val poster = want == VrSettings.LIBRARY_VIEW_POSTER
+        if (list == uiState.libraryList && poster == uiState.libraryPoster) return
+        val anchor = uiState.page * uiState.perPage
+        val saved = settings.update { it.copy(libraryView = want) }
+        uiState = uiState.copy(settings = saved, libraryList = list, libraryPoster = poster)
+        uiState = uiState.copy(page = pageForIndex(anchor))
+        RunLog.append("ui", "片库视图 → ${VrSettings.libraryViewLabel(want)} · 已记住")
     }
 
     /**
@@ -242,8 +275,17 @@ class VrCoordinator(
         RunLog.append("ui", "debug 片库头行菜单 → " + next.ifEmpty { "收起" })
     }
     fun debugSetLibraryView(list: Boolean? = null, stacks: Boolean? = null, poster: Boolean? = null) {
-        if (list != null) uiState = uiState.copy(libraryList = list, libraryPoster = false)
-        if (poster != null) uiState = uiState.copy(libraryPoster = poster, libraryList = false)
+        // 2.5.5-alpha8：**走生产那条路**（[setLibraryView]），不再自己 copy 一遍。
+        // 自己 copy 的后果是实拍验不到真事：取证通道确实把画面切成海报墙了，
+        // 但设置没落盘 —— 于是「重开还回卡片格」这个 bug 在取证里永远看不见。
+        if (list != null || poster != null) {
+            val mode = when {
+                poster == true -> VrSettings.LIBRARY_VIEW_POSTER
+                list == true -> VrSettings.LIBRARY_VIEW_LIST
+                else -> VrSettings.LIBRARY_VIEW_GRID
+            }
+            setLibraryView(mode)
+        }
         if (stacks != null) {
             // 落成字段而不是一次性 copy：`loadItems()` 每次都会按真实目录重算集合，
             // 早先直接改 uiState 的结果是——token 应用时片子还没到，或者刚到就被
@@ -1246,6 +1288,7 @@ class VrCoordinator(
             VrAction.CycleLook -> cycleLook()
             VrAction.ToggleLibraryView -> toggleLibraryView()
             VrAction.ToggleLibraryPoster -> toggleLibraryPoster()
+            is VrAction.SetLibraryView -> setLibraryView(action.mode)
             VrAction.RescanLibrary -> rescanLibraryNow()
             VrAction.Back -> back()
             // 2.5.1-alpha9：长按专用 —— 先回到「进入当前页的地方」，没有上一层才退出。

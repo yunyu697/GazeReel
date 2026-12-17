@@ -910,11 +910,12 @@ ck("检索层是档位不是文字输入（层里没有 EditText / 输入法调�
    "EditText" not in _lay18 and "InputMethodManager" not in _lay18 and
    "showSoftInput" not in _lay18)
 ck("三组档位一行一组：时间 / 长度 / 排序，各读一套档位文案",
-   # 1 定义 + 3 调用；组名在 92 / 209 / 327（行距 117 = 组名 17 + 轨道 70 + 上下留白）。
+   # 1 定义 + 3 调用；2.5.5-alpha8 起组名从 105 起（头行让出标题 + 说明行），
+   # 行距仍是 117 = 组名 17 + 轨道 70 + 上下留白。
    _lay18.count("filterRow(") == 4 and
-   '"时间", 92f, LibraryFilter.TIME_LABELS' in _lay18 and
-   '"长度", 209f, LibraryFilter.LENGTH_LABELS' in _lay18 and
-   '"排序", 327f, VrSettings.SORT_LABELS' in _lay18)
+   '"时间", 105f, LibraryFilter.TIME_LABELS' in _lay18 and
+   '"长度", 222f, LibraryFilter.LENGTH_LABELS' in _lay18 and
+   '"排序", 339f, VrSettings.SORT_LABELS' in _lay18)
 ck("左栏四行（切换片库/全部片源/设置/退出）：行高 56、步距 59，落点由 first=206 推出",
    # 稿 `.rail{margin:auto 0}` 在 `.sh`(92) 与 `.foot`(628) 之间，实测落点 y=206：
    # 4 × 56 + 3 × 3 = 233 → 206..439。2.5.4-alpha1 把「筛选」搬到头行芯片，左栏回到 4 项。
@@ -1147,6 +1148,71 @@ ck("切换片库说明行在标题下方左对齐，不落按钮带",
    "OV_PAD, ovBase(62f, 15f), 15f, C_DIM" in _fn(_lay18, "drawCabinets") and
    # 旧写法右对齐到按钮同一右缘、基线 580（落在 556..626 的按钮带内），不许回来。
    "ovBase(580f, 15f)" not in _fn(_lay18, "drawCabinets"))
+
+# ── 七、2.5.5-alpha8：视图档落盘 + 浮层只有一套动作钮/头行 ──────────────────
+# 这一节钉的是「同一件界面里各写各的」这一类：五张浮层的动作钮曾各写一套矩形
+# （448 / 450 / 230 / 220 / 916），字号 21 与 19 两档，底行 top 有 536 / 548 / 556
+# 三个值；四张板的说明行一个左、一个右、一个居中、一个没有。汇总到两处入口：
+# `ovCol` 只出几何、`ovNote` 只出头行说明。
+_st8 = txt["state"]
+_co8 = txt["coordinator"]
+_set8 = txt["repo"]
+ck("片库视图档落盘：VrSettings 有 libraryView，读、写、进 VR 回填四处齐",
+   "LIBRARY_VIEW_GRID = 0" in _st8 and "val libraryView: Int = LIBRARY_VIEW_DEFAULT" in _st8 and
+   'getInt("library_view"' in _set8 and 'putInt("library_view"' in _set8 and
+   "libraryView == VrSettings.LIBRARY_VIEW_POSTER" in _co8 and
+   "libraryView == VrSettings.LIBRARY_VIEW_LIST" in _co8)
+ck("三枚视图键各发一支 Set（点谁进谁），不再都发 Toggle",
+   "data class SetLibraryView(val mode: Int)" in txt["action"] and
+   "VrAction.SetLibraryView(VrSettings.LIBRARY_VIEW_GRID)" in _lay18 and
+   "VrAction.SetLibraryView(VrSettings.LIBRARY_VIEW_LIST)" in _lay18 and
+   "VrAction.SetLibraryView(VrSettings.LIBRARY_VIEW_POSTER)" in _lay18 and
+   "is VrAction.SetLibraryView -> setLibraryView(action.mode)" in _co8)
+ck("取证通道走生产路径（debug 切档也落盘，否则持久化 bug 永远拍不到）",
+   # 这个方法是 `fun`（不是 private），_fn 切片切不到，直接按位置取。
+   "setLibraryView(mode)" in _co8[
+       _co8.find("fun debugSetLibraryView("):
+       _co8.find("fun debugOpenCabinets(")
+   ] and
+   "libraryList = list, libraryPoster = false" not in _co8[
+       _co8.find("fun debugSetLibraryView("):
+       _co8.find("fun debugOpenCabinets(")
+   ])
+ck("浮层动作钮只有一个几何入口 ovCol，五张板里不再手写 RectF 底钮",
+   "private fun ovCol(" in _lay18 and
+   _lay18.count("ovCol(") >= 8 and
+   "RectF(OV_PAD, OV_BTN_T, OV_PAD + 448f" not in _lay18 and
+   "RectF(UiGrid.SHEET_W - OV_PAD - 220f" not in _lay18 and
+   "RectF(498f, actTop, 498f + 450f" not in _lay18 and
+   "RectF(OV_CX, OV_BTN_T, OV_CX + OV_BTN_W" not in _lay18)
+ck("浮层字号只有 CTL_TEXT 一档（ovButton / ovCell 默认值都指向它）",
+   "size: Float = CTL_TEXT" in _fn(_lay18, "ovButton") and
+   "size: Float = CTL_TEXT" in _fn(_lay18, "ovCell") and
+   "radius = 20f, size = 19f" not in _lay18)
+ck("浮层头行说明只有 ovNote 一个入口（左齐 32、标题下 62）",
+   "private fun ovNote(" in _lay18 and
+   "ovBase(62f, 15f), 15f, C_DIM" in _fn(_lay18, "ovNote") and
+   _lay18.count("ovNote(") >= 4 and
+   # 旧写法：右对齐挤在标题同一行（40）或挂在板底。
+   "UiGrid.SHEET_W - OV_PAD, ovBase(40f, 15f)" not in _lay18)
+ck("切换片库板高跟内容走（不再钉死 640 留下 180 的空白）",
+   "val sheetH = btnTop + OV_BTN_H + 32f" in _fn(_lay18, "drawCabinets") and
+   "h = sheetH" in _fn(_lay18, "drawCabinets"))
+ck("柜卡选中与全应用同一套（AccentFill + OnAccent + 正在看角标）",
+   "fill.color = VrTheme.AccentFill" in _fn(_lay18, "cabinetCard") and
+   '"正在看"' in _fn(_lay18, "cabinetCard") and
+   "0x30FFFFFF, 0xFFFFFFFF" not in _fn(_lay18, "cabinetCard"))
+ck("海报墙说明带只有一个实现 wallCaption（片名 −32 / 副行 −12）",
+   "private fun wallCaption(" in _lay18 and
+   "wallCaption(" in _fn(_lay18, "wallCard") and
+   "wallCaption(" in _fn(_lay18, "wallStack") and
+   "box.bottom - 14f" not in _fn(_lay18, "wallCard") and
+   "box.bottom - 3f" not in _fn(_lay18, "wallStack"))
+ck("开关的「开」跟主题强调色走，不再钉 iOS 蓝",
+   "VrTheme.AccentFill else VrTheme.onLight(0xFF3A3A40" in _fn(_lay18, "setSwitch") and
+   "SWITCH_ON" not in _lay18)
+ck("设置页不再有半宽行留一个豁口（影厅占满整行）",
+   'setRow(0, 3, span = 2)' in _fn(_lay18, "settingsScreenPage"))
 
 # ── 汇总 ────────────────────────────────────────────────────────────────
 print("\n── 判定 ──")

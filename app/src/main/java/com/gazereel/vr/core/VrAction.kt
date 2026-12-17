@@ -435,6 +435,15 @@ sealed class VrAction {
      */
     object ToggleLibraryPoster : VrAction()
     /**
+     * 2.5.5-alpha8：直接「进第 N 档视图」（[com.gazereel.vr.ui.VrSettings.LIBRARY_VIEW_GRID] /
+     * `_LIST` / `_POSTER`）。
+     *
+     * 上面两支 Toggle 是「在某一档上再点一次 = 退到另一档」的循环语义，配在三枚**各自
+     * 高亮**的图标键上就有一个真错：从海报墙点「卡片格」时 `!libraryList` 为 true，
+     * 结果落到**列表**——点谁没进谁。三枚键改成各发一支 Set，点谁就是谁。
+     */
+    data class SetLibraryView(val mode: Int) : VrAction()
+    /**
      * 2.5.3-alpha2：片库头行 chip 的下拉菜单（`"scene"` / `"sort"`）。
      *
      * 参数是菜单名而不是布尔：同一时刻只有一张菜单，再点同一个 chip 要收起

@@ -389,7 +389,13 @@ data class VrSettings(
      *
      * 存档号不存枚举名：以后加档、删档都不会让旧安装读到一个不认识的字符串。
      */
-    val librarySortIndex: Int = LIBRARY_SORT_DEFAULT
+    val librarySortIndex: Int = LIBRARY_SORT_DEFAULT,
+
+    /**
+     * 2.5.5-alpha8：片库视图档（落盘），见 [LIBRARY_VIEW_GRID] / [LIBRARY_VIEW_LIST] /
+     * [LIBRARY_VIEW_POSTER]。进 VR 时由协调器回填到 `libraryList` / `libraryPoster`。
+     */
+    val libraryView: Int = LIBRARY_VIEW_DEFAULT
 ) {
     /**
      * 2.5.2-alpha13：**这一刻真正在用的环境档**。
@@ -588,6 +594,26 @@ data class VrSettings(
         /** 顺序即 [LibraryFilter.applyTo] 里的 sortIndex，第 0 档必须仍是文件名升序。 */
         val SORT_LABELS = arrayOf("文件名", "最近修改", "时长最长")
         const val LIBRARY_SORT_DEFAULT = 0
+
+        // ── 2.5.5-alpha8：片库视图档（落盘）────────────────────────────
+        /**
+         * 三档视图 = 页头那三个图标键，顺序与图标一致：卡片格 / 列表 / 海报墙。
+         *
+         * 为什么必须落盘：`libraryList` / `libraryPoster` 只活在 `VrUiState` 里，
+         * 进程一杀就回到构造默认（= 卡片格）。用户选过海报墙，重进又被摁回卡片，
+         * 读起来就是「设置没生效」。存**档号**不存布尔对：两档互斥关系由档号天然保证，
+         * 不会再出现「列表和海报墙同时亮」这种坏状态。
+         */
+        const val LIBRARY_VIEW_GRID = 0
+        const val LIBRARY_VIEW_LIST = 1
+        const val LIBRARY_VIEW_POSTER = 2
+        const val LIBRARY_VIEW_DEFAULT = LIBRARY_VIEW_GRID
+
+        fun libraryViewLabel(view: Int): String = when (view) {
+            LIBRARY_VIEW_LIST -> "列表"
+            LIBRARY_VIEW_POSTER -> "海报墙"
+            else -> "卡片格"
+        }
 
         fun sortLabel(index: Int): String = SORT_LABELS[index.coerceIn(0, SORT_LABELS.lastIndex)]
 
