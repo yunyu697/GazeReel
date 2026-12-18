@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>GazeReel · 浮层 · 筛选</title>
+<style>
+  :root{
+    --paper:#0d0e10; --ink:#fff; --ink2:#c9ccd2; --ink3:#9aa0a6; --ink4:#6f757c;
+    --panel:rgba(30,33,40,.96);
+    --group:rgba(255,255,255,.075);
+    --group-edge:rgba(255,255,255,.09);
+    --hair:rgba(255,255,255,.10);
+    --accent:#e8a33d;
+    --row-h:72px;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; background:var(--paper); color:var(--ink);
+    font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Segoe UI",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased; }
+  .stage{ position:relative; width:1360px; margin:0 auto; padding:56px 0 56px; }
+  .ghost{ position:absolute; inset:0; overflow:hidden; }
+  .ghost i{ position:absolute; border-radius:20px; background:rgba(255,255,255,.045); }
+  .ghost i:nth-child(1){ left:40px;  top:28px;  width:1280px; height:44px; }
+  .ghost i:nth-child(2){ left:40px;  top:96px;  width:412px; height:240px; }
+  .ghost i:nth-child(3){ left:466px; top:96px;  width:412px; height:240px; }
+  .ghost i:nth-child(4){ left:892px; top:96px;  width:412px; height:240px; }
+  .ghost i:nth-child(5){ left:40px;  top:352px; width:412px; height:240px; }
+  .ghost i:nth-child(6){ left:466px; top:352px; width:412px; height:240px; }
+  .ghost i:nth-child(7){ left:892px; top:352px; width:412px; height:240px; }
+  .ghost i:nth-child(8){ left:40px;  top:608px; width:412px; height:240px; }
+  .ghost i:nth-child(9){ left:466px; top:608px; width:412px; height:240px; }
+  .ghost i:nth-child(10){ left:892px; top:608px; width:412px; height:240px; }
+
+  .sheet{ position:relative; width:980px; margin:0 auto; border-radius:36px;
+    background:var(--panel);
+    box-shadow:0 30px 80px rgba(0,0,0,.62), inset 0 .5px 0 rgba(255,255,255,.08); }
+  .sheet + .sheet{ margin-top:84px; }
+
+  .head{ position:absolute; left:32px; top:40px; height:28px; display:flex; align-items:center; }
+  .head h2{ margin:0; font-size:24px; font-weight:600; letter-spacing:.2px; }
+
+  .group{ position:absolute; left:32px; top:108px; width:916px; border-radius:22px;
+    background:var(--group); box-shadow:inset 0 0 0 1px var(--group-edge); overflow:hidden; }
+  .r{ position:relative; display:flex; align-items:center; height:var(--row-h); padding:0 24px; }
+  .r + .r::before{ content:""; position:absolute; left:24px; right:24px; top:0; height:1px; background:var(--hair); }
+  .r .k{ font-size:20px; color:#fff; white-space:nowrap; }
+
+  .segs{ display:flex; gap:8px; margin-left:16px; }
+  .seg{ width:112px; height:40px; border-radius:20px; display:flex; align-items:center; justify-content:center;
+    font-size:16px; color:#fff; background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.06); }
+  .seg.on{ background:#f5f5f7; color:#14161a; box-shadow:none; font-weight:500; }
+
+  .foot{ position:absolute; left:32px; right:32px; height:40px; display:flex; align-items:center; }
+  .count{ font-size:16px; color:var(--ink3); }
+  .count b{ font-weight:600; color:var(--accent); }
+  .clear{ margin-left:auto; height:40px; padding:0 20px; border-radius:20px; display:flex; align-items:center;
+    font-size:16px; color:#fff; background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.06); }
+
+  .actbar{ position:absolute; left:32px; right:32px; height:56px; display:flex; align-items:center; justify-content:center; }
+  .act{ height:56px; padding:0 30px; border-radius:28px; display:flex; align-items:center; justify-content:center;
+    font-size:18px; color:#fff; background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.07); }
+  .act i{ font-style:normal; margin-right:10px; font-size:18px; color:var(--ink2); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="ghost"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+
+  <!-- A · 三组同层：时间 / 长度 / 排序 -->
+  <div class="sheet" style="height:500px">
+    <div class="head"><h2>筛选与排序</h2></div>
+    <div class="group">
+      <div class="r"><span class="k">时间</span>
+        <div class="segs">
+          <div class="seg on">全部时间</div>
+          <div class="seg">今天</div>
+          <div class="seg">本周</div>
+          <div class="seg">本月</div>
+        </div>
+      </div>
+      <div class="r"><span class="k">长度</span>
+        <div class="segs">
+          <div class="seg on">全部长度</div>
+          <div class="seg">短视频</div>
+          <div class="seg">1–10 分钟</div>
+          <div class="seg">长片</div>
+        </div>
+      </div>
+      <div class="r"><span class="k">排序</span>
+        <div class="segs">
+          <div class="seg on">文件名</div>
+          <div class="seg">最近修改</div>
+          <div class="seg">时长最长</div>
+        </div>
+      </div>
+    </div>
+    <div class="foot" style="top:344px">
+      <span class="count">共 128 部</span>
+    </div>
+    <div class="actbar" style="top:412px">
+      <div class="act"><i>←</i>返回片库</div>
+    </div>
+  </div>
+
+  <!-- B · 两组：排序回头行 -->
+  <div class="sheet" style="height:428px">
+    <div class="head"><h2>筛选</h2></div>
+    <div class="group">
+      <div class="r"><span class="k">时间</span>
+        <div class="segs">
+          <div class="seg">全部时间</div>
+          <div class="seg on">今天</div>
+          <div class="seg">本周</div>
+          <div class="seg">本月</div>
+        </div>
+      </div>
+      <div class="r"><span class="k">长度</span>
+        <div class="segs">
+          <div class="seg">全部长度</div>
+          <div class="seg on">短视频</div>
+          <div class="seg">1–10 分钟</div>
+          <div class="seg">长片</div>
+        </div>
+      </div>
+    </div>
+    <div class="foot" style="top:272px">
+      <span class="count">命中 <b>12</b> / 128 部 · 另 3 部片长未知</span>
+      <div class="clear">清除筛选</div>
+    </div>
+    <div class="actbar" style="top:340px">
+      <div class="act"><i>←</i>返回片库</div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
