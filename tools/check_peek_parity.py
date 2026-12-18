@@ -120,7 +120,8 @@ def main():
         ("滑块直径 20 (§.pk-knob 20×20)", px(knob.get("width", "0")) == 20, "drawCircle(knobX, knobY, 10f" in body),
         ("滑块左起 6 → 圆心 = 轨道左 (§.pk-knob left)", px(knob.get("left", "0")) == 6,
          "track.left + track.width() * fraction" in body),
-        ("读数 18px (§.pk-val font-size)", px(val.get("font-size", "0")) == 18, "264f, 34.5f, 18f" in body),
+        # 稿 18px，代码走 VrType.BODY(20)：2.5.5-alpha9 字号收 6 档时 18 并入 BODY，属已批偏差。
+        ("读数 18px (§.pk-val font-size)", px(val.get("font-size", "0")) == 18, "264f, 34.5f,VrType.BODY" in body),
         ("读数右缩 16 → x = 280−16 (§.pk-val right)", px(val.get("right", "0")) == 16,
          px(val.get("right", "0")) == 280 - 264),
         ("进出 .16s（稿 transition opacity）", ".16s" in peek.get("transition", ""), "160f" in src),
@@ -153,7 +154,7 @@ def main():
         ("面板高 132（稿 .ipd height）", "RectF(0f, 0f, 628f, 132f)" in ipd_body, "pillH = if (isIpd) 132f" in src),
         ("圆角 26（稿 .ipd border-radius）", "628f, 132f), 26f" in ipd_body, True),
         ("标题「瞳」在 x=27.45 / y=34.6（稿 .ipd h3 left 28 top 14）",
-         'label("瞳", 27.45f, 34.6f, 18f' in ipd_body, True),
+         'label("瞳", 27.45f, 34.6f,VrType.BODY' in ipd_body, True),
         ("四个调节键都在（adjIpdDec / Inc / Step / Done）",
          all(f'"adjIpd{n}"' in ipd_body for n in ("Dec", "Inc", "Step", "Done")), True),
         ("步长文案「粗调 2.0 mm / 细调 0.5 mm」还在",

@@ -1145,7 +1145,8 @@ ck("SMB 死连接只换失败的那一条，新连接不许被并发关掉",
 # 2.5.5-alpha6：切换片库浮层的说明行曾整句压在「重扫片库」按钮矩形内（右对齐到同一右缘）。
 ck("切换片库说明行在标题下方左对齐，不落按钮带",
    '"凝视一个柜子就切过去 · 每柜的片子不混在一起",' in _fn(_lay18, "drawCabinets") and
-   "OV_PAD, ovBase(62f, 15f), 15f, C_DIM" in _fn(_lay18, "drawCabinets") and
+   "OV_PAD, ovBase(62f, VrType.SMALL)" in _fn(_lay18, "drawCabinets") and
+   "VrType.SMALL, C_DIM" in _fn(_lay18, "drawCabinets") and
    # 旧写法右对齐到按钮同一右缘、基线 580（落在 556..626 的按钮带内），不许回来。
    "ovBase(580f, 15f)" not in _fn(_lay18, "drawCabinets"))
 
@@ -1191,7 +1192,8 @@ ck("浮层字号只有 CTL_TEXT 一档（ovButton / ovCell 默认值都指向它
    "radius = 20f, size = 19f" not in _lay18)
 ck("浮层头行说明只有 ovNote 一个入口（左齐 32、标题下 62）",
    "private fun ovNote(" in _lay18 and
-   "ovBase(62f, 15f), 15f, C_DIM" in _fn(_lay18, "ovNote") and
+   "ovBase(62f, VrType.SMALL)" in _fn(_lay18, "ovNote") and
+   "VrType.SMALL, C_DIM" in _fn(_lay18, "ovNote") and
    _lay18.count("ovNote(") >= 4 and
    # 旧写法：右对齐挤在标题同一行（40）或挂在板底。
    "UiGrid.SHEET_W - OV_PAD, ovBase(40f, 15f)" not in _lay18)
