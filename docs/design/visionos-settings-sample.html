@@ -33,11 +33,9 @@
   .rail h2{ position:absolute; left:22px; top:50px; font-size:24px; font-weight:600; margin:0; }
   .rail .sub{ position:absolute; left:22px; top:84px; font-size:12px; color:var(--ink4); }
   .nav{ position:absolute; left:14px; right:14px; top:50%; transform:translateY(-50%); }
-  .nav a{ display:flex; align-items:center; height:52px; padding:0 14px; border-radius:14px;
+  .nav a{ display:flex; align-items:center; height:52px; padding:0 20px; border-radius:14px;
     font-size:18px; color:var(--ink2); margin-bottom:6px; text-decoration:none; }
   .nav a.on{ background:rgba(255,255,255,.14); color:#fff; box-shadow:inset 0 0 0 1px rgba(255,255,255,.08); }
-  .nav a i{ width:22px; height:22px; margin-right:10px; border-radius:6px; background:rgba(255,255,255,.18); }
-  .nav a.on i{ background:rgba(255,255,255,.7); }
   .rail .done{ position:absolute; left:18px; right:18px; bottom:30px; height:56px; border-radius:14px;
     background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);
     display:flex; align-items:center; justify-content:center; font-size:18px; }
@@ -51,6 +49,7 @@
     box-shadow:inset 0 0 0 1px var(--group-edge); overflow:hidden; }
   .r{ position:relative; display:flex; align-items:center; height:var(--row-h); padding:0 24px; }
   .r + .r::before{ content:""; position:absolute; left:24px; right:24px; top:0; height:1px; background:var(--hair); }
+  .item + .r::before{ content:""; position:absolute; left:24px; right:24px; top:0; height:1px; background:var(--hair); }
   .r .k{ font-size:20px; color:#fff; }
   .r .v{ margin-left:auto; font-size:20px; color:var(--ink3); font-variant-numeric:tabular-nums; }
   .r .v.strong{ color:#fff; }
@@ -70,12 +69,21 @@
   /* 钻取行：值后一枚 ›，表示点开下一层（字幕样式 → 样式浮层、瞳距 → 瞳距浮条） */
   .r .chev{ font-style:normal; margin-left:8px; font-size:22px; line-height:1; color:rgba(255,255,255,.42); }
 
+  /* 开关：开态不 tint —— 一列四个橙色开关会叠成色块，抢走"我正指着哪"的注意力。
+     开/关只靠钮的位置与填充亮度判断，强调色留给焦点 */
   .sw{ margin-left:auto; position:relative; width:51px; height:31px; border-radius:16px;
     background:rgba(255,255,255,.22); }
   .sw::after{ content:""; position:absolute; top:2px; left:2px; width:27px; height:27px; border-radius:50%;
-    background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.28); }
-  .sw.on{ background:var(--accent); }
+    background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.28), inset 0 0 0 1px rgba(0,0,0,.12); }
+  .sw.on{ background:rgba(255,255,255,.40); }
   .sw.on::after{ left:auto; right:2px; }
+
+  /* 焦点：全屏同时只允许一处 —— 底 10% 强调 + 1.5px 内描边，左右各缩 8，
+     包住整个项（凝视时长含标题行与轨道行） */
+  .item{ position:relative; }
+  .item.focus::before{ content:""; position:absolute; left:8px; right:8px; top:2px; bottom:2px;
+    border-radius:16px; background:rgba(232,163,61,.10);
+    box-shadow:inset 0 0 0 1.5px rgba(232,163,61,.62); }
 
   .foot{ margin-top:18px; font-size:12.5px; color:var(--ink4); line-height:1.7; }
   .foot div{ margin-bottom:5px; }
@@ -96,10 +104,10 @@
       <h2>设置</h2>
       <div class="sub">11 项</div>
       <div class="nav">
-        <a class="on"><i></i>字幕与播放</a>
-        <a><i></i>画面</a>
-        <a><i></i>界面与手势</a>
-        <a><i></i>触发键</a>
+        <a class="on">字幕与播放</a>
+        <a>画面</a>
+        <a>界面与手势</a>
+        <a>触发键</a>
       </div>
       <div class="done">完成</div>
     </div>
@@ -121,8 +129,10 @@
 
         <div class="col">
           <div class="group">
-            <div class="r"><span class="k">凝视时长</span><span class="v strong">900 ms</span></div>
-            <div class="r split-bar"><span class="cap">400</span><div class="bar"><i style="width:62%"></i><u style="left:62%"></u></div><span class="cap">1200</span></div>
+            <div class="item focus">
+              <div class="r"><span class="k">凝视时长</span><span class="v strong">900 ms</span></div>
+              <div class="r split-bar"><span class="cap">400</span><div class="bar"><i style="width:62%"></i><u style="left:62%"></u></div><span class="cap">1200</span></div>
+            </div>
             <div class="r"><span class="k">虚拟光标</span><span class="sw on"></span></div>
             <div class="r"><span class="k">控制台自动淡出</span><span class="sw on"></span></div>
             <div class="r"><span class="k">锁定视角</span><span class="sw"></span></div>
@@ -135,12 +145,12 @@
   </div>
 
   <div class="foot">
-    <div><b>顺序</b> 语义定归属、频率定位置。左＝字幕样式 · 倍速 · 音轨 · 连播下一集 · 空间音频 · 瞳距；右＝凝视时长 · 虚拟光标 · 控制台自动淡出 · 锁定视角 · 上沿热区。</div>
-    <div><b>等高</b> 左栏 6 项、右栏 5 项（凝视占两行），两边各 432，底缘齐平；全屏没有一条跨栏行。</div>
-    <div><b>一项两段</b> 凝视时长占两行：标题行 72、轨道行 72，规格与其它行完全相同、内容各自居中；两行之间不画发丝线。</div>
-    <div><b>量程</b> 轨道两端各标一枚端点（400 / 1200），单位只在标题行出现；值行只管「现在多少」，轨道只管「还能往哪走」，不必心算。</div>
-    <div><b>四类行</b> 开关（就地切）· 钻取（› 进下一层）· 循环（点按换档，只改值）· 只读（灰值）。字幕样式与瞳距 IPD 是钻取行。</div>
-    <div><b>文案</b> 「连播下一集」「控制台自动淡出」：两栏各有一个「自动」会被一眼认错，错点的代价是转头回来。</div>
+    <div><b>顺序</b> 语义定归属、频率定位置，左 6 项右 5 项（凝视占两行）各 432 齐平。左＝字幕样式 · 倍速 · 音轨 · 连播下一集 · 空间音频 · 瞳距；右＝凝视时长 · 虚拟光标 · 控制台自动淡出 · 锁定视角 · 上沿热区。</div>
+    <div><b>一项两段</b> 凝视时长占两行，各 72、内容居中、段间不画发丝线；轨道两端标 400 / 1200，单位只在标题行出现，值行管「现在多少」、轨道管「还能往哪走」。</div>
+    <div><b>开关</b> 开态不 tint：中性白 40% 填充、钮靠右，开/关只看钮的位置。一列四个橙色开关会叠成色块，把最亮的东西变成开关本身。</div>
+    <div><b>焦点</b> 全屏同时只允许一处：底 10% 强调 + 1.5px 内描边、左右各缩 8，包住整个项（标题行与轨道行算一项）。图中落在「凝视时长」，强调色只在这一处出现。</div>
+    <div><b>导航</b> 去掉项前那枚 22px 空方块——它在设置语境里读起来像未勾选的复选框；选中只靠白色胶囊，导航仍按窗口高度垂直居中。</div>
+    <div><b>四类行与文案</b> 开关（就地切）· 钻取（› 进下一层）· 循环（点按换档）· 只读（灰值）。「连播下一集」「控制台自动淡出」：两栏各一个「自动」会被一眼认错。</div>
   </div>
 
 </div>
