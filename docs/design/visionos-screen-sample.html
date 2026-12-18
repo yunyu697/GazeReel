@@ -31,7 +31,7 @@
   .nav a{ display:flex; align-items:center; height:52px; padding:0 20px; border-radius:14px;
     font-size:18px; color:var(--ink2); margin-bottom:6px; text-decoration:none; }
   .nav a.on{ background:rgba(255,255,255,.14); color:#fff; box-shadow:inset 0 0 0 1px rgba(255,255,255,.08); }
-  .done{ position:absolute; left:18px; right:18px; bottom:32px; height:56px; border-radius:14px;
+  .done{ position:absolute; left:18px; right:18px; bottom:32px; height:56px; border-radius:28px;
     background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);
     display:flex; align-items:center; justify-content:center; font-size:18px; }
 
@@ -60,15 +60,26 @@
     font-size:16px; color:#fff; background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.06); }
   .seg.on{ background:#f5f5f7; color:#14161a; box-shadow:none; font-weight:500; }
 
+  /* 一项两段：标题行 + 轨道行，都是标准行 72，段间不画发丝线 */
+  .r.split-bar::before{ display:none; }
+  .r.split-bar .bar{ flex:1 1 auto; margin:0 12px; }
+  .r .cap{ width:46px; flex:0 0 46px; text-align:center; font-size:13px; color:var(--ink4); font-variant-numeric:tabular-nums; }
+  .bar{ position:relative; height:4px; border-radius:2px; background:rgba(255,255,255,.16); }
+  .bar i{ position:absolute; left:0; top:0; height:4px; border-radius:2px; background:#fff; }
+  .bar u{ position:absolute; top:-8px; width:20px; height:20px; margin-left:-10px; border-radius:50%;
+    background:#fff; box-shadow:0 2px 7px rgba(0,0,0,.34), inset 0 0 0 1.5px rgba(0,0,0,.10); }
+  .bar .t{ position:absolute; top:-2px; width:8px; height:8px; margin-left:-4px; border-radius:50%;
+    background:rgba(255,255,255,.30); }
+
   .note{ margin-top:16px; height:32px; border-radius:10px; background:rgba(255,255,255,.05);
     display:flex; align-items:center; padding:0 14px; font-size:12.5px; color:var(--ink3); }
 
   /* 动作带：页内动作与「完成」同一水平线、同一高度 */
   .actbar{ position:absolute; left:36px; right:36px; bottom:32px; height:56px;
     display:flex; align-items:center; justify-content:center; }
-  .act{ height:56px; padding:0 26px; border-radius:14px; background:transparent;
-    box-shadow:inset 0 0 0 1px rgba(255,255,255,.16);
-    display:flex; align-items:center; justify-content:center; font-size:18px; color:var(--ink2); }
+  .act{ height:56px; padding:0 30px; border-radius:28px;
+    background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);
+    display:flex; align-items:center; justify-content:center; font-size:18px; color:#fff; }
 </style>
 </head>
 <body>
@@ -99,7 +110,8 @@
             <div class="seg">全暗室</div>
           </div>
         </div>
-        <div class="r"><span class="k">银幕张角</span><span class="v strong">40°</span><i class="chev">›</i></div>
+        <div class="r"><span class="k">银幕张角</span><span class="v strong">40°</span></div>
+        <div class="r split-bar"><span class="cap">40°</span><div class="bar"><i style="width:0%"></i><u style="left:0%"></u><b class="t" style="left:0"></b><b class="t" style="left:33.33%"></b><b class="t" style="left:66.66%"></b><b class="t" style="left:100%"></b></div><span class="cap">70°</span></div>
         <div class="r"><span class="k">幕面</span><span class="sw"></span></div>
         <div class="r"><span class="k">宽 × 高 · 5 m</span><span class="v">3.64 × 2.05 m · 16:9</span></div>
       </div>
