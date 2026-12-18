@@ -7,8 +7,8 @@
 1. **栅格自洽** —— `UiGrid` 里的常量必须真的等于「4 栏 + 3 缝 = 内容区」；
 2. **浮层不许裸坐标** —— 改动范围内的浮层函数里，出现四个纯数字的 `RectF(...)`
    就失败（例如 `RectF(20f, 14f, 1004f, 498f)`，那是上一版「拼起来」的来源）；
-3. **字号只在阶梯上** —— `textSize = Nf` 必须是 14/15/17/19/21/26/30/40 之一（19 是 visionOS kit 的控件标签档）；
-   44（海报时刻）与 60（对齐倒计时）是页面级例外，见 `UI_GRID.md`。
+3. **字号只走令牌** —— 字号必须写成 `VrType.CAP/SMALL/BODY/TITLE/HEAD/NUM`（12/16/20/24/32/60）；
+   `textSize = 15f` 或 `label(..., 15f, ...)` 这种字面量一律失败，且六档必须是 4 的倍数、下限 ≥12。
 
 用法：python tools/check_ui_grid.py
 """
@@ -19,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 UI = ROOT / "app/src/main/java/com/gazereel/vr/render/VrUiLayer.kt"
+TYPE = ROOT / "app/src/main/java/com/gazereel/vr/render/VrType.kt"
 GRID = ROOT / "app/src/main/java/com/gazereel/vr/render/UiGrid.kt"
 
 ok = True
@@ -52,6 +53,53 @@ def parse_consts(src):
 def function_body(src, name):
     m = re.search(rf"private fun {name}\(.*?\n    \}}", src, re.S)
     return m.group(0) if m else ""
+
+
+def _split_args(s):
+    """按顶层逗号切参数（忽略括号/花括号里的逗号）。"""
+    out, depth, cur = [], 0, ""
+    for ch in s:
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        if ch == "," and depth == 0:
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        out.append(cur)
+    return out
+
+
+def label_size_literals(src, names=("mediumLabel", "label"), idx=3):
+    """返回 `label(...)` / `mediumLabel(...)` 第 4 个参数是数字字面量的位置。
+
+    `idx` 是可配的：`centerText(text, 基线, 字号, 色, cx)` 的字号在第 3 个参数（0 起算 2），
+    和 label 家族错一位。2.5.5-alpha9 补这一路，是因为首轮迁移只盯 label，`centerText(…, 20f, …)`
+    整批漏网 —— 门禁当时「全绿」，机侧却还有 13 处 17/19/20/21 的散值。
+
+    为什么不用正则直接抓：参数里有嵌套调用（`ovBase(62f, 15f)`），`[^()]*` 这类写法
+    会在第一个右括号处断掉，抓到的往往是内层函数的数字 —— 判据会「看着有数其实没审」。
+    """
+    out = []
+    for name in names:
+        for m in re.finditer(r"\b" + name + r"\s*\(", src):
+            i = m.end()
+            depth, j = 1, i
+            while j < len(src) and depth:
+                if src[j] == "(":
+                    depth += 1
+                elif src[j] == ")":
+                    depth -= 1
+                j += 1
+            args = _split_args(src[i:j - 1])
+            if len(args) < idx + 1:
+                continue
+            if re.fullmatch(r"\s*\d+(?:\.\d+)?f\s*", args[idx]):
+                out.append(i + sum(len(a) + 1 for a in args[:idx]))
+    return out
 
 
 def main():
@@ -159,20 +207,49 @@ def main():
             bad_bg.append(f"{name}:不透明色 {opaque.search(body).group(0)}")
     ck("浮层不铺整窗不透明底", not bad_bg, "、".join(bad_bg[:4]))
 
-    print("\n── 四、字号只在阶梯上 ──")
-    # 稿 `body[data-type="cc"]` 的字阶：25 / 20 / 18 / 15。设置面板整块画在稿面坐标里，
-    # 所以这三档（18/20/25）是**稿的**数值，不是随手加的新档。
-    # 13 是浮层次级字：`.fmt .fcell s` 与 `.styl .sg>b em` 都写死 13px。
-    # 32 / 11.5 也是稿面值：稿里 `font-size:32px` 38 处、`font-size:11.5px` 7 处
-    # （片库大标题与次级说明），此前判据只收了阶梯字号，把稿的真值判成越界。
-    allowed = {13, 14, 15, 17, 18, 19, 20, 21, 25, 26, 30, 32, 40, 44, 60, 11.5}
-    bad = []
+    print("\n── 四、字号只走 VrType 令牌 ──")
+    # 2.5.5-alpha9：字阶从 18 档收到 6 档（12/16/20/24/32/60），并且**取消白名单**。
+    # 白名单只能挡住「又加了一个怪值」，挡不住「18 档各用各的」——上一版 allow 里
+    # 11 / 11.5 / 13 / 14 / 15 / 17 / 18 / 19 / 20 / 21 / 22 / 25 / 26 / 30 / 32 / 34 / 58 / 60
+    # 全部合法，于是每个绘制点都能自证清白，全仓却还是 18 个值。
+    # 现在只认引用：字号必须写成 VrType.CAP/SMALL/BODY/TITLE/HEAD/NUM。
+    literal_ts = []
     for m in re.finditer(r"textSize = (\d+(?:\.\d+)?)f", src):
-        v = float(m.group(1))
-        if v not in allowed:
-            line = src[: m.start()].count("\n") + 1
-            bad.append(f"{line}:{v:g}")
-    ck("textSize 只用阶梯字号", not bad, ", ".join(bad[:6]))
+        literal_ts.append(f"{src[: m.start()].count(chr(10)) + 1}:{float(m.group(1)):g}")
+    ck("textSize 不用字面量", not literal_ts, ", ".join(literal_ts[:6]))
+
+    literal_label = []
+    for pos in label_size_literals(src):
+        literal_label.append(f"{src[:pos].count(chr(10)) + 1}")
+    ck("label/mediumLabel 尺寸不用字面量", not literal_label, ",".join(literal_label[:6]))
+
+    ranks = sorted(parse_consts(TYPE.read_text(encoding="utf-8")).get(n) for n in
+                   ("CAP", "SMALL", "BODY", "TITLE", "HEAD", "NUM"))
+    ck("VrType 六档齐全且递增", None not in ranks and ranks == sorted(set(ranks)),
+       str(ranks))
+    ck("字阶与 4 栅格同源", all(v % 4 == 0 for v in ranks if v), str(ranks))
+    ck("字号下限 ≥12（1.05°）", bool(ranks and ranks[0] >= 12), str(ranks))
+    ck("VrUiLayer 实际引用 VrType", src.count("VrType.") >= 40, f"仅 {src.count('VrType.')} 处")
+
+    literal_ct = []
+    for pos in label_size_literals(src, names=("centerText", "centerTextD"), idx=2):
+        literal_ct.append(f"{src[:pos].count(chr(10)) + 1}")
+    ck("centerText/centerTextD 尺寸不用字面量", not literal_ct, ",".join(literal_ct[:6]))
+
+    print("\n── 四b、浮层动作钮（G1–G4）──")
+    # 用户原话：「按钮等宽达到一致了，但就少少的几个字做成全宽的按钮就很不协调」。
+    # 病根是 ovCol 的 total=1 分支 —— 它把「等分栅格的 0 号栏」退化成了 916 全宽。
+    # 所以 G1 直接盯这个退化调用：只要还出现 `ovCol(·, 1, …)` 就是红。
+    single_full = [src[: m.start()].count("\n") + 1
+                   for m in re.finditer(r"ovCol\(\s*[^,()]+,\s*1\s*[,)]", src)]
+    ck("G1 单动作不占全宽（无 ovCol(·,1)）", not single_full, ",".join(map(str, single_full[:6])))
+    ck("G2 单动作走唯一入口 ovAct", bool(function_body(src, "ovAct")))
+    ck("G2 主确认居中", "(UiGrid.SHEET_W - w) / 2f" in src)
+    ck("G2 次级贴右 = 板宽 − OV_PAD", "UiGrid.SHEET_W - OV_PAD - w" in src)
+    ck("G3 同行 ≥2 枚仍按 916 等分", "private fun ovCol(" in src)
+    ck("G4 宽度来自 measureText", "actInk.measureText" in src
+       and "OV_ACT_MIN" in src and "OV_ACT_MAX" in src)
+    ck("动作钮胶囊半径 = 高/2 = 35", re.search(r"OV_ACT_R\s*=\s*OV_BTN_H\s*/\s*2f", src) is not None)
 
     print("\n── 五、组件化 ──")
     ck("UiGrid 被浮层实际引用", src.count("UiGrid.") >= 20, f"仅 {src.count('UiGrid.')} 处")

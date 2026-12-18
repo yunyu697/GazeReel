@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>GazeReel · 浮层动作钮规范草案（alpha9）</title>
+<style>
+  :root{
+    --sheet: rgba(30,33,40,.90);
+    --face: rgba(255,255,255,.14);
+    --stroke: rgba(255,255,255,.12);
+    --ink: #ffffff;
+    --ink2: #c9c9c9;
+    --ink4: #7d7d7d;
+    --cell: #28282d;
+    --cell-lift: rgba(255,255,255,.055);
+    --sel: #f5f5f7;
+    --on-sel: #1a1a1f;
+    --paper: #0f1012;
+    --pad: 32px;
+    --btn-h: 70px;
+    --row-t: 556px;
+  }
+  *{ box-sizing: border-box; }
+  html,body{ margin:0; background:var(--paper); color:var(--ink);
+    font-family:"Microsoft YaHei UI","Microsoft YaHei","Segoe UI",system-ui,sans-serif; }
+  .page{ width:1060px; margin:0 auto; padding:36px 40px 64px; box-sizing:content-box; }
+  h1{ font-size:26px; font-weight:600; margin:0 0 6px; letter-spacing:.2px; }
+  .sub{ font-size:14px; color:#9aa0a6; line-height:1.7; margin:0 0 26px; }
+  .sec{ margin:34px 0 14px; font-size:16px; font-weight:600; color:#e7e9ec; }
+  .sec span{ color:#7d848b; font-weight:400; font-size:13px; margin-left:10px; }
+  .cap{ font-size:13px; color:#9aa0a6; margin:0 0 10px; line-height:1.6; }
+  .cap b{ color:#e7e9ec; font-weight:600; }
+  .stage{ width:1060px; padding:24px; border-radius:22px; background:#141518; margin-bottom:26px; }
+  .sheet{ position:relative; width:980px; height:640px; border-radius:30px; margin:0 auto;
+    background:var(--sheet); box-shadow:0 30px 60px rgba(0,0,0,.45); }
+  .ttl{ position:absolute; left:32px; top:30px; font-size:25px; font-weight:600; letter-spacing:.2px; }
+  .note{ position:absolute; left:32px; top:62px; font-size:15px; color:var(--ink4); }
+  .x{ position:absolute; right:32px; top:26px; width:70px; height:70px; border-radius:20px;
+    background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.12);
+    display:flex; align-items:center; justify-content:center; font-size:30px; color:var(--ink); }
+  /* 动作钮（行内等分） */
+  .row{ position:absolute; left:32px; top:var(--row-t); width:916px; height:var(--btn-h); display:flex; gap:20px; }
+  .btn{ height:var(--btn-h); border-radius:18px; background:var(--face);
+    border:1px solid var(--stroke); display:flex; align-items:center; justify-content:center;
+    font-size:20px; font-weight:500; color:var(--ink); }
+  .btn.pill{ border-radius:35px; }
+  .btn.primary{ background:var(--sel); border-color:transparent; color:var(--on-sel); }
+  .grow{ flex:1 1 0; }
+  /* 单动作定位 */
+  .single{ position:absolute; top:var(--row-t); height:var(--btn-h); display:flex; align-items:center;
+    justify-content:center; font-size:20px; font-weight:500; color:var(--ink);
+    background:var(--face); border:1px solid var(--stroke); }
+  .single.center{ left:50%; transform:translateX(-50%); width:200px; border-radius:35px; }
+  .single.trailing{ right:32px; width:200px; border-radius:35px; }
+  .single.full{ left:32px; width:916px; border-radius:18px; }
+  .single.center.primary{ background:var(--sel); border-color:transparent; color:var(--on-sel); }
+
+  /* 档位行 */
+  .grp{ position:absolute; left:32px; font-size:17px; color:var(--ink4); }
+  .track{ position:absolute; left:32px; width:916px; height:70px; border-radius:18px;
+    background:rgba(255,255,255,.06); display:flex; gap:6px; padding:6px; }
+  .seg{ flex:1 1 0; border-radius:15px; display:flex; align-items:center; justify-content:center;
+    font-size:20px; color:var(--ink2); }
+  .seg.on{ background:var(--sel); color:var(--on-sel); font-weight:500; }
+  .hits{ position:absolute; left:32px; top:474px; font-size:17px; color:var(--ink2); }
+
+  /* 柜卡 / 格子 */
+  .cabs{ position:absolute; left:32px; top:105px; display:flex; gap:20px; }
+  .cab{ width:292px; height:200px; border-radius:20px; background:var(--cell);
+    border:1px solid var(--cell-lift); position:relative; overflow:hidden; }
+  .cab.on{ outline:2px solid var(--sel); outline-offset:-2px; }
+  .cab i{ position:absolute; left:0; right:0; top:0; height:120px; display:block;
+    background:linear-gradient(135deg,#f0a24b,#c2601f 40%,#7c3a12); opacity:.85; }
+  .cab b{ position:absolute; left:16px; bottom:34px; font-size:17px; font-weight:600; }
+  .cab s{ position:absolute; left:16px; bottom:14px; font-size:13px; color:var(--ink4); text-decoration:none; }
+  .cab em{ position:absolute; right:12px; top:12px; font-size:13px; font-style:normal;
+    background:rgba(0,0,0,.45); color:#fff; padding:3px 8px; border-radius:9px; }
+
+  .cells{ position:absolute; left:32px; top:105px; width:916px; display:grid;
+    grid-template-columns:repeat(4,1fr); gap:16px; }
+  .cell{ height:70px; border-radius:18px; background:var(--cell); border:1px solid var(--cell-lift);
+    display:flex; align-items:center; justify-content:center; font-size:20px; color:var(--ink); }
+  .cell.on{ background:var(--sel); color:var(--on-sel); font-weight:500; border-color:transparent; }
+  .tracks{ position:absolute; left:32px; top:105px; width:916px; }
+  .tr{ height:80px; border-radius:18px; background:var(--cell); border:1px solid var(--cell-lift);
+    display:flex; align-items:center; padding:0 20px; margin-bottom:12px; font-size:20px; }
+  .tr .k{ color:var(--ink4); font-size:15px; margin-left:auto; }
+
+  /* 说明表 */
+  table{ width:1060px; border-collapse:collapse; font-size:14px; margin-bottom:8px; }
+  th,td{ text-align:left; padding:10px 12px; border-bottom:1px solid #232529; vertical-align:top; }
+  th{ color:#9aa0a6; font-weight:500; }
+  td.num{ font-variant-numeric:tabular-nums; color:#e7e9ec; }
+  .ok{ color:#79d69b; } .no{ color:#e8837a; }
+  ul.rules{ margin:0 0 26px; padding-left:22px; font-size:14px; line-height:1.9; color:#c9cdd2; }
+  ul.rules b{ color:#fff; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <h1>浮层动作钮规范草案 · v1（alpha9 候选）</h1>
+  <p class="sub">
+    这不是美术稿，是把「唯一动作该多宽、放哪儿」定死的一份可执行稿：数值与代码常量一一对应，
+    认可后按此改 <code>ovCol</code> / <code>ovButton</code>，并加一条「反全宽」门禁。<br>
+    面板 980×640、内距 32、内容宽 916、动作钮高 70、字号 20；暗档板底 <code>#1E2128 @90%</code>，
+    钮面 <code>#FFFFFF 14%</code> + 内描边 12%，正文 <code>#FFF</code>，说明 <code>#7D7D7D</code>。
+  </p>
+
+  <div class="sec">一、规则<span>三条，替代「一律等分」</span></div>
+  <ul class="rules">
+    <li><b>R1 同行动作等分</b>：同一行 ≥2 个动作时按 916 栅格等分（2 列 448+20+448、3 列 292×3）。等宽在这里是有用的，因为它是「扫读顺序」。</li>
+    <li><b>R2 单动作按角色定位</b>：主确认（完成 / 就用这个 / 确定）<b>居中</b>，宽 = 内容 + 2×36 内距，夹在 [160, 320]；次级（返回 / 关闭 / 取消）<b>贴右缘 32</b>，宽度同算法。</li>
+    <li><b>R3 禁止整行</b>：任何浮层底部不得出现 916 宽的单一动作钮（当前「返回」就是这一条的反例）。</li>
+  </ul>
+
+  <div class="sec">二、对照：现在 vs 草案<span>同一张板，只差底行</span></div>
+
+  <div class="cap"><b>现在</b> —「字幕轨」底行一枚「完成」占满 916：一枚两个字的动作视觉重量压过标题。</div>
+  <div class="stage">
+    <div class="sheet">
+      <div class="ttl">字幕</div>
+      <div class="note">只对这一部片子生效</div>
+      <div class="x">‹</div>
+      <div class="tracks">
+        <div class="tr">简体中文 · srt<span class="k">当前</span></div>
+        <div class="tr">English · srt<span class="k">同步 0.2s</span></div>
+        <div class="tr">关闭字幕<span class="k">—</span></div>
+      </div>
+      <div class="note" style="top:392px">字幕文件放在片源同目录 · 同名自动匹配 · 支持 srt / ass</div>
+      <div class="single full">完成</div>
+    </div>
+  </div>
+
+  <div class="cap"><b>草案</b> — 主确认居中胶囊，宽 200（内容 128 + 2×36）。</div>
+  <div class="stage">
+    <div class="sheet">
+      <div class="ttl">字幕</div>
+      <div class="note">只对这一部片子生效</div>
+      <div class="x">‹</div>
+      <div class="tracks">
+        <div class="tr">简体中文 · srt<span class="k">当前</span></div>
+        <div class="tr">English · srt<span class="k">同步 0.2s</span></div>
+        <div class="tr">关闭字幕<span class="k">—</span></div>
+      </div>
+      <div class="note" style="top:392px">字幕文件放在片源同目录 · 同名自动匹配 · 支持 srt / ass</div>
+      <div class="single center primary">完成</div>
+    </div>
+  </div>
+
+  <div class="cap"><b>草案</b> — 次级「返回」贴右缘 32，与右上角关闭钮同一侧，形成一条「往回走」的边。</div>
+  <div class="stage">
+    <div class="sheet" style="height:432px">
+      <div class="ttl">切换片库</div>
+      <div class="note">点一个片库看里面的片子 · 当前 3 个</div>
+      <div class="x">‹</div>
+      <div class="cabs">
+        <div class="cab"><i></i><b>Download</b><s>4 部</s></div>
+        <div class="cab on"><i></i><b>GazeScrape</b><s>1 部</s><em>正在看</em></div>
+        <div class="cab"><i></i><b>Movies</b><s>18 部</s></div>
+      </div>
+      <div class="single trailing" style="top:330px">返回</div>
+    </div>
+  </div>
+
+  <div class="sec">三、保留：同行动作等分<span>筛选与排序这张板不改</span></div>
+  <div class="stage">
+    <div class="sheet">
+      <div class="ttl">筛选与排序</div>
+      <div class="note">筛选只影响这一次 · 排序会被记住</div>
+      <div class="x">‹</div>
+      <div class="grp" style="top:105px">时间</div>
+      <div class="track" style="top:129px">
+        <div class="seg">全部时间</div><div class="seg">今天</div><div class="seg">本周</div><div class="seg on">本月</div>
+      </div>
+      <div class="grp" style="top:222px">长度</div>
+      <div class="track" style="top:246px">
+        <div class="seg">全部长度</div><div class="seg">短视频</div><div class="seg">1–10 分钟</div><div class="seg on">长片</div>
+      </div>
+      <div class="grp" style="top:339px">排序</div>
+      <div class="track" style="top:363px">
+        <div class="seg on">文件名</div><div class="seg">最近修改</div><div class="seg">时长最长</div>
+      </div>
+      <div class="hits">命中 0 / 23 部 · 另 1 部片长未知</div>
+      <div class="row">
+        <div class="btn grow">← 返回片库</div>
+        <div class="btn grow">恢复默认</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sec">四、圆角：需要你定一支<span>左 18（现状）／右 35（胶囊，visionOS 读法）</span></div>
+  <p class="cap">一支只能选一支：同一屏里两处圆角不同，比宽度不一致更显眼。改 35 时我建议<b>只改动作钮</b>，格子与列表行保持 18，让「动作」和「内容」在形状上分家。</p>
+  <div class="stage">
+    <div class="sheet">
+      <div class="ttl">字幕</div>
+      <div class="note">只对这一部片子生效</div>
+      <div class="x">‹</div>
+      <div class="tracks">
+        <div class="tr">简体中文 · srt<span class="k">当前</span></div>
+        <div class="tr">English · srt<span class="k">同步 0.2s</span></div>
+      </div>
+      <div class="single" style="left:170px; width:300px; border-radius:18px">返回 · 18</div>
+      <div class="single" style="left:510px; width:300px; border-radius:35px">返回 · 35</div>
+      
+    </div>
+  </div>
+
+  <div class="sec">五、数值表<span>全部来自代码常量，不新增手感数</span></div>
+  <table>
+    <tr><th style="width:200px">项</th><th style="width:190px">值</th><th>来源 / 算法</th></tr>
+    <tr><td>面板</td><td class="num">980 × 640 · r30</td><td>UiGrid.SHEET_W / SHEET_H / SHEET_R</td></tr>
+    <tr><td>内距</td><td class="num">32</td><td>OV_PAD（左右同值，标题/说明/底行同一基准）</td></tr>
+    <tr><td>内容宽</td><td class="num">916</td><td>OV_W = 980 − 32×2</td></tr>
+    <tr><td>动作钮高</td><td class="num">70</td><td>OV_BTN_H（触控 ≥32 已满足）</td></tr>
+    <tr><td>动作钮字号</td><td class="num">20</td><td>CTL_TEXT</td></tr>
+    <tr><td>列间距</td><td class="num">20</td><td>CTL_GAP</td></tr>
+    <tr><td>2 列 / 3 列</td><td class="num">448 / 292</td><td>(916 − 20×(n−1)) / n</td></tr>
+    <tr><td>单动作内距</td><td class="num">36 / 侧</td><td>新常量 <code>OV_ACT_PAD</code>；视觉上让文字不与圆角相切</td></tr>
+    <tr><td>单动作宽</td><td class="num">内容 + 72，夹 [160,320]</td><td>新常量 <code>OV_ACT_MIN/MAX</code>；按字体度量取内容宽，不估算</td></tr>
+    <tr><td>单动作落位</td><td class="num">居中 / 贴右 32</td><td>R2；与右上关闭钮同列（贴右）</td></tr>
+    <tr><td>圆角</td><td class="num">18 或 35</td><td>待定（第四节的 A/B）；35 = 70/2 全胶囊</td></tr>
+    <tr><td>底行 top</td><td class="num">556</td><td>OV_BTN_T；板高跟内容的板按 <code>listBottom + 28</code> 推</td></tr>
+  </table>
+
+  <div class="sec">六、配套门禁<span>改完立刻能验，不靠我下次记得</span></div>
+  <ul class="rules">
+    <li><b>G1 反全宽</b>：任何浮层底部单动作钮宽 ≤ 内容宽 + 72；出现 <code>ovCol(0, 1)</code> 撑满 916 直接判红。</li>
+    <li><b>G2 单动作定位</b>：主确认必须居中（中心偏差 ≤1 画布像素）、次级必须贴右（right = 板宽 − 32）。</li>
+    <li><b>G3 同行等分</b>：≥2 动作时各列宽差 ≤1 像素，间距恒 20。</li>
+    <li><b>G4 字宽来源</b>：按钮宽只能由 <code>Paint.measureText</code> 推出，代码里不许出现写死的单动作宽度字面量。</li>
+  </ul>
+
+  <div class="sec">七、批准后要动的代码<span>一次改全，不留第二套</span></div>
+  <table>
+    <tr><th style="width:300px">位置</th><th>改什么</th></tr>
+    <tr><td><code>UiGrid</code></td><td>新增 <code>OV_ACT_PAD=36</code> / <code>OV_ACT_MIN=160</code> / <code>OV_ACT_MAX=320</code>，成为单动作宽度的唯一出处</td></tr>
+    <tr><td><code>VrUiLayer.ovCol()</code></td><td>删掉 <code>total == 1 → 916</code> 分支；改为转发 <code>ovAct()</code>，不再有任何「撑满」路径</td></tr>
+    <tr><td><code>VrUiLayer.ovAct()</code>（新增）</td><td>按 <code>Paint.measureText</code> 取内容宽 + 2×36，夹 [160,320]；<code>role=Primary</code> 居中、<code>role=Secondary</code> 贴右 32</td></tr>
+    <tr><td>5 个调用点</td><td>drawFilter / drawCabinets / drawSubtitleTracks / drawSubtitleStyle / drawFormat —— 每处标 role，行内 ≥2 枚的仍走 <code>ovCol</code> 等分</td></tr>
+    <tr><td><code>tools/check_format_and_view.py</code></td><td>新增 G1–G4 四条判据，含「单动作宽 &gt; 内容宽 + 72 判红」与「宽度字面量出现即判红」，跑一次能挡住回潮</td></tr>
+  </table>
+
+  <div class="sec">八、要你定的三件<span>其余按本稿执行</span></div>
+  <ul class="rules">
+    <li><b>圆角</b>：动作钮保持 18，还是改 35 全胶囊（第四节左/右）。改 35 会连带图表板里的格子与列表行是否也跟着调，我建议只动动作钮。</li>
+    <li><b>主确认居中</b>：「完成 / 就用这个 / 确定」这类用居中胶囊是否认可。</li>
+    <li><b>次级贴右</b>：「返回 / 关闭 / 取消」贴右缘 32、与右上关闭钮同侧是否认可。</li>
+  </ul>
+
+</div>
+</body>
+</html>

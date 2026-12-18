@@ -1354,14 +1354,14 @@ class VrUiLayer(
             heading("佩戴确认", 212f)
             label(
                 "按 Cardboard 触发键开始",
-                W / 2f, 276f, 34f, C_ACCENT, Paint.Align.CENTER
+                W / 2f, 276f,VrType.HEAD, C_ACCENT, Paint.Align.CENTER
             )
             // 15:0x：顺手修一处文案错误 —— 全工程 `PageFlip` 只有底栏按钮一个触发源，
             // 没有摇头手势。alpha2 只改了片库那处，这屏漏了，仍写着「摇头翻页」，
             // 会让人真的去摇。按 R2 以「底栏翻页」为唯一口径。
             label(
                 "首次按键后启用凝视 · 确认 ${"%.1f".format(state.settings.gazeDurationMs / 1000f)} 秒",
-                W / 2f, 318f, 22f, C_MUTED, Paint.Align.CENTER
+                W / 2f, 318f,VrType.TITLE, C_MUTED, Paint.Align.CENTER
             )
         }
     }
@@ -1890,7 +1890,7 @@ class VrUiLayer(
 
         // 读数：`.pk-val` 右 16 / 18px / #fff。稿音量读数 60、亮度 80，即百分比整数。
         val value = Math.round(fraction * 100f).toString()
-        label(value, 264f, 34.5f, 18f,
+        label(value, 264f, 34.5f,VrType.BODY,
             VrTheme.onLight(0xFFFFFFFFL, 0xFF14161AL), Paint.Align.RIGHT, shadow = VrTheme.mode != VrTheme.MODE_LIGHT)
 
         // 命中区：整条轨道（含胶囊内上下余量）→ AdjustAt，落档按准星 x 连续换算。
@@ -2060,11 +2060,11 @@ class VrUiLayer(
         //   稿 瞳 墨左 29.7、距 墨左 47.45；本机 18px/600 墨左偏置 1.25（含 +1 平移）
         // 复测（平面转储 2×）：瞳 墨左 29.6、距 墨左 47.1、净空隙 1.25 设计（改前 3.1）。
         // 与稿残差 ≤0.5 设计 px —— 在 2× 图里不到 1 像素，属字形 AA 噪声，不再动。
-        label("瞳", 27.45f, 34.6f, 18f, 0xF5FFFFFF.toInt(), Paint.Align.LEFT, weight = 600)
-        label("距", 45.2f, 34.6f, 18f, 0xF5FFFFFF.toInt(), Paint.Align.LEFT, weight = 600)
+        label("瞳", 27.45f, 34.6f,VrType.BODY, 0xF5FFFFFF.toInt(), Paint.Align.LEFT, weight = 600)
+        label("距", 45.2f, 34.6f,VrType.BODY, 0xF5FFFFFF.toInt(), Paint.Align.LEFT, weight = 600)
         // 步长：稿墨心 27.87，14px 墨心在基线上 5.42 → 33.29（减平移 = 32.3）
         val stepText = if (feedback.coarse) "粗调 2.0 mm" else "细调 0.5 mm"
-        label(stepText, 84f, 32.3f, 14f, 0x75FFFFFF.toInt(), Paint.Align.LEFT)
+        label(stepText, 84f, 32.3f,VrType.SMALL, 0x75FFFFFF.toInt(), Paint.Align.LEFT)
         // 可见文字只有 14px 高；命中区按 DPP §7.4 SP5 撑到 46 高（80..250 × 4..50），这是触控下限，不是视觉
         addHit("adjIpdStep", "步长", RectF(81f, 5f, 251f, 51f), VrAction.ToggleIpdMode)
 
@@ -2074,13 +2074,13 @@ class VrUiLayer(
         val detail = feedback.detail.substringBefore(" · ")
         val num = detail.substringBefore(' ')
         val unit = detail.substringAfter(' ', "").ifBlank { "mm" }
-        label(num, 28f, 72.0f, 32f, 0xF5FFFFFF.toInt(), Paint.Align.LEFT, weight = 600)
+        label(num, 28f, 72.0f,VrType.HEAD, 0xF5FFFFFF.toInt(), Paint.Align.LEFT, weight = 600)
         // 量宽必须用同一个字面，否则「mm」的起点按 Regular 算、数字按 600 画，会错开
         small.typeface = typeSemi
-        small.textSize = 32f
+        small.textSize = VrType.HEAD
         val numW = small.measureText(num)
         small.typeface = null
-        label(unit, 28f + numW + 8f, 72.0f, 13f, 0x75FFFFFF.toInt(), Paint.Align.LEFT)
+        label(unit, 28f + numW + 8f, 72.0f,VrType.CAP, 0x75FFFFFF.toInt(), Paint.Align.LEFT)
 
         // `.ipdtrack`：150..418 × 76..84（268×8，radius:999 → 8 高就是 4 的胶囊）
         val track = RectF(150f, 76f, 418f, 84f)
@@ -2140,8 +2140,8 @@ class VrUiLayer(
 
         // `.ipdends`：left 150 / width 268 / space-between，11px/400 .46，top 94（+1 → 95）
         // 端点：稿墨心 102.31，11px 墨心在基线上 4.55 → 106.86（减平移 = 105.86）
-        label("50", 150f, 105.86f, 11f, 0x75FFFFFF.toInt(), Paint.Align.LEFT)
-        label("75", 418f, 105.86f, 11f, 0x75FFFFFF.toInt(), Paint.Align.RIGHT)
+        label("50", 150f, 105.86f,VrType.CAP, 0x75FFFFFF.toInt(), Paint.Align.LEFT)
+        label("75", 418f, 105.86f,VrType.CAP, 0x75FFFFFF.toInt(), Paint.Align.RIGHT)
 
         // `.ipdkey`：44×44 radius:22 平底 rgba(255,255,255,.14)，20px/500，字 --gf-fg(.96)
         // 不走 [button]：那条路是 R18 玻璃渐变 + VrTheme.ITEM(25px)，与稿这条圆键不是一套
@@ -2156,7 +2156,7 @@ class VrUiLayer(
         )) {
             fill.color = 0x24FFFFFF.toInt()
             canvas.drawRoundRect(box, 22f, 22f, fill)
-            label(glyph, box.centerX(), box.centerY() + dy, 20f, 0xF5FFFFFF.toInt(),
+            label(glyph, box.centerX(), box.centerY() + dy,VrType.BODY, 0xF5FFFFFF.toInt(),
                 Paint.Align.CENTER, weight = 500)
         }
         // 命中区与图元同框（含 1px 平移）—— addHit 记的是画布坐标，不吃 canvas 变换
@@ -2174,7 +2174,7 @@ class VrUiLayer(
         fill.color = VrTheme.AccentFill               // #F5F5F7（稿 .cbtn.on 的 background）
         canvas.drawRoundRect(done, 22f, 22f, fill)
         // 完成：稿字墨心 37.78，19px/600 墨心在基线上 8.06 → 45.84（减平移 = 44.84 ≈ 圈心 36 + 8.9）
-        label("完成", done.centerX(), done.centerY() + 8.9f, 19f, VrTheme.OnAccent,
+        label("完成", done.centerX(), done.centerY() + 8.9f,VrType.BODY, VrTheme.OnAccent,
             Paint.Align.CENTER, weight = 600)
 
         canvas.restore()
@@ -2582,8 +2582,8 @@ class VrUiLayer(
                 canvas.drawRoundRect(rect, 10f, 10f, fill)
             }
             val ink = if (on) C_TEXT else VrTheme.onLight(0xB3FFFFFF, 0xB30A0E16)
-            medium.textSize = 15f
-            mediumLabel(name, left + 18f, baselineIn(rowTop + 4f, rowH - 8f, medium), 15f, ink)
+            medium.textSize = VrType.SMALL
+            mediumLabel(name, left + 18f, baselineIn(rowTop + 4f, rowH - 8f, medium),VrType.SMALL, ink)
             if (on) {
                 // 2.5.5-alpha8：当前档原来只画一个 r=3 的点（2x 下 6px），转储里看着像
                 // 一处脏点，读不出「这是选中」。改成两道线的对勾：同样不引入图形库，
@@ -2908,6 +2908,70 @@ class VrUiLayer(
     /** 稿的绝对 `top` + 字号 → 文本基线。CSS 的 top 是文字框上沿，不是基线。 */
     private fun ovBase(top: Float, size: Float): Float = top + size * 0.78f
 
+    // ── 2.5.5-alpha9：单动作按角色落位（用户已批：主确认居中、次级贴右、胶囊）──────
+    //
+    // 上一版 ovCol 的 total=1 分支就是「916 全宽」，于是「关闭」「返回」这种两三个字的
+    // 动作在板底横贯整行，一枚两个字的钮视觉重量压过标题 —— 用户原话「少的几个字
+    // 做成全宽的按钮就很不协调」。这里把「宽度」从容器里解出来、改成从文字量出来：
+    // 内容宽 + 2×36，夹 [160,380]；行内 ≥2 枚才走 ovCol 等分（那时等宽才有意义，
+    // 它表达扫读顺序）。
+    private enum class ActRole { PRIMARY, SECONDARY }
+
+    private val OV_ACT_PAD = 36f
+    private val OV_ACT_MIN = 160f
+
+    /** 上限 380 而不是 320：字幕轨「选择字幕文件…（支持不同名）」实测 332 宽，夹到 320 会截字。 */
+    private val OV_ACT_MAX = 380f
+
+    /** 胶囊半径 = 高/2 = 35：与「动作」和「内容」在形状上分家（格子/列表行仍是 18）。 */
+    private val OV_ACT_R = OV_BTN_H / 2f
+
+    /** 只用来量宽，不参与绘制；与 mediumLabel 同族同字号，量出来的才是真值。 */
+    private val actInk = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+
+    private fun actWidth(text: String): Float {
+        actInk.textSize = VrType.BODY
+        return (actInk.measureText(text) + OV_ACT_PAD * 2f).coerceIn(OV_ACT_MIN, OV_ACT_MAX)
+    }
+
+    private fun ovActRect(text: String, role: ActRole, top: Float = OV_BTN_T): RectF {
+        val w = actWidth(text)
+        val l = if (role == ActRole.PRIMARY) (UiGrid.SHEET_W - w) / 2f
+        else UiGrid.SHEET_W - OV_PAD - w
+        return RectF(l, top, l + w, top + OV_BTN_H)
+    }
+
+    /**
+     * 单动作钮的唯一入口：主确认（完成 / 就用这个）居中且用实心 platter，次级（返回 /
+     * 关闭 / 取消）贴右缘 32，与右上角关闭钮同一侧，形成一条「往回走」的边。
+     */
+    private fun ovAct(
+        id: String,
+        text: String,
+        action: VrAction,
+        role: ActRole = ActRole.SECONDARY,
+        top: Float = OV_BTN_T,
+        enabled: Boolean = true
+    ) {
+        val rect = ovActRect(text, role, top)
+        if (enabled) addHit(id, text, rect, action)
+        if (role == ActRole.PRIMARY) {
+            fill.color = VrTheme.AccentFill
+            canvas.drawRoundRect(rect, OV_ACT_R, OV_ACT_R, fill)
+        } else {
+            VisionShape.drawMatte(
+                canvas, rect, OV_ACT_R,
+                VrTheme.onLight(0x24FFFFFF, 0x0E000000), 0, VrTheme.onLight(0x1FFFFFFF, 0x12000000)
+            )
+        }
+        centerText(
+            text, rect.centerY() + CTL_TEXT * 0.36f, CTL_TEXT,
+            if (role == ActRole.PRIMARY) VrTheme.OnAccent else C_TEXT, rect.centerX()
+        )
+    }
+
     /**
      * 五个浮层共用的外壳：`sheetFrame`（板内坐标系）+ 标题 + 可选右上方形钮。
      *
@@ -2926,7 +2990,7 @@ class VrUiLayer(
         // 原来只有固定 640 一个值，于是「自动 / 关」两行字幕轨就顶着一条 640 高的空板，
         // 中间一大片什么都没有。居中位置由同一套舞台常量反算，不另抄一份数字。
         sheetFrame(h, sheetTopFor(h)) {
-            mediumLabel(title, OV_PAD, ovBase(titleTop, 25f), 25f, C_TEXT)
+            mediumLabel(title, OV_PAD, ovBase(titleTop, VrType.TITLE),VrType.TITLE, C_TEXT)
             if (closeId != null) overlayClose(closeId, closeAction, closeGlyph)
             body()
         }
@@ -2963,7 +3027,7 @@ class VrUiLayer(
      * 长成四种样，正是用户说的「不像一个完整的产品」。现在只从这里出。
      */
     private fun ovNote(text: String) {
-        label(text, OV_PAD, ovBase(62f, 15f), 15f, C_DIM)
+        label(text, OV_PAD, ovBase(62f, VrType.SMALL),VrType.SMALL, C_DIM)
     }
 
     /** 稿的扁平底板按钮：圆角 18、底色白 14%、字号走 [CTL_TEXT]（不再逐层 21/19）。 */
@@ -3016,7 +3080,7 @@ class VrUiLayer(
         mediumLabel(text, x, base, size, ink, align)
         if (sub != null) {
             label(
-                sub, x, base + 26f, 13f,
+                sub, x, base + 26f,VrType.CAP,
                 if (selected) VrTheme.onLight(0x85000000, 0x94FFFFFF) else C_DIM, align
             )
         }
@@ -3057,7 +3121,7 @@ class VrUiLayer(
                 if (unknown > 0) append(" · 另 $unknown 部片长未知")
             }
             label(
-                countText, OV_PAD, ovBase(474f, 21f), 21f,
+                countText, OV_PAD, ovBase(474f, VrType.BODY),VrType.BODY,
                 if (state.filter.isDefault) C_MUTED else C_ACCENT
             )
 
@@ -3086,7 +3150,7 @@ class VrUiLayer(
         action: (Int) -> VrAction
     ) {
         // `.frow>b{font-size:17;margin-bottom:9}`：组名基线在 top+13，轨道顶在 top+29。
-        label(caption, OV_PAD, ovBase(top, 17f), 17f, C_MUTED)
+        label(caption, OV_PAD, ovBase(top, VrType.SMALL),VrType.SMALL, C_MUTED)
         val count = minOf(labels.size, 4)
         if (count == 0) return
         val pad = 7.5f
@@ -3208,7 +3272,7 @@ class VrUiLayer(
         if (item == null || action == null) {
             fill.color = C_POSTER
             canvas.drawRoundRect(card, VrTheme.R_CARD, VrTheme.R_CARD, fill)
-            centerText(emptyText, card.centerY() + 6f, 17f, C_DIM, card.centerX())
+            centerText(emptyText, card.centerY() + 6f,VrType.SMALL, C_DIM, card.centerX())
             return
         }
 
@@ -3222,7 +3286,7 @@ class VrUiLayer(
 
         val stamp = timestampOf(item.title)
         if (stamp != null) {
-            label(stamp.date, card.centerX(), card.top + 52f, 14f, C_DIM, Paint.Align.CENTER)
+            label(stamp.date, card.centerX(), card.top + 52f,VrType.SMALL, C_DIM, Paint.Align.CENTER)
             strongLabel(stamp.time, card.centerX(), card.top + 92f, 30f, C_TEXT, Paint.Align.CENTER)
         } else {
             strongLabel(
@@ -3376,7 +3440,7 @@ class VrUiLayer(
             if (chevron == Glyph.CHEVRON_LEFT) rect.left + 26f else rect.right - 26f,
             rect.centerY(), 16f, ink, 2.4f
         )
-        label(text, rect.centerX(), rect.centerY() + 8f, 21f, ink, Paint.Align.CENTER)
+        label(text, rect.centerX(), rect.centerY() + 8f,VrType.BODY, ink, Paint.Align.CENTER)
     }
 
     /**
@@ -3459,10 +3523,10 @@ class VrUiLayer(
                 nameColor, Paint.Align.CENTER
             )
         }
-        small.textSize = 14f
+        small.textSize = VrType.SMALL
         label(
             ellipsize(stack.detail, box.width() - 30f, small),
-            box.centerX() + 4f, baseY + lines.size * 24f + 4f, 14f,
+            box.centerX() + 4f, baseY + lines.size * 24f + 4f,VrType.SMALL,
             if (covers.isNotEmpty()) 0xFFA9C6FF.toInt() else C_ACCENT, Paint.Align.CENTER
         )
         // 名字/部数在卡内已经够读，叠卡不再往卡外写第二行，免得和下一行撞。
@@ -3494,7 +3558,7 @@ class VrUiLayer(
         canvas.drawRect(th, fill)
         val covers = stack.items.filter { it.posterPath.isNotBlank() }.take(4)
         if (covers.isEmpty()) {
-            small.textSize = 15f
+            small.textSize = VrType.SMALL
             small.color = C_DIM
             small.textAlign = Paint.Align.CENTER
             canvas.drawText("${stack.items.size} 部", th.centerX(), th.centerY() + 5f, small)
@@ -3691,14 +3755,14 @@ class VrUiLayer(
 
         // 向上取整：还剩 0.2 秒时显示 1，不会出现「0」卡在那里让人以为死机。
         val seconds = (cd.remainingMs + 999L) / 1000L
-        text.textSize = 60f
+        text.textSize = VrType.NUM
         text.color = C_TEXT
         canvas.drawText(seconds.toString(), cx, cy + 20f, text)
-        centerText("秒", cy + 48f, 17f, C_MUTED)
+        centerText("秒", cy + 48f,VrType.SMALL, C_MUTED)
 
         centerText(
             if (cd.movedDeg <= 0) "还没动 · 摆到你想要的方向" else "已调整 ${cd.movedDeg}°",
-            404f, 21f, C_TEXT
+            404f,VrType.BODY, C_TEXT
         )
         centerText(
             when {
@@ -3706,14 +3770,14 @@ class VrUiLayer(
                 cd.steady -> "方向已稳定 · 保持这个方向"
                 else -> "在限定的时间里摆好，然后别动"
             },
-            434f, 20f,
+            434f,VrType.BODY,
             when {
                 warn -> C_WARN
                 cd.steady -> C_ACCENT
                 else -> C_MUTED
             }
         )
-        centerText("单击确认 · 长按取消", 470f, 17f, C_MUTED)
+        centerText("单击确认 · 长按取消", 470f,VrType.SMALL, C_MUTED)
     }
 
     /**
@@ -3827,12 +3891,9 @@ class VrUiLayer(
             ) {
                 centerText(
                     "还没有片源 · 请回到戴镜前配置添加共享",
-                    ovBase(214f, 20f), 20f, C_MUTED, UiGrid.SHEET_W / 2f
+                    ovBase(214f, VrType.BODY),VrType.BODY, C_MUTED, UiGrid.SHEET_W / 2f
                 )
-                ovButton(
-                    "closeCabinetsEmpty", "← 返回片库", ovCol(0, 1, top = 270f),
-                    VrAction.CloseCabinets
-                )
+                ovAct("closeCabinetsEmpty", "← 返回片库", VrAction.CloseCabinets, role = ActRole.SECONDARY, top = 270f)
             }
             return
         }
@@ -3861,7 +3922,7 @@ class VrUiLayer(
             // 那一版整句压在「重扫片库」按钮矩形里（DT-933）。
             label(
                 "凝视一个柜子就切过去 · 每柜的片子不混在一起",
-                OV_PAD, ovBase(62f, 15f), 15f, C_DIM
+                OV_PAD, ovBase(62f, VrType.SMALL),VrType.SMALL, C_DIM
             )
         }
     }
@@ -3892,19 +3953,19 @@ class VrUiLayer(
         val bBase = rect.centerY() - if (lines.size > 1) 16f else 6f
         lines.forEachIndexed { index, line ->
             mediumLabel(
-                line, rect.centerX(), bBase + index * 26f, 20f, ink, Paint.Align.CENTER
+                line, rect.centerX(), bBase + index * 26f,VrType.BODY, ink, Paint.Align.CENTER
             )
         }
         val detail = if (cabinet.chip.isBlank()) "${cabinet.count} 部"
         else "${cabinet.chip} · ${cabinet.count} 部"
-        label(detail, rect.centerX(), rect.centerY() + 28f, 15f, dim, Paint.Align.CENTER)
+        label(detail, rect.centerX(), rect.centerY() + 28f,VrType.SMALL, dim, Paint.Align.CENTER)
 
         // 选中角标：一眼看出「现在看的就是这一柜」，不靠底色深浅去猜。
         if (selected) {
             val chip = RectF(rect.right - 16f - 66f, rect.top + 14f, rect.right - 16f, rect.top + 42f)
             fill.color = VrTheme.onLight(0x2E000000, 0x1F000000)
             canvas.drawRoundRect(chip, 14f, 14f, fill)
-            label("正在看", chip.centerX(), chip.centerY() + 5f, 13f, ink, Paint.Align.CENTER)
+            label("正在看", chip.centerX(), chip.centerY() + 5f,VrType.CAP, ink, Paint.Align.CENTER)
         }
     }
 
@@ -4346,7 +4407,7 @@ class VrUiLayer(
                 val targetMs =
                     (state.durationMs * ((mkX - progL) / (progR - progL)).coerceIn(0f, 1f)).toLong()
                 val text = formatTime(targetMs)
-                small.textSize = 11.5f
+                small.textSize = VrType.CAP
                 val tw = small.measureText(text) + 12f
                 val drop = RectF(mkX - tw / 2f, 522f, mkX + tw / 2f, 540f)
                 fill.color = 0xF0FFFFFF.toInt()
@@ -4363,11 +4424,11 @@ class VrUiLayer(
         // 「12:41 / 48:20」，不再是左右各一个时间码 —— 左边那个位置留给下面的「缓冲中」。
         label(
             "${formatTime(state.positionMs)} / ${formatTime(state.durationMs)}",
-            progR, 474f, 15f, 0xCCFFFFFF.toInt(), Paint.Align.RIGHT
+            progR, 474f,VrType.SMALL, 0xCCFFFFFF.toInt(), Paint.Align.RIGHT
         )
         // 稿里没有「缓冲中」，但 VR 里缓冲和卡死在画面上一模一样，这条信息不能删：
         // 放在同一基线的左端（与进度轨起点对齐），强调色，不和时间串抢位置。
-        if (state.buffering) label("缓冲中", progL, 474f, 15f, C_ACCENT)
+        if (state.buffering) label("缓冲中", progL, 474f,VrType.SMALL, C_ACCENT)
 
         val barT = 546f
         val barB = 634f
@@ -4645,13 +4706,10 @@ class VrUiLayer(
                     VrAction.OpenAllFilesAccess
                 )
             } else {
-                ovButton(
-                    "subPick", "选择字幕文件…（支持不同名）", ovCol(0, 1, top = actTop),
-                    VrAction.PickSubtitleFile
-                )
+                ovAct("subPick", "选择字幕文件…（支持不同名）", VrAction.PickSubtitleFile, role = ActRole.SECONDARY, top = actTop)
             }
 
-            ovButton("subTrackBack", "关闭", ovCol(0, 1, top = closeTop), VrAction.CloseOverlay)
+            ovAct("subTrackBack", "关闭", VrAction.CloseOverlay, role = ActRole.SECONDARY, top = closeTop)
         }
     }
 
@@ -4680,7 +4738,7 @@ class VrUiLayer(
             val qW = 665f
             groups.forEachIndexed { gi, g ->
                 val rowTop = 105f + gi * 82f
-                label(g.title, OV_PAD, rowTop + 40f, 15f, C_MUTED)
+                label(g.title, OV_PAD, rowTop + 40f,VrType.SMALL, C_MUTED)
                 val n = g.labels.size.coerceAtLeast(1)
                 val cellW = (qW - 16f * (n - 1)) / n
                 g.labels.forEachIndexed { i, name ->
@@ -4699,8 +4757,8 @@ class VrUiLayer(
             // 当前值挪进左侧标签的第二行（稿 `.sg>b em` 就是这行 13px）。
             val delay = s.subtitleDelayMs
             val rowTop = 105f + groups.size * 82f
-            label("时间", OV_PAD, rowTop + 34f, 15f, C_MUTED)
-            label("当前 ${VrSettings.subtitleDelayLabel(delay)}", OV_PAD, rowTop + 53f, 13f, C_DIM)
+            label("时间", OV_PAD, rowTop + 34f,VrType.SMALL, C_MUTED)
+            label("当前 ${VrSettings.subtitleDelayLabel(delay)}", OV_PAD, rowTop + 53f,VrType.CAP, C_DIM)
             val n = 3
             val cellW = (qW - 16f * (n - 1)) / n
             val cells = (0 until n).map { i ->
@@ -4729,9 +4787,9 @@ class VrUiLayer(
             // 上一句右对齐地各写一种。
             label(
                 "「晚」= 字幕推后出现，用于字幕总是抢在说话前头；「早」相反",
-                OV_PAD, ovBase(512f, 14f), 14f, C_MUTED
+                OV_PAD, ovBase(512f, VrType.SMALL),VrType.SMALL, C_MUTED
             )
-            ovButton("subStyleBack", "关闭", ovCol(0, 1), VrAction.CloseOverlay)
+            ovAct("subStyleBack", "关闭", VrAction.CloseOverlay, role = ActRole.SECONDARY)
         }
     }
 
@@ -4761,9 +4819,7 @@ class VrUiLayer(
                     sub = if (sug) "· 建议 ·" else null
                 )
             }
-            ovButton(
-                "fmtBack", "返回", ovCol(0, 1), VrAction.CloseOverlay
-            )
+            ovAct("fmtBack", "返回", VrAction.CloseOverlay, role = ActRole.SECONDARY)
         }
     }
 
@@ -4865,7 +4921,7 @@ class VrUiLayer(
             canvas, done, 20f, VrTheme.BTN_BOTTOM, 0x12FFFFFF, 0x24000000,
             VrTheme.BTN_RIM_TOP, VrTheme.BTN_RIM_BOTTOM, 0
         )
-        centerText("完成", done.centerY() + 6f, 17f, C_TEXT, done.centerX())
+        centerText("完成", done.centerY() + 6f,VrType.SMALL, C_TEXT, done.centerX())
         addHit(
             "setDone", "完成", done, VrAction.CloseOverlay,
             lift = RectF(done), liftRadius = 20f
@@ -4892,9 +4948,9 @@ class VrUiLayer(
             if (i == page) {
                 fill.color = VrTheme.AccentFill
                 canvas.drawRoundRect(r, r.height() / 2f, r.height() / 2f, fill)
-                centerText(labels[i], r.centerY() + 6f, 16f, VrTheme.OnAccent, r.centerX())
+                centerText(labels[i], r.centerY() + 6f,VrType.SMALL, VrTheme.OnAccent, r.centerX())
             } else {
-                centerText(labels[i], r.centerY() + 6f, 16f, C_MUTED, r.centerX())
+                centerText(labels[i], r.centerY() + 6f,VrType.SMALL, C_MUTED, r.centerX())
             }
             addHit(
                 "setTab$i", labels[i], r, VrAction.SettingsPage(i),
@@ -5002,7 +5058,7 @@ class VrUiLayer(
             )
         }
         val ink = if (selected) VrTheme.OnAccent else if (enabled) C_TEXT else C_MUTED
-        label(title, rect.left + 24f, rect.centerY() + 7f, 20f, ink)
+        label(title, rect.left + 24f, rect.centerY() + 7f,VrType.BODY, ink)
         // 强调色**只表示「当前选中」**：这一行是不是「下一步动作」（cta）改用亮度区分，
         // 不然同一块板上「亮着=选中」和「亮着=能点」两种语义撞在一起，用户分不清。
         val valueColor = when {
@@ -5023,7 +5079,7 @@ class VrUiLayer(
                          else VrTheme.onLight(0xFF9E9EA6, 0xFF8A9099)
             canvas.drawCircle(if (on) left + 37f else left + 15f, rect.centerY(), 13f, fill)
         } else if (value != null) {
-            label(value, rect.right - 24f, rect.centerY() + 6.5f, 18f, valueColor, Paint.Align.RIGHT)
+            label(value, rect.right - 24f, rect.centerY() + 6.5f,VrType.BODY, valueColor, Paint.Align.RIGHT)
         }
     }
 
@@ -5044,7 +5100,7 @@ class VrUiLayer(
             canvas, rect, 14f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
             VrTheme.onLight(0x1A000000, 0x14000000)
         )
-        label("背景", rect.left + 24f, rect.centerY() + 7f, 19f, C_TEXT)
+        label("背景", rect.left + 24f, rect.centerY() + 7f,VrType.BODY, C_TEXT)
         val items = PanoSky.backdrops()
         val selected = PanoSky.backdropOf(state.settings.envInView, state.settings.panoIndex)
         val gap = 8f
@@ -5057,7 +5113,7 @@ class VrUiLayer(
         val segText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             textAlign = Paint.Align.CENTER
-            textSize = 17f
+            textSize = VrType.SMALL
         }
         items.forEachIndexed { i, item ->
             val l = left + i * (w + gap)
@@ -5074,7 +5130,7 @@ class VrUiLayer(
             }
             addHit("bd$i", item.first, seg, VrAction.PickBackdrop(i))
             segText.color = if (on) VrTheme.OnAccent else C_TEXT
-            segText.textSize = 17f
+            segText.textSize = VrType.SMALL
             val wide = segText.measureText(item.first)
             if (wide > seg.width() - 12f) {
                 segText.textSize = (17f * (seg.width() - 12f) / wide).coerceAtLeast(14f)
@@ -5102,7 +5158,7 @@ class VrUiLayer(
             canvas, pill, 18f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
             VrTheme.onLight(0x1A000000, 0x14000000)
         )
-        centerText(text, pill.centerY() + 7f, 19f, C_TEXT, pill.centerX())
+        centerText(text, pill.centerY() + 7f,VrType.BODY, C_TEXT, pill.centerX())
     }
 
     /** 稿 `.setn`：left/right 32、高 32、圆角 10、内边距 14、**14px**（五档里的最小一档）。 */
@@ -5112,7 +5168,7 @@ class VrUiLayer(
         VisionShape.drawMatte(
             canvas, r, 10f, VrTheme.CARD_FACE, 0, VrTheme.onLight(0x1A000000, 0x14000000)
         )
-        label(text, r.left + 14f, top + 21f, 15f, C_MUTED)
+        label(text, r.left + 14f, top + 21f,VrType.SMALL, C_MUTED)
     }
 
     // ── 页 0 · 设置 ────────────────────────────────────────────────────
@@ -5306,7 +5362,7 @@ class VrUiLayer(
                 )
             }
             val ink = if (on) VrTheme.OnAccent else C_TEXT
-            centerText(preset.label, pill.centerY() + 7f, 17f, ink, pill.centerX())
+            centerText(preset.label, pill.centerY() + 7f,VrType.SMALL, ink, pill.centerX())
         }
     }
 
@@ -5412,7 +5468,7 @@ class VrUiLayer(
     private val SET_ROW_GAP = 8f
     private val sChip = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        textSize = 15f
+        textSize = VrType.SMALL
         textAlign = Paint.Align.CENTER
     }
 
@@ -5464,7 +5520,7 @@ class VrUiLayer(
     }
 
     private fun settingsRail(page: Int) {
-        mediumLabel("设置", 22f, 62f, 26f, C_TEXT)
+        mediumLabel("设置", 22f, 62f,VrType.TITLE, C_TEXT)
         val labels = arrayOf("字幕与播放", "画面", "界面与手势", "触发键")
         for (i in labels.indices) {
             val top = 290f + i * 59f
@@ -5475,7 +5531,7 @@ class VrUiLayer(
                     VrTheme.onLight(0x16FFFFFF, 0x16FFFFFF)
                 )
             }
-            label(labels[i], r.left + 16f, r.centerY() + 7f, 20f,
+            label(labels[i], r.left + 16f, r.centerY() + 7f,VrType.BODY,
                 if (i == page) C_TEXT else C_MUTED)
             addHit("setRail$i", labels[i], r, VrAction.SettingsPage(i),
                 lift = RectF(r), liftRadius = 18f)
@@ -5485,14 +5541,14 @@ class VrUiLayer(
             canvas, done, 18f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
             VrTheme.onLight(0x1A000000, 0x14000000)
         )
-        centerText("完成", done.centerY() + 7f, 19f, C_TEXT, done.centerX())
+        centerText("完成", done.centerY() + 7f,VrType.BODY, C_TEXT, done.centerX())
         addHit("setDone", "完成", done, VrAction.CloseOverlay,
             lift = RectF(done), liftRadius = 18f)
     }
 
     private fun settingsTitle(page: Int) {
         val titles = arrayOf("字幕与播放", "画面", "界面与手势", "触发键")
-        mediumLabel(titles[page.coerceIn(0, 3)], SET_SIDE + SET_PAD, 62f, 25f, C_TEXT)
+        mediumLabel(titles[page.coerceIn(0, 3)], SET_SIDE + SET_PAD, 62f,VrType.TITLE, C_TEXT)
     }
 
     private fun setRowBase(rect: RectF, title: String, trk: Boolean = false) {
@@ -5500,12 +5556,11 @@ class VrUiLayer(
             canvas, rect, 18f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
             VrTheme.onLight(0x1A000000, 0x14000000)
         )
-        label(title, rect.left + 24f, if (trk) rect.top + 37f else rect.centerY() + 7f, 20f, C_TEXT)
+        label(title, rect.left + 24f, if (trk) rect.top + 37f else rect.centerY() + 7f,VrType.BODY, C_TEXT)
     }
 
     private fun setValue(rect: RectF, text: String, trk: Boolean = false, color: Int = C_MUTED) {
-        label(text, rect.right - 24f, if (trk) rect.top + 37f else rect.centerY() + 6.5f,
-            18f, color, Paint.Align.RIGHT)
+        label(text, rect.right - 24f, if (trk) rect.top + 37f else rect.centerY() + 6.5f,VrType.BODY, color, Paint.Align.RIGHT)
     }
 
     /**
@@ -5667,7 +5722,7 @@ class VrUiLayer(
             canvas, pill, 18f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
             VrTheme.onLight(0x1A000000, 0x14000000)
         )
-        centerText(text, pill.centerY() + 7f, 19f, C_TEXT, pill.centerX())
+        centerText(text, pill.centerY() + 7f,VrType.BODY, C_TEXT, pill.centerX())
         addHit(id, text, pill, action, lift = RectF(pill), liftRadius = 18f)
     }
 
@@ -6604,7 +6659,7 @@ class VrUiLayer(
         }
 
         if (badge != null) {
-            small.textSize = 14f
+            small.textSize = VrType.SMALL
             val width = small.measureText(badge) + 14f
             fill.color = 0xE62A2A2F.toInt()
             canvas.drawRoundRect(
@@ -6620,7 +6675,7 @@ class VrUiLayer(
         // 只在「平台明确说不支持」时出现；编码未知 / 探测失败一律不标。
         if (unsupported) {
             val tag = "解不了"
-            small.textSize = 14f
+            small.textSize = VrType.SMALL
             val tw = small.measureText(tag) + 14f
             fill.color = 0xE62A2A2F.toInt()
             canvas.drawRoundRect(
@@ -6644,7 +6699,7 @@ class VrUiLayer(
             strongLabel(shown, rect.centerX(), rect.bottom + 22f, 17f, C_TEXT, Paint.Align.CENTER)
         } else {
             label(
-                shown, rect.centerX(), rect.bottom + 22f, 15f,
+                shown, rect.centerX(), rect.bottom + 22f,VrType.SMALL,
                 if (current) C_TEXT else C_MUTED, Paint.Align.CENTER
             )
         }
@@ -6674,7 +6729,7 @@ class VrUiLayer(
         canvas.restore()
         scrimPaint.shader = null
 
-        small.textSize = 14f
+        small.textSize = VrType.SMALL
         small.color = C_TEXT
         small.textAlign = Paint.Align.LEFT
         canvas.drawText(
@@ -6695,7 +6750,7 @@ class VrUiLayer(
         val stamp = timestampOf(item.title)
         val h = rect.height()
         if (stamp != null) {
-            label(stamp.date, rect.centerX(), rect.top + h * 0.30f, 14f, C_DIM, Paint.Align.CENTER)
+            label(stamp.date, rect.centerX(), rect.top + h * 0.30f,VrType.SMALL, C_DIM, Paint.Align.CENTER)
             strongLabel(stamp.time, rect.centerX(), rect.top + h * 0.70f, 30f, C_TEXT, Paint.Align.CENTER)
         } else {
             // 名字在卡外，卡内只留一个淡的播放三角：不重复文字，也不显得是空卡。
@@ -7006,7 +7061,7 @@ class VrUiLayer(
 
     /** 两行以内放下名字；放不下就先找平衡断点，再不行截断加省略号。 */
     private fun wrapTwoLines(value: String, maxWidth: Float): List<String> {
-        strong.textSize = 30f
+        strong.textSize = VrType.HEAD
         if (strong.measureText(value) <= maxWidth) return listOf(value)
         val words = value.split(' ').filter { it.isNotEmpty() }
         if (words.size >= 2) {
