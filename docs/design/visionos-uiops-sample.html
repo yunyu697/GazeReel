@@ -42,6 +42,7 @@
   .group{ border-radius:22px; background:var(--group);
     box-shadow:inset 0 0 0 1px var(--group-edge); overflow:hidden; }
   .r{ position:relative; display:flex; align-items:center; height:var(--row-h); padding:0 24px; }
+  .r.cont::before{ display:none !important; }
   .r + .r::before{ content:""; position:absolute; left:24px; right:24px; top:0; height:1px; background:var(--hair); }
   .r .k{ font-size:20px; color:#fff; white-space:nowrap; }
   .r.pick .k{ margin-right:16px; }
@@ -142,22 +143,22 @@
             <div class="r"><span class="k">摇头翻页</span><span class="sw on"></span></div>
             <div class="r"><span class="k">点头 · 播放/暂停</span><span class="sw on"></span></div>
             <div class="r"><span class="k">点头 · 确认建议格式</span><span class="sw on"></span></div>
-            <div class="r pick">
-              <span class="k">单击</span>
+            <div class="r"><span class="k">单击</span></div>
+            <div class="r cont">
               <div class="segs">
-                <div class="seg on" style="width:68px">控制台</div>
-                <div class="seg" style="width:84px">播放/暂停</div>
-                <div class="seg" style="width:84px">重定中心</div>
-                <div class="seg" style="width:84px">打开设置</div>
+                <div class="seg on" style="width:98px">切换控制台</div>
+                <div class="seg" style="width:98px">播放 / 暂停</div>
+                <div class="seg" style="width:98px">重定中心</div>
+                <div class="seg" style="width:98px">打开设置</div>
               </div>
             </div>
-            <div class="r pick">
-              <span class="k">双击</span>
+            <div class="r"><span class="k">双击</span></div>
+            <div class="r cont">
               <div class="segs">
-                <div class="seg" style="width:68px">控制台</div>
-                <div class="seg" style="width:84px">播放/暂停</div>
-                <div class="seg on" style="width:84px">重定中心</div>
-                <div class="seg" style="width:84px">打开设置</div>
+                <div class="seg" style="width:98px">切换控制台</div>
+                <div class="seg" style="width:98px">播放 / 暂停</div>
+                <div class="seg on" style="width:98px">重定中心</div>
+                <div class="seg" style="width:98px">打开设置</div>
               </div>
             </div>
           </div>
@@ -165,7 +166,7 @@
 
       </div>
 
-      <div class="actbar"><div class="act">恢复默认</div></div>
+      
     </div>
   </div>
 
