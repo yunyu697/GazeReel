@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>GazeReel · visionOS 复刻稿 v1（控件与布局统一）</title>
+<style>
+  :root{
+    /* ── 稿件画布 ── */
+    --paper:#0d0e10;
+    --ink:#ffffff;
+    --ink2:#c9ccd2;
+    --ink3:#9aa0a6;
+    --ink4:#6f757c;
+
+    /* ── 面板（暗档） ── */
+    --panel:rgba(30,33,40,.90);
+    --panel-hi:rgba(255,255,255,.07);
+    --group:rgba(255,255,255,.075);      /* 分组卡底 */
+    --group-edge:rgba(255,255,255,.09);  /* 分组卡内描边 */
+    --hair:rgba(255,255,255,.10);        /* 组内发丝线 */
+    --side:rgba(4,6,10,.30);
+    --sel:#f5f5f7;                       /* 选中块 / 主确认 */
+    --on-sel:#14161b;
+    --accent:#e8a33d;                    /* 强调（本稿用琥珀，替代表内任意主色） */
+    --danger:#e8837a;
+
+    /* ── 令牌：间距（4px 阶梯） ── */
+    --u1:4px;  --u2:8px;  --u3:12px; --u4:16px; --u5:20px; --u6:24px; --u7:32px; --u8:36px;
+
+    /* ── 令牌：圆角（5 档） ── */
+    --r-tag:5px; --r-thumb:12px; --r-card:18px; --r-group:22px; --r-panel:46px; --r-pill:17px;
+
+    /* ── 令牌：控件尺寸 ── */
+    --row-h:72px;        /* 组内行高 */
+    --seg-h:34px;        /* 段选容器高 */
+    --seg-in:4px;        /* 段选容器内边距 */
+    --switch-w:51px; --switch-h:31px;
+    --act-h:70px;        /* 浮层动作钮（alpha9 已批准，不变） */
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; background:var(--paper); color:var(--ink);
+    font-family:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased; }
+  .page{ width:1280px; margin:0 auto; padding:36px 40px 72px; box-sizing:content-box; }
+
+  h1{ font-size:26px; font-weight:600; margin:0 0 8px; letter-spacing:.2px; }
+  .sub{ font-size:14px; color:var(--ink3); line-height:1.75; margin:0 0 8px; }
+  .sub code{ font-family:"Cascadia Mono",Consolas,monospace; font-size:12.5px; color:#dfe3e8;
+    background:rgba(255,255,255,.06); padding:1px 5px; border-radius:4px; }
+  .sec{ margin:38px 0 12px; font-size:16px; font-weight:600; color:#eef0f3; }
+  .sec span{ color:var(--ink4); font-weight:400; font-size:13px; margin-left:10px; }
+  .cap{ font-size:13px; color:var(--ink3); margin:0 0 10px; line-height:1.7; }
+  .cap b{ color:#eef0f3; font-weight:600; }
+  .cap em{ font-style:normal; color:var(--accent); }
+
+  /* 稿件舞台：980 宽的面板居中 */
+  .stage{ width:1280px; padding:0; display:flex; justify-content:center; margin-bottom:26px; }
+  .stage.row2{ display:flex; gap:20px; width:1280px; }
+  .stage.row2 > .mini{ flex:1 1 0; }
+
+  /* ── 面板 ── */
+  .panel{ position:relative; width:1280px; height:720px; margin:0 auto; border-radius:var(--r-panel);
+    background:var(--panel); box-shadow:0 30px 64px rgba(0,0,0,.5), inset 0 .5px 0 rgba(255,255,255,.07); }
+  .panel.short{ height:640px; }
+  .panel.sheet{ width:980px; }
+  .rail{ position:absolute; left:0; top:0; width:260px; height:100%; border-radius:var(--r-panel) 0 0 var(--r-panel);
+    background:var(--side); border-right:1px solid rgba(255,255,255,.06); }
+  .rail h2{ position:absolute; left:22px; top:52px; font-size:24px; font-weight:600; margin:0; }
+  .rail .cap2{ position:absolute; left:22px; top:84px; font-size:12px; color:var(--ink4); }
+  .nav{ position:absolute; left:14px; right:14px; top:118px; }
+  .nav a{ display:flex; align-items:center; height:52px; padding:0 14px; border-radius:14px;
+    font-size:18px; color:var(--ink2); margin-bottom:6px; }
+  .nav a.on{ background:rgba(255,255,255,.14); color:#fff; box-shadow:inset 0 0 0 1px rgba(255,255,255,.08); }
+  .nav a i{ width:22px; height:22px; margin-right:10px; border-radius:6px; background:rgba(255,255,255,.18); }
+  .nav a.on i{ background:rgba(255,255,255,.7); }
+  .nav a.q{ color:var(--danger); }
+  .rail .done{ position:absolute; left:18px; right:18px; bottom:30px; height:56px; border-radius:14px;
+    background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);
+    display:flex; align-items:center; justify-content:center; font-size:18px; }
+
+  .content{ position:absolute; left:260px; right:0; top:0; bottom:0; padding:52px 36px 32px; }
+  .content h3{ font-size:24px; font-weight:600; margin:0 0 24px; }
+
+  /* ── 分组卡：一栏一组，组内发丝线（本稿核心） ── */
+  .cols{ display:flex; gap:16px; align-items:flex-start; }
+  .col{ flex:1 1 0; }
+  .group{ border-radius:var(--r-group); background:var(--group);
+    box-shadow:inset 0 0 0 1px var(--group-edge); overflow:hidden; margin-bottom:16px; }
+  .r{ position:relative; display:flex; align-items:center; height:var(--row-h); padding:0 24px; }
+  .r + .r::before{ content:""; position:absolute; left:24px; right:24px; top:0; height:1px; background:var(--hair); }
+  .r .k{ font-size:20px; color:#fff; }
+  .r .v{ margin-left:auto; font-size:20px; color:var(--ink3); font-variant-numeric:tabular-nums; }
+  .r .v.strong{ color:#fff; }
+  .r.track{ display:block; height:72px; padding-top:10px; }
+  .r.track .line{ display:flex; }
+  .r.track .line .v{ font-size:20px; color:#fff; }
+
+  /* 轨道 */
+  .bar{ position:relative; height:4px; border-radius:2px; background:rgba(255,255,255,.16); margin-top:12px; }
+  .bar i{ position:absolute; left:0; top:0; height:4px; border-radius:2px; background:#fff; }
+  .bar u{ position:absolute; top:-8px; width:20px; height:20px; margin-left:-10px; border-radius:50%;
+    background:#fff; box-shadow:0 2px 7px rgba(0,0,0,.34), inset 0 0 0 1.5px rgba(0,0,0,.10); }
+
+  /* 段选：容器 + 选中块（本稿核心） */
+  .segwrap{ margin-left:auto; display:inline-flex; gap:var(--seg-in); padding:var(--seg-in);
+    height:var(--seg-h); border-radius:var(--r-pill); background:rgba(255,255,255,.07);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.06); }
+  .segwrap b{ display:flex; align-items:center; padding:0 14px; border-radius:13px;
+    font-size:16px; font-weight:400; color:var(--ink2); }
+  .segwrap b.on{ background:var(--sel); color:var(--on-sel); font-weight:600; }
+
+  /* 开关 */
+  .sw{ margin-left:auto; position:relative; width:var(--switch-w); height:var(--switch-h);
+    border-radius:16px; background:rgba(255,255,255,.22); }
+  .sw::after{ content:""; position:absolute; top:2px; left:2px; width:27px; height:27px; border-radius:50%;
+    background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.28); }
+  .sw.on{ background:var(--accent); }
+  .sw.on::after{ left:auto; right:2px; }
+
+  /* 浮层底行动作钮（alpha9 已批准，沿用：高 70 / 胶囊 35 / 主居中·次级贴右） */
+  .actrow{ position:absolute; left:32px; right:32px; bottom:32px; height:var(--act-h); }
+  .btn{ position:absolute; top:0; height:var(--act-h); border-radius:35px; display:flex;
+    align-items:center; justify-content:center; font-size:20px; font-weight:500; padding:0 36px;
+    background:rgba(255,255,255,.14); box-shadow:inset 0 0 0 1px rgba(255,255,255,.12); }
+  .btn.primary{ background:var(--sel); color:var(--on-sel); box-shadow:none; }
+  .btn.center{ left:50%; transform:translateX(-50%); }
+  .btn.right{ right:0; }
+  .btn.split{ position:relative; flex:1 1 0; }
+  .actrow.split{ display:flex; gap:20px; }
+  .actrow.split .btn{ position:relative; transform:none; left:auto; right:auto; }
+
+  /* 浮层标题 */
+  .sheet-ttl{ position:absolute; left:32px; top:30px; font-size:26px; font-weight:600; }
+  .sheet-note{ position:absolute; left:32px; top:66px; font-size:16px; color:var(--ink4); }
+
+  /* 菜单 */
+  .menu{ position:absolute; width:200px; padding:8px; border-radius:20px; background:rgba(38,40,47,.92);
+    box-shadow:0 18px 40px rgba(0,0,0,.55), inset 0 .5px 0 rgba(255,255,255,.10);
+    backdrop-filter:blur(18px); }
+  .menu a{ display:flex; align-items:center; height:56px; padding:0 16px; border-radius:14px;
+    font-size:18px; color:#fff; }
+  .menu a i{ margin-left:auto; font-style:normal; color:#fff; opacity:0; }
+  .menu a.on{ background:rgba(255,255,255,.14); }
+  .menu a.on i{ opacity:1; }
+  .menu hr{ border:0; height:1px; background:var(--hair); margin:6px 8px; }
+
+  /* 头行图标簇 */
+  .icons{ position:absolute; right:32px; top:26px; display:flex; gap:8px; }
+  .icons s{ width:56px; height:44px; border-radius:14px; background:rgba(255,255,255,.10);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.07); display:flex; align-items:center;
+    justify-content:center; font-size:17px; text-decoration:none; color:#fff; }
+  .icons s.on{ background:var(--sel); color:var(--on-sel); font-weight:600; }
+
+  /* 筛选分组 */
+  .fgrid{ position:absolute; left:32px; right:32px; top:104px; }
+  .fblock{ margin-bottom:20px; }
+  .fblock h4{ margin:0 0 10px; font-size:15px; font-weight:500; color:var(--ink4); }
+  .chips{ display:flex; gap:8px; flex-wrap:wrap; }
+  .chips b{ height:34px; display:flex; align-items:center; padding:0 16px; border-radius:17px;
+    font-size:16px; font-weight:400; color:#fff; background:rgba(255,255,255,.10);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.08); }
+  .chips b.on{ background:var(--sel); color:var(--on-sel); font-weight:600; box-shadow:none; }
+
+  /* 组内嵌段选：贴左、不定宽 */
+  .segwrap.flat{ margin-left:0; display:inline-flex; margin-top:8px; }
+  .segwrap.flat b{ font-size:15px; padding:0 16px; }
+
+  /* 卡片（柜卡 / 格） */
+  .cabs{ position:absolute; left:32px; top:104px; display:flex; gap:20px; }
+  .cab{ width:292px; height:196px; border-radius:var(--r-card); background:rgba(255,255,255,.055);
+    box-shadow:inset 0 0 0 1px var(--group-edge); position:relative; overflow:hidden; }
+  .cab i{ position:absolute; inset:0 0 auto 0; height:116px; display:block;
+    background:linear-gradient(135deg,#f0a24b,#c2601f 42%,#7c3a12); opacity:.85; }
+  .cab b{ position:absolute; left:18px; bottom:38px; font-size:18px; }
+  .cab s{ position:absolute; left:18px; bottom:16px; font-size:14px; color:var(--ink3); text-decoration:none; }
+  .cab.on{ box-shadow:inset 0 0 0 2px var(--sel); }
+  .cab em{ position:absolute; right:10px; top:10px; font-style:normal; font-size:12px;
+    padding:2px 7px; border-radius:var(--r-tag); background:rgba(0,0,0,.55); }
+
+  .hintline{ position:absolute; left:32px; right:32px; font-size:16px; color:var(--ink4); line-height:1.7; }
+
+  /* 小组件小样条（Part 2 用） */
+  .swatches{ display:grid; grid-template-columns:repeat(2,1fr); gap:16px; width:1280px; }
+  .demo{ border-radius:18px; background:rgba(255,255,255,.045); padding:20px 22px;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.07); }
+  .demo h5{ margin:0 0 4px; font-size:15px; font-weight:600; color:#eef0f3; }
+  .demo p{ margin:0 0 14px; font-size:12.5px; color:var(--ink4); line-height:1.6; }
+  .demo .line{ display:flex; align-items:center; gap:12px; }
+
+  /* 表 */
+  table{ width:1280px; border-collapse:collapse; font-size:13.5px; margin:0 0 10px; }
+  th,td{ text-align:left; padding:9px 12px; border-bottom:1px solid #22242a; vertical-align:top; }
+  th{ color:var(--ink3); font-weight:500; }
+  td.num{ font-variant-numeric:tabular-nums; color:#eef0f3; white-space:nowrap; }
+  td b{ color:#fff; font-weight:600; }
+  ul.rules{ margin:0 0 22px; padding-left:22px; font-size:13.5px; line-height:1.9; color:var(--ink2); }
+  ul.rules b{ color:#fff; }
+  .tag{ display:inline-block; font-size:11.5px; padding:1px 7px; border-radius:var(--r-tag);
+    background:rgba(255,255,255,.10); color:#dfe3e8; margin-left:6px; }
+  .tag.ok{ background:rgba(121,214,155,.16); color:#9de7b8; }
+  .tag.no{ background:rgba(232,131,122,.16); color:#f0a79f; }
+</style>
+</head>
+<body>
+<div class="page">
+
+<h1>GazeReel · visionOS 复刻稿 v1</h1>
+<p class="sub">
+  范围：<b>只做控件与布局</b>。功能、动效、交互流程一律不动；片库、控制台、音量/亮度浮条为你已确认的部分，本稿只在最后一节提建议，不重画。<br>
+  做法：先把全局语法定死（分组卡 / 行 / 段选 / 开关 / 轨道 / 菜单 / 动作钮 / 角标），再让每一屏只是这套语法的排列 —— 不为某一屏单独发明控件。<br>
+  所以这份稿只有一个主角：<b>「分组卡 + 行」</b>。现在每行一张独立卡、卡间留 8 的缝，是"不好看"的结构性原因。
+</p>
+
+<!-- ═══════════ 0. 基线卡 ═══════════ -->
+<section class="blk" data-k="s0">
+<div class="sec">零、设计基准确认卡<span>先定口径，再谈像素</span></div>
+<table>
+  <tr><th style="width:150px">项</th><th style="width:230px">取值</th><th>依据 / 状态</th></tr>
+  <tr><td>参照规范</td><td>visionOS（Apple HIG）</td><td>本机 kit 就绪：<b>visionOS 26 (Community).fig</b>；DPP 1.38.1 / HEAD 14f0bce，核对于 2026-12-18</td></tr>
+  <tr><td>数值来源</td><td>本稿定义的项目基线</td><td><span class="tag no">pending-baseline</span> 未在 Figma 内逐组件取状态值，故本稿不声称"就是 visionOS 的 px"；形态与层级照 visionOS，数字按 4px 阶梯收口。认可后可再按 kit 值微调，形态不变</td></tr>
+  <tr><td>画布</td><td>设置 980×720 / 浮层 980×640</td><td>与实现一致（`SET_H=720`、`UiGrid.SHEET_W/H`）</td></tr>
+  <tr><td>不改的东西</td><td>功能 / 动效 / 片库 / 控制台 / 音量·亮度浮条</td><td>你已确认或明确要求不动</td></tr>
+</table>
+</section>
+
+<!-- ═══════════ 1. 令牌 ═══════════ -->
+<section class="blk" data-k="s1">
+<div class="sec">一、全局令牌<span>四张表就是全套数值，任何一屏只许从这里取值</span></div>
+
+<div class="cap"><b>1.1 间距</b> —— 4px 阶梯，只许 4/8/12/16/20/24/32/36。行内元素间 8、控件间 12、组间 16、板块间 24、板边 32/36。</div>
+<table>
+  <tr><th>角色</th><th>值</th><th>用在哪</th><th>不许用在哪</th></tr>
+  <tr><td>inline</td><td class="num">4 / 8</td><td>图标与文字、段选内边距、角标内边距</td><td>组与组之间</td></tr>
+  <tr><td>control</td><td class="num">12</td><td>同一行内两个控件之间</td><td>行与行之间</td></tr>
+  <tr><td>group</td><td class="num">16</td><td>分组卡之间、两栏之间</td><td>控件内部</td></tr>
+  <tr><td>region</td><td class="num">24</td><td>行左右内距、标题与内容之间</td><td>页面级留白</td></tr>
+  <tr><td>page</td><td class="num">32 / 36</td><td>浮层内距 32、设置内容内距 36</td><td>任何控件内部</td></tr>
+</table>
+
+<div class="cap"><b>1.2 字号</b> —— 沿用已批准的 6 档令牌（`VrType`），本稿只规定"哪一层用哪档"。</div>
+<table>
+  <tr><th>档</th><th>值</th><th>本稿用法</th></tr>
+  <tr><td>CAP</td><td class="num">12</td><td>角标、柜卡副行、分组小标题</td></tr>
+  <tr><td>SMALL</td><td class="num">16</td><td>段选文字、说明句、浮层副文</td></tr>
+  <tr><td>BODY</td><td class="num">20</td><td>行标题、行值、动作钮文字、菜单项</td></tr>
+  <tr><td>TITLE</td><td class="num">24</td><td>面板页标题（设置右区、柜卡名）</td></tr>
+  <tr><td>HEAD</td><td class="num">26</td><td>浮层标题（本稿新增一档用法，值仍走 26 不新增档）</td></tr>
+  <tr><td>NUM</td><td class="num">60</td><td>仅浮条读数，不在本稿范围</td></tr>
+</table>
+
+<div class="cap"><b>1.3 圆角</b> —— 五档，按"件的大小"选，不按审美选。</div>
+<table>
+  <tr><th>档</th><th>值</th><th>对象</th></tr>
+  <tr><td>tag</td><td class="num">5</td><td>角标、小徽标</td></tr>
+  <tr><td>thumb</td><td class="num">12</td><td>列表行缩略图</td></tr>
+  <tr><td>card</td><td class="num">18</td><td>柜卡、格子卡、菜单项</td></tr>
+  <tr><td>group</td><td class="num">22</td><td>分组卡（本稿新增，替代"每行一张 18 卡"）</td></tr>
+  <tr><td>panel</td><td class="num">46</td><td>设置板 / 浮层面板</td></tr>
+  <tr><td>pill</td><td class="num">17 / 35</td><td>段选容器 17、动作钮 35（35 为 alpha9 已批准值）</td></tr>
+</table>
+
+<div class="cap"><b>1.4 控件尺寸</b> —— 全套就这六个尺寸，超出的都要说明理由。</div>
+<table>
+  <tr><th>控件</th><th>尺寸</th><th>备注</th></tr>
+  <tr><td>行</td><td class="num">72 高 · 内距 24 · 发丝线 1</td><td>原来 82 高 + 卡间 8 缝；现在收进分组卡，行间用线不用缝</td></tr>
+  <tr><td>段选</td><td class="num">容器 34 · 内边距 4 · 选中块 26 · 块内距 14</td><td>取消"每枚 chip 自带描边"的散装画法</td></tr>
+  <tr><td>开关</td><td class="num">51 × 31 · 钮 27</td><td>比例 1.65，比现在的 52×30 略瘦</td></tr>
+  <tr><td>轨道</td><td class="num">轨 4 · 钮 20 · 行 88</td><td>值走 20 号等宽数字，右对齐 24</td></tr>
+  <tr><td>动作钮</td><td class="num">70 高 · 胶囊 35 · 内距 36</td><td>alpha9 已批准，本稿不动，只统一落位</td></tr>
+  <tr><td>菜单项</td><td class="num">56 高 · 圆角 14 · 菜单圆角 20 · 内距 8</td><td>选中项淡底 + 右侧对勾</td></tr>
+</table>
+</section>
+
+<!-- ═══════════ 2. 控件语法小样 ═══════════ -->
+<section class="blk" data-k="s2">
+<div class="sec">二、控件语法<span>六件，全局只此一套</span></div>
+<div class="swatches">
+  <div class="demo">
+    <h5>① 分组卡 + 行</h5>
+    <p>一栏一组。组内行与行之间只有 1px 发丝线（左右各内缩 24），组与组之间 16。<br>
+       <em style="color:var(--accent);font-style:normal">现在的问题：每行一张卡、卡间 8 缝，18 圆角配 8 缝，缝看起来像被切了一刀。</em></p>
+    <div class="group" style="margin:0">
+      <div class="r"><span class="k">字幕样式</span><span class="v">中 · 白 · 半透</span></div>
+      <div class="r"><span class="k">自动连播</span><span class="sw on"></span></div>
+      <div class="r"><span class="k">虚拟光标</span><span class="sw"></span></div>
+    </div>
+  </div>
+  <div class="demo">
+    <h5>② 段选：容器 + 选中块</h5>
+    <p>一个容器装全部选项，选中项是白块。<em style="color:var(--accent);font-style:normal">现在每枚 chip 各画一圈描边、各占一个胶囊，一屏里像撒了一把药片。</em></p>
+    <div class="segwrap">
+      <b class="on">中性</b><b>青</b><b>琥珀</b><b>靛蓝</b>
+    </div>
+  </div>
+  <div class="demo">
+    <h5>③ 开关</h5>
+    <p>关 = 22% 白轨 + 白钮；开 = 强调色轨 + 白钮。同一屏里不允许出现第二种"开"的表达（蓝、绿、勾选）。</p>
+    <div class="line"><span class="sw on"></span><span class="sw"></span></div>
+  </div>
+  <div class="demo">
+    <h5>④ 轨道行</h5>
+    <p>上行：标签左、值右（等宽数字）；下行：轨 4 + 钮 20。凝视定位线画在轨上，不画在准星上（已落地）。</p>
+    <div style="padding-top:6px">
+      <div style="display:flex"><span style="font-size:17px">银幕张角</span><span style="margin-left:auto;font-size:17px">40°</span></div>
+      <div class="bar" style="margin-top:14px"><i style="width:38%"></i><u style="left:38%"></u></div>
+    </div>
+  </div>
+  <div class="demo">
+    <h5>⑤ 菜单</h5>
+    <p>玻璃 + 20 圆角 + 投影；项 56 高；选中项淡底 + 对勾。挂点：触发图标的<b>右缘对齐</b>、下方 8，不许左右居中乱飘。</p>
+    <div class="menu" style="position:relative;width:180px">
+      <a>起居厅</a><a class="on">放映厅<i>✓</i></a><a>夜露天台</a><a>暗室</a>
+    </div>
+  </div>
+  <div class="demo">
+    <h5>⑥ 角标</h5>
+    <p>唯一一个角：宿主卡面右上，内缩 8、盒 19、圆角 5。颜色只表达语义（续看 / 部数 / 时长），不表达位置。</p>
+    <div style="position:relative;height:96px;border-radius:12px;background:linear-gradient(135deg,#3a3f4a,#22252b)">
+      <span style="position:absolute;right:8px;top:8px;height:19px;display:flex;align-items:center;
+        padding:0 7px;border-radius:5px;background:rgba(0,0,0,.8);font-size:11.5px">12 部</span>
+      <span style="position:absolute;right:8px;bottom:8px;font-size:14px;color:#fff">调试集合 1</span>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ═══════════ 3. 设置·字幕与播放 ═══════════ -->
+<section class="blk" data-k="s3">
+<div class="sec">三、设置 · 字幕与播放<span>分组卡语法的完整落点；11 项仍两栏，但每栏只有一张卡</span></div>
+<div class="cap"><b>改了什么</b>：① 每栏从"5 张独立卡 + 4 条 8px 缝"变成<b>一张分组卡</b>，行间 1px 发丝线；② 行高 82→72，内距 24；③ 侧栏选中态加强（14% 白 + 内描边），与右侧卡片拉开层级；④ 开关 51×31；⑤ 「空间音频」独占底部一张卡（跨两栏），因为它不属于任何一栏的语义。</div>
+<div class="stage">
+  <div class="panel">
+    <div class="rail">
+      <h2>设置</h2>
+      <div class="cap2">3 个分组 · 11 项</div>
+      <div class="nav">
+        <a class="on"><i></i>字幕与播放</a>
+        <a><i></i>画面</a>
+        <a><i></i>界面与手势</a>
+        <a><i></i>触发键</a>
+      </div>
+      <div class="done">完成</div>
+    </div>
+    <div class="content">
+      <h3>字幕与播放</h3>
+      <div class="cols">
+        <div class="col">
+          <div class="group">
+            <div class="r"><span class="k">字幕样式</span><span class="v strong">中 · 白 · 半透</span></div>
+            <div class="r"><span class="k">自动连播</span><span class="sw on"></span></div>
+            <div class="r"><span class="k">虚拟光标</span><span class="sw on"></span></div>
+            <div class="r"><span class="k">瞳距 IPD</span><span class="v strong">62.0 mm</span></div>
+            <div class="r"><span class="k">播放倍速</span><span class="v strong">1.0×</span></div>
+          </div>
+        </div>
+        <div class="col">
+          <div class="group">
+            <div class="r"><span class="k">锁定视角</span><span class="sw"></span></div>
+            <div class="r"><span class="k">自动淡出</span><span class="sw on"></span></div>
+            <div class="r"><span class="k">上沿热区</span><span class="sw on"></span></div>
+            <div class="r track">
+              <div class="line"><span class="k" style="font-size:20px">凝视时长</span><span class="v strong">900 ms</span></div>
+              <div class="bar"><i style="width:62%"></i><u style="left:62%"></u></div>
+            </div>
+            <div class="r"><span class="k">音轨</span><span class="v">—</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="group">
+        <div class="r"><span class="k">空间音频</span><span class="v">本机不支持</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ═══════════ 4. 设置·触发键 ═══════════ -->
+<section class="blk" data-k="s4">
+<div class="sec">四、设置 · 触发键<span>段选容器化 + 只读行不再借用段选</span></div>
+<div class="cap"><b>两处关键</b>：① 单击/双击各 4 选 1，用<b>容器化段选</b>（一个容器 4 块），不再是 4 枚各带描边的散装胶囊；② 长按是页面规则，用<b>只读行</b>（右侧一句值），与「空间音频 · 本机不支持」同一语法 —— 这不是删信息，是它本来就不能选。<br>
+  你若不接受"只读行"这个判断，替代方案只有两个，都在本稿里可换：<em>A 6 段一行段选（文案压短）</em>或<em>B 钻取行「长按 ›」</em>。</div>
+<div class="stage">
+  <div class="panel">
+    <div class="rail">
+      <h2>设置</h2>
+      <div class="cap2">3 个分组 · 4 项</div>
+      <div class="nav">
+        <a><i></i>字幕与播放</a>
+        <a><i></i>画面</a>
+        <a><i></i>界面与手势</a>
+        <a class="on"><i></i>触发键</a>
+      </div>
+      <div class="done">完成</div>
+    </div>
+    <div class="content">
+      <h3>触发键</h3>
+      <div class="group">
+        <div class="r">
+          <span class="k">单击</span>
+          <span class="segwrap"><b class="on">切换控制台</b><b>播放 / 暂停</b><b>重定中心</b><b>打开设置</b></span>
+        </div>
+        <div class="r">
+          <span class="k">双击</span>
+          <span class="segwrap"><b>切换控制台</b><b>播放 / 暂停</b><b class="on">重定中心</b><b>打开设置</b></span>
+        </div>
+        <div class="r"><span class="k">长按</span><span class="v">返回进入点 · 固定</span></div>
+      </div>
+      <div class="group">
+        <div class="r" style="justify-content:center"><span class="k" style="color:#fff">恢复默认</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ═══════════ 5. 菜单 ═══════════ -->
+<section class="blk" data-k="s5">
+<div class="sec">五、头行菜单<span>场景 / 排序，同一种菜单，只换内容</span></div>
+<div class="cap"><b>改了什么</b>：① 玻璃 + 20 圆角 + 投影（现在是纯色块，像网页下拉，不像浮在空间里的菜单）；② 项 56 高、选中项淡底 + 对勾；③ 挂点固定：与触发图标的<b>右缘对齐</b>、下方 8；④ 同屏只允许开一个菜单。</div>
+<div class="stage">
+  <div class="panel short sheet" style="height:420px">
+    <div class="sheet-ttl">片库 · 3 个集合</div>
+    <div class="icons" style="top:34px">
+      <s>⟳</s><s>⇅</s><s>⌕</s><s class="on">▤</s>
+    </div>
+    <div class="menu" style="right:32px; top:96px; width:196px">
+      <a>起居厅</a>
+      <a class="on">放映厅<i>✓</i></a>
+      <a>夜露天台</a>
+      <a>暗室</a>
+    </div>
+  </div>
+</div>
+<div class="cap" style="margin-top:-6px"><b>排序</b>同一套：项为「最近添加 / 文件名 / 时长 / 收藏」，选中项打勾，宽度按最长项自适应 + 左右内距 16。</div>
+</section>
+
+<!-- ═══════════ 6. 浮层·筛选 ═══════════ -->
+<section class="blk" data-k="s6">
+<div class="sec">六、浮层 · 筛选<span>把"一堆胶囊"整理成三段</span></div>
+<div class="cap"><b>改了什么</b>：① 分三段（时间 / 时长 / 类型），段标题 12 号 60% 白；② 段内 chip 统一 34 高、17 圆角，选中 = 白块深字，未选中 = 10% 白底无描边；③ 段间 20、板底留给动作行 70 + 32。</div>
+<div class="stage">
+  <div class="panel short sheet">
+    <div class="sheet-ttl">筛选</div>
+    <div class="sheet-note">当前：全部时间 · 全部时长 · 3 个集合 19 部</div>
+    <div class="fgrid">
+      <div class="fblock"><h4>时间</h4>
+        <div class="chips"><b class="on">全部时间</b><b>今天</b><b>本周</b><b>本月</b></div>
+      </div>
+      <div class="fblock"><h4>时长</h4>
+        <div class="chips"><b class="on">全部时长</b><b>短片 &lt; 5 分</b><b>中片 5–30 分</b><b>长片 &gt; 30 分</b></div>
+      </div>
+      <div class="fblock"><h4>类型</h4>
+        <div class="chips"><b class="on">全部</b><b>2D</b><b>180°</b><b>360°</b><b>鱼眼</b></div>
+      </div>
+    </div>
+    <div class="actrow split">
+      <div class="btn primary split">应用</div>
+      <div class="btn split">重置</div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ═══════════ 7. 浮层·字幕轨 / 字幕样式 ═══════════ -->
+<section class="blk" data-k="s7">
+<div class="sec">七、浮层 · 字幕轨 与 字幕样式<span>同一套浮层骨架，行内控件换形态而已</span></div>
+<div class="cap"><b>字幕轨</b>：两行轨道选项（自动 / 关）用段选；「选择字幕文件…」是动作，所以走<b>次级胶囊贴右</b>，与动作行同高但降一档视觉重量（14% 白面、无描边加重）。</div>
+<div class="stage">
+  <div class="panel short sheet">
+    <div class="sheet-ttl">字幕</div>
+    <div class="sheet-note">自动加载同名字幕；不同名时手动指定</div>
+    <div class="group" style="position:absolute;left:32px;right:32px;top:104px">
+      <div class="r"><span class="k">字幕</span>
+        <span class="segwrap"><b class="on">自动</b><b>关</b></span></div>
+      <div class="r"><span class="k">当前轨道</span><span class="v">简体中文 · SRT</span></div>
+    </div>
+    <div class="actrow">
+      <div class="btn right">选择字幕文件…（支持未同名）</div>
+    </div>
+  </div>
+</div>
+<div class="cap"><b>字幕样式</b>：五组各三档，全部用容器化段选；组标题 12 号、组间 20；底部只有「关闭」一枚，贴右。</div>
+<div class="stage">
+  <div class="panel short sheet">
+    <div class="sheet-ttl">字幕样式</div>
+    <div class="sheet-note">改动即刻预览，不落盘到视频</div>
+    <div class="fgrid">
+      <div class="fblock"><h4>字号</h4>
+        <div class="segwrap flat"><b>小</b><b class="on">中</b><b>大</b></div></div>
+      <div class="fblock"><h4>颜色</h4>
+        <div class="segwrap flat"><b class="on">白</b><b>暖黄</b><b>浅青</b></div></div>
+      <div class="fblock"><h4>底衬</h4>
+        <div class="segwrap flat"><b>无</b><b class="on">半透</b><b>实底</b></div></div>
+      <div class="fblock"><h4>位置</h4>
+        <div class="segwrap flat"><b>偏上</b><b class="on">居中</b><b>偏下</b></div></div>
+      <div class="fblock" style="margin-bottom:0"><h4>时间轴</h4>
+        <div class="segwrap flat"><b class="on">不显示</b><b>显示</b><b>仅起止</b></div></div>
+    </div>
+    <div class="actrow"><div class="btn right">关闭</div></div>
+  </div>
+</div>
+</section>
+
+<!-- ═══════════ 8. 浮层·切换片库 ═══════════ -->
+<section class="blk" data-k="s8">
+<div class="sec">八、浮层 · 切换片库<span>你点过名的"最粗糙"一屏</span></div>
+<div class="cap"><b>改了什么</b>：① 柜卡 292×196，圆角 18，封面压满上半 + 底部两行（名 20 / 副 12）；选中 = 内描边 2 白，不加外发光；② 卡与动作行之间留 24，不再贴在一起；③ 动作行两枚等分（返回片库 / 重扫片库），重扫是次级；④ 重扫按钮与下方提示<b>不再重叠</b>——提示文字属于卡区，动作行单独一层。</div>
+<div class="stage">
+  <div class="panel short sheet" style="height:520px">
+    <div class="sheet-ttl">切换片库</div>
+    <div class="sheet-note">3 个片源 · 当前 Download</div>
+    <div class="cabs">
+      <div class="cab on"><i></i><b>Download</b><s>本机 · 可写</s><em>4 部</em></div>
+      <div class="cab"><i style="background:linear-gradient(135deg,#6aa7ff,#2b5fb8 45%,#16325f)"></i><b>GazeScrape</b><s>网络 · 只读</s><em>1 部</em></div>
+      <div class="cab"><i style="background:linear-gradient(135deg,#8fd6a0,#3f8b56 45%,#1d4b2c)"></i><b>Movies</b><s>SMB · 可读</s><em>19 部</em></div>
+    </div>
+    <div class="hintline" style="top:330px">重扫只重建索引与封面，不改动片源里的任何文件。提示行属于内容区，动作行单独一层 —— 两者永不重叠。</div>
+    <div class="actrow split">
+      <div class="btn split">返回片库</div>
+      <div class="btn split">重扫片库</div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ═══════════ 9. 确认卡 / 失败卡 ═══════════ -->
+<section class="blk" data-k="s9">
+<div class="sec">九、确认卡 / 失败卡<span>小卡也遵守同一套：标题 / 正文 / 单动作</span></div>
+<div class="cap"><b>视频格式确认</b>：4×3 档位用容器化段选（列宽等分），底部「返回」贴右；<b>播放失败</b>：标题 24 + 正文 16 + 两枚等分动作（重试为主 / 返回片库为次）。两张卡都不许出现整行通栏按钮。</div>
+<div class="stage row2">
+  <div class="mini">
+    <div class="panel short sheet" style="width:100%;height:420px">
+      <div class="sheet-ttl" style="font-size:22px;top:26px">确认视频格式</div>
+      <div class="sheet-note" style="top:56px;font-size:14px">看起来是 2D · SBS，确认后记住</div>
+      <div style="position:absolute;left:26px;right:26px;top:92px">
+        <div class="fblock" style="margin-bottom:16px"><h4>投影</h4>
+          <div class="segwrap flat"><b class="on">2D</b><b>鱼眼</b></div></div>
+        <div class="fblock" style="margin-bottom:16px"><h4>双眼</h4>
+          <div class="segwrap flat"><b>Mono</b><b class="on">SBS</b></div></div>
+        <div class="fblock" style="margin-bottom:0"><h4>画面</h4>
+          <div class="segwrap flat"><b class="on">原样</b><b>拉伸</b></div></div>
+      </div>
+      <div class="actrow" style="height:56px;bottom:24px"><div class="btn right" style="height:56px;font-size:18px">返回</div></div>
+    </div>
+  </div>
+  <div class="mini">
+    <div class="panel short sheet" style="width:100%;height:420px">
+      <div class="sheet-ttl" style="font-size:22px;top:26px">播放失败</div>
+      <div class="sheet-note" style="top:58px;font-size:14px;right:26px">Source error · 本机解不了这段编码</div>
+      <div style="position:absolute;left:26px;right:26px;top:104px;font-size:14px;color:var(--ink3);line-height:1.8">
+        换一台能解 H.265 的设备，或先转码再播。<br>这个文件不会被删除。
+      </div>
+      <div class="actrow" style="height:56px;bottom:24px;display:flex;gap:16px">
+        <div class="btn primary" style="position:relative;height:56px;font-size:18px;flex:1">重试</div>
+        <div class="btn" style="position:relative;height:56px;font-size:18px;flex:1">返回片库</div>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ═══════════ 10. 已确认部分：只提不改 ═══════════ -->
+<section class="blk" data-k="s10">
+<div class="sec">十、你已确认的部分<span>只提建议，未画新稿，一条也不动</span></div>
+<ul class="rules">
+  <li><b>片库</b>：唯一想提的是「集合墙卡的副行」——部数已在右上角标，副行如果只写「今天」这类时间信息会更干净（我上一轮已经先删了重复的部数，你若不想动这处，我可以回退）。</li>
+  <li><b>控制台</b>：图标间距目前是等距排布，若想让"暂停/播放"这枚主要动作更突出，可以给它左右各多留 8；这属于动效/层级范畴，你不点头我不碰。</li>
+  <li><b>音量 / 亮度浮条</b>：读数 60 号已定，只想提一句「单位」的位置——现在跟在数值右侧同一基线，若把单位降到 16 号并抬到数值右上角，读数会更像仪表。同样只是提议。</li>
+</ul>
+</section>
+
+<!-- ═══════════ 11. 落地映射 ═══════════ -->
+<section class="blk" data-k="s11">
+<div class="sec">十一、落地映射<span>每个新形态对应哪个代码入口，认可后按这张表改</span></div>
+<table>
+  <tr><th style="width:190px">形态</th><th style="width:230px">代码入口</th><th>门禁</th></tr>
+  <tr><td>分组卡 + 行 + 发丝线</td><td><code>setRowBase</code> / 新增 <code>setGroup()</code></td><td>行高只许 72、组内不许出现 8px 缝（新增断言）</td></tr>
+  <tr><td>容器化段选</td><td><code>setChips()</code> 重写为容器 + 块</td><td>除 <code>setChips</code> 外不得出现 chip 描边常量（新增）</td></tr>
+  <tr><td>开关 51×31</td><td><code>setSwitch()</code></td><td>尺寸字面量只许一处</td></tr>
+  <tr><td>菜单</td><td>新增 <code>popMenu()</code>（场景 / 排序共用）</td><td>挂点右缘对齐 + 同屏只开一个</td></tr>
+  <tr><td>筛选三段</td><td><code>ovlFilter()</code> 重排</td><td>段标题 12、chip 34</td></tr>
+  <tr><td>动作行</td><td><code>ovAct()</code>（alpha9 已落地）</td><td>沿用 G1–G4</td></tr>
+  <tr><td>角标</td><td><code>cornerTag()</code>（已落地）</td><td>除入口外不得出现该几何</td></tr>
+</table>
+</section>
+
+</div>
+<script>
+  // 单块渲染：#s3 只留该节，便于逐张出图
+  const only = location.hash ? location.hash.replace('#','') : null;
+  if (only) {
+    document.querySelectorAll('section.blk').forEach(s => { if (s.dataset.k !== only) s.remove(); });
+    document.querySelector('h1').remove();
+  }
+</script>
+</body>
+</html>
+
+
+
+
+
+
