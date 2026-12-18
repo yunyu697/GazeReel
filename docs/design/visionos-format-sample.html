@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>GazeReel · 浮层 · 确认视频格式</title>
+<title>GazeReel · 浮层 · 画面格式</title>
 <style>
   :root{
     --paper:#0d0e10; --ink:#fff;
@@ -19,21 +19,21 @@
   .ghost i{ position:absolute; left:70px; bottom:36px; width:860px; height:88px; border-radius:44px;
     background:rgba(255,255,255,.045); }
 
-  .sheet{ position:relative; width:616px; margin:0 auto; height:642px; border-radius:32px;
+  .sheet{ position:relative; width:696px; margin:0 auto; height:319px; border-radius:32px;
     background:var(--panel);
     box-shadow:0 30px 80px rgba(0,0,0,.62), inset 0 .5px 0 rgba(255,255,255,.08); }
 
   .head{ position:absolute; left:32px; top:30px; height:28px; display:flex; align-items:center; }
   .head h2{ margin:0; font-size:24px; font-weight:600; letter-spacing:.2px; }
 
-  .grid{ position:absolute; left:32px; top:86px; width:552px;
-    display:grid; grid-template-columns:repeat(3,176px); gap:12px; }
-  .cell{ position:relative; width:176px; height:100px; border-radius:16px; overflow:hidden;
+  .grid{ position:absolute; left:32px; top:86px; width:632px;
+    display:grid; grid-template-columns:repeat(3,200px); gap:16px; }
+  .cell{ position:relative; width:200px; height:113px; border-radius:18px; overflow:hidden;
     background:#08090b; box-shadow:inset 0 0 0 1px rgba(255,255,255,.07); }
   .cell.sel{ outline:2px solid #fff; outline-offset:3px; }
-  .cell canvas{ display:block; width:176px; height:100px; }
+  .cell canvas{ display:block; width:200px; height:113px; }
 
-  .act{ position:absolute; left:50%; transform:translateX(-50%); top:554px; height:56px; padding:0 34px;
+  .act{ position:absolute; left:50%; transform:translateX(-50%); top:231px; height:56px; padding:0 34px;
     border-radius:28px; display:flex; align-items:center; font-size:18px; color:#fff;
     background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px var(--edge); }
 </style>
@@ -43,58 +43,64 @@
   <div class="ghost"><i></i></div>
 
   <div class="sheet">
-    <div class="head"><h2>确认视频格式</h2></div>
+    <div class="head"><h2>画面格式</h2></div>
     <div class="grid" id="grid"></div>
-    <div class="act">返回</div>
+    <div class="act">完成</div>
   </div>
 </div>
 
 <script>
-/* 12 个候选 = QUICK_CHOICES 原序。真值（这段素材实际的格式）是 180°·SBS，
-   于是渲染端只有按 180°·SBS 解的那一格会还原成正常画面，其余各格都会畸变。 */
+/* 这一层只问立体：单画面 / 左右 / 上下。
+   投影度数不给用户选 —— 原因见上一轮的 12 格试验：投影判错只改变视野角，
+   放大 1.5 倍的房间仍然是房间，人眼分辨不出；而立体判错一定破坏画面（半边、重复、纵向拉长）。
+   所以三格都按「识别到的投影」渲染，三格之间只差立体解复用。 */
+const PROJ = '180';          // 识别到的投影
 const REAL = { proj:'180', stereo:'sbs' };
-const CANDS = [
-  {proj:'360', stereo:'mono'}, {proj:'360', stereo:'sbs'}, {proj:'180', stereo:'sbs'},
-  {proj:'180', stereo:'tab'},  {proj:'220', stereo:'mono'}, {proj:'220', stereo:'sbs'},
-  {proj:'270', stereo:'mono'}, {proj:'270', stereo:'sbs'},  {proj:'2d',  stereo:'mono'},
-  {proj:'2d',  stereo:'sbs'},  {proj:'fisheye', stereo:'mono'}, {proj:'fisheye', stereo:'sbs'}
-];
-const SELECTED = 2; // 识别结果落在 180°·SBS
+const CANDS = ['mono', 'sbs', 'tab'];
+const SELECTED = 1;          // 识别到的立体 = SBS
 
-const W = 176, H = 100;
-const FOVH = Math.PI/2;            // 预览窗水平 90°
-const TX = Math.tan(FOVH/2);       // 1
-const TY = TX * (H / W);           // 竖直半张角
+const W = 200, H = 113;
+const FOVH = Math.PI/2;
+const TX = Math.tan(FOVH/2);
+const TY = TX * (H / W);
 const D2R = Math.PI/180, R2D = 180/Math.PI;
 const BG = [8,9,11];
 
-/* ---------------- 世界：一张等距柱面室内全景 ---------------- */
+/* ---------------- 世界：等距柱面室内全景，墙上挂一只正圆钟 ---------------- */
 function panorama(lon, lat){
   const lo = lon*R2D, la = lat*R2D;
-  if (la > 30) return [26,28,33];                    // 天花板
-  if (la < -30){                                     // 地板棋盘
-    const cx = Math.floor(lo/9), cy = Math.floor((la+30)/9);
+  if (la > 55) return [26,28,33];
+  if (la < -55){
+    const cx = Math.floor(lo/9), cy = Math.floor((la+55)/9);
     const v = (((cx+cy)&1)===0) ? 74 : 44;
     return [v+10, v+2, v-12];
   }
-  let c;
-  if (lo>20 && lo<70 && la>-8 && la<18) return [156,176,196];       // 窗
-  if (lo>110 && lo<145 && la>-30 && la<18) return [104,78,58];      // 门
-  if (lo>-62 && lo<-22 && la>2 && la<15) return [128,102,64];       // 画框
-  c = [82,84,90];
+  // 挂钟：球面角距 < 11° —— 它必须是正圆，纵向一拉就成椭圆
+  const lo0 = -34*D2R, la0 = 6*D2R;
+  const ang = Math.acos(Math.max(-1, Math.min(1,
+    Math.sin(lat)*Math.sin(la0) + Math.cos(lat)*Math.cos(la0)*Math.cos(lon-lo0))));
+  if (ang < 11*D2R){
+    const dx = (lon - lo0)*Math.cos(la0)*R2D, dy = (lat - la0)*R2D;
+    if (ang < 1.1*D2R) return [38,40,46];                              // 中心轴
+    if (Math.abs(dx) < 0.8 && dy > 0 && dy < 6.5) return [38,40,46];   // 12 点刻度
+    if (ang > 9.4*D2R) return [92,94,100];                             // 表圈
+    return [224,228,234];
+  }
+  if (lo>25 && lo<65 && la>-8 && la<18) return [156,176,196];
+  if (lo>110 && lo<145 && la>-55 && la<18) return [104,78,58];
+  if (lo>-78 && lo<-56 && la>0 && la<16) return [128,102,64];
+  let c = [82,84,90];
   const gx = ((lo%15)+15)%15, gy = ((la%15)+15)%15;
   if (Math.min(gx,15-gx) < 1.3 || Math.min(gy,15-gy) < 1.3) c = [124,126,132];
   if (Math.abs(la) < 1.1) c = [150,152,158];
-  if (Math.abs(lo) < 5 && Math.abs(la) < 7) return [220,224,230];  // 正前标记
   return c;
 }
 
-/* ---------------- 单眼投影：（世界方向 -> 半幅坐标） ---------------- */
 function monoMap(proj, lon, lat){
   const d = [Math.cos(lat)*Math.sin(lon), Math.sin(lat), Math.cos(lat)*Math.cos(lon)];
   let uh, vh;
-  if (proj === '360' || proj === '180' || proj === '220' || proj === '270'){
-    const half = { '360':180, '180':90, '220':110, '270':135 }[proj] * D2R;
+  const half = { '360':180, '180':90, '220':110, '270':135 }[proj] * D2R;
+  if (half !== undefined){
     if (Math.abs(lon) > half) return null;
     uh = 0.5 + lon/(2*half);
     vh = 0.5 - lat/Math.PI;
@@ -105,7 +111,7 @@ function monoMap(proj, lon, lat){
     const r = th/(Math.PI/2);
     uh = 0.5 + r*Math.cos(phi)*0.5;
     vh = 0.5 - r*Math.sin(phi)*0.5;
-  } else { // 2d：前方一块正方形银幕，铺满 90°
+  } else {
     if (d[2] <= 1e-6) return null;
     const sx = d[0]/d[2], sy = d[1]/d[2];
     if (Math.abs(sx) > 1 || Math.abs(sy) > 1) return null;
@@ -116,12 +122,11 @@ function monoMap(proj, lon, lat){
   return [uh, vh];
 }
 
-/* ---------------- 单眼投影反解：（半幅坐标 -> 世界方向） ---------------- */
 function monoUnmap(proj, uh, vh){
   if (uh < 0 || uh > 1 || vh < 0 || vh > 1) return null;
   let lon, lat;
-  if (proj === '360' || proj === '180' || proj === '220' || proj === '270'){
-    const half = { '360':180, '180':90, '220':110, '270':135 }[proj] * D2R;
+  const half = { '360':180, '180':90, '220':110, '270':135 }[proj] * D2R;
+  if (half !== undefined){
     lon = (uh-0.5)*2*half;
     lat = (0.5-vh)*Math.PI;
   } else if (proj === 'fisheye'){
@@ -142,20 +147,25 @@ function monoUnmap(proj, uh, vh){
   return [lon, lat];
 }
 
-/* ---------------- 立体解复用 ---------------- */
-function toFile(fmt, uh, vh){
-  if (fmt.stereo === 'sbs') return [uh*0.5, vh];
-  if (fmt.stereo === 'tab') return [uh, vh*0.5];
+function toFile(st, uh, vh){
+  if (st === 'sbs') return [uh*0.5, vh];
+  if (st === 'tab') return [uh, vh*0.5];
   return [uh, vh];
 }
-function fromFile(fmt, uf, vf){
-  if (fmt.stereo === 'sbs') return [uf*2, vf];
-  if (fmt.stereo === 'tab') return [uf, vf*2];
-  return [uf, vf];
+/* 文件坐标 -> 世界方向。这里才是真值解复用：
+   文件是 REAL 格式烘出来的，所以按 REAL 把它解开。
+   SBS 的右半是右眼，不是越界——真实播放器也不会画黑，它是把两幅并排挤进一个视野。
+   所以这里取模，不判越界。 */
+function fileToWorld(uf, vf){
+  let u = uf, v = vf;
+  if (REAL.stereo === 'sbs') u = (uf*2) % 1;
+  else if (REAL.stereo === 'tab') v = (vf*2) % 1;
+  if (u < 0 || u > 1 || v < 0 || v > 1) return null;
+  return monoUnmap(REAL.proj, u, v);
 }
 
-/* ---------------- 渲染一格 ---------------- */
-function renderCell(canvas, cand){
+function renderCell(canvas, stereo){
+  const cand = { proj: PROJ, stereo: stereo };
   const ctx = canvas.getContext('2d');
   const img = ctx.createImageData(W, H);
   const px = img.data;
@@ -167,15 +177,11 @@ function renderCell(canvas, cand){
       const n = Math.hypot(sx, sy, 1);
       const lon = Math.atan2(sx/n, 1/n);
       const lat = Math.asin(Math.max(-1, Math.min(1, sy/n)));
-
-      // 解候选：屏幕上这个方向，在这个候选看来落在文件的哪个纹素
       const mono = monoMap(cand.proj, lon, lat);
       let col = BG;
       if (mono){
-        const uv = toFile(cand, mono[0], mono[1]);
-        // 那个纹素里存的是什么 —— 文件是用真值格式从世界烘出来的
-        const half = fromFile(REAL, uv[0], uv[1]);
-        const world = monoUnmap(REAL.proj, half[0], half[1]);
+        const uv = toFile(cand.stereo, mono[0], mono[1]);
+        const world = fileToWorld(uv[0], uv[1]);
         if (world) col = panorama(world[0], world[1]);
       }
       px[o++] = col[0]; px[o++] = col[1]; px[o++] = col[2]; px[o++] = 255;
