@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>GazeReel · 设置 · 画面（单栏样张）</title>
+<title>GazeReel · 设置 · 画面</title>
 <style>
   :root{
     --paper:#0d0e10; --ink:#fff; --ink2:#c9ccd2; --ink3:#9aa0a6; --ink4:#6f757c;
@@ -11,21 +11,15 @@
     --group-edge:rgba(255,255,255,.09);
     --hair:rgba(255,255,255,.10);
     --side:rgba(4,6,10,.30);
-    --accent:#e8a33d;
     --row-h:72px;
   }
   *{ box-sizing:border-box; }
   html,body{ margin:0; background:var(--paper); color:var(--ink);
     font-family:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
     -webkit-font-smoothing:antialiased; }
-  .page{ width:1280px; margin:0 auto; padding:34px 0 26px; }
+  .page{ width:1280px; margin:0 auto; padding:24px 0; }
 
-  .doc-head{ margin:0 0 18px; }
-  .doc-head h1{ font-size:24px; font-weight:600; margin:0 0 6px; letter-spacing:.2px; }
-  .doc-head .intent{ font-size:14px; color:var(--ink3); margin:0 0 4px; }
-  .doc-head .uses{ font-size:12.5px; color:var(--ink4); margin:0; }
-
-  /* 板高统一 720：所有设置页同一块板，切页时面板不伸缩 */
+  /* 板 720：① 标题带 0–110 ② 内容带 110–632 ③ 动作带 632–688 */
   .panel{ position:relative; width:1280px; height:720px; border-radius:46px;
     background:var(--panel); box-shadow:0 30px 64px rgba(0,0,0,.5), inset 0 .5px 0 rgba(255,255,255,.07);
     overflow:hidden; }
@@ -37,11 +31,11 @@
   .nav a{ display:flex; align-items:center; height:52px; padding:0 20px; border-radius:14px;
     font-size:18px; color:var(--ink2); margin-bottom:6px; text-decoration:none; }
   .nav a.on{ background:rgba(255,255,255,.14); color:#fff; box-shadow:inset 0 0 0 1px rgba(255,255,255,.08); }
-  .rail .done{ position:absolute; left:18px; right:18px; bottom:30px; height:56px; border-radius:14px;
+  .done{ position:absolute; left:18px; right:18px; bottom:32px; height:56px; border-radius:14px;
     background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);
     display:flex; align-items:center; justify-content:center; font-size:18px; }
 
-  .content{ position:absolute; left:260px; right:0; top:0; bottom:0; padding:52px 36px 32px; }
+  .content{ position:absolute; left:260px; right:0; top:0; bottom:0; padding:52px 36px 0; }
   .content h3{ font-size:24px; font-weight:600; margin:0 0 30px; }
 
   .group{ border-radius:22px; background:var(--group);
@@ -52,10 +46,8 @@
   .r .v{ margin-left:auto; font-size:20px; color:var(--ink3); font-variant-numeric:tabular-nums; }
   .r .v.strong{ color:#fff; }
   .r .chev{ font-style:normal; margin-left:8px; font-size:22px; line-height:1; color:rgba(255,255,255,.42); }
-  .r.pick{ padding-right:24px; }
   .r.pick .k{ width:70px; flex:0 0 70px; }
 
-  /* 开关：开态不 tint，开/关只看钮的位置（与「字幕与播放」同口径） */
   .sw{ margin-left:auto; position:relative; width:51px; height:31px; border-radius:16px;
     background:rgba(255,255,255,.22); }
   .sw::after{ content:""; position:absolute; top:2px; left:2px; width:27px; height:27px; border-radius:50%;
@@ -63,38 +55,28 @@
   .sw.on{ background:rgba(255,255,255,.40); }
   .sw.on::after{ left:auto; right:2px; }
 
-  /* 段选：选中用实心白 + 深字，与开关同口径 —— 颜色不参与状态表达 */
-  /* 段选按内容定宽（三字 × 104），紧跟标签左对齐 —— 不为铺满整行而拉宽，也不推到右缘让人横着扫 */
-  .segs{ display:flex; gap:8px; margin-left:20px; }
+  .segs{ display:flex; gap:8px; margin-left:auto; }
   .seg{ width:104px; flex:0 0 104px; height:40px; border-radius:20px; display:flex; align-items:center; justify-content:center;
     font-size:16px; color:#fff; background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.06); }
   .seg.on{ background:#f5f5f7; color:#14161a; box-shadow:none; font-weight:500; }
 
-  /* 动作行：居中 360 胶囊，不铺满整行（整行宽的按钮像横幅，不属于任何一处） */
-  .act{ margin:14px 0 0; width:fit-content; height:52px; padding:0 26px; border-radius:14px;
-    background:transparent; box-shadow:inset 0 0 0 1px rgba(255,255,255,.16);
-    display:flex; align-items:center; justify-content:center; font-size:18px; color:var(--ink2); }
   .note{ margin-top:16px; height:32px; border-radius:10px; background:rgba(255,255,255,.05);
     display:flex; align-items:center; padding:0 14px; font-size:12.5px; color:var(--ink3); }
 
-  .foot{ margin-top:18px; font-size:12.5px; color:var(--ink4); line-height:1.7; }
-  .foot div{ margin-bottom:5px; }
-  .foot b{ color:var(--ink3); font-weight:600; }
+  /* 动作带：页内动作与「完成」同一水平线、同一高度 */
+  .actbar{ position:absolute; left:36px; right:36px; bottom:32px; height:56px;
+    display:flex; align-items:center; justify-content:center; }
+  .act{ height:56px; padding:0 26px; border-radius:14px; background:transparent;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.16);
+    display:flex; align-items:center; justify-content:center; font-size:18px; color:var(--ink2); }
 </style>
 </head>
 <body>
 <div class="page">
 
-  <div class="doc-head">
-    <h1>设置 · 画面（2D 平面档）</h1>
-    <p class="intent">选项少就用单栏：行宽 948 铺满内容区，一行一件事，没有「跨栏」这个概念。</p>
-    <p class="uses">分组卡 · 行（72 · 发丝线）· 段选（高 40 · 三字 × 104 · 实心白选中）· 开关（51×31）· 只读值 · 描边动作（高 52 · 无填充）· 底注（高 32）</p>
-  </div>
-
   <div class="panel">
     <div class="rail">
       <h2>设置</h2>
-      <div class="sub">11 项</div>
       <div class="nav">
         <a>字幕与播放</a>
         <a class="on">画面</a>
@@ -122,23 +104,10 @@
         <div class="r"><span class="k">宽 × 高 · 5 m</span><span class="v">3.64 × 2.05 m · 16:9</span></div>
       </div>
 
-      <div class="act">清除格式记忆</div>
-      <div class="note">按等效横张角算 · 40° 起每档 +10°</div>
+      <div class="actbar"><div class="act">清除格式记忆</div></div>
     </div>
-  </div>
-
-  <div class="foot">
-    <div><b>板高</b> 统一 720：所有设置页同一块板，切页时面板不伸缩。本页内容只用到 500 上下，下半留白——留白不产生任何动作成本，比为了让内容填满而拉伸间距划算。</div>
-    <div><b>栏数</b> 由项数定：≥ 8 项两栏（字幕与播放 11 项），≤ 6 项单栏（本页 4 项）。两种版式的行高 72、圆角、字号、间距、开关与段选样式完全一致，只差栏数——同一套语汇的两个密度档。</div>
-    <div><b>为什么单栏</b> 这一页随片源投影在 3–6 项之间浮动（2D 4 项 / 球面 3 项 / 鱼眼 5 项）。两栏会让窄档空出一整栏，换片源就换页形；单栏下三种投影的页形一致，只有行数变。</div>
-    <div><b>段选</b> 按内容定宽（三字 × 104 + 缝 8），紧跟「背景」标签左对齐：推到右缘会让眼睛从标签横移 450px（约 32°）才看到值。选中＝实心白 + 深字，未选中＝10% 白。四档名称统一三字，实现需同步 PanoSky.backdrops 的显示名（索引与已存选择不变）。</div>
-    <div><b>动作</b> 「清除格式记忆」降成描边小胶囊：高 52、无填充、文字 18、贴卡左缘。填充胶囊（360 × 72）会把它抬成整页的主操作，而它是一次性、低频、不可逆的清理动作，不该比背景选择更重。</div>
-    <div><b>顺序</b> 频率定位置：背景（换环境最常做）在前，参数（张角、幕面）居中，只读尺寸在后，清理动作与说明压到底部。</div>
-    <div><b>数据来源</b> 默认值全部来自代码：背景默认「放映厅」（PANO_DEFAULT=1，名称三字化为 起居厅 / 放映厅 / 露天台 / 全暗室）；张角默认 40°（SCREEN_SPAN_DEFAULT）；幕面默认平面；尺寸 5 m 距、宽 2×5×tan(20°)=3.64 m、高 3.64×9/16=2.05 m。</div>
   </div>
 
 </div>
 </body>
 </html>
-
-
