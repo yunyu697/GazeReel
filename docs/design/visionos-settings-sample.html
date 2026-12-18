@@ -59,8 +59,10 @@
      唯一的区别只是两段之间不画发丝线 —— 线只用来分隔"不同的项" */
   .r.split-bar{ height:var(--row-h); align-items:center; }
   .r.split-bar::before{ display:none; }
-  .r.split-bar .bar{ width:100%; margin:0; }
+  .r.split-bar .bar{ flex:1 1 auto; width:auto; margin:0 10px; }
   .bar{ position:relative; height:4px; border-radius:2px; background:rgba(255,255,255,.16); }
+  /* 量程：轨道两端各一枚端点小字，值只在标题行右端给「当前多少」 */
+  .r .cap{ font-size:12.5px; color:var(--ink4); font-variant-numeric:tabular-nums; }
   .bar i{ position:absolute; left:0; top:0; height:4px; border-radius:2px; background:#fff; }
   .bar u{ position:absolute; top:-8px; width:20px; height:20px; margin-left:-10px; border-radius:50%;
     background:#fff; box-shadow:0 2px 7px rgba(0,0,0,.34), inset 0 0 0 1.5px rgba(0,0,0,.10); }
@@ -85,8 +87,8 @@
 
   <div class="doc-head">
     <h1>设置 · 字幕与播放</h1>
-    <p class="intent">两栏各 6 行 = 432，严格等高、底缘齐平；全屏没有一条跨栏行。</p>
-    <p class="uses">分组卡 · 行（72 · 发丝线） · 开关（51×31） · 项内两段（各 72 · 段间无线） · 只读值</p>
+    <p class="intent">栏内按「改得有多勤」排：每栏前两行都是常改项，设一次就不动的项沉到栏底。</p>
+    <p class="uses">分组卡 · 行（72 · 发丝线） · 开关（51×31） · 项内两段（各 72 · 段间无线） · 轨道量程端点 · 只读值</p>
   </div>
 
   <div class="panel">
@@ -109,22 +111,22 @@
         <div class="col">
           <div class="group">
             <div class="r"><span class="k">字幕样式</span><span class="v strong">中 · 白 · 半透</span><i class="chev">›</i></div>
-            <div class="r"><span class="k">音轨</span><span class="v">—</span></div>
-            <div class="r"><span class="k">空间音频</span><span class="v">本机不支持</span></div>
-            <div class="r"><span class="k">自动连播</span><span class="sw on"></span></div>
             <div class="r"><span class="k">播放倍速</span><span class="v strong">1.0×</span></div>
+            <div class="r"><span class="k">音轨</span><span class="v">—</span></div>
+            <div class="r"><span class="k">连播下一集</span><span class="sw on"></span></div>
+            <div class="r"><span class="k">空间音频</span><span class="v">本机不支持</span></div>
             <div class="r"><span class="k">瞳距 IPD</span><span class="v strong">62.0 mm</span><i class="chev">›</i></div>
           </div>
         </div>
 
         <div class="col">
           <div class="group">
-            <div class="r"><span class="k">虚拟光标</span><span class="sw on"></span></div>
-            <div class="r"><span class="k">上沿热区</span><span class="sw on"></span></div>
             <div class="r"><span class="k">凝视时长</span><span class="v strong">900 ms</span></div>
-            <div class="r split-bar"><div class="bar"><i style="width:62%"></i><u style="left:62%"></u></div></div>
+            <div class="r split-bar"><span class="cap">400</span><div class="bar"><i style="width:62%"></i><u style="left:62%"></u></div><span class="cap">1200</span></div>
+            <div class="r"><span class="k">虚拟光标</span><span class="sw on"></span></div>
+            <div class="r"><span class="k">控制台自动淡出</span><span class="sw on"></span></div>
             <div class="r"><span class="k">锁定视角</span><span class="sw"></span></div>
-            <div class="r"><span class="k">自动淡出</span><span class="sw on"></span></div>
+            <div class="r"><span class="k">上沿热区</span><span class="sw on"></span></div>
           </div>
         </div>
 
@@ -133,11 +135,12 @@
   </div>
 
   <div class="foot">
-    <div><b>顺序</b> 左栏＝内容→播放→校准（字幕 · 音轨 · 空间音频 · 连播 · 倍速 · 瞳距）；右栏＝指哪→看多久→头→自动（光标 · 热区 · 凝视 · 锁定 · 淡出）。</div>
-    <div><b>等高</b> 左栏 6 项、右栏 5 项（凝视占两行），两边各 432，底缘齐平。</div>
+    <div><b>顺序</b> 语义定归属、频率定位置。左＝字幕样式 · 倍速 · 音轨 · 连播下一集 · 空间音频 · 瞳距；右＝凝视时长 · 虚拟光标 · 控制台自动淡出 · 锁定视角 · 上沿热区。</div>
+    <div><b>等高</b> 左栏 6 项、右栏 5 项（凝视占两行），两边各 432，底缘齐平；全屏没有一条跨栏行。</div>
     <div><b>一项两段</b> 凝视时长占两行：标题行 72、轨道行 72，规格与其它行完全相同、内容各自居中；两行之间不画发丝线。</div>
+    <div><b>量程</b> 轨道两端各标一枚端点（400 / 1200），单位只在标题行出现；值行只管「现在多少」，轨道只管「还能往哪走」，不必心算。</div>
     <div><b>四类行</b> 开关（就地切）· 钻取（› 进下一层）· 循环（点按换档，只改值）· 只读（灰值）。字幕样式与瞳距 IPD 是钻取行。</div>
-    <div><b>去跨栏</b> 空间音频收进左栏做只读值；全屏无跨栏行，两栏节奏不再被打断。</div>
+    <div><b>文案</b> 「连播下一集」「控制台自动淡出」：两栏各有一个「自动」会被一眼认错，错点的代价是转头回来。</div>
   </div>
 
 </div>
