@@ -3609,6 +3609,44 @@ class VrUiLayer(
      * 3px，2x 转储里「18 部」直接贴着卡沿、下缘被圆角切掉半截，读起来就是「字掉出卡了」。
      * 现在竖排回两条 20px 行距：片名 −32、副行 −12，渐变也抬到 76px 兜住两行。
      */
+    /**
+     * 2.5.5-alpha10：**唯一的卡面角标入口**。
+     *
+     * 一个语义只能有一个角。改之前「续 mm:ss」在墙卡是**左上 8/8**、在格子卡是**缩略图左下**、
+     * 在列表行又是**缩略图左下**；「厅数」在集合墙卡右上，「时长」在格子卡右下 ——
+     * 同一枚角标四个角，用户说的「同一语义只留一种压角方式」就是这堆。
+     *
+     * 现在所有卡面角标一律贴在**宿主卡面右上角**：
+     * - 内缩 8、盒高 19、圆角 5、字 [LIB_FS_TAG]、左右内边距 7；
+     * - 行内缩略图（100×56）缩一档：内缩 5、内边距 5、字 [LIB_FS_TAG_LIST]；
+     * - 颜色只表达语义（续看 / 部数 / 时长），不再承担位置差异。
+     *
+     * 「解不了」是另一类语义（平台不支持态），固定左上，不并入这里。
+     */
+    private fun cornerTag(
+        box: RectF,
+        text: String,
+        fs: Float = LIB_FS_TAG,
+        fillColor: Int = 0xCC000000.toInt(),
+        textColor: Int = 0xFFFFFFFF.toInt(),
+        pad: Float = 7f,
+        inset: Float = 8f,
+        h: Float = 19f
+    ) {
+        small.textSize = fs
+        small.textAlign = Paint.Align.LEFT
+        val w = small.measureText(text) + pad * 2f
+        fill.color = fillColor
+        canvas.drawRoundRect(
+            RectF(box.right - inset - w, box.top + inset, box.right - inset, box.top + inset + h),
+            5f, 5f, fill
+        )
+        small.color = textColor
+        canvas.drawText(text, box.right - inset - w + pad, box.top + inset + h / 2f + fs * 0.36f, small)
+        small.textAlign = Paint.Align.CENTER
+        small.color = C_MUTED
+    }
+
     private fun wallCaption(box: RectF, title: String, meta: String?, radius: Float) {
         val scT = box.bottom - 76f
         scrimPaint.shader = LinearGradient(
@@ -3680,21 +3718,13 @@ class VrUiLayer(
         }
 
         // 底部渐变压字，口径同 [wallCard]：都走 [wallCaption]（片名 −32 / 副行 −12）。
-        wallCaption(box, stack.label, stack.detail, radius)
+        // alpha10：多部时部数只写一处 —— 右上角标。副行再写一遍「12 部」就是同一张卡
+        // 同一句话说两次（拍下来两张卡叠在一起，一眼看见两个数）。
+        val many = stack.items.size > 1
+        wallCaption(box, stack.label, if (many) null else stack.detail, radius)
 
         // 右上角：部数徽标（集合与单片唯一的显性差别，翻叠之前先看得见有几部）。
-        if (stack.items.size > 1) {
-            small.textSize = LIB_FS_TAG
-            val countText = "${stack.items.size} 部"
-            val w = small.measureText(countText) + 14f
-            fill.color = 0xCC000000.toInt()
-            canvas.drawRoundRect(
-                RectF(box.right - 8f - w, box.top + 8f, box.right - 8f, box.top + 27f), 5f, 5f, fill
-            )
-            small.color = 0xFFFFFFFF.toInt()
-            canvas.drawText(countText, box.right - 8f - w + 7f, box.top + 22f, small)
-            small.textAlign = Paint.Align.CENTER
-        }
+        if (many) cornerTag(box, "${stack.items.size} 部")
 
         if (hover) {
             fill.color = VrTheme.onLight(0x18FFFFFF, 0x0A000000)
@@ -5551,12 +5581,15 @@ class VrUiLayer(
         mediumLabel(titles[page.coerceIn(0, 3)], SET_SIDE + SET_PAD, 62f,VrType.TITLE, C_TEXT)
     }
 
-    private fun setRowBase(rect: RectF, title: String, trk: Boolean = false) {
+    private fun setRowBase(rect: RectF, title: String, trk: Boolean = false, titleBaseline: Float? = null) {
         VisionShape.drawMatte(
             canvas, rect, 18f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
             VrTheme.onLight(0x1A000000, 0x14000000)
         )
-        label(title, rect.left + 24f, if (trk) rect.top + 37f else rect.centerY() + 7f,VrType.BODY, C_TEXT)
+        // titleBaseline 只给多行内容的行用（「长按」两行）：标题对齐第一行 chip 的视觉中线，
+        // 居中会正好落在两行之间的缝里。
+        val by = titleBaseline ?: if (trk) rect.top + 37f else rect.centerY() + 7f
+        label(title, rect.left + 24f, by, VrType.BODY, C_TEXT)
     }
 
     private fun setValue(rect: RectF, text: String, trk: Boolean = false, color: Int = C_MUTED) {
@@ -5601,44 +5634,59 @@ class VrUiLayer(
         selected: Int,
         ids: List<String>? = null,
         actions: List<VrAction>? = null,
-        rightInset: Float = 24f
+        rightInset: Float = 24f,
+        perLine: Int = 0
     ) {
         if (items.isEmpty()) return
         val gap = 6f
         val widths = items.map { sChip.measureText(it) + 28f }
-        val total = widths.sum() + gap * (items.size - 1)
-        var x = rect.right - rightInset - total
-        val top = rect.centerY() - 15f
-        items.forEachIndexed { i, text ->
-            val pill = RectF(x, top, x + widths[i], top + 30f)
-            val on = i == selected
-            if (on) {
-                fill.color = 0xFFFFFFFF.toInt()
-                canvas.drawRoundRect(pill, 15f, 15f, fill)
-            } else {
-                // 暗 rgba(0,0,0,.22) / 亮 rgba(10,14,22,.06)
-                fill.color = VrTheme.onLight(0x38000000, 0x0F0A0E16)
-                canvas.drawRoundRect(pill, 15f, 15f, fill)
-                // `inset 0 0 0 1px`：暗 rgba(255,255,255,.12) / 亮 rgba(10,14,22,.10)
-                fill.style = Paint.Style.STROKE
-                fill.strokeWidth = 1f
-                fill.color = VrTheme.onLight(0x1FFFFFFF, 0x1A0A0E16)
-                canvas.drawRoundRect(
-                    RectF(pill.left + 0.5f, pill.top + 0.5f, pill.right - 0.5f, pill.bottom - 0.5f),
-                    14.5f, 14.5f, fill
+        // 2.5.5-alpha10：一行塞不下就**分行**。
+        // 触发键「长按」那行有 6 枚（切换控制台 / 播放暂停 / 重定中心 / 打开设置 / 返回 / 退出 VR），
+        // 原来硬挤在 82 高的一行里，末两枚几乎贴到卡片右沿，界面大小调到 140% 更糟。
+        // 现在按 perLine 分成两行、整块垂直居中，行距 6，与行内 chip 间距同一档。
+        val lines: List<List<Int>> =
+            if (perLine in 1 until items.size) items.indices.chunked(perLine)
+            else listOf(items.indices.toList())
+        val lineH = 30f
+        val lineGap = 6f
+        val blockH = lines.size * lineH + (lines.size - 1) * lineGap
+        val blockTop = rect.centerY() - blockH / 2f
+        lines.forEachIndexed { li, line ->
+            val total = line.sumOf { widths[it].toDouble() }.toFloat() + gap * (line.size - 1)
+            var x = rect.right - rightInset - total
+            val top = blockTop + li * (lineH + lineGap)
+            line.forEach { i ->
+                val text = items[i]
+                val pill = RectF(x, top, x + widths[i], top + lineH)
+                val on = i == selected
+                if (on) {
+                    fill.color = 0xFFFFFFFF.toInt()
+                    canvas.drawRoundRect(pill, 15f, 15f, fill)
+                } else {
+                    // 暗 rgba(0,0,0,.22) / 亮 rgba(10,14,22,.06)
+                    fill.color = VrTheme.onLight(0x38000000, 0x0F0A0E16)
+                    canvas.drawRoundRect(pill, 15f, 15f, fill)
+                    // `inset 0 0 0 1px`：暗 rgba(255,255,255,.12) / 亮 rgba(10,14,22,.10)
+                    fill.style = Paint.Style.STROKE
+                    fill.strokeWidth = 1f
+                    fill.color = VrTheme.onLight(0x1FFFFFFF, 0x1A0A0E16)
+                    canvas.drawRoundRect(
+                        RectF(pill.left + 0.5f, pill.top + 0.5f, pill.right - 0.5f, pill.bottom - 0.5f),
+                        14.5f, 14.5f, fill
+                    )
+                    fill.style = Paint.Style.FILL
+                    fill.strokeWidth = 0f
+                }
+                sChip.color = if (on) 0xFF14161B.toInt() else VrTheme.onLight(0xE0FFFFFF, 0xCC0E0F14)
+                sChip.typeface = Typeface.create(
+                    "sans-serif-medium", if (on) Typeface.BOLD else Typeface.NORMAL
                 )
-                fill.style = Paint.Style.FILL
-                fill.strokeWidth = 0f
+                canvas.drawText(text, pill.centerX(), pill.centerY() + 5.5f, sChip)
+                if (ids != null && actions != null && i < actions.size) {
+                    addHit(ids[i], text, pill, actions[i], lift = RectF(pill), liftRadius = 15f)
+                }
+                x += widths[i] + gap
             }
-            sChip.color = if (on) 0xFF14161B.toInt() else VrTheme.onLight(0xE0FFFFFF, 0xCC0E0F14)
-            sChip.typeface = Typeface.create(
-                "sans-serif-medium", if (on) Typeface.BOLD else Typeface.NORMAL
-            )
-            canvas.drawText(text, pill.centerX(), pill.centerY() + 5.5f, sChip)
-            if (ids != null && actions != null && i < actions.size) {
-                addHit(ids[i], text, pill, actions[i], lift = RectF(pill), liftRadius = 15f)
-            }
-            x += widths[i] + gap
         }
     }
 
@@ -5984,11 +6032,26 @@ class VrUiLayer(
         )
 
         // 长按 = 返回进入点，是页面规则不是偏好：整行只读。
-        val lng = setRow(0, 2, span = 2)
-        setRowBase(lng, "长按")
-        setChips(lng, listOf("切换控制台", "播放 / 暂停", "重定中心", "打开设置", "返回", "退出 VR"), 0)
+        // alpha10：6 段排两行（3+3）。行高 = 上下 20 + 两行 30 + 行距 6 = 106，
+        // 后面的「恢复默认」按新行底重算，不再复用 3×82 的栅格。
+        val lngTop = SET_NAV + 2 * (SET_ROW_H + SET_ROW_GAP)
+        val lngH = 106f
+        val lng = RectF(
+            SET_SIDE + SET_PAD, lngTop,
+            SET_SIDE + SET_PAD + SET_COL * 2 + SET_COL_GAP, lngTop + lngH
+        )
+        setRowBase(lng, "长按", titleBaseline = lngTop + 42f)
+        setChips(
+            lng,
+            listOf("切换控制台", "播放 / 暂停", "重定中心", "打开设置", "返回", "退出 VR"),
+            0, perLine = 3
+        )
 
-        setAction(setRow(0, 3, span = 2), "恢复默认", "setBindReset", VrAction.ResetBindings)
+        val resetTop = lng.bottom + SET_ROW_GAP
+        setAction(
+            RectF(lng.left, resetTop, lng.right, resetTop + SET_ROW_H),
+            "恢复默认", "setBindReset", VrAction.ResetBindings
+        )
     }
 
     /**
@@ -6292,17 +6355,9 @@ class VrUiLayer(
             radius
         )
 
-        // 续播角标与进度：位置对齐全尺寸卡（左上 8 / 顶 8），条宽跟卡走。
+        // 续播角标：走唯一的角标入口，与其他卡面同一角（右上 8/8）、同一盒（19 / 圆角 5）。
         if (badge != null) {
-            small.textSize = LIB_FS_TAG
-            small.textAlign = Paint.Align.LEFT
-            val w = small.measureText(badge) + 14f
-            fill.color = VrTheme.onLight(0xFF3574D9, 0xFF2F6FD0)
-            canvas.drawRoundRect(
-                RectF(box.left + 8f, box.top + 8f, box.left + 8f + w, box.top + 27f), 5f, 5f, fill
-            )
-            small.color = 0xFFFFFFFF.toInt()
-            canvas.drawText(badge, box.left + 15f, box.top + 22f, small)
+            cornerTag(box, badge, fillColor = VrTheme.onLight(0xFF3574D9, 0xFF2F6FD0))
         }
         if (progress != null) {
             fill.color = 0x38FFFFFF
@@ -6373,13 +6428,10 @@ class VrUiLayer(
             )
         }
         if (badge != null) {
-            small.textSize = LIB_FS_TAG_LIST
-            small.textAlign = Paint.Align.LEFT
-            val w = small.measureText(badge) + 10f
-            fill.color = VrTheme.onLight(0xFF3574D9, 0xFF2F6FD0)
-            canvas.drawRoundRect(RectF(th.left + 5f, th.bottom - 20f, th.left + 5f + w, th.bottom - 4f), 5f, 5f, fill)
-            small.color = 0xFFFFFFFF.toInt()
-            canvas.drawText(badge, th.left + 10f, th.bottom - 8f, small)
+            // 行内缩略图 100×56：同一枚角标同比缩一档（内缩 5 / 内边距 5 / LIB_FS_TAG_LIST），
+            // 位置仍是右上，不再压到缩略图左下角。
+            cornerTag(th, badge, fs = LIB_FS_TAG_LIST, fillColor = VrTheme.onLight(0xFF3574D9, 0xFF2F6FD0),
+                pad = 5f, inset = 5f)
         }
         canvas.restore()
 
@@ -6515,29 +6567,15 @@ class VrUiLayer(
             )
         }
 
+        // 角标：续看 / 时长互斥，位置都走 [cornerTag] 的右上 8/8。
+        // 原来续看在左下（蓝底）、时长在右下（黑底），同一张卡上两套角，切个视图就换位置。
         if (badge != null) {
-            small.textSize = LIB_FS_TAG
-            small.textAlign = Paint.Align.LEFT
-            val w = small.measureText(badge) + 14f
-            fill.color = VrTheme.onLight(0xFF3574D9, 0xFF2F6FD0)
-            // 稿 `.badge{left:8;bottom:7;padding:2 7;radius 5}` → 盒高 19。
-            canvas.drawRoundRect(RectF(box.left + 8f, box.top + 86f, box.left + 8f + w, box.top + 105f), 5f, 5f, fill)
-            small.color = 0xFFFFFFFF.toInt()
-            canvas.drawText(badge, box.left + 15f, baselineIn(box.top + 88f, 15f, small), small)
+            cornerTag(box, badge, fillColor = VrTheme.onLight(0xFF3574D9, 0xFF2F6FD0))
         }
 
         val length = item.durationMs.takeIf { it > 0L }?.let { formatTime(it) }
         if (length != null && badge == null) {
-            small.textSize = LIB_FS_TAG
-            small.textAlign = Paint.Align.LEFT
-            val w = small.measureText(length) + 12f
-            fill.color = 0x85000000.toInt()
-            // 稿 `.dur{right:8;bottom:7;padding:2 6;radius 5}`，实测高 19。
-            canvas.drawRoundRect(
-                RectF(box.right - 8f - w, box.top + 86f, box.right - 8f, box.top + 105f), 5f, 5f, fill
-            )
-            small.color = 0xFFFFFFFF.toInt()
-            canvas.drawText(length, box.right - 8f - w + 6f, baselineIn(box.top + 88f, 15f, small), small)
+            cornerTag(box, length, fillColor = 0x85000000.toInt())
         }
         canvas.restore()
 
@@ -6659,14 +6697,9 @@ class VrUiLayer(
         }
 
         if (badge != null) {
-            small.textSize = VrType.SMALL
-            val width = small.measureText(badge) + 14f
-            fill.color = 0xE62A2A2F.toInt()
-            canvas.drawRoundRect(
-                RectF(box.right - 8f - width, box.top + 4f, box.right - 8f, box.top + 24f),
-                10f, 10f, fill
-            )
-            label(badge, box.right - 15f, box.top + 19f, VrTheme.TINY, C_ACCENT, Paint.Align.RIGHT)
+            // 同一枚续看角标在这张 157 宽的卡上原来是一枚 radius 10 / 高 20 的胶囊，
+            // 别的卡是 radius 5 / 高 19 —— 形状也各写一套。现在统一走 [cornerTag]。
+            cornerTag(box, badge, fs = VrType.SMALL, fillColor = 0xE62A2A2F.toInt(), textColor = C_ACCENT)
         }
 
         // 20:2x：「本机解不了」角标。**左上角**，与右上角「续 mm:ss」分列两端。
