@@ -7,9 +7,13 @@
   :root{
     --paper:#0d0e10; --ink:#fff; --ink2:#c9ccd2; --ink3:#9aa0a6;
     --panel:rgba(30,33,40,.96);
+    --group:rgba(255,255,255,.075);
+    --group-edge:rgba(255,255,255,.09);
+    --hair:rgba(255,255,255,.10);
     --edge:rgba(255,255,255,.07);
-    --w:520px;      /* 板宽 = 内容 456 + 板内距 32×2 */
+    --w:576px;      /* 板宽 = 内容 512 + 板内距 32×2 */
     --pad:32px;
+    --in:24px;      /* 卡内距 */
   }
   *{ box-sizing:border-box; }
   html,body{ margin:0; background:var(--paper); color:var(--ink);
@@ -28,21 +32,24 @@
   .head{ position:absolute; left:var(--pad); top:36px; height:28px; display:flex; align-items:center; }
   .head h2{ margin:0; font-size:24px; font-weight:600; letter-spacing:.2px; }
 
-  /* 预览：2.39:1 银幕，字幕按当前档位渲染 */
-  .prev{ position:absolute; left:var(--pad); top:92px; width:456px; height:191px; border-radius:18px;
+  /* 预览：宽银幕条，字幕按当前档位渲染 */
+  .prev{ position:absolute; left:var(--pad); top:92px; width:512px; height:132px; border-radius:16px;
     background:#07080a; box-shadow:inset 0 0 0 1px rgba(255,255,255,.07); overflow:hidden; }
-  .cap{ position:absolute; left:50%; transform:translateX(-50%); bottom:48px; white-space:nowrap;
+  .cap{ position:absolute; left:50%; transform:translateX(-50%); bottom:20px; white-space:nowrap;
     font-size:17px; color:#ffffff; background:rgba(0,0,0,.45); padding:4px 10px; border-radius:4px; }
 
-  .rows{ position:absolute; left:var(--pad); top:303px; width:456px; }
-  .r{ display:flex; align-items:center; height:50px; }
-  .r .k{ width:88px; font-size:20px; color:#fff; white-space:nowrap; }
+  .group{ position:absolute; left:var(--pad); top:244px; width:512px; border-radius:22px;
+    background:var(--group); box-shadow:inset 0 0 0 1px var(--group-edge); overflow:hidden; }
+  .r{ position:relative; display:flex; align-items:center; height:56px; padding:0 var(--in); }
+  .r + .r::before{ content:""; position:absolute; left:var(--in); right:var(--in); top:0; height:1px; background:var(--hair); }
+  .r .k{ width:96px; font-size:20px; color:#fff; white-space:nowrap; }
+
   .segs{ display:flex; gap:8px; margin-left:auto; }
   .seg{ width:112px; height:40px; border-radius:20px; display:flex; align-items:center; justify-content:center;
     font-size:16px; color:#fff; background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.06); }
   .seg.on{ background:#f5f5f7; color:#14161a; box-shadow:none; font-weight:500; }
 
-  .act{ position:absolute; left:50%; transform:translateX(-50%); top:593px; height:56px; padding:0 36px;
+  .act{ position:absolute; left:50%; transform:translateX(-50%); top:548px; height:56px; padding:0 36px;
     border-radius:28px; display:flex; align-items:center; font-size:18px; color:#fff;
     background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px var(--edge); }
 </style>
@@ -51,12 +58,12 @@
 <div class="stage">
   <div class="ghost"><i></i></div>
 
-  <div class="sheet" style="height:681px">
+  <div class="sheet" style="height:636px">
     <div class="head"><h2>字幕样式</h2></div>
 
     <div class="prev"><div class="cap">这是一行示例字幕</div></div>
 
-    <div class="rows">
+    <div class="group">
       <div class="r"><span class="k">字号</span>
         <div class="segs">
           <div class="seg">小</div><div class="seg on">中</div><div class="seg">大</div>
