@@ -5,7 +5,7 @@
 <title>GazeReel · 浮层 · 筛选</title>
 <style>
   :root{
-    --paper:#0d0e10; --ink:#fff; --ink2:#c9ccd2; --ink3:#9aa0a6; --ink4:#6f757c;
+    --paper:#0d0e10; --ink:#fff; --ink2:#c9ccd2; --ink3:#9aa0a6;
     --panel:rgba(30,33,40,.96);
     --group:rgba(255,255,255,.075);
     --group-edge:rgba(255,255,255,.09);
@@ -14,7 +14,7 @@
     --row-h:72px;
     --w:640px;      /* 板宽 = 内容 576 + 板内距 32×2 */
     --pad:32px;
-    --in:24px;      /* 行内距 */
+    --in:24px;
   }
   *{ box-sizing:border-box; }
   html,body{ margin:0; background:var(--paper); color:var(--ink);
@@ -31,14 +31,10 @@
   .ghost i:nth-child(5){ left:40px;  top:352px; width:412px; height:240px; }
   .ghost i:nth-child(6){ left:466px; top:352px; width:412px; height:240px; }
   .ghost i:nth-child(7){ left:892px; top:352px; width:412px; height:240px; }
-  .ghost i:nth-child(8){ left:40px;  top:608px; width:412px; height:240px; }
-  .ghost i:nth-child(9){ left:466px; top:608px; width:412px; height:240px; }
-  .ghost i:nth-child(10){ left:892px; top:608px; width:412px; height:240px; }
 
   .sheet{ position:relative; width:var(--w); margin:0 auto; border-radius:32px;
     background:var(--panel);
     box-shadow:0 30px 80px rgba(0,0,0,.62), inset 0 .5px 0 rgba(255,255,255,.08); }
-  .sheet + .sheet{ margin-top:88px; }
 
   .head{ position:absolute; left:var(--pad); top:40px; height:28px; display:flex; align-items:center; }
   .head h2{ margin:0; font-size:24px; font-weight:600; letter-spacing:.2px; }
@@ -67,45 +63,8 @@
 </head>
 <body>
 <div class="stage">
-  <div class="ghost"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div class="ghost"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 
-  <!-- A · 三组同层：时间 / 长度 / 排序 -->
-  <div class="sheet" style="height:500px">
-    <div class="head"><h2>筛选与排序</h2></div>
-    <div class="group">
-      <div class="r"><span class="k">时间</span>
-        <div class="segs">
-          <div class="seg on">全部时间</div>
-          <div class="seg">今天</div>
-          <div class="seg">本周</div>
-          <div class="seg">本月</div>
-        </div>
-      </div>
-      <div class="r"><span class="k">长度</span>
-        <div class="segs">
-          <div class="seg on">全部长度</div>
-          <div class="seg">短视频</div>
-          <div class="seg">1–10 分钟</div>
-          <div class="seg">长片</div>
-        </div>
-      </div>
-      <div class="r"><span class="k">排序</span>
-        <div class="segs">
-          <div class="seg on">文件名</div>
-          <div class="seg">最近修改</div>
-          <div class="seg">时长最长</div>
-        </div>
-      </div>
-    </div>
-    <div class="foot" style="top:344px">
-      <span class="count">共 128 部</span>
-    </div>
-    <div class="actbar" style="top:412px">
-      <div class="act">返回片库</div>
-    </div>
-  </div>
-
-  <!-- B · 两组：排序回头行 -->
   <div class="sheet" style="height:428px">
     <div class="head"><h2>筛选</h2></div>
     <div class="group">
@@ -126,7 +85,7 @@
         </div>
       </div>
     </div>
-    <div class="foot" style="top:272px">
+    <div class="foot" style="top:276px">
       <span class="count">命中 <b>12</b> / 128 部 · 另 3 部片长未知</span>
       <div class="clear">清除筛选</div>
     </div>
