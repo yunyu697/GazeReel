@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>GazeReel · 设置 · 字幕与播放（密度样张）</title>
+<style>
+  :root{
+    --paper:#0d0e10; --ink:#fff; --ink2:#c9ccd2; --ink3:#9aa0a6; --ink4:#6f757c;
+    --panel:rgba(30,33,40,.90);
+    --group:rgba(255,255,255,.075);
+    --group-edge:rgba(255,255,255,.09);
+    --hair:rgba(255,255,255,.10);
+    --side:rgba(4,6,10,.30);
+    --accent:#e8a33d;
+    --row-h:72px;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; background:var(--paper); color:var(--ink);
+    font-family:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased; }
+  .page{ width:1280px; margin:0 auto; padding:34px 0 26px; }
+
+  .doc-head{ margin:0 0 18px; }
+  .doc-head h1{ font-size:24px; font-weight:600; margin:0 0 6px; letter-spacing:.2px; }
+  .doc-head .intent{ font-size:14px; color:var(--ink3); margin:0 0 4px; }
+  .doc-head .uses{ font-size:12.5px; color:var(--ink4); margin:0; }
+
+  .panel{ position:relative; width:1280px; height:720px; border-radius:46px;
+    background:var(--panel); box-shadow:0 30px 64px rgba(0,0,0,.5), inset 0 .5px 0 rgba(255,255,255,.07);
+    overflow:hidden; }
+  .rail{ position:absolute; left:0; top:0; width:260px; height:100%;
+    background:var(--side); border-right:1px solid rgba(255,255,255,.06); }
+  .rail h2{ position:absolute; left:22px; top:50px; font-size:24px; font-weight:600; margin:0; }
+  .rail .sub{ position:absolute; left:22px; top:84px; font-size:12px; color:var(--ink4); }
+  .nav{ position:absolute; left:14px; right:14px; top:118px; }
+  .nav a{ display:flex; align-items:center; height:52px; padding:0 14px; border-radius:14px;
+    font-size:18px; color:var(--ink2); margin-bottom:6px; text-decoration:none; }
+  .nav a.on{ background:rgba(255,255,255,.14); color:#fff; box-shadow:inset 0 0 0 1px rgba(255,255,255,.08); }
+  .nav a i{ width:22px; height:22px; margin-right:10px; border-radius:6px; background:rgba(255,255,255,.18); }
+  .nav a.on i{ background:rgba(255,255,255,.7); }
+  .rail .done{ position:absolute; left:18px; right:18px; bottom:30px; height:56px; border-radius:14px;
+    background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);
+    display:flex; align-items:center; justify-content:center; font-size:18px; }
+
+  .content{ position:absolute; left:260px; right:0; top:0; bottom:0; padding:52px 36px 32px; }
+  .content h3{ font-size:24px; font-weight:600; margin:0 0 30px; }
+
+  .cols{ display:flex; gap:16px; align-items:flex-start; }
+  .col{ flex:1 1 0; }
+  .group{ border-radius:22px; background:var(--group);
+    box-shadow:inset 0 0 0 1px var(--group-edge); overflow:hidden; }
+  .r{ position:relative; display:flex; align-items:center; height:var(--row-h); padding:0 24px; }
+  .r + .r::before{ content:""; position:absolute; left:24px; right:24px; top:0; height:1px; background:var(--hair); }
+  .r .k{ font-size:20px; color:#fff; }
+  .r .v{ margin-left:auto; font-size:20px; color:var(--ink3); font-variant-numeric:tabular-nums; }
+  .r .v.strong{ color:#fff; }
+
+  .r.track{ display:block; height:var(--row-h); padding-top:9px; }
+  .r.track .line{ display:flex; align-items:baseline; }
+  .bar{ position:relative; height:4px; border-radius:2px; background:rgba(255,255,255,.16); margin-top:11px; }
+  .bar i{ position:absolute; left:0; top:0; height:4px; border-radius:2px; background:#fff; }
+  .bar u{ position:absolute; top:-8px; width:20px; height:20px; margin-left:-10px; border-radius:50%;
+    background:#fff; box-shadow:0 2px 7px rgba(0,0,0,.34), inset 0 0 0 1.5px rgba(0,0,0,.10); }
+
+  .sw{ margin-left:auto; position:relative; width:51px; height:31px; border-radius:16px;
+    background:rgba(255,255,255,.22); }
+  .sw::after{ content:""; position:absolute; top:2px; left:2px; width:27px; height:27px; border-radius:50%;
+    background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.28); }
+  .sw.on{ background:var(--accent); }
+  .sw.on::after{ left:auto; right:2px; }
+
+  /* 贴底说明行：跨栏只此一种，且与两栏同宽同圆角 */
+  .note-group{ margin-top:16px; }
+
+  .foot{ margin-top:18px; font-size:12.5px; color:var(--ink4); line-height:1.7; }
+  .foot div{ margin-bottom:5px; }
+  .foot b{ color:var(--ink3); font-weight:600; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="doc-head">
+    <h1>设置 · 字幕与播放</h1>
+    <p class="intent">11 项：两栏各 5 行严格等高（360），第 11 项是本机能力说明、单独一行贴底。内容占 62%，空只留在下方一个方向。</p>
+    <p class="uses">分组卡 · 行（72 · 发丝线） · 开关（51×31） · 轨道行（72） · 只读值 · 贴底说明行</p>
+  </div>
+
+  <div class="panel">
+    <div class="rail">
+      <h2>设置</h2>
+      <div class="sub">11 项</div>
+      <div class="nav">
+        <a class="on"><i></i>字幕与播放</a>
+        <a><i></i>画面</a>
+        <a><i></i>界面与手势</a>
+        <a><i></i>触发键</a>
+      </div>
+      <div class="done">完成</div>
+    </div>
+
+    <div class="content">
+      <h3>字幕与播放</h3>
+      <div class="cols">
+
+        <div class="col">
+          <div class="group">
+            <div class="r"><span class="k">字幕样式</span><span class="v strong">中 · 白 · 半透</span></div>
+            <div class="r"><span class="k">自动连播</span><span class="sw on"></span></div>
+            <div class="r"><span class="k">虚拟光标</span><span class="sw on"></span></div>
+            <div class="r"><span class="k">瞳距 IPD</span><span class="v strong">62.0 mm</span></div>
+            <div class="r"><span class="k">播放倍速</span><span class="v strong">1.0×</span></div>
+          </div>
+        </div>
+
+        <div class="col">
+          <div class="group">
+            <div class="r"><span class="k">锁定视角</span><span class="sw"></span></div>
+            <div class="r"><span class="k">自动淡出</span><span class="sw on"></span></div>
+            <div class="r"><span class="k">上沿热区</span><span class="sw on"></span></div>
+            <div class="r track">
+              <div class="line"><span class="k">凝视时长</span><span class="v strong">900 ms</span></div>
+              <div class="bar"><i style="width:62%"></i><u style="left:62%"></u></div>
+            </div>
+            <div class="r"><span class="k">音轨</span><span class="v">—</span></div>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="group note-group">
+        <div class="r"><span class="k">空间音频</span><span class="v">本机不支持</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <div><b>等高</b> 两栏各 5 行 = 360，轨道行压到 72 不再撑高右栏，两栏底缘齐平。</div>
+    <div><b>跨栏受控</b> 跨栏只允许「本机能力说明」这一种：它不可选，因此不塞进组里凑格、也不做某一栏的尾巴。</div>
+    <div><b>颜色</b> 全屏中性 + 一个强调（琥珀只落在「开」），选中与主确认仍走白。</div>
+  </div>
+
+</div>
+</body>
+</html>
+
