@@ -8,6 +8,7 @@
     --paper:#0d0e10; --ink:#fff;
     --panel:rgba(30,33,40,.96);
     --edge:rgba(255,255,255,.07);
+    --seg:rgba(255,255,255,.10);
   }
   *{ box-sizing:border-box; }
   html,body{ margin:0; background:var(--paper); color:var(--ink);
@@ -19,7 +20,7 @@
   .ghost i{ position:absolute; left:70px; bottom:36px; width:860px; height:88px; border-radius:44px;
     background:rgba(255,255,255,.045); }
 
-  .sheet{ position:relative; width:696px; margin:0 auto; height:319px; border-radius:32px;
+  .sheet{ position:relative; width:696px; margin:0 auto; height:446px; border-radius:32px;
     background:var(--panel);
     box-shadow:0 30px 80px rgba(0,0,0,.62), inset 0 .5px 0 rgba(255,255,255,.08); }
 
@@ -28,12 +29,19 @@
 
   .grid{ position:absolute; left:32px; top:86px; width:632px;
     display:grid; grid-template-columns:repeat(3,200px); gap:16px; }
-  .cell{ position:relative; width:200px; height:113px; border-radius:18px; overflow:hidden;
+  .cell{ position:relative; width:200px; height:84px; border-radius:14px; overflow:hidden;
     background:#08090b; box-shadow:inset 0 0 0 1px rgba(255,255,255,.07); }
   .cell.sel{ outline:2px solid #fff; outline-offset:3px; }
-  .cell canvas{ display:block; width:200px; height:113px; }
+  .cell canvas{ display:block; width:200px; height:84px; }
 
-  .act{ position:absolute; left:50%; transform:translateX(-50%); top:231px; height:56px; padding:0 34px;
+  .row{ position:absolute; left:32px; top:286px; height:40px; display:flex; align-items:center; }
+  .row .k{ width:96px; font-size:20px; color:#fff; }
+  .segs{ display:flex; gap:8px; }
+  .seg{ width:98px; height:40px; border-radius:20px; display:flex; align-items:center; justify-content:center;
+    font-size:16px; color:#fff; background:var(--seg); box-shadow:inset 0 0 0 1px rgba(255,255,255,.06); }
+  .seg.on{ background:#f5f5f7; color:#14161a; box-shadow:none; font-weight:500; }
+
+  .act{ position:absolute; left:50%; transform:translateX(-50%); top:358px; height:56px; padding:0 34px;
     border-radius:28px; display:flex; align-items:center; font-size:18px; color:#fff;
     background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px var(--edge); }
 </style>
@@ -45,28 +53,39 @@
   <div class="sheet">
     <div class="head"><h2>画面格式</h2></div>
     <div class="grid" id="grid"></div>
+    <div class="row">
+      <span class="k">立体</span>
+      <div class="segs">
+        <div class="seg">单画面</div>
+        <div class="seg on">左右</div>
+        <div class="seg">上下</div>
+      </div>
+    </div>
     <div class="act">完成</div>
   </div>
 </div>
 
 <script>
-/* 这一层只问立体：单画面 / 左右 / 上下。
-   投影度数不给用户选 —— 原因见上一轮的 12 格试验：投影判错只改变视野角，
-   放大 1.5 倍的房间仍然是房间，人眼分辨不出；而立体判错一定破坏画面（半边、重复、纵向拉长）。
-   所以三格都按「识别到的投影」渲染，三格之间只差立体解复用。 */
-const PROJ = '180';          // 识别到的投影
-const REAL = { proj:'180', stereo:'sbs' };
-const CANDS = ['mono', 'sbs', 'tab'];
-const SELECTED = 1;          // 识别到的立体 = SBS
+/* 六格只比投影。判据是「画面边缘的物体还在不在」——
+   同一块素材按不同角度解读，边缘的物体会被推出画面，这是存在性突变，不是比例变化，
+   所以 1.22 倍（180→220）也能看出来。
+   立体交给半幅互相关算法去测，下面那行段选只是兜底。 */
+const REAL = { proj:'180', stereo:'sbs' };   // 素材真值
+const CANDS = ['360','180','220','270','2d','fisheye'];   // QUICK_CHOICES 去重后的顺序
+const SELECTED = 1;                          // 识别结果 = 180°·SBS
+const STEREO = 'sbs';                        // 算法测出来的立体
 
-const W = 200, H = 113;
-const FOVH = Math.PI/2;
-const TX = Math.tan(FOVH/2);
-const TY = TX * (H / W);
+const W = 200, H = 84;
 const D2R = Math.PI/180, R2D = 180/Math.PI;
 const BG = [8,9,11];
+/* 每格用自己的本征视野：
+   360/180/220/270 是「铺满」的，边界在 180° 或 360° 处，永远看不见，
+     它们的差别只能靠「边缘物体进出」——所以用 90° 第一人称视野。
+   2D 和鱼眼天生有边界（一块银幕 / 一个圆盘），边界就是它们的特征，
+     视野得比它们大，才看得见那块黑。 */
+const FOV_WIDE = { '360':90, '180':90, '220':90, '270':90, '2d':80, 'fisheye':90 };
+const TWOD_HALF = 0.5;   // 2D 银幕张角：半角 26.6°，16:9 板，落在 80° 视野里四周留黑
 
-/* ---------------- 世界：等距柱面室内全景，墙上挂一只正圆钟 ---------------- */
 function panorama(lon, lat){
   const lo = lon*R2D, la = lat*R2D;
   if (la > 55) return [26,28,33];
@@ -75,15 +94,14 @@ function panorama(lon, lat){
     const v = (((cx+cy)&1)===0) ? 74 : 44;
     return [v+10, v+2, v-12];
   }
-  // 挂钟：球面角距 < 11° —— 它必须是正圆，纵向一拉就成椭圆
   const lo0 = -34*D2R, la0 = 6*D2R;
   const ang = Math.acos(Math.max(-1, Math.min(1,
     Math.sin(lat)*Math.sin(la0) + Math.cos(lat)*Math.cos(la0)*Math.cos(lon-lo0))));
   if (ang < 11*D2R){
     const dx = (lon - lo0)*Math.cos(la0)*R2D, dy = (lat - la0)*R2D;
-    if (ang < 1.1*D2R) return [38,40,46];                              // 中心轴
-    if (Math.abs(dx) < 0.8 && dy > 0 && dy < 6.5) return [38,40,46];   // 12 点刻度
-    if (ang > 9.4*D2R) return [92,94,100];                             // 表圈
+    if (ang < 1.1*D2R) return [38,40,46];
+    if (Math.abs(dx) < 0.8 && dy > 0 && dy < 6.5) return [38,40,46];
+    if (ang > 9.4*D2R) return [92,94,100];
     return [224,228,234];
   }
   if (lo>25 && lo<65 && la>-8 && la<18) return [156,176,196];
@@ -114,9 +132,10 @@ function monoMap(proj, lon, lat){
   } else {
     if (d[2] <= 1e-6) return null;
     const sx = d[0]/d[2], sy = d[1]/d[2];
-    if (Math.abs(sx) > 1 || Math.abs(sy) > 1) return null;
-    uh = 0.5 + sx*0.5;
-    vh = 0.5 - sy*0.5;
+    const syHalf = TWOD_HALF * 9/16;   // 16:9 银幕
+    if (Math.abs(sx) > TWOD_HALF || Math.abs(sy) > syHalf) return null;
+    uh = 0.5 + sx/(2*TWOD_HALF);
+    vh = 0.5 - sy/(2*syHalf);
   }
   if (uh < 0 || uh > 1 || vh < 0 || vh > 1) return null;
   return [uh, vh];
@@ -138,7 +157,7 @@ function monoUnmap(proj, uh, vh){
     lon = Math.atan2(d[0], d[2]);
     lat = Math.asin(Math.max(-1, Math.min(1, d[1])));
   } else {
-    const sx = (uh-0.5)*2, sy = (0.5-vh)*2;
+    const sx = (uh-0.5)*2*TWOD_HALF, sy = (0.5-vh)*2*(TWOD_HALF*9/16);
     const n = Math.hypot(sx, sy, 1);
     lon = Math.atan2(sx/n, 1/n);
     lat = Math.asin(Math.max(-1, Math.min(1, sy/n)));
@@ -152,10 +171,6 @@ function toFile(st, uh, vh){
   if (st === 'tab') return [uh, vh*0.5];
   return [uh, vh];
 }
-/* 文件坐标 -> 世界方向。这里才是真值解复用：
-   文件是 REAL 格式烘出来的，所以按 REAL 把它解开。
-   SBS 的右半是右眼，不是越界——真实播放器也不会画黑，它是把两幅并排挤进一个视野。
-   所以这里取模，不判越界。 */
 function fileToWorld(uf, vf){
   let u = uf, v = vf;
   if (REAL.stereo === 'sbs') u = (uf*2) % 1;
@@ -164,23 +179,36 @@ function fileToWorld(uf, vf){
   return monoUnmap(REAL.proj, u, v);
 }
 
-function renderCell(canvas, stereo){
-  const cand = { proj: PROJ, stereo: stereo };
+function renderCell(canvas, proj){
   const ctx = canvas.getContext('2d');
   const img = ctx.createImageData(W, H);
   const px = img.data;
+  const fov = FOV_WIDE[proj] * D2R;
+  const TX = Math.tan(fov/2), TY = TX * (H/W);
   let o = 0;
   for (let y = 0; y < H; y++){
     const sy = (1 - 2*(y+0.5)/H) * TY;
     for (let x = 0; x < W; x++){
       const sx = (2*(x+0.5)/W - 1) * TX;
-      const n = Math.hypot(sx, sy, 1);
-      const lon = Math.atan2(sx/n, 1/n);
-      const lat = Math.asin(Math.max(-1, Math.min(1, sy/n)));
-      const mono = monoMap(cand.proj, lon, lat);
+      let dirLon, dirLat;
+      if (proj === 'fisheye'){
+        /* 预览本身用等距鱼眼：半径按高度归一化，圆盘在像素上就是正圆，
+           圆外四个角是黑的 —— 「鱼眼是一个圆」这件事直接看得见。 */
+        const rx = ((2*(x+0.5)/W - 1)) * (W/H), ry = (1 - 2*(y+0.5)/H);
+        const r = Math.hypot(rx, ry);
+        if (r > 1){ px[o++]=BG[0]; px[o++]=BG[1]; px[o++]=BG[2]; px[o++]=255; continue; }
+        const th = r*(Math.PI/2), phi = Math.atan2(ry, rx);
+        dirLon = Math.atan2(Math.sin(th)*Math.cos(phi), Math.cos(th));
+        dirLat = Math.asin(Math.max(-1, Math.min(1, Math.sin(th)*Math.sin(phi))));
+      } else {
+        const n = Math.hypot(sx, sy, 1);
+        dirLon = Math.atan2(sx/n, 1/n);
+        dirLat = Math.asin(Math.max(-1, Math.min(1, sy/n)));
+      }
+      const mono = monoMap(proj, dirLon, dirLat);
       let col = BG;
       if (mono){
-        const uv = toFile(cand.stereo, mono[0], mono[1]);
+        const uv = toFile(STEREO, mono[0], mono[1]);
         const world = fileToWorld(uv[0], uv[1]);
         if (world) col = panorama(world[0], world[1]);
       }
@@ -191,14 +219,14 @@ function renderCell(canvas, stereo){
 }
 
 const grid = document.getElementById('grid');
-CANDS.forEach((c, i) => {
+CANDS.forEach((p, i) => {
   const cell = document.createElement('div');
   cell.className = 'cell' + (i === SELECTED ? ' sel' : '');
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
   cell.appendChild(cv);
   grid.appendChild(cell);
-  renderCell(cv, c);
+  renderCell(cv, p);
 });
 </script>
 </body>
