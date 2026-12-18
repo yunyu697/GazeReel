@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>GazeReel · 浮层 · 切换片库</title>
+<title>GazeReel · 浮层 · 切换片库（分页）</title>
 <style>
   :root{
     --paper:#0d0e10; --ink:#fff;
@@ -17,10 +17,10 @@
   html,body{ margin:0; background:var(--paper); color:var(--ink);
     font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Segoe UI",system-ui,sans-serif;
     -webkit-font-smoothing:antialiased; }
-  .stage{ position:relative; width:1360px; margin:0 auto; padding:48px 0; }
+  .stage{ position:relative; width:1360px; margin:0 auto; padding:40px 0; }
 
   .ghost{ position:absolute; inset:0; overflow:hidden; }
-  .ghost i{ position:absolute; left:80px; bottom:32px; width:1200px; height:104px; border-radius:52px;
+  .ghost i{ position:absolute; left:80px; bottom:24px; width:1200px; height:96px; border-radius:48px;
     background:rgba(255,255,255,.045); }
 
   .sheet{ position:relative; width:var(--w); margin:0 auto; border-radius:32px;
@@ -43,7 +43,15 @@
   .cab.on .n{ color:#14161a; }
   .cab.on .d{ color:rgba(0,0,0,.52); }
 
-  .acts{ position:absolute; left:50%; transform:translateX(-50%); top:510px; display:flex; gap:16px; }
+  /* 翻页：与片库页同一套（44 圆钮 + 中间页码） */
+  .pager{ position:absolute; left:50%; transform:translateX(-50%); top:498px;
+    display:flex; align-items:center; gap:14px; }
+  .pager .r{ width:44px; height:44px; border-radius:22px; display:flex; align-items:center; justify-content:center;
+    font-size:20px; color:#fff; background:rgba(255,255,255,.08); }
+  .pager .r.off{ color:rgba(255,255,255,.26); }
+  .pager .t{ font-size:15px; color:rgba(255,255,255,.62); }
+
+  .acts{ position:absolute; left:50%; transform:translateX(-50%); top:566px; display:flex; gap:16px; }
   .btn{ height:56px; padding:0 34px; border-radius:28px; display:flex; align-items:center;
     font-size:18px; color:#fff; background:rgba(255,255,255,.10);
     box-shadow:inset 0 0 0 1px var(--edge); }
@@ -53,7 +61,7 @@
 <div class="stage">
   <div class="ghost"><i></i></div>
 
-  <div class="sheet" style="height:598px">
+  <div class="sheet" style="height:654px">
     <div class="head"><h2>切换片库</h2></div>
 
     <div class="grid">
@@ -84,6 +92,12 @@
       <div class="cab">
         <div class="n">移动硬盘</div><div class="d">老片 · 203 部</div>
       </div>
+    </div>
+
+    <div class="pager">
+      <div class="r off">‹</div>
+      <div class="t">第 1 / 2 页</div>
+      <div class="r">›</div>
     </div>
 
     <div class="acts">
