@@ -5581,15 +5581,12 @@ class VrUiLayer(
         mediumLabel(titles[page.coerceIn(0, 3)], SET_SIDE + SET_PAD, 62f,VrType.TITLE, C_TEXT)
     }
 
-    private fun setRowBase(rect: RectF, title: String, trk: Boolean = false, titleBaseline: Float? = null) {
+    private fun setRowBase(rect: RectF, title: String, trk: Boolean = false) {
         VisionShape.drawMatte(
             canvas, rect, 18f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
             VrTheme.onLight(0x1A000000, 0x14000000)
         )
-        // titleBaseline 只给多行内容的行用（「长按」两行）：标题对齐第一行 chip 的视觉中线，
-        // 居中会正好落在两行之间的缝里。
-        val by = titleBaseline ?: if (trk) rect.top + 37f else rect.centerY() + 7f
-        label(title, rect.left + 24f, by, VrType.BODY, C_TEXT)
+        label(title, rect.left + 24f, if (trk) rect.top + 37f else rect.centerY() + 7f, VrType.BODY, C_TEXT)
     }
 
     private fun setValue(rect: RectF, text: String, trk: Boolean = false, color: Int = C_MUTED) {
@@ -5634,59 +5631,44 @@ class VrUiLayer(
         selected: Int,
         ids: List<String>? = null,
         actions: List<VrAction>? = null,
-        rightInset: Float = 24f,
-        perLine: Int = 0
+        rightInset: Float = 24f
     ) {
         if (items.isEmpty()) return
         val gap = 6f
         val widths = items.map { sChip.measureText(it) + 28f }
-        // 2.5.5-alpha10：一行塞不下就**分行**。
-        // 触发键「长按」那行有 6 枚（切换控制台 / 播放暂停 / 重定中心 / 打开设置 / 返回 / 退出 VR），
-        // 原来硬挤在 82 高的一行里，末两枚几乎贴到卡片右沿，界面大小调到 140% 更糟。
-        // 现在按 perLine 分成两行、整块垂直居中，行距 6，与行内 chip 间距同一档。
-        val lines: List<List<Int>> =
-            if (perLine in 1 until items.size) items.indices.chunked(perLine)
-            else listOf(items.indices.toList())
-        val lineH = 30f
-        val lineGap = 6f
-        val blockH = lines.size * lineH + (lines.size - 1) * lineGap
-        val blockTop = rect.centerY() - blockH / 2f
-        lines.forEachIndexed { li, line ->
-            val total = line.sumOf { widths[it].toDouble() }.toFloat() + gap * (line.size - 1)
-            var x = rect.right - rightInset - total
-            val top = blockTop + li * (lineH + lineGap)
-            line.forEach { i ->
-                val text = items[i]
-                val pill = RectF(x, top, x + widths[i], top + lineH)
-                val on = i == selected
-                if (on) {
-                    fill.color = 0xFFFFFFFF.toInt()
-                    canvas.drawRoundRect(pill, 15f, 15f, fill)
-                } else {
-                    // 暗 rgba(0,0,0,.22) / 亮 rgba(10,14,22,.06)
-                    fill.color = VrTheme.onLight(0x38000000, 0x0F0A0E16)
-                    canvas.drawRoundRect(pill, 15f, 15f, fill)
-                    // `inset 0 0 0 1px`：暗 rgba(255,255,255,.12) / 亮 rgba(10,14,22,.10)
-                    fill.style = Paint.Style.STROKE
-                    fill.strokeWidth = 1f
-                    fill.color = VrTheme.onLight(0x1FFFFFFF, 0x1A0A0E16)
-                    canvas.drawRoundRect(
-                        RectF(pill.left + 0.5f, pill.top + 0.5f, pill.right - 0.5f, pill.bottom - 0.5f),
-                        14.5f, 14.5f, fill
-                    )
-                    fill.style = Paint.Style.FILL
-                    fill.strokeWidth = 0f
-                }
-                sChip.color = if (on) 0xFF14161B.toInt() else VrTheme.onLight(0xE0FFFFFF, 0xCC0E0F14)
-                sChip.typeface = Typeface.create(
-                    "sans-serif-medium", if (on) Typeface.BOLD else Typeface.NORMAL
+        val total = widths.sum() + gap * (items.size - 1)
+        var x = rect.right - rightInset - total
+        val top = rect.centerY() - 15f
+        items.forEachIndexed { i, text ->
+            val pill = RectF(x, top, x + widths[i], top + 30f)
+            val on = i == selected
+            if (on) {
+                fill.color = 0xFFFFFFFF.toInt()
+                canvas.drawRoundRect(pill, 15f, 15f, fill)
+            } else {
+                // 暗 rgba(0,0,0,.22) / 亮 rgba(10,14,22,.06)
+                fill.color = VrTheme.onLight(0x38000000, 0x0F0A0E16)
+                canvas.drawRoundRect(pill, 15f, 15f, fill)
+                // `inset 0 0 0 1px`：暗 rgba(255,255,255,.12) / 亮 rgba(10,14,22,.10)
+                fill.style = Paint.Style.STROKE
+                fill.strokeWidth = 1f
+                fill.color = VrTheme.onLight(0x1FFFFFFF, 0x1A0A0E16)
+                canvas.drawRoundRect(
+                    RectF(pill.left + 0.5f, pill.top + 0.5f, pill.right - 0.5f, pill.bottom - 0.5f),
+                    14.5f, 14.5f, fill
                 )
-                canvas.drawText(text, pill.centerX(), pill.centerY() + 5.5f, sChip)
-                if (ids != null && actions != null && i < actions.size) {
-                    addHit(ids[i], text, pill, actions[i], lift = RectF(pill), liftRadius = 15f)
-                }
-                x += widths[i] + gap
+                fill.style = Paint.Style.FILL
+                fill.strokeWidth = 0f
             }
+            sChip.color = if (on) 0xFF14161B.toInt() else VrTheme.onLight(0xE0FFFFFF, 0xCC0E0F14)
+            sChip.typeface = Typeface.create(
+                "sans-serif-medium", if (on) Typeface.BOLD else Typeface.NORMAL
+            )
+            canvas.drawText(text, pill.centerX(), pill.centerY() + 5.5f, sChip)
+            if (ids != null && actions != null && i < actions.size) {
+                addHit(ids[i], text, pill, actions[i], lift = RectF(pill), liftRadius = 15f)
+            }
+            x += widths[i] + gap
         }
     }
 
@@ -6032,26 +6014,17 @@ class VrUiLayer(
         )
 
         // 长按 = 返回进入点，是页面规则不是偏好：整行只读。
-        // alpha10：6 段排两行（3+3）。行高 = 上下 20 + 两行 30 + 行距 6 = 106，
-        // 后面的「恢复默认」按新行底重算，不再复用 3×82 的栅格。
-        val lngTop = SET_NAV + 2 * (SET_ROW_H + SET_ROW_GAP)
-        val lngH = 106f
-        val lng = RectF(
-            SET_SIDE + SET_PAD, lngTop,
-            SET_SIDE + SET_PAD + SET_COL * 2 + SET_COL_GAP, lngTop + lngH
-        )
-        setRowBase(lng, "长按", titleBaseline = lngTop + 42f)
-        setChips(
-            lng,
-            listOf("切换控制台", "播放 / 暂停", "重定中心", "打开设置", "返回", "退出 VR"),
-            0, perLine = 3
-        )
+        //
+        // alpha10 先试过把 6 段排成两行 chip，用户判「非常丑」—— 丑的不是两行本身，
+        // 是**控件语义错配**：这一屏里 chip = 可切换的段选（单击 / 双击 / 主题 / 环境），
+        // 而长按根本不能选，列 6 枚出来等于画了 6 个按不动的假按钮，排两行只会更明显。
+        // 现在按只读行的语法走：右侧一句说明，与「空间音频 · 本机不支持」同一写法
+        //（设置浮层版 `.pg3` 本来就是「返回进入点 · 固定」）。
+        val lng = setRow(0, 2, span = 2)
+        setRowBase(lng, "长按")
+        setValue(lng, "返回进入点 · 固定")
 
-        val resetTop = lng.bottom + SET_ROW_GAP
-        setAction(
-            RectF(lng.left, resetTop, lng.right, resetTop + SET_ROW_H),
-            "恢复默认", "setBindReset", VrAction.ResetBindings
-        )
+        setAction(setRow(0, 3, span = 2), "恢复默认", "setBindReset", VrAction.ResetBindings)
     }
 
     /**
