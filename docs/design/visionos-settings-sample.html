@@ -55,9 +55,12 @@
   .r .v{ margin-left:auto; font-size:20px; color:var(--ink3); font-variant-numeric:tabular-nums; }
   .r .v.strong{ color:#fff; }
 
-  /* 轨道独占一行：无标签、轨垂直居中，行高仍是 72 —— 靠它把两栏补成等高 */
-  .r.trackline{ display:flex; align-items:center; }
-  .r.trackline .bar{ width:100%; margin:0; }
+  /* 一项两段：标题与轨道同属「凝视时长」，所以两段之间不画发丝线；
+     发丝线只用来分隔"不同的项"，同一项被拆开还留线，等于告诉用户这是两件事 */
+  .r.split-title{ height:60px; align-items:flex-end; padding-bottom:12px; }
+  .r.split-bar{ height:84px; align-items:flex-start; padding-top:14px; }
+  .r.split-bar::before{ display:none; }
+  .r.split-bar .bar{ width:100%; margin:0; }
   .bar{ position:relative; height:4px; border-radius:2px; background:rgba(255,255,255,.16); }
   .bar i{ position:absolute; left:0; top:0; height:4px; border-radius:2px; background:#fff; }
   .bar u{ position:absolute; top:-8px; width:20px; height:20px; margin-left:-10px; border-radius:50%;
@@ -81,7 +84,7 @@
   <div class="doc-head">
     <h1>设置 · 字幕与播放</h1>
     <p class="intent">两栏各 6 行 = 432，严格等高、底缘齐平；全屏没有一条跨栏行。</p>
-    <p class="uses">分组卡 · 行（72 · 发丝线） · 开关（51×31） · 轨道行（72 独占一行） · 只读值</p>
+    <p class="uses">分组卡 · 行（72 · 发丝线） · 开关（51×31） · 项内两段（标题 60 · 轨道 84，段间无线） · 只读值</p>
   </div>
 
   <div class="panel">
@@ -117,8 +120,8 @@
             <div class="r"><span class="k">锁定视角</span><span class="sw"></span></div>
             <div class="r"><span class="k">自动淡出</span><span class="sw on"></span></div>
             <div class="r"><span class="k">上沿热区</span><span class="sw on"></span></div>
-            <div class="r"><span class="k">凝视时长</span><span class="v strong">900 ms</span></div>
-            <div class="r trackline"><div class="bar"><i style="width:62%"></i><u style="left:62%"></u></div></div>
+            <div class="r split-title"><span class="k">凝视时长</span><span class="v strong">900 ms</span></div>
+            <div class="r split-bar"><div class="bar"><i style="width:62%"></i><u style="left:62%"></u></div></div>
             <div class="r"><span class="k">音轨</span><span class="v">—</span></div>
           </div>
         </div>
@@ -129,7 +132,7 @@
 
   <div class="foot">
     <div><b>等高</b> 左栏 6 项、右栏 4 项 + 凝视时长拆成「标题行 + 轨道行」，两边各 432，底缘齐平。</div>
-    <div><b>轨道行</b> 独占 72、无标签、轨垂直居中；值 900 ms 只留在标题行右侧，不在轨道行重复。</div>
+    <div><b>一项两段</b> 凝视时长拆成标题行 60 + 轨道行 84，两段之间不画发丝线；间距收到 28，读数贴标题、轨道贴下方，整体读成一项。</div>
     <div><b>去跨栏</b> 空间音频收进左栏做只读值；全屏无跨栏行，两栏节奏不再被打断。</div>
   </div>
 
