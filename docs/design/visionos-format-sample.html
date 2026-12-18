@@ -7,13 +7,7 @@
   :root{
     --paper:#0d0e10; --ink:#fff;
     --panel:rgba(30,33,40,.96);
-    --card:rgba(255,255,255,.075);
-    --card-edge:rgba(255,255,255,.09);
-    --hair:rgba(255,255,255,.10);
     --edge:rgba(255,255,255,.07);
-    --seg:rgba(255,255,255,.10);
-    --w:696px;
-    --pad:32px;
   }
   *{ box-sizing:border-box; }
   html,body{ margin:0; background:var(--paper); color:var(--ink);
@@ -25,27 +19,21 @@
   .ghost i{ position:absolute; left:70px; bottom:36px; width:860px; height:88px; border-radius:44px;
     background:rgba(255,255,255,.045); }
 
-  .sheet{ position:relative; width:var(--w); margin:0 auto; border-radius:32px;
+  .sheet{ position:relative; width:616px; margin:0 auto; height:642px; border-radius:32px;
     background:var(--panel);
     box-shadow:0 30px 80px rgba(0,0,0,.62), inset 0 .5px 0 rgba(255,255,255,.08); }
 
-  .head{ position:absolute; left:var(--pad); top:30px; height:28px; display:flex; align-items:center; }
+  .head{ position:absolute; left:32px; top:30px; height:28px; display:flex; align-items:center; }
   .head h2{ margin:0; font-size:24px; font-weight:600; letter-spacing:.2px; }
 
-  .group{ position:absolute; left:var(--pad); top:86px; width:632px; border-radius:22px;
-    background:var(--card); box-shadow:inset 0 0 0 1px var(--card-edge); overflow:hidden; }
+  .grid{ position:absolute; left:32px; top:86px; width:552px;
+    display:grid; grid-template-columns:repeat(3,176px); gap:12px; }
+  .cell{ position:relative; width:176px; height:100px; border-radius:16px; overflow:hidden;
+    background:#08090b; box-shadow:inset 0 0 0 1px rgba(255,255,255,.07); }
+  .cell.sel{ outline:2px solid #fff; outline-offset:3px; }
+  .cell canvas{ display:block; width:176px; height:100px; }
 
-  .r{ position:relative; display:flex; align-items:center; height:72px; padding:0 24px; }
-  .r + .r::before{ content:""; position:absolute; left:24px; right:24px; top:0; height:1px; background:var(--hair); }
-  .r .k{ width:96px; font-size:20px; color:#fff; }
-
-  .segs{ display:flex; gap:8px; }
-  .seg{ width:72px; height:40px; border-radius:20px; display:flex; align-items:center; justify-content:center;
-    font-size:16px; color:#fff; background:var(--seg); box-shadow:inset 0 0 0 1px rgba(255,255,255,.06); }
-  .seg.on{ background:#f5f5f7; color:#14161a; box-shadow:none; font-weight:500; }
-  .seg.off{ background:rgba(255,255,255,.035); color:rgba(255,255,255,.22); box-shadow:none; }
-
-  .act{ position:absolute; left:50%; transform:translateX(-50%); top:262px; height:56px; padding:0 34px;
+  .act{ position:absolute; left:50%; transform:translateX(-50%); top:554px; height:56px; padding:0 34px;
     border-radius:28px; display:flex; align-items:center; font-size:18px; color:#fff;
     background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px var(--edge); }
 </style>
@@ -54,33 +42,158 @@
 <div class="stage">
   <div class="ghost"><i></i></div>
 
-  <div class="sheet" style="height:350px">
+  <div class="sheet">
     <div class="head"><h2>确认视频格式</h2></div>
-
-    <div class="group">
-      <div class="r">
-        <span class="k">投影</span>
-        <div class="segs">
-          <div class="seg">360°</div>
-          <div class="seg on">180°</div>
-          <div class="seg">220°</div>
-          <div class="seg">270°</div>
-          <div class="seg">鱼眼</div>
-          <div class="seg">2D</div>
-        </div>
-      </div>
-      <div class="r">
-        <span class="k">立体</span>
-        <div class="segs">
-          <div class="seg on">SBS</div>
-          <div class="seg">TAB</div>
-        </div>
-      </div>
-    </div>
-
+    <div class="grid" id="grid"></div>
     <div class="act">返回</div>
   </div>
-
 </div>
+
+<script>
+/* 12 个候选 = QUICK_CHOICES 原序。真值（这段素材实际的格式）是 180°·SBS，
+   于是渲染端只有按 180°·SBS 解的那一格会还原成正常画面，其余各格都会畸变。 */
+const REAL = { proj:'180', stereo:'sbs' };
+const CANDS = [
+  {proj:'360', stereo:'mono'}, {proj:'360', stereo:'sbs'}, {proj:'180', stereo:'sbs'},
+  {proj:'180', stereo:'tab'},  {proj:'220', stereo:'mono'}, {proj:'220', stereo:'sbs'},
+  {proj:'270', stereo:'mono'}, {proj:'270', stereo:'sbs'},  {proj:'2d',  stereo:'mono'},
+  {proj:'2d',  stereo:'sbs'},  {proj:'fisheye', stereo:'mono'}, {proj:'fisheye', stereo:'sbs'}
+];
+const SELECTED = 2; // 识别结果落在 180°·SBS
+
+const W = 176, H = 100;
+const FOVH = Math.PI/2;            // 预览窗水平 90°
+const TX = Math.tan(FOVH/2);       // 1
+const TY = TX * (H / W);           // 竖直半张角
+const D2R = Math.PI/180, R2D = 180/Math.PI;
+const BG = [8,9,11];
+
+/* ---------------- 世界：一张等距柱面室内全景 ---------------- */
+function panorama(lon, lat){
+  const lo = lon*R2D, la = lat*R2D;
+  if (la > 30) return [26,28,33];                    // 天花板
+  if (la < -30){                                     // 地板棋盘
+    const cx = Math.floor(lo/9), cy = Math.floor((la+30)/9);
+    const v = (((cx+cy)&1)===0) ? 74 : 44;
+    return [v+10, v+2, v-12];
+  }
+  let c;
+  if (lo>20 && lo<70 && la>-8 && la<18) return [156,176,196];       // 窗
+  if (lo>110 && lo<145 && la>-30 && la<18) return [104,78,58];      // 门
+  if (lo>-62 && lo<-22 && la>2 && la<15) return [128,102,64];       // 画框
+  c = [82,84,90];
+  const gx = ((lo%15)+15)%15, gy = ((la%15)+15)%15;
+  if (Math.min(gx,15-gx) < 1.3 || Math.min(gy,15-gy) < 1.3) c = [124,126,132];
+  if (Math.abs(la) < 1.1) c = [150,152,158];
+  if (Math.abs(lo) < 5 && Math.abs(la) < 7) return [220,224,230];  // 正前标记
+  return c;
+}
+
+/* ---------------- 单眼投影：（世界方向 -> 半幅坐标） ---------------- */
+function monoMap(proj, lon, lat){
+  const d = [Math.cos(lat)*Math.sin(lon), Math.sin(lat), Math.cos(lat)*Math.cos(lon)];
+  let uh, vh;
+  if (proj === '360' || proj === '180' || proj === '220' || proj === '270'){
+    const half = { '360':180, '180':90, '220':110, '270':135 }[proj] * D2R;
+    if (Math.abs(lon) > half) return null;
+    uh = 0.5 + lon/(2*half);
+    vh = 0.5 - lat/Math.PI;
+  } else if (proj === 'fisheye'){
+    const th = Math.acos(Math.max(-1, Math.min(1, d[2])));
+    if (th > Math.PI/2) return null;
+    const phi = Math.atan2(d[1], d[0]);
+    const r = th/(Math.PI/2);
+    uh = 0.5 + r*Math.cos(phi)*0.5;
+    vh = 0.5 - r*Math.sin(phi)*0.5;
+  } else { // 2d：前方一块正方形银幕，铺满 90°
+    if (d[2] <= 1e-6) return null;
+    const sx = d[0]/d[2], sy = d[1]/d[2];
+    if (Math.abs(sx) > 1 || Math.abs(sy) > 1) return null;
+    uh = 0.5 + sx*0.5;
+    vh = 0.5 - sy*0.5;
+  }
+  if (uh < 0 || uh > 1 || vh < 0 || vh > 1) return null;
+  return [uh, vh];
+}
+
+/* ---------------- 单眼投影反解：（半幅坐标 -> 世界方向） ---------------- */
+function monoUnmap(proj, uh, vh){
+  if (uh < 0 || uh > 1 || vh < 0 || vh > 1) return null;
+  let lon, lat;
+  if (proj === '360' || proj === '180' || proj === '220' || proj === '270'){
+    const half = { '360':180, '180':90, '220':110, '270':135 }[proj] * D2R;
+    lon = (uh-0.5)*2*half;
+    lat = (0.5-vh)*Math.PI;
+  } else if (proj === 'fisheye'){
+    const rx = (uh-0.5)*2, ry = (0.5-vh)*2;
+    const r = Math.hypot(rx, ry);
+    if (r > 1) return null;
+    const th = r*(Math.PI/2), phi = Math.atan2(ry, rx);
+    const d = [Math.sin(th)*Math.cos(phi), Math.sin(th)*Math.sin(phi), Math.cos(th)];
+    lon = Math.atan2(d[0], d[2]);
+    lat = Math.asin(Math.max(-1, Math.min(1, d[1])));
+  } else {
+    const sx = (uh-0.5)*2, sy = (0.5-vh)*2;
+    const n = Math.hypot(sx, sy, 1);
+    lon = Math.atan2(sx/n, 1/n);
+    lat = Math.asin(Math.max(-1, Math.min(1, sy/n)));
+  }
+  if (Math.abs(lat) > Math.PI/2) return null;
+  return [lon, lat];
+}
+
+/* ---------------- 立体解复用 ---------------- */
+function toFile(fmt, uh, vh){
+  if (fmt.stereo === 'sbs') return [uh*0.5, vh];
+  if (fmt.stereo === 'tab') return [uh, vh*0.5];
+  return [uh, vh];
+}
+function fromFile(fmt, uf, vf){
+  if (fmt.stereo === 'sbs') return [uf*2, vf];
+  if (fmt.stereo === 'tab') return [uf, vf*2];
+  return [uf, vf];
+}
+
+/* ---------------- 渲染一格 ---------------- */
+function renderCell(canvas, cand){
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(W, H);
+  const px = img.data;
+  let o = 0;
+  for (let y = 0; y < H; y++){
+    const sy = (1 - 2*(y+0.5)/H) * TY;
+    for (let x = 0; x < W; x++){
+      const sx = (2*(x+0.5)/W - 1) * TX;
+      const n = Math.hypot(sx, sy, 1);
+      const lon = Math.atan2(sx/n, 1/n);
+      const lat = Math.asin(Math.max(-1, Math.min(1, sy/n)));
+
+      // 解候选：屏幕上这个方向，在这个候选看来落在文件的哪个纹素
+      const mono = monoMap(cand.proj, lon, lat);
+      let col = BG;
+      if (mono){
+        const uv = toFile(cand, mono[0], mono[1]);
+        // 那个纹素里存的是什么 —— 文件是用真值格式从世界烘出来的
+        const half = fromFile(REAL, uv[0], uv[1]);
+        const world = monoUnmap(REAL.proj, half[0], half[1]);
+        if (world) col = panorama(world[0], world[1]);
+      }
+      px[o++] = col[0]; px[o++] = col[1]; px[o++] = col[2]; px[o++] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+const grid = document.getElementById('grid');
+CANDS.forEach((c, i) => {
+  const cell = document.createElement('div');
+  cell.className = 'cell' + (i === SELECTED ? ' sel' : '');
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  cell.appendChild(cv);
+  grid.appendChild(cell);
+  renderCell(cv, c);
+});
+</script>
 </body>
 </html>
