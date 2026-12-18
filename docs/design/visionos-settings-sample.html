@@ -32,7 +32,7 @@
     background:var(--side); border-right:1px solid rgba(255,255,255,.06); }
   .rail h2{ position:absolute; left:22px; top:50px; font-size:24px; font-weight:600; margin:0; }
   .rail .sub{ position:absolute; left:22px; top:84px; font-size:12px; color:var(--ink4); }
-  .nav{ position:absolute; left:14px; right:14px; top:118px; }
+  .nav{ position:absolute; left:14px; right:14px; top:50%; transform:translateY(-50%); }
   .nav a{ display:flex; align-items:center; height:52px; padding:0 14px; border-radius:14px;
     font-size:18px; color:var(--ink2); margin-bottom:6px; text-decoration:none; }
   .nav a.on{ background:rgba(255,255,255,.14); color:#fff; box-shadow:inset 0 0 0 1px rgba(255,255,255,.08); }
@@ -64,6 +64,9 @@
   .bar i{ position:absolute; left:0; top:0; height:4px; border-radius:2px; background:#fff; }
   .bar u{ position:absolute; top:-8px; width:20px; height:20px; margin-left:-10px; border-radius:50%;
     background:#fff; box-shadow:0 2px 7px rgba(0,0,0,.34), inset 0 0 0 1.5px rgba(0,0,0,.10); }
+
+  /* 钻取行：值后一枚 ›，表示点开下一层（字幕样式 → 样式浮层、瞳距 → 瞳距浮条） */
+  .r .chev{ font-style:normal; margin-left:8px; font-size:22px; line-height:1; color:rgba(255,255,255,.42); }
 
   .sw{ margin-left:auto; position:relative; width:51px; height:31px; border-radius:16px;
     background:rgba(255,255,255,.22); }
@@ -105,10 +108,10 @@
 
         <div class="col">
           <div class="group">
-            <div class="r"><span class="k">字幕样式</span><span class="v strong">中 · 白 · 半透</span></div>
+            <div class="r"><span class="k">字幕样式</span><span class="v strong">中 · 白 · 半透</span><i class="chev">›</i></div>
             <div class="r"><span class="k">自动连播</span><span class="sw on"></span></div>
             <div class="r"><span class="k">虚拟光标</span><span class="sw on"></span></div>
-            <div class="r"><span class="k">瞳距 IPD</span><span class="v strong">62.0 mm</span></div>
+            <div class="r"><span class="k">瞳距 IPD</span><span class="v strong">62.0 mm</span><i class="chev">›</i></div>
             <div class="r"><span class="k">播放倍速</span><span class="v strong">1.0×</span></div>
             <div class="r"><span class="k">空间音频</span><span class="v">本机不支持</span></div>
           </div>
@@ -132,10 +135,12 @@
   <div class="foot">
     <div><b>等高</b> 左栏 6 项、右栏 4 项 + 凝视时长拆成「标题行 + 轨道行」，两边各 432，底缘齐平。</div>
     <div><b>一项两段</b> 凝视时长占两行：标题行 72、轨道行 72，规格与其它行完全相同、内容各自居中；两行之间不画发丝线。</div>
+    <div><b>四类行</b> 开关（就地切）· 钻取（› 进下一层）· 循环（点按换档，只改值）· 只读（灰值）。字幕样式与瞳距 IPD 是钻取行。</div>
     <div><b>去跨栏</b> 空间音频收进左栏做只读值；全屏无跨栏行，两栏节奏不再被打断。</div>
   </div>
 
 </div>
 </body>
 </html>
+
 
