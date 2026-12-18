@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>GazeReel · 浮层 · 字幕轨道</title>
+<style>
+  :root{
+    --paper:#0d0e10; --ink:#fff; --ink2:#c9ccd2; --ink3:#9aa0a6;
+    --panel:rgba(30,33,40,.96);
+    --edge:rgba(255,255,255,.07);
+    --w:420px;      /* 板宽 = 内容 356 + 板内距 32×2 */
+    --pad:32px;
+    --in:20px;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; background:var(--paper); color:var(--ink);
+    font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Segoe UI",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased; }
+  .stage{ position:relative; width:1360px; margin:0 auto; padding:72px 0; }
+
+  .ghost{ position:absolute; inset:0; overflow:hidden; }
+  .ghost i{ position:absolute; left:80px; bottom:56px; width:1200px; height:120px; border-radius:60px;
+    background:rgba(255,255,255,.045); }
+
+  .sheet{ position:relative; width:var(--w); margin:0 auto; border-radius:32px;
+    background:var(--panel);
+    box-shadow:0 30px 80px rgba(0,0,0,.62), inset 0 .5px 0 rgba(255,255,255,.08); }
+  .sheet + .sheet{ margin-top:96px; }
+
+  .head{ position:absolute; left:var(--pad); top:36px; height:28px; display:flex; align-items:center; }
+  .head h2{ margin:0; font-size:24px; font-weight:600; letter-spacing:.2px; }
+
+  .list{ position:absolute; left:var(--pad); top:92px; width:356px; }
+  .lrow{ display:flex; align-items:center; height:54px; padding:0 var(--in); margin-bottom:4px;
+    border-radius:18px; font-size:20px; color:#fff;
+    background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.06); }
+  .lrow.on{ background:#f5f5f7; color:#14161a; font-weight:500; box-shadow:none; }
+
+  .grid{ position:absolute; left:var(--pad); top:92px; width:356px;
+    display:grid; grid-template-columns:repeat(2,174px); gap:8px; }
+  .gcell{ display:flex; align-items:center; justify-content:center; height:54px;
+    border-radius:18px; font-size:20px; color:#fff;
+    background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.06); }
+  .gcell.on{ background:#f5f5f7; color:#14161a; font-weight:500; box-shadow:none; }
+
+  .pick{ position:absolute; left:50%; transform:translateX(-50%); height:40px; padding:0 22px;
+    border-radius:20px; display:flex; align-items:center; font-size:16px; color:#fff;
+    background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.06); }
+
+  .act{ position:absolute; left:50%; transform:translateX(-50%); height:56px; padding:0 36px;
+    border-radius:28px; display:flex; align-items:center; font-size:18px; color:#fff;
+    background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px var(--edge); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="ghost"><i></i></div>
+
+  <!-- 单列清单 -->
+  <div class="sheet" style="height:496px">
+    <div class="head"><h2>字幕轨道</h2></div>
+    <div class="list">
+      <div class="lrow on">自动</div>
+      <div class="lrow">关</div>
+      <div class="lrow">外挂 SRT</div>
+      <div class="lrow">外挂 VTT</div>
+    </div>
+    <div class="pick" style="top:344px">选择字幕文件…</div>
+    <div class="act" style="top:408px">返回播放</div>
+  </div>
+
+</div>
+</body>
+</html>
