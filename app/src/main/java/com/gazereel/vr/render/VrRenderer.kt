@@ -473,7 +473,7 @@ class VrRenderer(
             perfUiRenderMs = 0.0
             perfUiUploadMs = 0.0
         }
-        val uiKey = uiSignature(state, gazeId, gazeProgress, cursor, nowMs)
+        val uiKey = uiSignature(state, gazeId, gazeProgress)
         // 12-09：转储待落盘时必须继续重画，否则静态浮层（瞳距胶囊）签名不变、
         // 一帧都不再 produce，maybeSave 永远等不到 due 之后的那一次调用，
         // 落盘就只剩一个准星。只在调试通道生效，正常观看不受影响。
@@ -1164,9 +1164,7 @@ class VrRenderer(
     private fun uiSignature(
         state: VrUiState,
         gazeId: String?,
-        progress: Float,
-        cursor: PointF?,
-        nowMs: Long
+        progress: Float
     ): Int {
         var h = state.screen.ordinal
         h = 31 * h + state.overlay.ordinal
@@ -1220,7 +1218,6 @@ class VrRenderer(
         h = 31 * h + state.settings.hashCode()
         h = 31 * h + state.subtitles.size
         h = 31 * h + state.currentTitle.hashCode()
-        h = 31 * h + (state.positionMs / 1000L).hashCode()
         h = 31 * h + state.durationMs.hashCode()
         h = 31 * h + state.playing.hashCode()
         // 19:2x：键形看 wantPlay、板顶多一行「缓冲中」、进度条多一段缓冲 ——
@@ -1228,15 +1225,22 @@ class VrRenderer(
         // 缓冲位置按 1% 量化：它每 500ms 都在长，逐毫秒入签名会让纹理白白重传。
         h = 31 * h + state.wantPlay.hashCode()
         h = 31 * h + state.buffering.hashCode()
-        h = 31 * h + if (state.durationMs > 0L) {
-            (state.bufferedMs * 100L / state.durationMs).toInt()
-        } else 0
+        // 2.6.0-rc6：播放进度与缓冲只在控制台可见时才画在界面上。以前无条件计入签名，
+        // 于是「收起控制台安心看片」每秒仍要重绘一次整张位图（真机 86ms），画面每秒顿一下。
+        if (state.consoleVisible) {
+            h = 31 * h + (state.positionMs / 1000L).hashCode()
+            h = 31 * h + if (state.durationMs > 0L) {
+                (state.bufferedMs * 100L / state.durationMs).toInt()
+            } else 0
+        }
         h = 31 * h + state.progress.size
         h = 31 * h + (gazeId?.hashCode() ?: 0)
         h = 31 * h + (progress * 20f).toInt()
-        h = 31 * h + ((cursor?.x ?: 0f) * 0.1f).toInt()
-        h = 31 * h + ((cursor?.y ?: 0f) * 0.1f).toInt()
-        h = 31 * h + (nowMs / 100L).toInt()
+        // 2.6.0-rc6：下面两行原作是为了让「准星动了」把位图重传一遍，可 2.6.0-rc3
+        // 起准星已拆成独立 quad（crossQuad + crossTextureId），位图里根本不画它；
+        // 而 nowMs/100 让签名每 100ms 必变。真机实测这两行的代价是：每帧都重绘
+        // 2048×1152 整张 UI 位图（单次 86ms），fps 被钉死在 11，独立 quad 形同没做。
+        // gazeId 仍然在签名里，凝视悬停换控件照样会重绘，删掉不影响任何视觉。
         return h
     }
 
@@ -1341,8 +1345,14 @@ class VrRenderer(
         @Volatile
         var debugFlatView = false
 
-        /** UI 位图的兜底刷新间隔：render 内部有淡出 / 超时动画，不能完全停更。 */
-        private const val UI_MAX_INTERVAL_MS = 200L
+        /**
+         * UI 位图的兜底刷新间隔：render 内部有淡出 / 超时动画，不能完全停更。
+         * 2.6.0-rc6：原来是 200ms，真机上一次重绘整张位图要 86ms，
+         * 光这条兜底就吃掉每秒 43% 的 GPU 线程时间。签名已经覆盖了全部随时间
+         * 变化的量（倒计时、姿态剩余、播放进度都按各自精度单独入签名），
+         * 所以兜底只当「漏字段」的保险，1 秒一次足够。
+         */
+        private const val UI_MAX_INTERVAL_MS = 1000L
 
         /**
          * 2.5.2-alpha11：视频幕面的圆角比例。
