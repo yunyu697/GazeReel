@@ -13,6 +13,7 @@ import android.provider.Settings
 import android.view.View
 import android.view.WindowManager
 import android.widget.AdapterView
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -56,10 +57,13 @@ import com.gazereel.vr.update.CheckOutcome
 import com.gazereel.vr.update.Refusal
 import com.gazereel.vr.update.Reasons
 import com.gazereel.vr.update.UpdateClient
+import com.gazereel.vr.update.UpdateGate
 import com.gazereel.vr.update.UpdateInstaller
 import com.gazereel.vr.update.UpdateManifest
+import com.gazereel.vr.update.UpdateMirrors
 import com.gazereel.vr.update.UpdateNotify
 import com.gazereel.vr.update.UpdateSource
+import com.gazereel.vr.update.UpdateSources
 import com.gazereel.vr.update.UpdateStore
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -700,18 +704,167 @@ class SetupActivity : AppCompatActivity() {
 
     private fun idleUpdateDetail(): String =
         if (updateSource.usingDefault) {
-            getString(R.string.setup_update_detail_idle, currentVersion())
+            getString(
+                R.string.setup_update_detail_idle,
+                currentVersion(),
+                UpdateSources.labelOf(updateSource.channelOrDefault(UpdateGate.channelOf(currentVersion())))
+            )
         } else {
             getString(R.string.setup_update_detail_custom_source, currentVersion())
         }
 
+    /**
+     * 2.7.0：更新对话框 = 通道 + 镜像 + 逃生地址。
+     *
+     * 顺序是按「多久动一次」排的：通道定了基本不换；镜像只在某个连不上时才手动钉；
+     * 地址是维护动作，放最后。
+     */
     private fun promptUpdateSource() {
         val form = DialogUpdateSourceBinding.inflate(layoutInflater)
         val dialog = darkDialog(form.root)
         // 输入框里放的是「手填的覆盖地址」，不是生效地址：
-        // 生效地址默认是内置源，把它填进来会让人以为要自己维护这一串。
+        // 生效地址默认是所选通道的清单，把它填进来会让人以为要自己维护这一串。
         form.updateSourceInput.setText(updateSource.overrideUrl)
         form.updateSourceInput.setSelection(form.updateSourceInput.text.length)
+
+        var recheck = false
+        val density = resources.displayMetrics.density
+        fun px(value: Int): Int = (value * density).toInt()
+
+        // 「自动」不是一条镜像，它没有自己的延迟：显示的是当前排第一的那条能到多快。
+        fun bestReading(): String {
+            if (updateSource.latencies.isEmpty()) return getString(R.string.setup_update_mirror_unmeasured)
+            val fastest = updateSource.mirrorOrder().firstOrNull()
+                ?: return getString(R.string.setup_update_mirror_unmeasured)
+            val ms = updateSource.latencies[fastest.id] ?: UpdateSources.LATENCY_FAIL
+            return if (ms > 0L) getString(R.string.setup_update_mirror_ms, ms) else {
+                getString(R.string.setup_update_mirror_all_fail)
+            }
+        }
+
+        fun latencyText(id: String): String {
+            if (id == UpdateSources.MIRROR_AUTO) return bestReading()
+            val ms = updateSource.latencies[id] ?: return getString(R.string.setup_update_mirror_unmeasured)
+            if (ms <= 0L) return getString(R.string.setup_update_mirror_fail)
+            return getString(R.string.setup_update_mirror_ms, ms)
+        }
+
+        val chipIds = listOf(
+            "release" to form.updateChannelRelease,
+            "rc" to form.updateChannelRc,
+            "beta" to form.updateChannelBeta,
+            "alpha" to form.updateChannelAlpha
+        )
+
+        fun paintChannels() {
+            val active = updateSource.channelOrDefault(UpdateGate.channelOf(currentVersion()))
+            chipIds.forEach { (id, chip) ->
+                val on = id == active
+                chip.backgroundTintList = ColorStateList.valueOf(
+                    grColor(if (on) R.attr.gr_accent else R.attr.gr_chip_fill)
+                )
+                chip.setTextColor(grColor(if (on) R.attr.gr_deep else R.attr.gr_muted))
+            }
+        }
+
+        fun paintMirrorValue() {
+            val chosen = updateSource.mirrorId
+            val readings = updateSource.latencies
+            val label = if (chosen == UpdateSources.MIRROR_AUTO) {
+                getString(R.string.setup_update_mirror_auto)
+            } else {
+                UpdateSources.mirrorById(chosen)?.label
+                    ?: getString(R.string.setup_update_mirror_auto)
+            }
+            val fastest = updateSource.mirrorOrder().firstOrNull()
+            val suffix = when {
+                readings.isEmpty() -> null
+                fastest == null -> null
+                (readings[fastest.id] ?: UpdateSources.LATENCY_FAIL) > 0L ->
+                    latencyText(fastest.id)
+                else -> getString(R.string.setup_update_mirror_all_fail)
+            }
+            form.updateMirrorValue.text = if (suffix == null) label else "$label · $suffix"
+            val at = updateSource.latenciesMeasuredAt
+            form.updateSpeedAt.text = if (at <= 0L) "" else {
+                getString(R.string.setup_update_speed_at, clockLabel(at))
+            }
+        }
+
+        fun paintMirrorList() {
+            val list = form.updateMirrorList
+            list.removeAllViews()
+            fun addRow(id: String, label: String) {
+                val selected = updateSource.mirrorId == id
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        px(42)
+                    )
+                    setPadding(px(12), 0, px(12), 0)
+                    isClickable = true
+                    isFocusable = true
+                    // 选中行用一块浅底标出来，比在右侧加对勾更不占宽度。
+                    if (selected) setBackgroundColor(grColor(R.attr.gr_field))
+                    setOnClickListener {
+                        updateSource.mirrorId = id
+                        paintMirrorValue()
+                        paintMirrorList()
+                    }
+                }
+                row.addView(TextView(this).apply {
+                    text = label
+                    textSize = 13f
+                    setTextColor(grColor(if (selected) R.attr.gr_text else R.attr.gr_muted))
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                row.addView(TextView(this).apply {
+                    text = latencyText(id)
+                    textSize = 12f
+                    setTextColor(grColor(if (selected) R.attr.gr_accent else R.attr.gr_muted))
+                })
+                list.addView(row)
+            }
+            addRow(UpdateSources.MIRROR_AUTO, getString(R.string.setup_update_mirror_auto))
+            UpdateSources.MIRRORS.forEach { addRow(it.id, it.label) }
+            if (updateSource.overrideUrl.isNotEmpty()) {
+                addRow(UpdateSources.MIRROR_CUSTOM, getString(R.string.setup_update_mirror_custom))
+            }
+        }
+
+        chipIds.forEach { (id, chip) ->
+            chip.setOnClickListener {
+                if (updateSource.selectedChannel != id) {
+                    updateSource.selectedChannel = id
+                    offeredUpdate = null
+                    updatePercent = -1
+                    recheck = true
+                    setUpdate(UpdateState.IDLE, idleUpdateDetail())
+                }
+                paintChannels()
+            }
+        }
+
+        form.updateMirrorRow.setOnClickListener {
+            val opening = form.updateMirrorList.visibility != View.VISIBLE
+            form.updateMirrorList.visibility = if (opening) View.VISIBLE else View.GONE
+            form.updateMirrorChevron.text = if (opening) "▴" else "▾"
+            if (opening) paintMirrorList()
+        }
+
+        form.updateSpeed.setOnClickListener {
+            form.updateSpeed.text = getString(R.string.setup_update_speed_running)
+            form.updateSpeed.isEnabled = false
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) { UpdateMirrors.measure(this@SetupActivity, updateSource) }
+                form.updateSpeed.text = getString(R.string.setup_update_speed_again)
+                form.updateSpeed.isEnabled = true
+                paintMirrorValue()
+                paintMirrorList()
+            }
+        }
 
         form.updateSourceClear.setOnClickListener {
             updateSource.manifestUrl = ""
@@ -719,6 +872,7 @@ class SetupActivity : AppCompatActivity() {
             updatePercent = -1
             setUpdate(UpdateState.IDLE, idleUpdateDetail())
             dialog.dismiss()
+            checkUpdate()
         }
 
         form.updateSourceSave.setOnClickListener {
@@ -732,10 +886,18 @@ class SetupActivity : AppCompatActivity() {
             offeredUpdate = null
             updatePercent = -1
             dialog.dismiss()
-            if (text.isEmpty()) {
-                setUpdate(UpdateState.IDLE, idleUpdateDetail())
-            } else {
-                RunLog.append("update", "更新源 → $text")
+            if (text.isNotEmpty()) RunLog.append("update", "更新源 → $text")
+            setUpdate(UpdateState.IDLE, idleUpdateDetail())
+            checkUpdate()
+        }
+
+        paintChannels()
+        paintMirrorValue()
+        dialog.setOnDismissListener {
+            // 换通道只在关窗后查一次：留在窗里查，结果会被这一层挡住，
+            // 用户看不到行上到底变成了什么。
+            if (recheck) {
+                recheck = false
                 checkUpdate()
             }
         }

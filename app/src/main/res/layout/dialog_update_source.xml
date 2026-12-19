@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  2.4.0：更新源地址。和「添加片库」同一个模式：一层对话框、一个输入、两个动作。
-  不做自动探测——更新源是用户自己放在 NAS 上的一个静态文件，
-  猜它的地址比让用户贴一次 URL 更容易出错。
+  2.7.0：更新源从「一个地址」变成「一条通道 + 一个镜像」。
+  地址仍是逃生口，但它现在是最后一段，而不是唯一的一段——
+  绝大多数人只需要在这里选一下自己愿意跟多新的版本。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -29,15 +29,139 @@
         android:lineSpacingExtra="2dp"
         android:textColor="?attr/gr_muted" />
 
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/setup_update_channel_label"
+            android:textSize="12sp"
+            android:textColor="?attr/gr_muted" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/updateChannelRelease"
+            style="@style/SetupSegChip"
+            android:text="@string/setup_update_channel_release" />
+
+        <TextView
+            android:id="@+id/updateChannelRc"
+            style="@style/SetupSegChip"
+            android:text="@string/setup_update_channel_rc" />
+
+        <TextView
+            android:id="@+id/updateChannelBeta"
+            style="@style/SetupSegChip"
+            android:text="@string/setup_update_channel_beta" />
+
+        <TextView
+            android:id="@+id/updateChannelAlpha"
+            style="@style/SetupSegChip"
+            android:text="@string/setup_update_channel_alpha" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/updateMirrorRow"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="10dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:background="@drawable/bg_setup_box"
+        android:clickable="true"
+        android:focusable="true"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/setup_update_mirror_label"
+            android:textSize="12sp"
+            android:textColor="?attr/gr_muted" />
+
+        <TextView
+            android:id="@+id/updateMirrorValue"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="10dp"
+            android:gravity="end"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="@string/setup_update_mirror_auto"
+            android:textSize="13sp"
+            android:textColor="?attr/gr_text" />
+
+        <TextView
+            android:id="@+id/updateMirrorChevron"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="▾"
+            android:textSize="12sp"
+            android:textColor="?attr/gr_muted" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/updateMirrorList"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="vertical"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/updateSpeed"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:gravity="center"
+            android:minWidth="88dp"
+            android:text="@string/setup_update_speed_again"
+            android:textSize="12sp"
+            android:textColor="?attr/gr_accent"
+            android:clickable="true"
+            android:focusable="true" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/updateSpeedAt"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textSize="11sp"
+            android:textColor="?attr/gr_muted" />
+    </LinearLayout>
+
     <EditText
         android:id="@+id/updateSourceInput"
         android:layout_width="match_parent"
         android:layout_height="48dp"
-        android:layout_marginTop="14dp"
+        android:layout_marginTop="6dp"
         android:background="@drawable/bg_setup_box"
         android:hint="@string/setup_update_source_hint"
         android:inputType="textUri"
         android:maxLines="1"
+        android:importantForAutofill="no"
         android:paddingStart="12dp"
         android:paddingEnd="12dp"
         android:singleLine="true"

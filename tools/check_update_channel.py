@@ -271,8 +271,19 @@ ck("内置默认源存在且指向 latest 指针（版本号会变，链接不�
    "releases/latest/download/manifest.json" in source3)
 ck("默认源必须是 https",
    re.search(r'DEFAULT_MANIFEST_URL\s*=\s*\n?\s*"https://', source3) is not None)
-ck("空源等于「用内置源」，不再等于「没配置」",
-   "overrideUrl.ifEmpty { UpdateSources.DEFAULT_MANIFEST_URL }" in source3)
+ck("空源等于「用所选通道的清单」，不再等于「没配置」",
+   "overrideUrl.ifEmpty { UpdateSources.channelManifestUrl(channel) }" in source3)
+ck("每条通道各有一份滚动清单（latest 只能服务一条通道）",
+   "download/ch-$safe/manifest.json" in source3 and
+   'val CHANNELS = listOf("alpha", "beta", "rc", "release")' in source3)
+ck("通道清单地址缺失时退回 latest（ch-* tag 还没发出来也不至于查不到）",
+   "退回 latest" in client and "UpdateSources.DEFAULT_MANIFEST_URL" in client)
+ck("退回 latest 时按安装版本判通道（不拿「选了 alpha」去比 release 清单）",
+   "base.copy(channel = UpdateGate.channelOf(base.versionName))" in client)
+ck("通道由用户选择决定，没选过跟安装版本",
+   "source.channelOrDefault(installed)" in client)
+ck("换通道/换地址必须清 ETag（旧地址的缓存头会把新清单 304 掉）",
+   "remove(KEY_ETAG)" in source3)
 ck("点更新不再弹输入框",
    re.search(r"private fun onUpdateTap\(\)\s*\{[^}]*promptUpdateSource", setup3) is None)
 ck("长按仍能改源（高级逃生口保留）",
@@ -282,22 +293,28 @@ ck("镜像靠前缀拼接，不维护一份完整地址表",
 ck("镜像只对 github 系地址加前缀（NAS 地址不会被套一层代理）",
    "MIRRORABLE_HOSTS" in source3 and "objects.githubusercontent.com" in source3)
 ck("清单地址与包地址共用同一组镜像前缀",
-   "UpdateSources.candidates(source.manifestUrl)" in client and
+   "UpdateSources.candidates(base, order)" in client and
    "manifest.apkUrls" in client)
+ck("镜像顺序来自测速结果（自动按实测升序，手选置顶其余回退）",
+   "fun mirrorOrder()" in source3 and
+   "listOf(picked) + auto.filter { it.id != picked.id }" in source3)
+ck("测速真的去量（HEAD 逐条打，不靠默认顺序猜）",
+   "object UpdateMirrors" in (ROOT / "app/src/main/java/com/gazereel/vr/update/UpdateMirrors.kt").read_text(encoding="utf-8") and
+   ".head().build()" in (ROOT / "app/src/main/java/com/gazereel/vr/update/UpdateMirrors.kt").read_text(encoding="utf-8"))
 ck("多源取 versionCode 最大的清单（镜像慢半拍也不漏更新）",
    "manifest.versionCode > best.versionCode" in client)
 ck("304 只认权威地址（镜像回的 ETag 不足为凭）",
    client.find("if (index == 0)") < client.find("If-None-Match") and
    "response.code == 304 && index == 0" in client)
 ck("下载按「主地址 → 镜像」顺序回退",
-   "for (url in manifest.apkUrls)" in client and "if (accepted) break" in client)
+   "for (url in downloadUrls)" in client and "if (accepted) break" in client)
 ck("清单按权威地址解析（镜像拿到的清单不能按镜像 base 拼包地址）",
-   "UpdateManifest.parse(body, source.manifestUrl)" in client)
+   "UpdateManifest.parse(body, base)" in client)
 ck("回退时每个源各自从头算摘要（不接上一份的尾巴）",
-   client.find("for (url in manifest.apkUrls)") <
+   client.find("for (url in downloadUrls)") <
    client.find('MessageDigest.getInstance("SHA-256")'))
 ck("全部地址都失败才报错（有成功就继续装）",
-   "全部 ${manifest.apkUrls.size} 个地址失败" in client)
+   "全部 ${downloadUrls.size} 个地址失败" in client)
 ck("镜像必须 https",
    'if (uri.scheme?.lowercase() != "https")' in manifest_src)
 ck("镜像 host 走白名单（可被改的中间人不能把包指向自己）",

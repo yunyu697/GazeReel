@@ -42,10 +42,15 @@ class UpdateClient(context: Context) {
     fun local(): UpdateGate.Local {
         val info = app.packageManager.getPackageInfo(app.packageName, 0)
         val name = info.versionName.orEmpty()
+        val installed = UpdateGate.channelOf(name)
+        // 2.7.0：通道由**用户选择**决定，没选过才跟安装版本走。
+        // 不这样的话，选了 Alpha 的人拿到的 remoteRank 永远和 release 比，条条都拒。
+        val channel = source.channelOrDefault(installed)
+        if (source.channel != channel) source.channel = channel
         return UpdateGate.Local(
             versionCode = PackageInfoCompat.getLongVersionCode(info),
             versionName = name,
-            channel = UpdateGate.channelOf(name),
+            channel = channel,
             sdkInt = Build.VERSION.SDK_INT
         )
     }
@@ -61,8 +66,66 @@ class UpdateClient(context: Context) {
      * 套在一起用会得到一个自信但错误的「已是最新」。
      */
     fun check(): CheckOutcome {
-        val urls = UpdateSources.candidates(source.manifestUrl)
-        if (urls.isEmpty()) return CheckOutcome.Failed(Reasons.NO_SOURCE, "未设置更新源")
+        val order = source.mirrorOrder()
+        val primary = source.manifestUrl
+        var usedFallback = false
+        var attempt = tryManifest(primary, order)
+
+        // 2.7.0：通道清单是**另一个 tag 上的 asset**，可能还没发出来。
+        // 这时退回 latest，但判定通道要用「装的是哪个版本」——
+        // 拿“我选了 alpha”去和一份 release 清单比，只会得到一条假拒绝。
+        if (attempt.manifest == null && source.overrideUrl.isEmpty() &&
+            primary != UpdateSources.DEFAULT_MANIFEST_URL
+        ) {
+            RunLog.append(
+                app, "update",
+                "通道清单不可用 · ${source.channel} · ${attempt.reason} · 退回 latest"
+            )
+            usedFallback = true
+            attempt = tryManifest(UpdateSources.DEFAULT_MANIFEST_URL, order)
+        }
+
+        if (attempt.fresh) return CheckOutcome.UpToDate
+        val manifest = attempt.manifest
+            ?: return CheckOutcome.Failed(attempt.reason, attempt.detail)
+
+        val base = local()
+        val probe = if (usedFallback) {
+            base.copy(channel = UpdateGate.channelOf(base.versionName))
+        } else {
+            base
+        }
+        return when (val verdict = UpdateGate.offer(probe, manifest)) {
+            is UpdateGate.Verdict.UpToDate -> CheckOutcome.UpToDate
+            is UpdateGate.Verdict.Offer -> CheckOutcome.Available(verdict.manifest)
+            is UpdateGate.Verdict.Refused -> {
+                RunLog.append(app, "update", "拒绝 ${manifest.versionName} · ${verdict.reason}")
+                CheckOutcome.Failed(verdict.reason, "${manifest.versionName} 被拒（${verdict.reason}）")
+            }
+        }
+    }
+
+    /** 一次清单探测的结果。`fresh` 专指权威地址回了 304。 */
+    private class Attempt(
+        val manifest: UpdateManifest?,
+        val fresh: Boolean,
+        val reason: String,
+        val detail: String
+    )
+
+    /**
+     * 拉一次清单，按 [order] 逐个镜像试，取 versionCode 最大的那份。
+     *
+     * 为什么不是「第一个成功的就用」：镜像可能比权威慢半拍（缓存、CDN 回源滞后），
+     * 先响应的那份不一定是新的。多花一次请求，换「不会因为镜像没同步而漏更新」。
+     *
+     * 带 `If-None-Match`：没更新时服务端回 304，一个字节正文都不传。
+     * 这个头**只发给权威地址**——镜像是转发层，它回的 ETag 跟原站不是一回事，
+     * 套在一起用会得到一个自信但错误的「已是最新」。
+     */
+    private fun tryManifest(base: String, order: List<UpdateSources.Mirror>): Attempt {
+        val urls = UpdateSources.candidates(base, order)
+        if (urls.isEmpty()) return Attempt(null, false, Reasons.NO_SOURCE, "未设置更新源")
 
         var best: UpdateManifest? = null
         var fresh = false
@@ -93,7 +156,7 @@ class UpdateClient(context: Context) {
                         // 清单从镜像拿到时，相对包名若按镜像 base 解析，
                         // 会拼出 ghfast.top/GazeReel-x.apk 这种不存在的地址——
                         // 每次下载都得先白撞一次 404 才回退。
-                        UpdateManifest.parse(body, source.manifestUrl)
+                        UpdateManifest.parse(body, base)
                     } catch (refusal: Refusal) {
                         RunLog.append(app, "update", "清单被拒 · ${refusal.reason} · ${body.length}B · ${UpdateSources.hostOf(url)}")
                         lastReason = refusal.reason
@@ -113,17 +176,7 @@ class UpdateClient(context: Context) {
             if (fresh) break
         }
 
-        if (fresh) return CheckOutcome.UpToDate
-        val manifest = best ?: return CheckOutcome.Failed(lastReason, lastDetail)
-
-        return when (val verdict = UpdateGate.offer(local(), manifest)) {
-            is UpdateGate.Verdict.UpToDate -> CheckOutcome.UpToDate
-            is UpdateGate.Verdict.Offer -> CheckOutcome.Available(verdict.manifest)
-            is UpdateGate.Verdict.Refused -> {
-                RunLog.append(app, "update", "拒绝 ${manifest.versionName} · ${verdict.reason}")
-                CheckOutcome.Failed(verdict.reason, "${manifest.versionName} 被拒（${verdict.reason}）")
-            }
-        }
+        return Attempt(best, fresh, lastReason, lastDetail)
     }
 
     /**
@@ -154,7 +207,12 @@ class UpdateClient(context: Context) {
 
         // 2.5.0：主地址加镜像，逐个试。任何一个成功且核过摘要就停——
         // 失败的那个不记仇，下次检查还是从主地址开始（镜像挂是临时的）。
-        for (url in manifest.apkUrls) {
+        // 2.7.0：镜像回退顺序跟检查用同一张表，用户手选的镜像排第一。
+        val downloadOrder = source.mirrorOrder()
+        val downloadUrls = manifest.apkUrls
+            .flatMap { UpdateSources.candidates(it, downloadOrder) }
+            .distinct()
+        for (url in downloadUrls) {
             part.delete()
             val digest = MessageDigest.getInstance("SHA-256")
             var count = 0L
@@ -209,7 +267,7 @@ class UpdateClient(context: Context) {
         if (!accepted) {
             part.delete()
             val reason = lastError ?: Refusal(Reasons.NETWORK)
-            RunLog.append(app, "update", "下载被拒 · ${reason.reason} · 全部 ${manifest.apkUrls.size} 个地址失败")
+            RunLog.append(app, "update", "下载被拒 · ${reason.reason} · 全部 ${downloadUrls.size} 个地址失败")
             throw reason
         }
         if (!part.renameTo(target)) {

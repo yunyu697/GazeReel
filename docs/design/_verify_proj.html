@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>验证 · 投影四档的可辨度</title>
+<style>
+  :root{ --paper:#0d0e10; --ink:#fff; --panel:rgba(30,33,40,.96); }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; background:var(--paper); color:var(--ink);
+    font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif; -webkit-font-smoothing:antialiased; }
+  .stage{ position:relative; width:1000px; margin:0 auto; padding:64px 0; }
+  .sheet{ position:relative; width:692px; margin:0 auto; height:262px; border-radius:32px;
+    background:var(--panel); box-shadow:0 30px 80px rgba(0,0,0,.62); }
+  .grid{ position:absolute; left:32px; top:30px; width:628px;
+    display:grid; grid-template-columns:repeat(4,148px); gap:12px; }
+  .cell{ position:relative; width:148px; height:84px; border-radius:14px; overflow:hidden;
+    background:#08090b; box-shadow:inset 0 0 0 1px rgba(255,255,255,.07); }
+  .cell.sel{ outline:2px solid #fff; outline-offset:3px; }
+  .cell canvas{ display:block; width:148px; height:84px; }
+  .cap{ position:absolute; left:32px; top:132px; font-size:16px; color:rgba(255,255,255,.45);
+    letter-spacing:.4px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="sheet">
+    <div class="grid" id="grid"></div>
+    <div class="cap">180°　　·　220°　·　270°　·　360°</div>
+  </div>
+</div>
+<script>
+const REAL = { proj:'180', stereo:'sbs' };
+const CANDS = ['180','220','270','360'];
+const W = 148, H = 84;
+const FOVH = Math.PI/2, TX = Math.tan(FOVH/2), TY = TX * (H/W);
+const D2R = Math.PI/180, R2D = 180/Math.PI;
+const BG = [8,9,11];
+
+function panorama(lon, lat){
+  const lo = lon*R2D, la = lat*R2D;
+  if (la > 55) return [26,28,33];
+  if (la < -55){
+    const cx = Math.floor(lo/9), cy = Math.floor((la+55)/9);
+    const v = (((cx+cy)&1)===0) ? 74 : 44;
+    return [v+10, v+2, v-12];
+  }
+  const lo0 = -34*D2R, la0 = 6*D2R;
+  const ang = Math.acos(Math.max(-1, Math.min(1,
+    Math.sin(lat)*Math.sin(la0) + Math.cos(lat)*Math.cos(la0)*Math.cos(lon-lo0))));
+  if (ang < 11*D2R){
+    const dx = (lon - lo0)*Math.cos(la0)*R2D, dy = (lat - la0)*R2D;
+    if (ang < 1.1*D2R) return [38,40,46];
+    if (Math.abs(dx) < 0.8 && dy > 0 && dy < 6.5) return [38,40,46];
+    if (ang > 9.4*D2R) return [92,94,100];
+    return [224,228,234];
+  }
+  if (lo>25 && lo<65 && la>-8 && la<18) return [156,176,196];
+  if (lo>110 && lo<145 && la>-55 && la<18) return [104,78,58];
+  if (lo>-78 && lo<-56 && la>0 && la<16) return [128,102,64];
+  let c = [82,84,90];
+  const gx = ((lo%15)+15)%15, gy = ((la%15)+15)%15;
+  if (Math.min(gx,15-gx) < 1.3 || Math.min(gy,15-gy) < 1.3) c = [124,126,132];
+  if (Math.abs(la) < 1.1) c = [150,152,158];
+  return c;
+}
+
+function monoMap(proj, lon, lat){
+  const d = [Math.cos(lat)*Math.sin(lon), Math.sin(lat), Math.cos(lat)*Math.cos(lon)];
+  let uh, vh;
+  const half = { '360':180, '180':90, '220':110, '270':135 }[proj] * D2R;
+  if (half !== undefined){
+    if (Math.abs(lon) > half) return null;
+    uh = 0.5 + lon/(2*half);
+    vh = 0.5 - lat/Math.PI;
+  } else if (proj === 'fisheye'){
+    const th = Math.acos(Math.max(-1, Math.min(1, d[2])));
+    if (th > Math.PI/2) return null;
+    const phi = Math.atan2(d[1], d[0]);
+    const r = th/(Math.PI/2);
+    uh = 0.5 + r*Math.cos(phi)*0.5;
+    vh = 0.5 - r*Math.sin(phi)*0.5;
+  } else {
+    if (d[2] <= 1e-6) return null;
+    const sx = d[0]/d[2], sy = d[1]/d[2];
+    if (Math.abs(sx) > 1 || Math.abs(sy) > 1) return null;
+    uh = 0.5 + sx*0.5;
+    vh = 0.5 - sy*0.5;
+  }
+  if (uh < 0 || uh > 1 || vh < 0 || vh > 1) return null;
+  return [uh, vh];
+}
+
+function monoUnmap(proj, uh, vh){
+  if (uh < 0 || uh > 1 || vh < 0 || vh > 1) return null;
+  const half = { '360':180, '180':90, '220':110, '270':135 }[proj] * D2R;
+  const lon = (uh-0.5)*2*half;
+  const lat = (0.5-vh)*Math.PI;
+  if (Math.abs(lat) > Math.PI/2) return null;
+  return [lon, lat];
+}
+
+function toFile(st, uh, vh){
+  if (st === 'sbs') return [uh*0.5, vh];
+  return [uh, vh];
+}
+function fileToWorld(uf, vf){
+  let u = uf, v = vf;
+  if (REAL.stereo === 'sbs') u = (uf*2) % 1;
+  if (u < 0 || u > 1 || v < 0 || v > 1) return null;
+  return monoUnmap(REAL.proj, u, v);
+}
+
+function renderCell(canvas, proj){
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(W, H);
+  const px = img.data;
+  let o = 0;
+  for (let y = 0; y < H; y++){
+    const sy = (1 - 2*(y+0.5)/H) * TY;
+    for (let x = 0; x < W; x++){
+      const sx = (2*(x+0.5)/W - 1) * TX;
+      const n = Math.hypot(sx, sy, 1);
+      const lon = Math.atan2(sx/n, 1/n);
+      const lat = Math.asin(Math.max(-1, Math.min(1, sy/n)));
+      const mono = monoMap(proj, lon, lat);
+      let col = BG;
+      if (mono){
+        const uv = toFile('sbs', mono[0], mono[1]);
+        const world = fileToWorld(uv[0], uv[1]);
+        if (world) col = panorama(world[0], world[1]);
+      }
+      px[o++] = col[0]; px[o++] = col[1]; px[o++] = col[2]; px[o++] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+const grid = document.getElementById('grid');
+CANDS.forEach((p, i) => {
+  const cell = document.createElement('div');
+  cell.className = 'cell' + (i === 0 ? ' sel' : '');
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  cell.appendChild(cv);
+  grid.appendChild(cell);
+  renderCell(cv, p);
+});
+</script>
+</body>
+</html>

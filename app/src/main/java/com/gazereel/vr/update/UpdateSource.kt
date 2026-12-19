@@ -25,13 +25,43 @@ class UpdateSource(context: Context) {
     val usingDefault: Boolean
         get() = overrideUrl.isEmpty()
 
-    /** 实际要请求的清单地址：手填优先，否则内置默认。 */
+    /**
+     * 2.7.0：用户选定的通道。空 = 跟随安装版本。
+     *
+     * 为什么允许“空”：换通道是一次**有意的决定**，没做过这个决定的人，
+     * 通道就该由版本名决定，而不是靠某次误触把它钉死在一条线上。
+     */
+    var selectedChannel: String
+        get() = prefs.getString(KEY_CHANNEL, "").orEmpty().trim()
+        set(value) {
+            prefs.edit().putString(KEY_CHANNEL, value.trim()).remove(KEY_ETAG).apply()
+        }
+
+    /** 真正生效的通道：选过就用选的，没选过看装的是哪个版本。 */
+    fun channelOrDefault(installed: String): String =
+        selectedChannel.takeIf { it in UpdateSources.CHANNELS } ?: installed
+
+    /**
+     * 实际要请求的清单地址：手填优先，其次所选通道的滚动清单。
+     *
+     * 2.7.0 之前这里永远指向 `releases/latest`，后果是**一个仓库只能挂一条通道**：
+     * 发了 rc，正式版用户就被 latest 指到一条比自己的正式程度更低的清单上。
+     * 每条通道各有自己的 tag，链接才不随发版变化。
+     */
     var manifestUrl: String
-        get() = overrideUrl.ifEmpty { UpdateSources.DEFAULT_MANIFEST_URL }
+        get() = overrideUrl.ifEmpty { UpdateSources.channelManifestUrl(channel) }
         set(value) {
             // 换地址必须把 ETag 一起清掉：旧地址的缓存头套到新地址上，
             // 服务端会回 304，界面就一直停在“已是最新”，明明那儿有个新版。
             prefs.edit().putString(KEY_URL, value.trim()).remove(KEY_ETAG).apply()
+        }
+
+    /** 当前生效的通道，供界面显示“这条通道查的是哪份清单”。 */
+    var channel: String
+        get() = prefs.getString(KEY_RESOLVED, "").orEmpty().trim()
+            .ifEmpty { "release" }
+        set(value) {
+            prefs.edit().putString(KEY_RESOLVED, value.trim()).remove(KEY_ETAG).apply()
         }
 
     var etag: String
@@ -45,6 +75,59 @@ class UpdateSource(context: Context) {
         set(value) {
             prefs.edit().putLong(KEY_AT, value).apply()
         }
+
+    /**
+     * 2.7.0：镜像选择。`auto` = 按实测延迟排，选过就钉住那一条。
+     *
+     * 钉住不等于“只用它”：检查与下载仍会回退到其余镜像，
+     * 否则用户在这里锁定一次，以后那条镜像挂了就等于更新功能挂了。
+     */
+    var mirrorId: String
+        get() = prefs.getString(KEY_MIRROR, UpdateSources.MIRROR_AUTO).orEmpty()
+            .ifEmpty { UpdateSources.MIRROR_AUTO }
+        set(value) {
+            prefs.edit().putString(KEY_MIRROR, value.trim()).apply()
+        }
+
+    /** 一次测速的结果，id → 毫秒。测不通的记 [UpdateSources.LATENCY_FAIL]。 */
+    val latencies: Map<String, Long>
+        get() = UpdateSources.MIRRORS.mapNotNull { mirror ->
+            val ms = prefs.getLong(KEY_LATENCY + mirror.id, 0L)
+            if (ms == 0L) null else mirror.id to ms
+        }.toMap()
+
+    fun saveLatencies(readings: Map<String, Long>) {
+        val editor = prefs.edit()
+        readings.forEach { (id, ms) -> editor.putLong(KEY_LATENCY + id, ms) }
+        editor.putLong(KEY_LATENCY_AT, System.currentTimeMillis())
+        editor.apply()
+    }
+
+    var latenciesMeasuredAt: Long
+        get() = prefs.getLong(KEY_LATENCY_AT, 0L)
+        set(value) {
+            prefs.edit().putLong(KEY_LATENCY_AT, value).apply()
+        }
+
+    /**
+     * 本次检查/下载的镜像顺序。
+     *
+     * 自动：按上次实测延迟升序，没测过的排在有数据的后面；
+     * 手选：选中的那条排第一，其余按同一顺序跟在后面当回退。
+     */
+    fun mirrorOrder(): List<UpdateSources.Mirror> {
+        val base = UpdateSources.MIRRORS
+        val measured = latencies
+        val auto = base.sortedWith(
+            compareBy(
+                { measured[it.id]?.takeIf { ms -> ms > 0L } ?: Long.MAX_VALUE },
+                { base.indexOf(it) }
+            )
+        )
+        if (mirrorId == UpdateSources.MIRROR_AUTO) return auto
+        val picked = base.firstOrNull { it.id == mirrorId } ?: return auto
+        return listOf(picked) + auto.filter { it.id != picked.id }
+    }
 
     /**
      * 2.4.0-alpha3：**已经下好、还没装成**的那个包。
@@ -102,6 +185,11 @@ class UpdateSource(context: Context) {
 
     private companion object {
         const val KEY_URL = "manifest_url"
+        const val KEY_CHANNEL = "selected_channel"
+        const val KEY_RESOLVED = "resolved_channel"
+        const val KEY_MIRROR = "mirror_id"
+        const val KEY_LATENCY = "mirror_ms_"
+        const val KEY_LATENCY_AT = "mirror_ms_at"
         const val KEY_ETAG = "manifest_etag"
         const val KEY_AT = "last_checked_at"
         const val KEY_PENDING_VERSION = "pending_version"
@@ -120,43 +208,80 @@ class UpdateSource(context: Context) {
  * 写死 `v2.5.0-alpha3` 的话，下一版发了以后老客户端还在问旧的清单，
  * 而这种 bug 只有“没人能更新”的时候才会被发现。
  *
+ * 2.7.0：单条 `latest` 变成**每条通道一份滚动清单**。`latest` 只能指向一个版本，
+ * 所以它天然只能服务一条通道——发了 rc，正式版用户就被顶到 rc 上。
+ * 现在 alpha / beta / rc / release 各用自己的固定 tag，互不干扰；`latest` 留作兜底。
+ *
  * 为什么镜像靠前缀拼接而不是写一串完整地址：GitHub 的 release 地址结构是固定的，
  * 前缀代理（ghfast / gh-proxy 这类）就是把原始 URL 原样接在域名后面。
  * 这样清单地址和包地址共用同一套镜像规则，不需要维护两份。
  */
 object UpdateSources {
 
-    /** 权威清单：GitHub Releases 的 latest 指针。 */
+    /** 四条通道，顺序＝从最旧到最正式。和 UpdateGate.CHANNEL_RANK 同一张表。 */
+    val CHANNELS = listOf("alpha", "beta", "rc", "release")
+
+    const val MIRROR_AUTO = "auto"
+    const val MIRROR_CUSTOM = "custom"
+
+    /** 测不通的延迟标记：排序时永远排最后，界面上显示成「—」。 */
+    const val LATENCY_FAIL = -1L
+
+    fun labelOf(channel: String): String = when (channel) {
+        "alpha" -> "Alpha"
+        "beta" -> "Beta"
+        "rc" -> "RC"
+        else -> "正式版"
+    }
+
+    /** 一条通道一份滚动清单，tag 固定，发版只换 asset。 */
+    fun channelManifestUrl(channel: String): String {
+        val safe = if (channel in CHANNELS) channel else "release"
+        return "https://github.com/yunyu697/GazeReel/releases/download/ch-$safe/manifest.json"
+    }
+
+    /** 兜底清单：通道清单还没发出来时，至少还能问到最新的那一版。 */
     const val DEFAULT_MANIFEST_URL =
         "https://github.com/yunyu697/GazeReel/releases/latest/download/manifest.json"
+
+    /**
+     * 一个镜像。`prefix` 为空的是官方直连，它永远排第一（它是权威）。
+     *
+     * 只放 https：更新包是拿来装的，降级到 http 等于把验签之外的最后一层也拆了。
+     */
+    data class Mirror(val id: String, val label: String, val prefix: String)
+
+    val MIRRORS = listOf(
+        Mirror("direct", "官方直连", ""),
+        Mirror("ghfast", "ghfast.top", "https://ghfast.top/"),
+        Mirror("ghproxy", "gh-proxy.com", "https://gh-proxy.com/")
+    )
+
+    fun mirrorById(id: String): Mirror? = MIRRORS.firstOrNull { it.id == id }
 
     /** 只有这些 host 的地址才值得再套一层镜像前缀。 */
     private val MIRRORABLE_HOSTS = setOf("github.com", "objects.githubusercontent.com")
 
-    /**
-     * 镜像前缀，按**实测**顺序排（2026-12-03 从国内网络 HEAD 实测）：
-     * 直连 2.4s，ghfast 1.9s，gh-proxy 1.3s，ghproxy.net 15s（弃用）。
-     * 只放 https：更新包是拿来装的，降级到 http 等于把验签之外的最后一层也拆了。
-     */
-    private val MIRROR_PREFIXES = listOf(
-        "https://ghfast.top/",
-        "https://gh-proxy.com/"
-    )
+    private val MIRROR_PREFIXES = MIRRORS.mapNotNull { it.prefix.takeIf(String::isNotEmpty) }
+
+    /** 默认顺序（直连 → 镜像），给不需要测速的调用点用。 */
+    fun candidates(url: String): List<String> = candidates(url, MIRRORS)
 
     /**
-     * 一个地址展开成一组候选：原地址永远排第一（它是权威），其后才是镜像。
+     * 一个地址按给定顺序展开成一组候选。
      *
      * 不做「失败一次就记住坏镜像」的负缓存：镜像挂是临时的，
      * 记下来会让用户换个网络以后仍然连不上，而每次检查最多多花一次超时。
      */
-    fun candidates(url: String): List<String> {
+    fun candidates(url: String, order: List<Mirror>): List<String> {
         val trimmed = url.trim()
         if (trimmed.isEmpty()) return emptyList()
         val host = hostOf(trimmed)
-        val out = ArrayList<String>(MIRROR_PREFIXES.size + 1)
-        out += trimmed
-        if (host in MIRRORABLE_HOSTS && trimmed.startsWith("https://")) {
-            MIRROR_PREFIXES.forEach { prefix -> out += prefix + trimmed }
+        val mirrorable = host in MIRRORABLE_HOSTS && trimmed.startsWith("https://")
+        if (!mirrorable) return listOf(trimmed)
+        val out = ArrayList<String>(order.size)
+        order.forEach { mirror ->
+            out += if (mirror.prefix.isEmpty()) trimmed else mirror.prefix + trimmed
         }
         return out.distinct()
     }
