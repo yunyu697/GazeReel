@@ -345,9 +345,9 @@ push_retry() {  # $1 = refspec；$2 = 1 表示 -f
     local ref="$1" force="${2:-0}" n=0
     while [ "$n" -lt 5 ]; do
         if [ "$force" = "1" ]; then
-            git push -f origin "$ref" && return 0
+            "${GIT[@]}" push -f origin "$ref" && return 0
         else
-            git push origin "$ref" && return 0
+            "${GIT[@]}" push origin "$ref" && return 0
         fi
         n=$((n + 1))
         echo "  push $ref 失败，第 $n/5 次重试（本机到 github.com:443 时通时断）"
@@ -355,7 +355,7 @@ push_retry() {  # $1 = refspec；$2 = 1 表示 -f
     done
     # 最后一次判据不看命令返回值，看远端到底有没有这个 ref：
     # 连接抖一下不该判「发版失败」，但远端真没有也不许放过。
-    git ls-remote origin "$ref" > /dev/null 2>&1 && echo "  远端已有 $ref（连接抖动，按成功处理）" || return 1
+    "${GIT[@]}" ls-remote origin "$ref" > /dev/null 2>&1 && echo "  远端已有 $ref（连接抖动，按成功处理）" || return 1
 }
 
 # gh 走 api.github.com，跟 git 的 github.com 是两条独立链路，会分别断。
@@ -373,6 +373,26 @@ gh_retry() {
 
 if [ "$PUBLISH" = "1" ]; then
     command -v gh > /dev/null 2>&1 || die "找不到 gh（GitHub CLI）。装好或把它的路径加进 PATH 再发"
+    # 仓库里配了本地代理（http://127.0.0.1:7890），而代理是随时开关的：
+    # 代理关着时 git 会直接报 "Failed to connect ... over proxy 127.0.0.1 after 1 ms"，
+    # 重试五次也不会好，发版就卡在这一步。这里先探一下端口，探不通就本次绕过代理。
+    # （实测第三次发版倒在这里，前面门禁、构建、清单全是绿的。）
+    GIT=(git)
+    PROXY_CFG=$(git config --get http.proxy || true)
+    case "$PROXY_CFG" in
+        *127.0.0.1*|*localhost*)
+            _hp=${PROXY_CFG#*://}
+            _host=${_hp%%:*}
+            _port=${_hp##*:}
+            if (exec 3<>"/dev/tcp/$_host/$_port") 2>/dev/null; then
+                exec 3<&-
+                echo "  本地代理 $PROXY_CFG 在线，照常走"
+            else
+                echo "  本地代理 $PROXY_CFG 连不上，本次 push 绕过它（只影响这条命令，不改配置）"
+                GIT=(git -c http.proxy= -c https.proxy=)
+            fi
+            ;;
+    esac
     # 只带 --publish 不带 --commit 时，tag 在步骤 7 没被打过；这里补一次（幂等）。
     say "确保 tag 存在"
     ensure_tag
