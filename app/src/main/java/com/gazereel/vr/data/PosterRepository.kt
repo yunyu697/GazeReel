@@ -70,7 +70,7 @@ class PosterRepository(private val appContext: Context) {
  * **同图或抽帧兜底**的封面带的是 `_g3c_` / `_g3r_`，会被判成「已经是新封面」而跳过 ——
  * 用户装完新版，看到的还是同一批错图，以为白改了。换代就是让旧封面整体作废重取。
  */
-private const val GENERATION = "g6"
+private const val GENERATION = "g7"
         /**
          * 2.5.5-alpha7：`g5` → `g6`。
          *
@@ -185,7 +185,7 @@ private const val GENERATION = "g6"
                     runCatching { fetchNetworkPoster(item.path, credentials) }.getOrNull()
                 SourceType.LOCAL ->
                     runCatching { fetchLocalSiblingImage(item) }.getOrNull()
-                        ?: runCatching { fetchLocalFrame(item.path) }.getOrNull()
+                        ?: runCatching { fetchLocalFrame(item) }.getOrNull()
                 else -> null
             }
             if (real != null && generatedNow) {
@@ -463,25 +463,70 @@ private const val GENERATION = "g6"
      *
      * 取 1 秒处而不是第 0 帧：相机片段的开头经常是黑场、转场或镜头盖。
      * `OPTION_CLOSEST_SYNC` 允许就近取关键帧，比逐帧解码快一个数量级。
+     *
+     * 2026-12-19：**两条早退**。实机截图里 `t` / `t2` / `test-180-sbs` 那几格的封面
+     * 是一块纯黑 —— 抽帧确实成功了，成功的是一帧黑场，于是它被当成「真封面」存下来，
+     * 此后 `isCurrent` 判定它是终态，永远不会被换掉。
+     *
+     * ① 沉浸格式（360 / 180 / 220 / 270 / 鱼眼，含 SBS / TAB 排布）不抽帧：
+     *    抽出来是一帧等距柱状或双通道画面，居中裁到 320×180 之后只剩中间一块畸变内容，
+     *    「这是哪一部」根本认不出来，比一张有时刻和色相的兜底图还差。
+     *    判据直接读 `detectedFormat`，不靠宽高比 —— 2.39:1 的宽银幕电影也会踩到 2:1 附近，
+     *    按比例判会误伤普通片子。
+     * ② 抽出来的帧如果是黑场/纯色板，直接丢弃，交给 [generateCover] 画那张
+     *    「时刻 + 色相」的兜底图。
      */
-    private fun fetchLocalFrame(path: String): Bitmap? {
+    private fun fetchLocalFrame(item: MediaItemEntity): Bitmap? {
+        val fmt = item.detectedFormat.trim()
+        if (fmt.isNotEmpty() && !fmt.startsWith("2D", ignoreCase = true)) return null
         val retriever = MediaMetadataRetriever()
         return try {
-            val uri = Uri.parse(path)
+            val uri = Uri.parse(item.path)
             if (uri.scheme == "content") {
                 retriever.setDataSource(appContext, uri)
             } else {
-                retriever.setDataSource(path)
+                retriever.setDataSource(item.path)
             }
             val frame = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 ?: return null
+            if (looksBlank(frame)) return null
             centerCrop(frame)
         } catch (t: Throwable) {
             null
         } finally {
             runCatching { retriever.release() }
         }
+    }
+
+    /**
+     * 这一帧是不是「什么都看不出来」。
+     *
+     * 缩到 32×18 再算：整帧平均亮度 < 24 判为黑场（相机开头、VR 片头黑场、导出的黑底）；
+     * 明暗跨度 < 14 且整体偏暗判为纯色板/镜头盖。两条都只否掉「不可能认得出」的帧，
+     * 一张正常但昏暗的夜景（平均亮度三十几、有灯有影）仍然留得住。
+     */
+    private fun looksBlank(src: Bitmap): Boolean {
+        if (src.width <= 0 || src.height <= 0) return true
+        val w = 32
+        val h = 18
+        val small = Bitmap.createScaledBitmap(src, w, h, true)
+        val px = IntArray(w * h)
+        small.getPixels(px, 0, w, 0, 0, w, h)
+        if (small !== src) runCatching { small.recycle() }
+        var sum = 0.0
+        var minL = 255
+        var maxL = 0
+        for (p in px) {
+            val l = (Color.red(p) * 299 + Color.green(p) * 587 + Color.blue(p) * 114) / 1000
+            sum += l
+            if (l < minL) minL = l
+            if (l > maxL) maxL = l
+        }
+        val avg = sum / px.size
+        if (avg < 24.0) return true
+        if (maxL - minL < 14 && avg < 40.0) return true
+        return false
     }
 
     /** 等比铺满再居中裁切——直接拉伸会把 16:9 拉成 320×180 之外的比例，人脸会变形。 */

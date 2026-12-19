@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>GazeReel · 片库空态</title>
+<style>
+  /*
+    依据：片库当前没有任何空态分支。筛选到 0 部时内容区是一片空白
+    （2.5.5-alpha10 实测：dump-resume1/toast1 里集合档 0 命中就是空板），
+    没说"为什么空"、也没给"下一步"。这一版按控件库 `empty`（feedback / --inline）的语义补上：
+    一句结论 + 一句下一步 + 一个动作，垂直居中在内容区。
+  */
+  :root{
+    --paper:#0d0e10; --ink:#fff; --ink3:#9aa0a6;
+    --panel:rgba(30,33,40,.90);
+    --side:rgba(4,6,10,.30);
+    --hair:rgba(255,255,255,.10);
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; background:var(--paper); color:var(--ink);
+    font-family:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased; }
+  .page{ width:1280px; margin:0 auto; padding:24px 0; }
+  .panel{ position:relative; width:1280px; height:720px; border-radius:46px;
+    background:var(--panel); box-shadow:0 30px 64px rgba(0,0,0,.5), inset 0 .5px 0 rgba(255,255,255,.07);
+    overflow:hidden; margin-bottom:28px; }
+  .rail{ position:absolute; left:0; top:0; width:260px; height:100%;
+    background:var(--side); border-right:1px solid rgba(255,255,255,.06); }
+  .rail h2{ position:absolute; left:22px; top:50px; font-size:24px; font-weight:600; margin:0; }
+  .rail .sub{ position:absolute; left:22px; top:86px; font-size:16px; color:#6f757c; }
+  .nav{ position:absolute; left:14px; right:14px; top:50%; transform:translateY(-50%); }
+  .nav a{ display:flex; align-items:center; height:52px; padding:0 20px; border-radius:14px;
+    font-size:18px; color:#c9ccd2; margin-bottom:6px; text-decoration:none; }
+  .nav a.on{ background:rgba(255,255,255,.14); color:#fff; box-shadow:inset 0 0 0 1px rgba(255,255,255,.08); }
+
+  .head{ position:absolute; left:296px; right:36px; top:52px; display:flex; align-items:center; }
+  .head h3{ font-size:24px; font-weight:600; margin:0; }
+  .tools{ margin-left:auto; display:flex; align-items:center; gap:12px; }
+  .tg{ display:flex; align-items:center; gap:14px; height:44px; padding:0 18px;
+    border-radius:22px; background:rgba(255,255,255,.10); }
+  .ico{ width:17px; height:17px; border-radius:4px; background:rgba(255,255,255,.55); }
+  .ico.c{ border-radius:50%; }
+  /* 左栏底部那格「继续观看」（无续看点时是空态，与本屏无关，照实画出来不另作主张） */
+  .resume{ position:absolute; left:14px; right:14px; bottom:20px; height:72px; border-radius:14px;
+    background:rgba(255,255,255,.05); box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);
+    display:flex; align-items:center; justify-content:center; font-size:16px; color:#6f757c; }
+
+  /* 内容区：260..1244 × 110..632，垂直居中 */
+  .body{ position:absolute; left:260px; right:36px; top:110px; bottom:88px;
+    display:flex; align-items:center; justify-content:center; }
+  .empty{ text-align:center; }
+  .empty h4{ margin:0 0 28px; font-size:24px; font-weight:600; }
+  .empty .act{ display:inline-flex; align-items:center; justify-content:center;
+    height:52px; padding:0 28px; border-radius:26px; font-size:19px; color:#14161a;
+    background:#f5f5f7; font-weight:500; }
+
+  .foot{ position:absolute; left:260px; right:36px; bottom:32px; height:56px;
+    display:flex; align-items:center; justify-content:center; gap:22px;
+    font-size:17px; color:#6f757c; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ① 筛到 0 部：最常见的一种空 -->
+  <div class="panel">
+    <div class="rail">
+      <h2>片库</h2>
+      <div class="sub">0 部</div>
+      <div class="nav">
+        <a>切换片库</a>
+        <a>全部片源</a>
+        <a>设置</a>
+        <a>退出</a>
+      </div>
+      <div class="resume">暂无续看</div>
+    </div>
+
+    <div class="head">
+      <h3>全部片库 · 0 部</h3>
+      <div class="tools">
+        <div class="tg"><div class="ico c"></div><div class="ico"></div><div class="ico"></div><div class="ico"></div></div>
+        <div class="tg"><div class="ico"></div><div class="ico"></div><div class="ico"></div></div>
+        <div class="tg"><div class="ico c"></div><div class="ico"></div></div>
+      </div>
+    </div>
+
+    <div class="body">
+      <div class="empty">
+        <h4>没有符合条件的内容</h4>
+        <div class="act">清除筛选</div>
+      </div>
+    </div>
+
+    <div class="foot">‹ 第 1/1 页 ›</div>
+  </div>
+
+  <!-- ② 库本身是空的：下一步是"扫一次" -->
+  <div class="panel">
+    <div class="rail">
+      <h2>片库</h2>
+      <div class="sub">0 部</div>
+      <div class="nav">
+        <a>切换片库</a>
+        <a>全部片源</a>
+        <a>设置</a>
+        <a>退出</a>
+      </div>
+      <div class="resume">暂无续看</div>
+    </div>
+
+    <div class="head">
+      <h3>全部片库 · 0 部</h3>
+      <div class="tools">
+        <div class="tg"><div class="ico c"></div><div class="ico"></div><div class="ico"></div><div class="ico"></div></div>
+        <div class="tg"><div class="ico"></div><div class="ico"></div><div class="ico"></div></div>
+        <div class="tg"><div class="ico c"></div><div class="ico"></div></div>
+      </div>
+    </div>
+
+    <div class="body">
+      <div class="empty">
+        <h4>这里还没有影片</h4>
+        <div class="act">重扫片库</div>
+      </div>
+    </div>
+
+    <div class="foot">‹ 第 1/1 页 ›</div>
+  </div>
+
+</div>
+</body>
+</html>

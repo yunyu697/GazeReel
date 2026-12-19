@@ -50,7 +50,22 @@ data class VrFormat(
     val projection: Projection,
     val layout: StereoLayout,
     val fov: FieldOfView,
-    val confidence: Float = 1.0f
+    val confidence: Float = 1.0f,
+
+    /**
+     * 28:2x（2026-12-19 用户拍板）：鱼眼三个量**按片覆盖**。
+     *
+     * 原来的口径是「张角是镜头的属性，放全局设置，不按片记忆」。删掉机型预设之后这条站不住了：
+     * 安卓机型千千万，没法枚举成一列预设；而同一台手机上换一支鱼眼镜头（200° 圆图 /
+     * 220° 机内裁切），用户只会说「这部片子播出来不对」，不会知道「这是镜头属性」。
+     *
+     * 所以改成：`null` = 没调过，用 [com.gazereel.vr.ui.VrSettings] 里的全局默认；
+     * 用户在 VR 里动一次，就写进这部片子的 format 覆盖并落到 format_override 表。
+     * 手机端设置页（没有「当前片子」这个概念）继续只写全局默认，不受影响。
+     */
+    val fisheyeFovDeg: Int? = null,
+    val fisheyeCirclePercent: Int? = null,
+    val fisheyeFullFrame: Boolean? = null
 ) {
     companion object {
         val DEFAULT = VrFormat(Projection.SPHERE_360, StereoLayout.MONO, FieldOfView.FOV_360)

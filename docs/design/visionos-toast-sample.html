@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>GazeReel · 顶部短提示</title>
+<style>
+  /*
+    依据：现状实现 VrUiLayer.drawMessage 的非持久分支
+      pill = UiGrid.centered(3, 14f, UiGrid.H_ROW)   → 固定 584×56、top 14
+      圆角 VrTheme.R_PANEL(30)、玻璃 sceneVeil(PILL_VEIL)、文字 VrTheme.ITEM(26) 居中
+      文案 ellipsize(msg, pill.width() - 48, small)  → 单行截断
+    本稿改三件：宽度随内容（240~720）、允许两行（最多两行再截）、字号 26→20。
+  */
+  :root{
+    --paper:#0d0e10; --ink:#fff; --ink2:#c9ccd2; --ink3:#9aa0a6;
+    --toast:rgba(20,23,29,.72);
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; background:var(--paper); color:var(--ink);
+    font-family:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased; }
+  .page{ width:1280px; margin:0 auto; padding:24px 0; }
+  .frame{ position:relative; width:1280px; height:720px; overflow:hidden;
+    background:#101216; margin-bottom:28px; }
+  .cap{ position:absolute; left:24px; bottom:16px; font-size:15px; color:#6f757c; }
+
+  .stage{ position:absolute; left:0; right:0; top:0; height:520px; }
+  .toast{ position:absolute; top:24px; left:50%; transform:translateX(-50%);
+    display:flex; align-items:center; justify-content:center;
+    min-width:240px; min-height:52px; padding:0 28px; border-radius:26px;
+    background:var(--toast);
+    box-shadow: inset 0 .5px 0 rgba(255,255,255,.20), inset 0 -.5px 0 rgba(0,0,0,.30),
+                0 8px 22px rgba(0,0,0,.34); }
+  .toast.two{ padding:12px 28px; }
+  .toast p{ margin:0; font-size:20px; line-height:26px; color:#fff; white-space:nowrap; }
+  .toast.two p{ white-space:normal; text-align:center; max-width:664px; }
+
+  /* 播放页要素只画到"够判断层级"的程度：进度条 + 时间，不臆造控制台 */
+  .bar{ position:absolute; left:16%; right:16%; bottom:150px; height:6px; border-radius:3px;
+    background:rgba(255,255,255,.22); }
+  .knob{ position:absolute; left:16%; top:-6px; width:18px; height:18px; border-radius:50%; background:#fff; }
+  .time{ position:absolute; right:16%; bottom:186px; font-size:22px; color:var(--ink2);
+    font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ① 短句：胶囊收到内容宽度（这一版的最主要改动） -->
+  <div class="frame">
+    <div class="stage"></div>
+    <div class="toast"><p>已重扫 · 25 部</p></div>
+    <div class="time">00:00 / 00:00</div>
+    <div class="bar"><div class="knob"></div></div>
+    <div class="cap">① 短句 · 宽度随内容，min 240 / pad 28 / h 52 / r 26 / 字 20</div>
+  </div>
+
+  <!-- ② 中等长度：仍在单行 -->
+  <div class="frame">
+    <div class="toast"><p>已切换到 Movies · 20 部</p></div>
+    <div class="cap">② 中等长度 · 单行放得下就不换行（上限 720）</div>
+  </div>
+
+  <!-- ③ 长句：两行，超出两行再截断 -->
+  <div class="frame">
+    <div class="toast two"><p>已切换投影模式 · 球面 200°<br>该格式下次打开继续使用</p></div>
+    <div class="cap">③ 长句 · 换两行（pad 上下 12 / 行高 26 / 两行 h 76），超过两行才截断</div>
+  </div>
+
+</div>
+</body>
+</html>

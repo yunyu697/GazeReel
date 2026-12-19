@@ -66,7 +66,16 @@ sealed class VrAction {
         override val priority = 2
         override val isPlaybackRelated = true
     }
-    data class Adjust(val key: String, val delta: Int) : VrAction()
+    /**
+     * [coarseOverride]：12-19 瞳距浮条改成四个步进键（粗 −/细 −/细 +/粗 +）之后，
+     * 步长不再由「当前模式」决定 —— 键自己就是模式。传 null 保持旧语义
+     * （按 `feedback.coarse` 走，音量侧键与 peek 浮条仍是这样）。
+     */
+    data class Adjust(
+        val key: String,
+        val delta: Int,
+        val coarseOverride: Boolean? = null
+    ) : VrAction()
 
     /**
      * 2.5.0-alpha2：调节条按**真实凝视点**落档（音量 / 亮度）。
@@ -148,6 +157,15 @@ sealed class VrAction {
      */
     data class CycleBinding(val slot: String) : VrAction()
 
+    /**
+     * 2.5.5-alpha10：绑定**点到哪个是哪个**（设置页「界面与操作」的单击 / 双击两组段选）。
+     *
+     * [CycleBinding] 是按一下进一步，配两枚小箭头没问题；但段选把 4 个选项都摆在眼前，
+     * 点「打开设置」却只前进一格（→「重定中心」），用户会以为点错了。
+     * 只接受 [TriggerBinding] 里非 destructive 的值，长按那条固定规则不从这里改。
+     */
+    data class SetBinding(val slot: String, val binding: TriggerBinding) : VrAction()
+
     /** alpha11：三个手势一键回默认（控制台 / 重定中心 / 返回）。 */
     object ResetBindings : VrAction()
 
@@ -171,6 +189,15 @@ sealed class VrAction {
      */
     object DismissRefusal : VrAction()
     data class ToggleOption(val key: String) : VrAction()
+
+    /**
+     * 2.5.5-alpha10：两态开关**落到指定态**，而不是取反。
+     *
+     * 段选只有两档时（银幕形状：平面 / 曲面），用 [ToggleOption] 点哪个都只是「切一下」——
+     * 已经是曲面时点「平面」，结果还是曲面。协调器侧只在目标态与当前态不同时才写，
+     * 所以重复点同一档不会产生多余的状态广播。
+     */
+    data class SetOption(val key: String, val on: Boolean) : VrAction()
     /**
      * 2.5.2-alpha14：**背景直选**。
      *
@@ -215,6 +242,14 @@ sealed class VrAction {
 
     /** `sourceId = 0` 表示「全部片库」。 */
     data class SwitchCabinet(val sourceId: Long) : VrAction()
+
+    /**
+     * 「切换片库」翻页。
+     *
+     * 稿把翻页钮放在板**外**左右两侧、页码收到顶部中间（`visionos-cabinets-sample.html`），
+     * 一页 9 个柜子 —— 所以翻页必须由柜子总数算页数，不能像片库那样按可见条目翻。
+     */
+    data class PageCabinets(val delta: Int) : VrAction()
 
     /**
      * V2.19 / B4：姿态闭环的确认。
@@ -314,6 +349,19 @@ sealed class VrAction {
         override val priority = 4
         override val isPlaybackRelated = true
     }
+
+    /**
+     * 19:3x：片尾那枚「重看」。
+     *
+     * 和 [Retry] 是两件事：[Retry] 是「这一部打不开，把打开流程重走一遍」——
+     * 它会重开解码器、重读格式、重铺海报，用于真正坏掉的那次；而片尾时片子
+     * 好好放着、只是到头了，重开整条链纯属浪费，还会闪一下黑。所以这里只做
+     * `seek(0) + 播`。
+     */
+    object Replay : VrAction() {
+        override val priority = 3
+        override val isPlaybackRelated = true
+    }
     object OpenFormat : VrAction()
     object OpenSettings : VrAction()
     object CloseOverlay : VrAction()
@@ -337,6 +385,15 @@ sealed class VrAction {
 
     /** 三个维度一起回默认（时间全部 · 长度全部 · 文件名排序）。 */
     object ResetLibraryView : VrAction()
+
+    /**
+     * 28:2x：只清筛选（时间 / 长度回「全部」），**不动排序**。
+     *
+     * 筛选层那两个胶囊的口径是「清除筛选」，而排序是另一件事：它落盘，是眼睛的习惯，
+     * 不是这一次想找什么。用 [ResetLibraryView] 顶上会把用户的排序一起打回文件名序，
+     * 文案与行为对不上。
+     */
+    object ClearLibraryFilter : VrAction()
 
     /**
      * 2.5.0-alpha2：字幕拆成两条路，各开各的浮层。
@@ -424,6 +481,16 @@ sealed class VrAction {
      * 不随明暗变（这是 alpha14 的口径 —— 换环境是换地方，不是换灯）。
      */
     object CycleLook : VrAction()
+
+    /**
+     * 2.5.5-alpha10：明暗**点到哪档就是哪档**。
+     *
+     * 原来只有 [CycleLook]：片库右上两枚小图标点哪个都往后翻一格（那里是「图标对」
+     * 的语义，翻页没错）。但设置页「界面与操作」的「外观」是**段选**，段选的语义是
+     * 点哪个是哪个 —— 两档还要用户自己算下一格，等于白摆两个按钮。
+     * 图标那边继续用 CycleLook 不动。
+     */
+    data class SetLook(val id: String) : VrAction()
     /** 2.5.1-alpha25：片库视图在「4 列海报格 / 2 列列表」之间切（稿 .vs 那一组）。 */
     object ToggleLibraryView : VrAction()
     /**

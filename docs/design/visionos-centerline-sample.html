@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>GazeReel · 手机屏幕中心线 v2</title>
+<style>
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html,body{ background:#15161a; }
+  body{ display:flex; align-items:center; justify-content:center; padding:24px 0;
+    font-family:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Segoe UI",system-ui,sans-serif; }
+
+  .screen{ position:relative; width:1280px; height:592px; overflow:hidden; background:#0a0c10;
+    border-radius:44px; box-shadow:0 0 0 1px rgba(255,255,255,.10), 0 18px 48px rgba(0,0,0,.55); }
+
+  /* 只有下部 2/3：真的对位就发生在这段 */
+  .base{ position:absolute; left:50%; top:177px; width:9px; height:394px; transform:translateX(-50%);
+    background:rgba(8,10,14,.55); border-radius:4.5px; }
+  .line{ position:absolute; left:50%; top:177px; width:3px; height:394px; transform:translateX(-50%);
+    background:rgba(255,255,255,.94); border-radius:1.5px; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="base"></div>
+  <div class="line"></div>
+</div>
+</body>
+</html>

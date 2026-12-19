@@ -720,8 +720,16 @@ data class VrSettings(
         val SUBTITLE_BG_ALPHAS = intArrayOf(0, 0x99, 0xF0)
 
         val SUBTITLE_POS_LABELS = arrayOf("下 1/4", "下 1/8", "居中")
-        /** 字幕块上沿（画布 y）。三档都落在带 2/3 附近，不压视线中心。 */
-        val SUBTITLE_POS_TOPS = floatArrayOf(186f, 258f, 300f)
+        /**
+         * 字幕块上沿（画布 y，画布高 576）。
+         *
+         * 2.6.0-rc1：原来这三档是 186 / 258 / 300 —— 三档全落在画面中上部（32% / 45% / 52%），
+         * 且 **「下 1/4」反而是最靠上的那个**，与标签完全相反，切档在主画面里也只看得出
+         * 一点点位移，字幕样式浮层的预览于是只能读成「一直是居中」。
+         * 按标签的字面意思重排：字幕块**底**距画布底 1/4 与 1/8，加一档真居中。
+         * 单行块高约 32（16px × 1.27 + 0.72 基线），故上沿 = 576 − 距底 − 32。
+         */
+        val SUBTITLE_POS_TOPS = floatArrayOf(400f, 472f, 272f)
 
         fun subtitleTrackLabel(track: String): String = when (track) {
             SUBTITLE_TRACK_OFF -> "关"
@@ -903,6 +911,14 @@ data class VrUiState(
     val cabinetsOpen: Boolean = false,
     val cabinet: Long = 0L,
     val cabinets: List<Cabinet> = emptyList(),
+    /**
+     * 「切换片库」的第几页（0 起）。
+     *
+     * 稿把这一层做成 3×3 = 9 格的栅格 + 板外左右两枚翻页钮 + 顶部中间的页码
+     * （`visionos-cabinets-sample.html`）。9 是栅格算出来的，不是偏好：
+     * 板宽 636 − 两侧 32 内距 = 572，正好 3×180 + 2×16。
+     */
+    val cabinetPage: Int = 0,
     /**
      * V2.19 / B4：非 null 表示「检测到新姿势，等一次凝视确认」。值是候选俯仰角。
      *

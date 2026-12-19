@@ -432,4 +432,7 @@ class MediaIndexer(
 }
 
 internal fun serializeFormat(format: com.gazereel.vr.core.VrFormat): String =
+    // 28:2x：这里**只写扫描/探测得到的三个量**。鱼眼三项是按片覆盖，存 format_override
+    // 的三列（fisheye_*），不混进这个字符串 —— 这一列只当「扫到了什么」的档案，
+    // 读取侧也只取前三段，多加几段只会让这列变得没人看得懂。
     listOf(format.projection.name, format.layout.name, format.fov.name).joinToString("/")

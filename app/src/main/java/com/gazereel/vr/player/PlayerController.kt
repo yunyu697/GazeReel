@@ -554,8 +554,22 @@ class PlayerController(
         }
     }
 
-    fun pause() {
+    /**
+     * 19:3x：片尾「重看」—— 回到 0 并开始播。
+     *
+     * 不能直接复用 [togglePlay]：它只在 `STATE_ENDED` 时才拉回开头，而片尾卡出现的
+     * 判据是「位置进入末尾 300ms」，用户完全可能停在 99% 没到底（不是 ENDED），
+     * 那时 togglePlay 只会把它暂停一下。
+     */
+    fun replay() {
         onMain {
+            player.seekTo(0)
+            player.playWhenReady = true
+            emitState()
+        }
+    }
+
+    fun pause() {        onMain {
             player.playWhenReady = false
             emitState()
         }

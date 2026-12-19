@@ -17,7 +17,7 @@
   html,body{ margin:0; background:var(--paper); color:var(--ink);
     font-family:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
     -webkit-font-smoothing:antialiased; }
-  .page{ width:1280px; margin:0 auto; padding:24px 0; }
+  .page{ width:1280px; margin:0 auto; padding:24px 0; display:flex; flex-direction:column; gap:40px; }
 
   /* 板 720：① 标题带 0–110 ② 内容带 110–632 ③ 动作带 632–688 */
   .panel{ position:relative; width:1280px; height:720px; border-radius:46px;
@@ -26,7 +26,6 @@
   .rail{ position:absolute; left:0; top:0; width:260px; height:100%;
     background:var(--side); border-right:1px solid rgba(255,255,255,.06); }
   .rail h2{ position:absolute; left:22px; top:50px; font-size:24px; font-weight:600; margin:0; }
-  .rail .sub{ position:absolute; left:22px; top:84px; font-size:12px; color:var(--ink4); }
   .nav{ position:absolute; left:14px; right:14px; top:50%; transform:translateY(-50%); }
   .nav a{ display:flex; align-items:center; height:52px; padding:0 20px; border-radius:14px;
     font-size:18px; color:var(--ink2); margin-bottom:6px; text-decoration:none; }
@@ -44,28 +43,22 @@
   .r + .r::before{ content:""; position:absolute; left:24px; right:24px; top:0; height:1px; background:var(--hair); }
   .r .k{ font-size:20px; color:#fff; }
   .r .v{ margin-left:auto; font-size:20px; color:var(--ink3); font-variant-numeric:tabular-nums; }
-  .r .v.strong{ color:#fff; }
-  .r .chev{ font-style:normal; margin-left:8px; font-size:22px; line-height:1; color:rgba(255,255,255,.42); }
-  .r.pick .k{ width:96px; flex:0 0 96px; }
-
-  .sw{ margin-left:auto; position:relative; width:51px; height:31px; border-radius:16px;
-    background:rgba(255,255,255,.22); }
-  .sw::after{ content:""; position:absolute; top:2px; left:2px; width:27px; height:27px; border-radius:50%;
-    background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.28), inset 0 0 0 1px rgba(0,0,0,.12); }
-  .sw.on{ background:rgba(255,255,255,.40); }
-  .sw.on::after{ left:auto; right:2px; }
+  .r.pick .k{ width:104px; flex:0 0 104px; }
 
   .segs{ display:flex; gap:8px; margin-left:auto; }
-  .seg{ width:104px; flex:0 0 104px; height:40px; border-radius:20px; display:flex; align-items:center; justify-content:center;
-    font-size:16px; color:#fff; background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.06); }
+  .seg{ width:112px; flex:0 0 112px; height:40px; border-radius:20px; display:flex; align-items:center; justify-content:center;
+    font-size:16px; color:#fff; background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);
+    font-variant-numeric:tabular-nums; }
   .seg.on{ background:#f5f5f7; color:#14161a; box-shadow:none; font-weight:500; }
+  /* 准星停在这一档上（蓄力中、还没触发）：只描边不填充，和「已选中」的实心区分开 */
+  .seg.hover{ background:rgba(255,255,255,.16); box-shadow:inset 0 0 0 2px #fff; }
 
+  /* 张角的读数行：挂在张角项下面，不给它画分隔线 —— 它属于上一项，不是新的一项 */
+  .r.readout{ height:48px; justify-content:flex-end; }
+  .r.readout::before{ display:none; }
+  .r.readout .v{ font-size:20px; color:var(--ink3); }
+  .r.readout .v.live{ color:#fff; }
 
-
-  .note{ margin-top:16px; height:32px; border-radius:10px; background:rgba(255,255,255,.05);
-    display:flex; align-items:center; padding:0 14px; font-size:12.5px; color:var(--ink3); }
-
-  /* 动作带：页内动作与「完成」同一水平线、同一高度 */
   .actbar{ position:absolute; left:36px; right:36px; bottom:32px; height:56px;
     display:flex; align-items:center; justify-content:center; }
   .act{ height:56px; padding:0 30px; border-radius:28px;
@@ -76,14 +69,14 @@
 <body>
 <div class="page">
 
+  <!-- A · 静止：准星不在任何一档上，读数 = 当前档（40° 平面，2×5·tan20° 与 16:9 高） -->
   <div class="panel">
     <div class="rail">
       <h2>设置</h2>
       <div class="nav">
         <a>字幕与播放</a>
         <a class="on">画面与环境</a>
-        <a>界面与手势</a>
-        <a>触发键</a>
+        <a>界面与操作</a>
       </div>
       <div class="done">完成</div>
     </div>
@@ -93,12 +86,19 @@
 
       <div class="group">
         <div class="r pick">
-          <span class="k">背景</span>
+          <span class="k">场景</span>
           <div class="segs">
             <div class="seg">起居厅</div>
             <div class="seg on">放映厅</div>
             <div class="seg">夜露天台</div>
             <div class="seg">暗室</div>
+          </div>
+        </div>
+        <div class="r pick">
+          <span class="k">银幕形状</span>
+          <div class="segs">
+            <div class="seg on">平面</div>
+            <div class="seg">曲面</div>
           </div>
         </div>
         <div class="r pick">
@@ -110,8 +110,55 @@
             <div class="seg">70°</div>
           </div>
         </div>
-        <div class="r"><span class="k">幕面</span><span class="sw"></span></div>
-        <div class="r"><span class="k">宽 × 高 · 5 m</span><span class="v">3.64 × 2.05 m · 16:9</span></div>
+        <div class="r readout"><span class="v">3.6 × 2.0 m</span></div>
+      </div>
+
+      <div class="actbar"><div class="act">清除格式记忆</div></div>
+    </div>
+  </div>
+
+  <!-- B · 准星停在 60°：只描边、未触发，读数立刻换成 60° 的尺寸（同一张 16:9 框，5.8×3.2） -->
+  <div class="panel">
+    <div class="rail">
+      <h2>设置</h2>
+      <div class="nav">
+        <a>字幕与播放</a>
+        <a class="on">画面与环境</a>
+        <a>界面与操作</a>
+      </div>
+      <div class="done">完成</div>
+    </div>
+
+    <div class="content">
+      <h3>画面与环境</h3>
+
+      <div class="group">
+        <div class="r pick">
+          <span class="k">场景</span>
+          <div class="segs">
+            <div class="seg">起居厅</div>
+            <div class="seg on">放映厅</div>
+            <div class="seg">夜露天台</div>
+            <div class="seg">暗室</div>
+          </div>
+        </div>
+        <div class="r pick">
+          <span class="k">银幕形状</span>
+          <div class="segs">
+            <div class="seg on">平面</div>
+            <div class="seg">曲面</div>
+          </div>
+        </div>
+        <div class="r pick">
+          <span class="k">银幕张角</span>
+          <div class="segs">
+            <div class="seg on">40°</div>
+            <div class="seg">50°</div>
+            <div class="seg hover">60°</div>
+            <div class="seg">70°</div>
+          </div>
+        </div>
+        <div class="r readout"><span class="v live">5.8 × 3.2 m</span></div>
       </div>
 
       <div class="actbar"><div class="act">清除格式记忆</div></div>
@@ -121,4 +168,3 @@
 </div>
 </body>
 </html>
-

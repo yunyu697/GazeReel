@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>GazeReel · 集合详情页头</title>
+<style>
+  /*
+    依据：实拍 d-stack-1.png（2.5.5-alpha10，进入 Download 集合后）。
+    问题不在排版，在层级表达：
+    1) 页头只剩一个集合名「Download」，没有任何"上面还有一层"的线索 —— 用户不知道自己进了哪儿；
+    2) 左栏第二项写着「全部片源」，可它的动作是 CloseStack（退出集合）。字面是"换片源"，
+       实际是"上一级"，语义与动作错位；而且它只在集合内可点，根层是灰的，越看越像坏掉的部件。
+    这一版只动这两处：
+    - 集合内页头左侧加一枚 36 圆钮（chevron.left），点它回全部影片；根层不出现；
+    - 左栏那一项统一叫「全部影片」，根层保持禁用灰 —— 它是"上一级"，不是"片源"。
+    后台「全部影片」= 25 部；「Download」= 4 部。
+  */
+  :root{
+    --paper:#0d0e10; --ink:#fff;
+    --panel:rgba(30,33,40,.90);
+    --side:rgba(4,6,10,.30);
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; background:var(--paper); color:var(--ink);
+    font-family:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased; }
+  .page{ width:1280px; margin:0 auto; padding:24px 0; }
+  .cap{ font-size:13px; color:#7d838a; margin:0 0 10px; letter-spacing:.02em; }
+  .panel{ position:relative; width:1280px; height:720px; border-radius:46px;
+    background:var(--panel); box-shadow:0 30px 64px rgba(0,0,0,.5), inset 0 .5px 0 rgba(255,255,255,.07);
+    overflow:hidden; margin-bottom:34px; }
+  .rail{ position:absolute; left:0; top:0; width:260px; height:100%;
+    background:var(--side); border-right:1px solid rgba(255,255,255,.06); }
+  .rail h2{ position:absolute; left:22px; top:19px; font-size:26px; font-weight:600; margin:0; }
+  .rail .sub{ position:absolute; left:22px; top:57px; font-size:15px; color:#6f757c; }
+  .nav{ position:absolute; left:14px; right:14px; top:206px; }
+  .nav a{ display:flex; align-items:center; gap:13px; height:56px; padding:0 14px; border-radius:12px;
+    font-size:17px; color:#e8eaed; margin-bottom:3px; text-decoration:none; }
+  .nav a.off{ color:#6f757c; }
+  .nav a.danger{ color:#f87171; }
+  .dot{ width:22px; height:22px; border-radius:6px; background:currentColor; opacity:.55; }
+  .dot.c{ border-radius:50%; }
+  .resume{ position:absolute; left:14px; right:14px; bottom:20px; height:72px; border-radius:14px;
+    background:rgba(255,255,255,.05); box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);
+    display:flex; align-items:center; justify-content:center; font-size:16px; color:#6f757c; }
+
+  /* 页头：标题 296 起（集合内 344，前面让出 36 钮 + 12 缝） */
+  .head{ position:absolute; left:296px; right:36px; top:29px; height:44px; display:flex; align-items:center; }
+  .back{ width:36px; height:36px; border-radius:18px; margin-right:12px;
+    display:flex; align-items:center; justify-content:center;
+    background:rgba(255,255,255,.10); box-shadow:inset 0 .5px 0 rgba(255,255,255,.10); }
+  .back i{ width:9px; height:9px; border-left:2px solid #fff; border-bottom:2px solid #fff;
+    transform:rotate(45deg); margin-left:2px; }
+  .head h3{ font-size:25px; font-weight:600; margin:0; }
+  .tools{ margin-left:auto; display:flex; align-items:center; gap:16px; }
+  .tg{ display:flex; align-items:center; gap:16px; height:44px; padding:0 14px;
+    border-radius:22px; background:rgba(255,255,255,.10); }
+  .ico{ width:17px; height:17px; border-radius:4px; background:rgba(255,255,255,.55); }
+  .ico.c{ border-radius:50%; }
+
+  /* 内容区：260..1244 × 110..632 */
+  .grid{ position:absolute; left:296px; right:36px; top:110px; display:grid;
+    grid-template-columns:1fr 1fr; gap:16px; }
+  .card{ height:104px; border-radius:14px; background:rgba(255,255,255,.06);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.07); display:flex; align-items:center; gap:16px; padding:0 16px; }
+  .poster{ width:72px; height:72px; border-radius:8px; background:rgba(255,255,255,.14); }
+  .card b{ font-size:20px; font-weight:500; display:block; }
+  .card span{ font-size:14px; color:#8b9198; }
+  .foot{ position:absolute; left:296px; right:36px; bottom:40px; height:44px;
+    display:flex; align-items:center; justify-content:center; gap:22px; font-size:16px; color:#6f757c; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <p class="cap">A · 根层（现状，不变）：标题「全部影片」，左栏第二项禁用——它是"上一级"，根层没有上一级</p>
+  <div class="panel">
+    <div class="rail">
+      <h2>片库</h2><div class="sub">25 部</div>
+      <div class="nav">
+        <a><i class="dot"></i>切换片库</a>
+        <a class="off"><i class="dot"></i>全部影片</a>
+        <a><i class="dot"></i>设置</a>
+        <a class="danger"><i class="dot"></i>退出</a>
+      </div>
+      <div class="resume">暂无续看</div>
+    </div>
+    <div class="head">
+      <h3>全部影片</h3>
+      <div class="tools">
+        <div class="tg"><i class="ico c"></i><i class="ico"></i><i class="ico"></i><i class="ico"></i></div>
+        <div class="tg"><i class="ico"></i><i class="ico"></i><i class="ico"></i></div>
+        <div class="tg"><i class="ico c"></i><i class="ico c"></i></div>
+      </div>
+    </div>
+    <div class="grid">
+      <div class="card"><div class="poster"></div><div><b>g360-8bit</b><span>0:10 · 本机</span></div></div>
+      <div class="card"><div class="poster"></div><div><b>test-2d-grid</b><span>0:08 · 本机</span></div></div>
+      <div class="card"><div class="poster"></div><div><b>test360</b><span>0:10 · 本机</span></div></div>
+      <div class="card"><div class="poster"></div><div><b>testsbs</b><span>0:10 · 本机</span></div></div>
+    </div>
+    <div class="foot">‹　第 1 / 1 页　›</div>
+  </div>
+
+  <p class="cap">B · 集合内（改后）：标题前一枚 36 圆钮回上一级，标题右移 48；左栏那一项改叫「全部影片」并可用</p>
+  <div class="panel">
+    <div class="rail">
+      <h2>片库</h2><div class="sub">4 部</div>
+      <div class="nav">
+        <a><i class="dot"></i>切换片库</a>
+        <a><i class="dot"></i>全部影片</a>
+        <a><i class="dot"></i>设置</a>
+        <a class="danger"><i class="dot"></i>退出</a>
+      </div>
+      <div class="resume">暂无续看</div>
+    </div>
+    <div class="head">
+      <div class="back"><i></i></div>
+      <h3>Download</h3>
+      <div class="tools">
+        <div class="tg"><i class="ico c"></i><i class="ico"></i><i class="ico"></i><i class="ico"></i></div>
+        <div class="tg"><i class="ico"></i><i class="ico"></i><i class="ico"></i></div>
+        <div class="tg"><i class="ico c"></i><i class="ico c"></i></div>
+      </div>
+    </div>
+    <div class="grid">
+      <div class="card"><div class="poster"></div><div><b>g360-8bit</b><span>0:10 · 本机</span></div></div>
+      <div class="card"><div class="poster"></div><div><b>test-2d-grid</b><span>0:08 · 本机</span></div></div>
+      <div class="card"><div class="poster"></div><div><b>test360</b><span>0:10 · 本机</span></div></div>
+      <div class="card"><div class="poster"></div><div><b>testsbs</b><span>0:10 · 本机</span></div></div>
+    </div>
+    <div class="foot">‹　第 1 / 1 页　›</div>
+  </div>
+
+</div>
+</body>
+</html>

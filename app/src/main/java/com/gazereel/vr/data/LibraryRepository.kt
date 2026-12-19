@@ -49,7 +49,7 @@ class LibraryRepository(private val db: AppDatabase) {
     /** 已经确认过的格式：命中就不必再去文件里探测，播放可以立刻开始。 */
     suspend fun cachedFormat(ref: MediaRef): VrFormat? {
         val override = db.formatOverrideDao().get(ref.mediaKey) ?: return null
-        return parse(override.projection, override.layout, override.fov)
+        return parse(override)
     }
 
     /**
@@ -66,7 +66,7 @@ class LibraryRepository(private val db: AppDatabase) {
     ): FormatResolution {
         val override = db.formatOverrideDao().get(ref.mediaKey)
         if (override != null) {
-            return FormatResolution(parse(override.projection, override.layout, override.fov), false)
+            return FormatResolution(parse(override), false)
         }
         // V2.5：旧版扫描把「无宽高 → DEFAULT 360」固化进 detected_format，
         // 直接读它会让普通 2D 视频永远进不了世界锁定银幕。一律用当前规则现场重判；
@@ -102,7 +102,11 @@ class LibraryRepository(private val db: AppDatabase) {
                 projection = format.projection.name,
                 layout = format.layout.name,
                 fov = format.fov.name,
-                updatedAt = System.currentTimeMillis()
+                updatedAt = System.currentTimeMillis(),
+                // 28:2x：鱼眼三项跟着一起落库，null 原样存 null（=沿用全局默认）。
+                fisheyeFovDeg = format.fisheyeFovDeg,
+                fisheyeCirclePercent = format.fisheyeCirclePercent,
+                fisheyeFullFrame = format.fisheyeFullFrame
             )
         )
     }
@@ -154,10 +158,16 @@ class LibraryRepository(private val db: AppDatabase) {
     suspend fun previousOf(mediaId: Long): MediaItemEntity? =
         neighbourOf(playbackOrder(), mediaId, -1)
 
-    private fun parse(parts: String): VrFormat {
-        val split = parts.split("/")
-        return if (split.size == 3) parse(split[0], split[1], split[2]) else VrFormat.DEFAULT
-    }
+    /**
+     * 28:2x：记忆是**列式**存的（projection / layout / fov + 鱼眼三项三列），
+     * 三列 null 就是「这部片没单独调过」，不做 UPDATE 回填 —— 语义天然正确。
+     */
+    private fun parse(override: FormatOverrideEntity): VrFormat =
+        parse(override.projection, override.layout, override.fov).copy(
+            fisheyeFovDeg = override.fisheyeFovDeg,
+            fisheyeCirclePercent = override.fisheyeCirclePercent,
+            fisheyeFullFrame = override.fisheyeFullFrame
+        )
 
     private fun parse(p: String, l: String, f: String): VrFormat = runCatching {
         VrFormat(Projection.valueOf(p), StereoLayout.valueOf(l), FieldOfView.valueOf(f))

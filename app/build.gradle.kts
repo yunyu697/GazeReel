@@ -11,7 +11,9 @@ plugins {
 // 段位规则由这里守住：minor / patch 一旦超过 10 就直接让构建失败，
 // 而不是悄悄发一个 1.11.11-alpha1 出去。
 // 合法：11.10.10-alpha11；非法：1.11.11-alpha1
-val versionRegex = Regex("""^(\d+)\.(\d+)\.(\d+)(?:-alpha(\d+))?$""")
+// 2.6.0：预发布原来只有 alpha 一档，进候选期后要发 rc，另有 beta 档备用。
+// 三档都要能被 versionCode 单调排序，见下面 versionCode 的分段。
+val versionRegex = Regex("""^(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)(\d+))?$""")
 val versionText = Properties().apply {
     rootProject.file("version.properties").inputStream().use { load(it) }
 }.getProperty("version")?.trim()
@@ -23,22 +25,32 @@ val versionMatch = versionRegex.matchEntire(versionText)
 val vMajor = versionMatch.groupValues[1].toInt()
 val vMinor = versionMatch.groupValues[2].toInt()
 val vPatch = versionMatch.groupValues[3].toInt()
-val vAlpha = versionMatch.groupValues[4].takeIf { it.isNotEmpty() }?.toInt()
+val vStage = versionMatch.groupValues[4].takeIf { it.isNotEmpty() }
+val vNum = versionMatch.groupValues[5].takeIf { it.isNotEmpty() }?.toInt()
 
 check(vMajor in 1..21) { "major 必须在 1..21（versionCode 是 32 位整数，再大会溢出）：$versionText" }
 check(vMinor in 0..10) { "minor 不能超过 10（不能出现 11），请进位到 major：$versionText" }
 check(vPatch in 0..10) { "patch 不能超过 10（不能出现 11），请进位到 minor：$versionText" }
-check(vAlpha == null || vAlpha in 1..8999) { "alpha 编号必须在 1..8999：$versionText" }
+check(vStage != "alpha" || (vNum != null && vNum in 1..2999)) { "alpha 编号必须在 1..2999：$versionText" }
+check(vStage != "beta" || (vNum != null && vNum in 1..2999)) { "beta 编号必须在 1..2999：$versionText" }
+check(vStage != "rc" || (vNum != null && vNum in 1..2999)) { "rc 编号必须在 1..2999：$versionText" }
 
 val appVersionName = versionText
 
-// versionCode 分段：major(1e8) | minor(1e6) | patch(1e4) | alpha 1..8999 或正式版 9000。
-// 两件事靠这个分段保证：同一次构建单调递增；正式版永远大于它自己的全部 alpha。
+// versionCode 分段：major(1e8) | minor(1e6) | patch(1e4) | tail，tail 见下。
+//   alpha<N> → 1..2999 · beta<N> → 3001..5999 · rc<N> → 6001..8999 · 正式版 → 9000
+// 这样 alpha1 < beta1 < rc1 < 正式版，升级不会出现「装了后一档装不回前一档」的倒挂。
+val vTail = when (vStage) {
+    "alpha" -> vNum!!.toLong()
+    "beta" -> 3000L + vNum!!
+    "rc" -> 6000L + vNum!!
+    else -> 9000L
+}
 val appVersionCode = (
     vMajor.toLong() * 100_000_000L +
         vMinor.toLong() * 1_000_000L +
         vPatch.toLong() * 10_000L +
-        (vAlpha ?: 9000).toLong()
+        vTail
     )
     .also { check(it in 1L..Int.MAX_VALUE.toLong()) { "versionCode 溢出：$it" } }
     .toInt()

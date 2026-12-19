@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>GazeReel · 片库 · 排序与场景菜单</title>
+<style>
+  :root{
+    --paper:#0d0e10; --ink:#fff;
+    --panel:rgba(30,33,40,.96);
+    --card:rgba(255,255,255,.085);
+    --card-edge:rgba(255,255,255,.10);
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; background:var(--paper); color:var(--ink);
+    font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Segoe UI",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased; }
+  .stage{ display:flex; gap:32px; justify-content:center; padding:56px 0; }
+
+  .sheet{ position:relative; width:496px; height:280px; border-radius:22px;
+    background:var(--panel);
+    box-shadow:0 30px 80px rgba(0,0,0,.62), inset 0 .5px 0 rgba(255,255,255,.08); }
+
+  .pill{ position:absolute; top:24px; height:44px; border-radius:22px;
+    background:rgba(0,0,0,.20); box-shadow:inset 0 .5px 0 rgba(255,255,255,.14); }
+  .tool{ position:absolute; top:28px; width:40px; height:36px; border-radius:18px;
+    display:flex; align-items:center; justify-content:center; color:rgba(255,255,255,.86); }
+  .tool.on{ background:#f5f5f7; color:#14161a; }
+  .tool svg{ display:block; }
+
+  .menu{ position:absolute; left:30px; top:76px; width:176px; padding:6px; border-radius:22px;
+    background:var(--card); box-shadow:inset 0 0 0 1px var(--card-edge), 0 10px 28px rgba(0,0,0,.45); }
+  .mi{ position:relative; height:40px; border-radius:12px; display:flex; align-items:center;
+    padding-left:18px; font-size:16px; color:rgba(255,255,255,.70); }
+  .mi.on{ background:rgba(255,255,255,.10); color:#fff; }
+  .mi .ck{ position:absolute; right:14px; top:13px; }
+</style>
+</head>
+<body>
+<div class="stage">
+
+  <div class="sheet" id="a"></div>
+  <div class="sheet" id="b"></div>
+
+</div>
+
+<script>
+const ICON = {
+  refresh: '<circle cx="12" cy="12" r="6.6" stroke-dasharray="34.5 7"/><path d="M12.6 4.2 L16.6 5.9 L14.9 9.9"/>',
+  sort:    '<path d="M8.6 17.4 V6.6"/><path d="M6.4 8.8 L8.6 6.4"/><path d="M10.8 8.8 L8.6 6.4"/><path d="M15.4 6.6 V17.4"/><path d="M13.2 15.2 L15.4 17.6"/><path d="M17.6 15.2 L15.4 17.6"/>',
+  filter:  '<path d="M4 6.6 H20"/><path d="M7.2 12 H16.8"/><path d="M10.4 17.4 H13.6"/>',
+  scene:   '<rect x="4" y="5.2" width="16" height="13.8" rx="2"/><circle cx="8.8" cy="9.4" r="1.5"/><path d="M4.6 16.2 L9.4 11.4 L12.4 14.4 L15.2 11.8 L19.4 16.2"/>',
+  list:    '<path d="M4.6 6.6 H19.4"/><path d="M4.6 12 H19.4"/><path d="M4.6 17.4 H19.4"/>',
+  grid4:   '<rect x="4.4" y="4.8" width="6" height="6" rx="1.4"/><rect x="13.6" y="4.8" width="6" height="6" rx="1.4"/><rect x="4.4" y="14" width="6" height="6" rx="1.4"/><rect x="13.6" y="14" width="6" height="6" rx="1.4"/>',
+  wall:    '<rect x="5" y="3.4" width="4.6" height="7.4" rx="1"/><rect x="12.4" y="3.4" width="4.6" height="7.4" rx="1"/><rect x="5" y="13.2" width="4.6" height="7.4" rx="1"/><rect x="12.4" y="13.2" width="4.6" height="7.4" rx="1"/>',
+  moon:    '<path d="M19.4 14.6 A8 8 0 0 1 9.4 4.6 A8.2 8.2 0 1 0 19.4 14.6 Z"/>',
+  sun:     '<circle cx="12" cy="12" r="4.2"/><path d="M12 3.4 V5.6"/><path d="M12 18.4 V20.6"/><path d="M3.4 12 H5.6"/><path d="M18.4 12 H20.6"/><path d="M6 6 L7.6 7.6"/><path d="M16.4 16.4 L18 18"/><path d="M18 6 L16.4 7.6"/><path d="M7.6 16.4 L6 18"/>'
+};
+
+const svg = k => '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+  'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ICON[k] + '</svg>';
+
+function build(root, opts){
+  let h = '';
+  h += '<div class="pill" style="left:32px;width:174px"></div>';
+  ['refresh','sort','filter','scene'].forEach((k,i) => {
+    const on = opts.open === k ? ' on' : '';
+    h += '<div class="tool' + on + '" style="left:' + (36 + i*42) + 'px">' + svg(k) + '</div>';
+  });
+
+  h += '<div class="pill" style="left:226px;width:132px"></div>';
+  ['list','grid4','wall'].forEach((k,i) => {
+    const on = (opts.view === k) ? ' on' : '';
+    h += '<div class="tool' + on + '" style="left:' + (230 + i*42) + 'px">' + svg(k) + '</div>';
+  });
+
+  h += '<div class="pill" style="left:374px;width:90px"></div>';
+  ['moon','sun'].forEach((k,i) => {
+    const on = (opts.look === k) ? ' on' : '';
+    h += '<div class="tool' + on + '" style="left:' + (378 + i*42) + 'px">' + svg(k) + '</div>';
+  });
+
+  h += '<div class="menu">';
+  opts.items.forEach((it,i) => {
+    const on = i === 0 ? ' on' : '';
+    h += '<div class="mi' + on + '">' + it +
+      (i === 0 ? '<svg class="ck" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" ' +
+        'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 8.4 L6.6 11.6 L12.6 4.6"/></svg>' : '') +
+      '</div>';
+  });
+  h += '</div>';
+  root.innerHTML = h;
+}
+
+build(document.getElementById('a'), { open:'sort', view:'grid4', look:'moon',
+  items:['文件名','最近修改','时长最长'] });
+build(document.getElementById('b'), { open:'scene', view:'grid4', look:'moon',
+  items:['起居厅','放映厅','夜露天台','暗室'] });
+</script>
+</body>
+</html>

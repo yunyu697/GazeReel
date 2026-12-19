@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>GazeReel · 无法播放 / 播放失败</title>
+<style>
+  :root{
+    --paper:#0d0e10; --ink:#fff;
+    --card:rgba(31,34,41,.97);
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; background:var(--paper); color:var(--ink);
+    font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Segoe UI",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased; }
+  .stage{ display:flex; gap:32px; align-items:flex-start; justify-content:center; padding:56px 0; }
+
+  .screen{ position:relative; width:794px; border-radius:12px; overflow:hidden;
+    background:radial-gradient(130% 110% at 34% 22%, #262b35 0%, #181c23 42%, #0b0d11 100%); }
+
+  .card{ position:relative; margin:32px; width:730px; border-radius:46px;
+    background:var(--card);
+    box-shadow:0 30px 80px rgba(0,0,0,.6), inset 0 .5px 0 rgba(255,255,255,.10),
+               inset 0 0 0 1px rgba(255,255,255,.075);
+    text-align:center; }
+
+  .eyebrow{ padding-top:36px; font-size:16px; line-height:22px; color:rgba(255,255,255,.62); }
+  .title{ margin-top:16px; font-size:24px; line-height:34px; color:#fff; }
+  .body{ margin-top:14px; font-size:20px; line-height:28px; color:rgba(255,255,255,.76); }
+  .hint{ margin-top:10px; font-size:16px; line-height:24px; color:rgba(255,255,255,.52);
+    padding:0 48px; }
+
+  .acts{ display:flex; gap:20px; justify-content:center; padding:30px 0 32px; }
+  .btn{ width:230px; height:56px; border-radius:28px; display:flex; align-items:center;
+    justify-content:center; font-size:18px; }
+  .btn.primary{ background:#f5f5f7; color:#14161a; }
+  .btn.ghost{ background:rgba(255,255,255,.10); color:#fff;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.07); }
+</style>
+</head>
+<body>
+<div class="stage">
+
+  <!-- 拒绝：未缝合双鱼眼 -->
+  <div class="screen">
+    <div class="card">
+      <div class="eyebrow">无法播放</div>
+      <div class="title">未缝合的双鱼眼 360</div>
+      <div class="body">两个圆是同一只眼的前后两支镜头，不是左右眼。</div>
+      <div class="hint">先缝成等距柱状 360（相机 App / ffmpeg v360），现在按 2D 银幕原样显示。</div>
+      <div class="acts">
+        <div class="btn primary">按 2D 观看</div>
+        <div class="btn ghost">返回片库</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 播放失败 -->
+  <div class="screen">
+    <div class="card">
+      <div class="eyebrow">播放失败</div>
+      <div class="title">此编码当前设备不支持</div>
+      <div class="hint" style="margin-top:18px">这个尺寸下本机 VP9 最高 30fps，此片 60fps；转成 30fps 就能播，分辨率不用降。</div>
+      <div class="acts">
+        <div class="btn primary">重试</div>
+        <div class="btn ghost">返回片库</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

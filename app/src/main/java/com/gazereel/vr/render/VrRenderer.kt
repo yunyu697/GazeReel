@@ -303,13 +303,14 @@ class VrRenderer(
         val screenSpanDeg = settings.current.screenSpanDeg
         val screenCurved = settings.current.screenCurved
         // 19:0x：鱼眼张角与画面圆也算几何输入 —— 它们改的是 UV 反算，不重建网格就不生效。
-        val fisheyeFov = settings.current.fisheyeFovDeg
-        val fisheyeCircle = settings.current.fisheyeCirclePercent
+        // 28:2x：按片覆盖优先（用户在 VR 里为这部片子调过的值），没调过才用全局默认。
+        val fisheyeFov = state.format.fisheyeFovDeg ?: settings.current.fisheyeFovDeg
+        val fisheyeCircle = state.format.fisheyeCirclePercent ?: settings.current.fisheyeCirclePercent
         // 19:1x：圆度补偿要按**该眼区域**的像素宽高比算（SBS 取半幅、TAB 取半高）。
         // 尺寸来自片库条目，可能比 format 晚到，所以它也必须进重建判定。
         val fisheyeAspect = state.eyeAspect()
         val aspectPermille = (fisheyeAspect * 1000f).roundToInt()
-        val fisheyeFullFrame = settings.current.fisheyeFullFrame
+        val fisheyeFullFrame = state.format.fisheyeFullFrame ?: settings.current.fisheyeFullFrame
         if (lastProjection != state.format.projection || lastLayout != state.format.layout ||
             lastFovDegrees != fovDeg || lastScreenSpanDeg != screenSpanDeg ||
             lastScreenCurved != screenCurved ||
@@ -1052,10 +1053,11 @@ class VrRenderer(
         h = 31 * h + state.settings.contentScalePercent
         // 19:0x：鱼眼张角与画面圆也会画在第 2 页卡片上（还有预设高亮），
         // 不进签名就会「点了 + 图像不动、数字要等退出重进才变」。
-        h = 31 * h + state.settings.fisheyeFovDeg
-        h = 31 * h + state.settings.fisheyeCirclePercent
+        // 28:2x：按片覆盖也算签名 —— 切到另一部片子覆盖值不同，字要跟着变。
+        h = 31 * h + (state.format.fisheyeFovDeg ?: state.settings.fisheyeFovDeg)
+        h = 31 * h + (state.format.fisheyeCirclePercent ?: state.settings.fisheyeCirclePercent)
         // 19:2x：全画幅开关会改第 2 页的画面圆数值显示（改成「不计」）与说明句。
-        h = 31 * h + (if (state.settings.fisheyeFullFrame) 1 else 0)
+        h = 31 * h + (if (state.format.fisheyeFullFrame ?: state.settings.fisheyeFullFrame) 1 else 0)
         h = 31 * h + (state.refusal?.key?.hashCode() ?: 0)
         // 19:1x：第 2 页要显示「眼画幅 2.00:1 · 已按短边补偿」，尺寸是入库后才有的，
         // 不进签名就会出现「补偿生效了、那行字还写着 1.00:1」。

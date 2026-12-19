@@ -56,15 +56,29 @@ object UiDump {
         dueAt = 0L
     }
 
+    /**
+     * 落盘用的底。UI 位图是 `eraseColor(TRANSPARENT)` 的全透明层（[VrUiLayer.render] 972 行），
+     * 真机上它是叠在 GL 场景（`glClearColor(0,0,0,1)`）上混合出来的。直接存透明 PNG 的话，
+     * 看图器一律按白底预览，**60% 透明的面板会把白透成灰**，量出来的板色比真机亮三倍，
+     * 菜单与板面的差也被压平——12-19 那轮就是照这个假读数把菜单面提到了 #4A4D54。
+     * 所以落盘前先合成到影院暗部这一档，取的是眼镜里看到的观感。
+     */
+    private const val BACKING = 0xFF101216.toInt()
+
     fun maybeSave(bitmap: Bitmap) {
         val file = target ?: return
         if (SystemClock.elapsedRealtime() < dueAt) return
         target = null
         val res = runCatching {
             file.parentFile?.mkdirs()
+            val flat = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(flat)
+            canvas.drawColor(BACKING)
+            canvas.drawBitmap(bitmap, 0f, 0f, null)
             FileOutputStream(file).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                flat.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
+            flat.recycle()
         }
         // 取证通道也要能被观测：落盘失败走 runCatching 静默，外面只会看到"文件没更新"。
         android.util.Log.w(

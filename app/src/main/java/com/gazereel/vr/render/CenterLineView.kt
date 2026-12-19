@@ -18,35 +18,34 @@ import android.view.View
  * 还会让每眼光轴偏移，画布中心 ≠ 光轴 ≠ 物理中线。画进 GL 会变成每眼各一条、
  * 且都不在盒子中线上，还跟着桶形畸变弯。
  *
- * 形态照 Google Cardboard 官方 Viewer Profile 设置流程里的对齐线：一条竖直细线 +
- * 上下两个端标，其余区域完全透明，GL 画面照常透出。只在 `!gazeArmed` 时可见
- * （`VrActivity` 每帧开关），按触发键上膛后立刻收起，不干扰看片。
+ * 只在 `!gazeArmed` 时可见（`VrActivity` 每帧开关），按触发键上膛后立刻收起。
  *
  * 自研边界：只有一个 `onDraw()`，不进 GL、不参与头追、不注册凝视目标。
+ *
+ * 2026-12-19：形态换成「下半段一条粗白线」，依据是用户的原话「实际放手机的时候
+ * 其实只需要对下面的位置」：
+ * - **只画下部 2/3**（顶部 30% 到距底 3.5%）。通长的线会把视线引到上半段去，
+ *   而真实的对位只看屏幕下半段与隔板的相对位置；
+ * - 去掉上下端标与中心刻度 —— 它们只是标记，不参与对位；
+ * - 主线 1.5 → 3px、白 62% → 94%，贯穿全屏的深衬底改成只垫 9px / 55% 的软垫。
+ *   前一版 10px 衬底 + 3px 青线，视觉宽度到了 13px，是屏幕上最重的一笔。
  */
 class CenterLineView(context: Context) : View(context) {
 
-    /** 深色衬底：VR 画面亮时青线也看得清。 */
+    /** 软垫：只保证压到亮画面时白线还在，不参与造型。 */
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF0D1526.toInt()
-        strokeWidth = 10f
-        alpha = 190
+        color = 0xFF080A0E.toInt()
+        strokeWidth = 9f
+        alpha = 140
         style = Paint.Style.STROKE
     }
 
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF67E8F9.toInt()   // C_ACCENT，只给「现在该对的那个」
+        color = 0xFFFFFFFF.toInt()
         strokeWidth = 3f
-        alpha = 235
-        style = Paint.Style.STROKE
-    }
-
-    private val cap = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF67E8F9.toInt()
-        strokeWidth = 5f
-        alpha = 235
-        style = Paint.Style.STROKE
+        alpha = 240
         strokeCap = Paint.Cap.ROUND
+        style = Paint.Style.STROKE
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -55,12 +54,11 @@ class CenterLineView(context: Context) : View(context) {
         val h = height.toFloat()
         if (h <= 0f) return
 
-        canvas.drawLine(x, 0f, x, h, glow)
-        canvas.drawLine(x, 0f, x, h, line)
+        val top = h * 0.30f
+        // 底端留 h*3.5%：真机底边有圆角与导航条，画到边会被切。
+        val bottom = h - h * 0.035f
 
-        // 上下端标：塞手机时从盒子开口往下看，端点比通长的线更容易对准隔板。
-        val arm = 26f
-        canvas.drawLine(x - arm, 6f, x + arm, 6f, cap)
-        canvas.drawLine(x - arm, h - 6f, x + arm, h - 6f, cap)
+        canvas.drawLine(x, top, x, bottom, glow)
+        canvas.drawLine(x, top, x, bottom, line)
     }
 }

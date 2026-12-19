@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>GazeReel · 播放态提示（缓冲 / 片尾）</title>
+<style>
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html,body{ background:#08090b; }
+  body{ display:flex; flex-direction:column; align-items:center; gap:40px; padding:24px 0;
+    font-family:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased; }
+
+  .stage{ position:relative; width:1280px; height:720px; overflow:hidden;
+    background:#000; }
+
+  .screen{ position:absolute; left:0; top:0; width:1280px; height:720px; }
+  .v1{ background:
+      radial-gradient(140% 125% at 50% 50%, rgba(0,0,0,0) 44%, rgba(0,0,0,.55) 100%),
+      radial-gradient(46% 38% at 67% 36%, rgba(152,172,200,.28), rgba(152,172,200,0) 72%),
+      radial-gradient(34% 28% at 25% 63%, rgba(98,114,142,.24), rgba(98,114,142,0) 72%),
+      linear-gradient(160deg, #2b3240 0%, #1a2029 62%, #11151c 100%); }
+  .v2{ background:
+      radial-gradient(140% 125% at 50% 50%, rgba(0,0,0,0) 41%, rgba(0,0,0,.54) 100%),
+      radial-gradient(44% 36% at 44% 33%, rgba(168,186,210,.30), rgba(168,186,210,0) 70%),
+      radial-gradient(32% 26% at 79% 72%, rgba(128,110,112,.20), rgba(128,110,112,0) 70%),
+      linear-gradient(150deg, #2f3644 0%, #1d232d 58%, #141920 100%); }
+
+  .pill{ position:absolute; height:64px; border-radius:32px;
+    background:rgba(26,29,36,.62);
+    -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.10),
+               inset 0 .5px 0 rgba(255,255,255,.16),
+               0 10px 28px rgba(0,0,0,.36);
+    display:flex; align-items:center; }
+  .txt{ font-size:20px; line-height:20px; color:#fff; }
+  .track{ width:240px; height:4px; border-radius:2px; background:rgba(255,255,255,.14); }
+  .track i{ display:block; height:4px; border-radius:2px; background:#e8a33d; }
+  .btn{ height:40px; padding:0 22px; border-radius:20px; background:#f5f5f7;
+    display:flex; align-items:center; font-size:18px; font-weight:500; color:#14161a; }
+</style>
+</head>
+<body>
+
+<!-- 缓冲 -->
+<div class="stage">
+  <div class="screen v1"></div>
+  <div class="pill" style="left:470px;top:588px;width:340px;flex-direction:column;justify-content:center;gap:12px">
+    <div class="txt">缓冲中 · 42%</div>
+    <div class="track"><i style="width:42%"></i></div>
+  </div>
+</div>
+
+<!-- 片尾 -->
+<div class="stage">
+  <div class="screen v2"></div>
+  <div class="pill" style="left:534px;top:588px;padding:0 12px 0 24px;gap:16px">
+    <div class="txt">播放结束</div>
+    <div class="btn">重看</div>
+  </div>
+</div>
+
+</body>
+</html>

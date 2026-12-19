@@ -7,6 +7,7 @@ import com.gazereel.vr.core.ClipRequest
 import com.gazereel.vr.core.InputChannel
 import com.gazereel.vr.core.MediaRef
 import com.gazereel.vr.core.Projection
+import com.gazereel.vr.core.Refusal
 import com.gazereel.vr.core.SourceType
 import com.gazereel.vr.core.TriggerBinding
 import com.gazereel.vr.core.Optics
@@ -125,7 +126,13 @@ class VrCoordinator(
     private fun cycleLook() {
         val ctx = context ?: return
         val current = ThemeStore.ofLook(ctx)
-        val next = ThemeStore.looks[(ThemeStore.looks.indexOf(current) + 1) % ThemeStore.looks.size]
+        setLook(ThemeStore.looks[(ThemeStore.looks.indexOf(current) + 1) % ThemeStore.looks.size])
+    }
+
+    /** 2.5.5-alpha10：段选「外观」直接落到指定档，语义与 [cycleLook] 共用同一条写路径。 */
+    private fun setLook(id: String) {
+        val ctx = context ?: return
+        val next = if (id in ThemeStore.looks) id else ThemeStore.DARK
         ThemeStore.setLook(ctx, next)
         VrTheme.applyMode(next)
         uiState = uiState.copy(look = next)
@@ -243,6 +250,26 @@ class VrCoordinator(
     fun debugRescanLibrary() = rescanLibraryNow()
 
     /**
+     * 取证通道：把一条短提示直接摆出来。
+     *
+     * 短提示只活 3 秒，而 dump 要等 10 秒才落盘——靠"真做一次操作"永远拍不到它；
+     * 片库页又会把非持久提示整条跳过（见 `drawMessage`），所以在片库上就算拍到了也是空白。
+     * 这条通道把屏幕切到播放页（黑底）、把提示改成**持久**，专供版面取证。
+     */
+    fun debugSay(text: String) {
+        uiState = uiState.copy(
+            screen = VrScreen.PLAYER,
+            consoleVisible = false,
+            gazeArmed = true,
+            message = text,
+            // 不能用 0L —— `drawMessage` 把 `messageUntilMs == 0L` 读成"持久"，那条分支走的是
+            // 播放失败卡（首拍就把「已重扫 · 25 部」画成了「播放失败」）。给个远到 dump 之后才到期的
+            // 时间戳，既保持 `!= 0L` 的胶囊分支，又能拍到。
+            messageUntilMs = System.currentTimeMillis() + 600_000L
+        )
+    }
+
+    /**
      * 把「第 index 格」换成一页格数不同的视图里的页码。
      *
      * 三档一页 12 / 12 / 10（海报墙 5×2），切档时如果只保留 page 数字，第 3 页
@@ -313,7 +340,24 @@ class VrCoordinator(
         RunLog.append("ui", "debug 切换片库浮层 → " + if (open) "摆开" else "收起")
     }
 
-    /** 2.5.5-alpha5：取证通道 —— 直接翻进第 i 叠（无头模拟器上没有可瞄的集合卡）。 */    fun debugOpenStack(index: Int) {
+    /** 2.5.5-alpha5：取证通道 —— 直接翻进第 i 叠（无头模拟器上没有可瞄的集合卡）。 */
+    fun debugOpenStack(index: Int) {
+        // overlay 是在 `onCreate` 早期应用的，那一刻片子还没扫完、`stacks` 是空的：
+        // 早期版本这里直接 return，于是 `lib:open:2, lib:items` 这类组合在转储里
+        // 完全看不到效果（实测拍出来的还是「3 个集合」）。先挂起，等 `loadItems`
+        // 把叠算出来后再补刀。
+        if (uiState.stacks.size <= index) {
+            debugOpenStackPending = index
+            RunLog.append("ui", "debug 翻叠 $index 挂起（当前 ${uiState.stacks.size} 叠，等扫描完再补）")
+            return
+        }
+        applyOpenStack(index)
+    }
+
+    /** 挂起中的翻叠请求，由 [loadItems] 末尾消费。 */
+    private var debugOpenStackPending: Int? = null
+
+    private fun applyOpenStack(index: Int) {
         val st = uiState.stacks.getOrNull(index) ?: run {
             RunLog.append("ui", "debug 翻叠 $index 不存在（共 ${uiState.stacks.size} 叠）")
             return
@@ -489,16 +533,30 @@ class VrCoordinator(
      * 球面档统一走 SPHERE_360：稿的三个选项是「2D 银幕 / 球面 / 鱼眼」，不含 180/220/270
      * 那几档——那些是张角的细分，归张角控制，不归投影切换。
      */
+    /** 把当前片子的格式落到 format_override 表（没有当前片子就只改内存）。 */
+    private fun rememberFormat(format: com.gazereel.vr.core.VrFormat) {
+        val ref = pendingOpen?.second ?: currentRef ?: return
+        scope.launch(Dispatchers.IO) { library.rememberFormat(ref, format) }
+    }
+
     private fun setProjection(projection: com.gazereel.vr.core.Projection) {
         val current = uiState.format
         if (current.projection == projection) return
         val next = current.copy(projection = projection)
         uiState = uiState.copy(format = next)
         RunLog.append("fmt", "投影 → ${projection.name}（布局 ${next.layout.name} 不动）")
-        val ref = pendingOpen?.second ?: currentRef
-        if (ref != null) {
-            scope.launch(Dispatchers.IO) { library.rememberFormat(ref, next) }
-        }
+        rememberFormat(next)
+    }
+
+    /**
+     * 取证用：直接把当前格式的投影落到指定值。
+     *
+     * 与 [setProjection] 的区别是**不写格式记忆** —— 取证改的是「这一帧怎么画」，
+     * 不该污染「这部片子以后按什么播」。
+     */
+    fun debugProjection(projection: com.gazereel.vr.core.Projection) {
+        if (uiState.format.projection == projection) return
+        uiState = uiState.copy(format = uiState.format.copy(projection = projection))
     }
 
     /**
@@ -976,6 +1034,11 @@ class VrCoordinator(
         )
         // 页码要按「这一屏现在有几个格子」收敛：成叠之后页数会少一大截。
         uiState = next.copy(page = uiState.page.coerceIn(0, next.pageCount - 1))
+        // 挂起的取证翻叠在这里补刀（见 [debugOpenStack]）：叠只有到这一步才真正算出来。
+        debugOpenStackPending?.let { i ->
+            debugOpenStackPending = null
+            applyOpenStack(i)
+        }
         probeUnsupportedForCurrentPage()
     }
 
@@ -1118,6 +1181,21 @@ class VrCoordinator(
         showMessage("现在是「$label」")
     }
 
+    /**
+     * 「切换片库」翻页。
+     *
+     * 页数由柜子总数算（一页 [CABINETS_PER_PAGE] 个），越界直接夹住 —— 翻到头时
+     * 按钮本来就已经是灰的，这里兜的是「柜子在两帧之间变少」那种情况
+     * （比如 SMB 掉线后重算集合）。日志带页码，取证时能和板上的「1 / 2」对上。
+     */
+    private fun pageCabinets(delta: Int) {
+        val pages = maxOf(1, (uiState.cabinets.size + CABINETS_PER_PAGE - 1) / CABINETS_PER_PAGE)
+        val next = (uiState.cabinetPage + delta).coerceIn(0, pages - 1)
+        if (next == uiState.cabinetPage) return
+        uiState = uiState.copy(cabinetPage = next)
+        RunLog.append("ui", "切换片库翻页 → 第 ${next + 1} / $pages 页")
+    }
+
     fun handle(action: VrAction, channel: InputChannel) {
         // V2.38：倒计时期间整个输入面都让给它。
         //
@@ -1188,6 +1266,7 @@ class VrCoordinator(
             VrAction.OpenCabinets -> uiState = uiState.copy(cabinetsOpen = true)
             VrAction.CloseCabinets -> uiState = uiState.copy(cabinetsOpen = false)
             is VrAction.SwitchCabinet -> switchCabinet(action.sourceId)
+            is VrAction.PageCabinets -> pageCabinets(action.delta)
             // V2.19：姿态闭环
             VrAction.ConfirmPosture -> confirmPosture()
             VrAction.DismissPosture -> dismissPosture()
@@ -1252,6 +1331,8 @@ class VrCoordinator(
                 setLibraryFilter(timeIndex = 0, lengthIndex = 0)
                 setLibrarySort(VrSettings.LIBRARY_SORT_DEFAULT)
             }
+            // 28:2x：只清筛选，排序原样保留（文案说的是「清除筛选」）。
+            VrAction.ClearLibraryFilter -> setLibraryFilter(timeIndex = 0, lengthIndex = 0)
             // V2.5：设置现在有三页。打开/关闭都归零，否则在第 3 页点「完成」后
             // 下次打开还停在第 3 页，像卡住了。
             VrAction.OpenSettings -> uiState = uiState.copy(
@@ -1286,6 +1367,7 @@ class VrCoordinator(
             is VrAction.SetTheme -> setThemeById(action.id)
             is VrAction.SetProjection -> setProjection(action.projection)
             VrAction.CycleLook -> cycleLook()
+            is VrAction.SetLook -> setLook(action.id)
             VrAction.ToggleLibraryView -> toggleLibraryView()
             VrAction.ToggleLibraryPoster -> toggleLibraryPoster()
             is VrAction.SetLibraryView -> setLibraryView(action.mode)
@@ -1300,6 +1382,11 @@ class VrCoordinator(
                 onExit()
             }
             VrAction.Retry -> retryCurrent()
+            // 19:3x：片尾「重看」—— 只 seek(0) + 播，不重开片源（见 VrAction.Replay 的说明）。
+            VrAction.Replay -> {
+                RunLog.append("ui", "片尾重看 · 回到 0 并起播")
+                player.replay()
+            }
             VrAction.ShowConsole -> uiState = uiState.copy(
                 consoleVisible = true,
                 lastActivityMs = SystemClock.elapsedRealtime()
@@ -1336,6 +1423,7 @@ class VrCoordinator(
                 }
             }
             is VrAction.CycleBinding -> cycleBinding(action.slot)
+            is VrAction.SetBinding -> setBinding(action.slot, action.binding)
             VrAction.ResetBindings -> {
                 val next = settings.update { current ->
                     current.copy(
@@ -1374,7 +1462,7 @@ class VrCoordinator(
                 showMessage("已开始 · 凝视 ${settings.current.gazeDurationMs} 毫秒即确认", 2_200L)
             }
             VrAction.LockView -> toggleViewLock()
-            is VrAction.Adjust -> adjust(action.key, action.delta)
+            is VrAction.Adjust -> adjust(action.key, action.delta, action.coarseOverride)
             // 2.5.0-alpha2：条上凝视落档（绝对位置）。也和 SeekAt 一样，
             // 未经 resolve 就到这里说明输入通道漏接线，宁可不动。
             is VrAction.SetAdjust -> setAdjustGaze(action.key, action.fraction)
@@ -1428,6 +1516,7 @@ class VrCoordinator(
                 RunLog.append("fmt", "拒绝卡已收起 · 按 2D 银幕原样显示")
             }
             is VrAction.ToggleOption -> toggleOption(action.key)
+            is VrAction.SetOption -> setOption(action.key, action.on)
             is VrAction.PickBackdrop -> pickBackdrop(action.index)
             VrAction.StartIpdTuning -> startIpdTuning()
             VrAction.StopIpdTuning -> stopIpdTuning()
@@ -2278,8 +2367,9 @@ class VrCoordinator(
     private fun indexedValueOf(key: String, s: VrSettings): Int? = when (key) {
         "screenSpan" -> s.screenSpanDeg
         "contentZoom" -> s.contentScalePercent
-        "fisheyeFov" -> s.fisheyeFovDeg
-        "fisheyeCircle" -> s.fisheyeCirclePercent
+        // 28:2x：按片覆盖优先 —— 轨道位置要停在这部片子实际生效的那一档。
+        "fisheyeFov" -> uiState.format.fisheyeFovDeg ?: s.fisheyeFovDeg
+        "fisheyeCircle" -> uiState.format.fisheyeCirclePercent ?: s.fisheyeCirclePercent
         "uiScale" -> s.uiScalePercent
         "seekStep" -> s.seekStepSeconds
         else -> null
@@ -2325,12 +2415,27 @@ class VrCoordinator(
     private fun commitIndexed(key: String, value: Int) {
         val cur = settings.current
         val wasFull = cur.fisheyeFullFrame
+        // 28:2x：鱼眼两项**按片记忆** —— 写进 format 覆盖并落 format_override 表，
+        // 不动全局默认（手机端设置页仍以全局那组值为准）。见 VrFormat 的字段注释。
+        if (key == "fisheyeFov" || key == "fisheyeCircle") {
+            val next = if (key == "fisheyeFov") {
+                uiState.format.copy(fisheyeFovDeg = value)
+            } else {
+                // 19:2x：全画幅下画面圆不参与几何。来拨它 = 「我要圆那种形态」。
+                uiState.format.copy(fisheyeCirclePercent = value, fisheyeFullFrame = false)
+            }
+            uiState = uiState.copy(format = next)
+            rememberFormat(next)
+            RunLog.append(
+                "ui",
+                "${indexedLabel(key)} → ${VrSettings.indexedValueLabel(key, value)}（按片记忆）" +
+                    if (key == "fisheyeCircle" && wasFull) " · 已退出全画幅" else ""
+            )
+            return
+        }
         val next = when (key) {
             "screenSpan" -> cur.copy(screenSpanDeg = value)
             "contentZoom" -> cur.copy(contentScalePercent = value)
-            "fisheyeFov" -> cur.copy(fisheyeFovDeg = value)
-            // 19:2x：全画幅下画面圆不参与几何。来拨它 = 「我要圆那种形态」。
-            "fisheyeCircle" -> cur.copy(fisheyeCirclePercent = value, fisheyeFullFrame = false)
             "uiScale" -> cur.copy(uiScalePercent = value)
             "seekStep" -> cur.copy(seekStepSeconds = value)
             else -> return
@@ -2338,8 +2443,7 @@ class VrCoordinator(
         uiState = uiState.copy(settings = settings.update { next })
         RunLog.append(
             "ui",
-            "${indexedLabel(key)} → ${VrSettings.indexedValueLabel(key, value)}" +
-                if (key == "fisheyeCircle" && wasFull) " · 已退出全画幅" else ""
+            "${indexedLabel(key)} → ${VrSettings.indexedValueLabel(key, value)}"
         )
     }
 
@@ -2388,7 +2492,7 @@ class VrCoordinator(
      *
      * 这是「非按钮输入」，但它一样是用户在操作界面 —— 菜单必须让位。
      */
-    private fun adjust(key: String, delta: Int) {
+    private fun adjust(key: String, delta: Int, coarseOverride: Boolean? = null) {
         closeLibMenu("侧键 $key")
         // 音量键走的是 InputChannel.SYSTEM，不经过 TriggerDispatcher，
         // 这里要自己把淡出计时推后，否则连按音量时控制台会中途消失。
@@ -2411,7 +2515,8 @@ class VrCoordinator(
                 setBrightnessLevel(VrSettings.brightnessStep(settings.current.brightness) + delta)
             }
             "ipd" -> {
-                val coarse = uiState.feedback?.takeIf { it.key == "ipd" }?.coarse ?: true
+                val coarse = coarseOverride
+                    ?: uiState.feedback?.takeIf { it.key == "ipd" }?.coarse ?: true
                 val step = if (coarse) VrSettings.IPD_COARSE_HALF else VrSettings.IPD_FINE_HALF
                 val next = settings.update {
                     it.copy(
@@ -2645,9 +2750,41 @@ class VrCoordinator(
         )
     }
 
+    /**
+     * 2.5.5-alpha10：段选直落两态。只在目标态与当前态不同时才写，复用 [toggleOption]
+     * 那条已经分好「lockView 要走 toggleViewLock、screenCurve 是布尔」的路径。
+     */
+    private fun setOption(key: String, on: Boolean) {
+        val cur = when (key) {
+            "screenCurve" -> settings.current.screenCurved
+            "subtitles" -> settings.current.subtitlesEnabled
+            "cursor" -> settings.current.cursorEnabled
+            "autoNext" -> settings.current.autoNext
+            "autoFade" -> settings.current.autoFade
+            "wakeZone" -> settings.current.wakeZoneEnabled
+            "shakePage" -> settings.current.shakePage
+            "nodPlay" -> settings.current.nodPlay
+            "nodConfirmFormat" -> settings.current.nodConfirmFormat
+            "lockView" -> settings.current.lockView
+            "spatialAudio" -> settings.current.spatialAudio
+            "fisheyeFullFrame" -> uiState.format.fisheyeFullFrame ?: settings.current.fisheyeFullFrame
+            else -> return
+        }
+        if (cur != on) toggleOption(key)
+    }
+
     private fun toggleOption(key: String) {
         if (key == "lockView") {
             toggleViewLock()
+            return
+        }
+        // 28:2x：全画幅也按片记忆 —— 写 format 覆盖，不动全局默认。
+        if (key == "fisheyeFullFrame") {
+            val now = uiState.format.fisheyeFullFrame ?: settings.current.fisheyeFullFrame
+            val next = uiState.format.copy(fisheyeFullFrame = !now)
+            uiState = uiState.copy(format = next)
+            rememberFormat(next)
+            RunLog.append("ui", "鱼眼全画幅 → ${if (now) "关" else "开"}（按片记忆）")
             return
         }
         val next = settings.update { current ->
@@ -2657,8 +2794,6 @@ class VrCoordinator(
                 "subtitles" -> current.copy(subtitlesEnabled = !current.subtitlesEnabled)
                 "cursor" -> current.copy(cursorEnabled = !current.cursorEnabled)
                 "wakeZone" -> current.copy(wakeZoneEnabled = !current.wakeZoneEnabled)
-                // 19:2x：全画幅是模式开关（换一只网格），不是叠加在画面圆上的旋钮。
-                "fisheyeFullFrame" -> current.copy(fisheyeFullFrame = !current.fisheyeFullFrame)
                 // 2.5.1-alpha10：幕面只有两态（平面 / 曲面），曲率不是独立旋钮 ——
                 // 曲面幕的圆心固定在眼，曲率由张角唯一决定（见 ProjectionMesh.arc）。
                 "screenCurve" -> current.copy(screenCurved = !current.screenCurved)
@@ -2725,7 +2860,6 @@ class VrCoordinator(
             "subtitles" -> next.subtitlesEnabled
             "cursor" -> next.cursorEnabled
             "wakeZone" -> next.wakeZoneEnabled
-            "fisheyeFullFrame" -> next.fisheyeFullFrame
             "shakePage" -> next.shakePage
             "nodPlay" -> next.nodPlay
             "nodConfirmFormat" -> next.nodConfirmFormat
@@ -2803,6 +2937,44 @@ class VrCoordinator(
                 else -> "空间音频已关"
             }
         )
+    }
+
+    /**
+     * 19:3x：调试通道 —— 直接摆出**独占说明卡**（无法播放 / 播放失败）。
+     *
+     * 为什么需要：这两张卡只在「片子打不开」时出现。模拟器里既没有 `.insv` 片源
+     * （拒绝卡那条路），也很难稳定复现一个解不了的编码（失败卡），于是每次改完
+     * 圆角、字号、折行，想看一眼前都得先造一个坏片 —— 一趟十几分钟，最后往往
+     * 只看一次就放弃对稿。这里只把状态位摆好，render 走的是**同一条分支**
+     * （`activeRefusal` / `messageUntilMs == 0`），不绕过任何绘制逻辑。
+     *
+     * 参数：`refusal` = 未缝合双鱼眼那张；`error` = 播放失败那张。
+     */
+    fun debugFatal(kind: String) {
+        val base = uiState.copy(
+            screen = VrScreen.PLAYER,
+            overlay = VrOverlay.NONE,
+            gazeArmed = true,
+            consoleVisible = true,
+            postureCandidate = null,
+            postureRemainingMs = 0L
+        )
+        uiState = when (kind) {
+            "refusal" -> base.copy(
+                refusal = Refusal.DUAL_FISHEYE_360,
+                message = null,
+                messageUntilMs = 0L,
+                currentTitle = "VID_20260712_160512"
+            )
+            "error" -> base.copy(
+                refusal = null,
+                message = "此编码当前设备不支持",
+                errorHint = "这个尺寸下本机 VP9 最高 30fps，此片 60fps；转成 30fps 就能播，分辨率不用降。",
+                messageUntilMs = 0L
+            )
+            else -> return
+        }
+        RunLog.append("debug", "独占说明卡取证 fatal:$kind")
     }
 
     /**
@@ -2912,6 +3084,34 @@ class VrCoordinator(
             else -> return
         }
         RunLog.append("ui", "手势绑定 · $name → ${binding.label}")
+        showMessage("$name → ${binding.label}")
+    }
+
+    /**
+     * 2.5.5-alpha10：段选直落绑定。与 [cycleBinding] 共用同一条写路径，只是不取「下一个」。
+     * destructive（返回 / 退出 VR）不从设置页选，长按那条更不从这走 —— 各层都拦一次。
+     */
+    private fun setBinding(slot: String, binding: TriggerBinding) {
+        if (binding.destructive) {
+            RunLog.append("ui", "手势绑定 · 拒绝把 $slot 设为 ${binding.label}（破坏性动作）")
+            return
+        }
+        val next = settings.update { current ->
+            when (slot) {
+                "click" -> current.copy(clickBinding = binding)
+                "double" -> current.copy(doubleBinding = binding)
+                "long" -> current.copy(longBinding = binding)
+                else -> current
+            }
+        }
+        uiState = uiState.copy(settings = next)
+        val name = when (slot) {
+            "click" -> "单击"
+            "double" -> "双击"
+            "long" -> "长按"
+            else -> return
+        }
+        RunLog.append("ui", "手势绑定 · $name → ${binding.label}（段选落值）")
         showMessage("$name → ${binding.label}")
     }
 

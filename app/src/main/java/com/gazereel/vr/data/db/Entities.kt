@@ -115,7 +115,12 @@ data class FormatOverrideEntity(
     @ColumnInfo(name = "projection") val projection: String,
     @ColumnInfo(name = "layout") val layout: String,
     @ColumnInfo(name = "fov") val fov: String,
-    @ColumnInfo(name = "updated_at") val updatedAt: Long = 0L
+    @ColumnInfo(name = "updated_at") val updatedAt: Long = 0L,
+    // 28:2x：鱼眼两项 + 全画幅按片记忆。为 null = 这部片没单独调过，回 VrSettings 全局默认
+    // （手机端设置页只写全局那组值，所以两个入口不会互相踩）。
+    @ColumnInfo(name = "fisheye_fov_deg") val fisheyeFovDeg: Int? = null,
+    @ColumnInfo(name = "fisheye_circle_percent") val fisheyeCirclePercent: Int? = null,
+    @ColumnInfo(name = "fisheye_full_frame") val fisheyeFullFrame: Boolean? = null
 )
 
 /** 凝视时长、自动连播、自动淡出、手势、亮度、音量、IPD 等开关。 */

@@ -2,6 +2,8 @@ package com.gazereel.vr.ui
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
@@ -410,7 +412,8 @@ class VrActivity : AppCompatActivity() {
 
     /** `gaze:x;y` 在 boot() 之前到达时的暂存落点，建好探测器再交过去。 */
     private var pendingDebugGaze: android.graphics.PointF? = null
-
+    /** `msg:<文本>` 同理：boot() 之前改 uiState 会被初始化覆盖，先存下来。 */
+    private var pendingDebugMessage: String? = null
     /** `gazeseq:a>b` 的第二步：看过空白之后要钉住的目标点（取证用）。 */
     private var pendingGazeSeq: android.graphics.PointF? = null
 
@@ -419,6 +422,9 @@ class VrActivity : AppCompatActivity() {
     private var pendingHoldKey: String? = null
     private var pendingHoldMs: Long = 60_000L
     private var pendingArmGaze = false
+
+    /** `hold:align|posture|buffer|tail`：取证件，等 uiLayer 建好再挂（同 [pendingArmGaze]）。 */
+    private var pendingHold: String? = null
 
     /**
      * 模拟器专用通道：把设置浮层直接开到第 N 页。
@@ -468,6 +474,15 @@ class VrActivity : AppCompatActivity() {
                 coordinator.debugRescanLibrary()
                 routed = true
             }
+            // `msg:<文本>`：把一条短提示按持久态摆出来（片库页会整条跳过，所以顺带切到播放页）。
+            // 短提示活 3 秒、dump 要等 10 秒落盘，没有这条通道就永远拍不到它的版面。
+            // 不能就地改 `coordinator.uiState`：本段跑在启动收尾之前，screen 与 message 都会被覆盖
+            // （连拍四张都是「片库 + 按触发键开始」）。推迟到 3 秒后、启动全部跑完再设。
+            if (kind == "msg") {
+                val text = token.substringAfter(':', "")
+                handler.postDelayed({ coordinator.debugSay(text) }, 3_000L)
+                routed = true
+            }
             // `libmenu:<scene|sort|->`：把片库头行的下拉菜单直接摆开/收起，供像素对照拍图。
             // 菜单是靠凝视点开的，模拟器上的虚拟准星瞄不到 40×36 的 chip，所以留这条取证通道。
             if (kind == "libmenu") {
@@ -479,6 +494,18 @@ class VrActivity : AppCompatActivity() {
             // 这一层在手头这台机器上根本点不到 —— 没有这条通道，它的版面只能靠纸上算。
             if (kind == "cabinets") {
                 coordinator.debugOpenCabinets(token.substringAfter(':', "1") != "0")
+                // `gazeseq` 第二步：浮层开出来 400ms 之后再把准星钉过去。
+                // 没有这一步，准星一直压在板中心那一格上，蓄力到点就把柜子切了、
+                // 浮层自己关掉 —— 12-19 连拍四张都是「片库」而不是浮层，就是这个原因。
+                pendingGazeSeq?.let { p2 ->
+                    handler.postDelayed({
+                        gaze.debugPoint = p2
+                        // 画出来的准星由 renderer 画，只改 `gaze.debugPoint` 的话
+                        // 命中判定动了、准星图还钉在原来的位置（拍出来的图会自相矛盾）。
+                        if (::renderer.isInitialized) renderer.debugCursor = p2
+                        RunLog.append(this@VrActivity, "debug", "准星第二步落到 (${p2.x}, ${p2.y})")
+                    }, 400L)
+                }
                 routed = true
             }
             if (kind == "lib") {
@@ -612,6 +639,20 @@ class VrActivity : AppCompatActivity() {
             if (::coordinator.isInitialized) coordinator.debugArmGaze() else pendingArmGaze = true
         }
 
+        // 2026-12-19：`fatal:<refusal|error>` —— 独占说明卡（无法播放 / 播放失败）的取证通道。
+        // 两张卡只在「片子打不开」时出现，模拟器上要么没有 .insv 片源、要么造不出
+        // 解不了的编码，改完版面想看一眼就得先造坏片。延后 5 秒：冷启动首帧要 4–6 秒，
+        // 立刻摆状态的话会被 boot() 之后的初次开片覆盖掉。
+        tokens.firstOrNull { it.substringBefore(':', it) == "fatal" }?.let { token ->
+            val kind = token.substringAfter(':', "")
+            if (kind == "refusal" || kind == "error") {
+                handler.postDelayed({
+                    if (::coordinator.isInitialized) coordinator.debugFatal(kind)
+                    else RunLog.append(this, "debug", "fatal:$kind 时协调器尚未建立")
+                }, 5_000L)
+            }
+        }
+
         // 2.5.1-alpha14：`env:<0|1|2>` 同 span/curve 一样是取证通道 ——
         // 环境卡在设置第 2 页，模拟器瞄不到。序号与 Environment.entries 同序。
         tokens.firstOrNull { it.substringBefore(':', it) == "env" }?.let { token ->
@@ -729,6 +770,29 @@ class VrActivity : AppCompatActivity() {
                 }
                 handler.postDelayed(pick, 1_500L)
             }
+        }
+        // 2026-12-19：`proj:2d|sphere|fish` —— 设置「画面与环境」页三档各是一套行，
+        // 拍哪一档都得先把投影切过去。模拟器没有传感器、凝视点不跟着头动，点了也白点。
+        tokens.firstOrNull { it.substringBefore(':', it) == "proj" }?.let { token ->
+            val want = when (token.substringAfter(':', "")) {
+                "2d" -> com.gazereel.vr.core.Projection.PLANE_2D
+                "sphere" -> com.gazereel.vr.core.Projection.SPHERE_360
+                "fish" -> com.gazereel.vr.core.Projection.FISHEYE
+                else -> null
+            }
+            if (want != null) {
+                handler.postDelayed({
+                    coordinator.debugProjection(want)
+                    RunLog.append(this, "debug", "投影取证 proj:${want.name}")
+                }, 2_000L)
+            }
+        }
+        // 2026-12-19：取证件 —— 把某一屏强行常驻在 UI 画布上（`hold:align|posture|buffer|tail`）。
+        // 这几屏分别挂在陀螺仪姿态、播放进度这些模拟器给不出来的东西上，`am start`
+        // 打不到，光靠真机才有机会拍到。这里只记录，等 uiLayer 建好再挂（同 `arm:1`）。
+        tokens.firstOrNull { it.substringBefore(':', it) == "hold" }?.let { token ->
+            pendingHold = token.substringAfter(':', "")
+            RunLog.append(this, "debug", "取证 hold:$pendingHold")
         }
         // 剩下的 `settings:<page>` / `adjust:<key>` / `longpress` / `ovl:<name>` 一次只认一条。
         // 2.5.2-alpha32：原来按**参数里出现的先后**取第一条（`firstOrNull`），
@@ -983,7 +1047,38 @@ class VrActivity : AppCompatActivity() {
 
         stage("ui-layer")
         val posters = PosterRepository(this)
-        val uiLayer = VrUiLayer(posters::load)
+        // 无封面时的通用占位封面。inSampleSize = 2 解码（627×940）：三档图区最大才
+        // 176×264，原图 1254×1881 全尺寸要 9.4 MB 常驻，没必要；减半后约 2.4 MB，
+        // 而且在 cover 裁切下肉眼无差。
+        val placeholderPoster = runCatching {
+            val opts = android.graphics.BitmapFactory.Options()
+            opts.inSampleSize = 2
+            android.graphics.BitmapFactory.decodeResource(
+                resources, R.drawable.poster_placeholder, opts
+            )
+        }.getOrNull()
+        // 「画面格式」六格缩略图 = 稿里那六张 canvas 的原始像素（200×84），直接解码。
+        // 第一版是照稿的 JS 在 Kotlin 里逐像素重算，结果 2D 与鱼眼两格的边界对不上稿
+        // （稿的 2D 幕是球面上按 tan 比例裁出来的弧边），既然稿已经算好了就用它的结果。
+        val formatPreviews = listOf("360", "180", "220", "270", "2d", "fisheye")
+            .mapNotNull { key ->
+                runCatching {
+                    assets.open("format/preview_$key.png").use { BitmapFactory.decodeStream(it) }
+                }.getOrNull()?.let { key to it }
+            }.toMap()
+        val uiLayer = VrUiLayer(posters::load, placeholderPoster, formatPreviews)
+        // 取证件在**这里**再读一次 intent，而不是靠 [pendingHold] 传过来：那段解析跑在这个
+        // 位置之后，靠字段中转会拿到 null（实测四张 hold 图与原图逐字节同尺寸）。
+        runCatching {
+            intent?.getStringExtra(DEBUG_OVERLAY)
+                ?.split('|', ',')
+                ?.map { it.trim() }
+                ?.firstOrNull { it.substringBefore(':', it) == "hold" }
+                ?.substringAfter(':', "")
+        }.getOrNull()?.takeIf { it.isNotEmpty() }?.let {
+            uiLayer.debugHold = it
+            RunLog.append(this, "debug", "取证 hold:$it（uiLayer 建好即挂）")
+        }
         if (intent?.getBooleanExtra("dumpui", false) == true) {
             val delay = intent.getIntExtra("dumpdelay", 15000).toLong()
             com.gazereel.vr.render.UiDump.arm(

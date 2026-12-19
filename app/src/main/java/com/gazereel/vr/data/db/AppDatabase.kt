@@ -16,7 +16,7 @@ import com.gazereel.vr.data.RunLog
         FormatOverrideEntity::class,
         AppSettingEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -91,12 +91,25 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 28:2x：鱼眼三项按片记忆 —— 三列都可空，null 表示「这部片没单独调过」，
+         * 读取侧回落到 VrSettings 的全局默认。老记录 ALTER 出来就是 null，
+         * 语义正好是「没调过」，不需要 UPDATE 回填。
+         */
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE format_override ADD COLUMN fisheye_fov_deg INTEGER")
+                db.execSQL("ALTER TABLE format_override ADD COLUMN fisheye_circle_percent INTEGER")
+                db.execSQL("ALTER TABLE format_override ADD COLUMN fisheye_full_frame INTEGER")
+            }
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "cardboard_vr.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .fallbackToDestructiveMigration()
                 // V2.18：万一以后又出现迁移不匹配，至少要在日志里留下证据。
                 // 否则用户只会看到「断点没了」，而我这边什么都看不到。
