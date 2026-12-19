@@ -26,6 +26,7 @@ versionCode 分段（32 位整数）：major(1e8) | minor(1e6) | patch(1e4) | ta
     python3 tools/bump_version.py alpha         # 1.0.0-alpha1 → 1.0.0-alpha2（进了 beta/rc 就不许回去）
     python3 tools/bump_version.py beta          # 1.0.0-alpha3 → 1.0.0-beta1；已是 beta 则 beta2
     python3 tools/bump_version.py rc            # 1.0.0-beta2 → 1.0.0-rc1；已是 rc 则 rc2
+    python3 tools/bump_version.py release       # 1.0.0-rc3 → 1.0.0（正式版，versionCode tail=9000）
     python3 tools/bump_version.py patch         # 1.0.0-rc1 → 1.0.1-alpha1
     python3 tools/bump_version.py minor         # 1.0.10-rc2 → 1.1.0-alpha1
     python3 tools/bump_version.py major         # 1.10.10-rc3 → 2.0.0-alpha1
@@ -126,6 +127,15 @@ def bump(current: Version, part: str) -> Version:
             return Version(major, minor, patch, part, current.num + 1)
         return Version(major, minor, patch, part, 1)
 
+    if part == "release":
+        # 2026-12-20：正式版原来只能手改 version.properties（注释还写着「不要手改」），
+        # 手改容易漏掉 versionCode 的 tail=9000 分段，装了 rc 就再也升不上去。
+        if current.stage is None:
+            raise SystemExit(
+                f"{current} 已经是正式版；要再发请先 patch / minor 进位"
+            )
+        return Version(major, minor, patch, None, None)
+
     if part == "patch":
         patch += 1
         if patch > MAX_PATCH:
@@ -136,7 +146,7 @@ def bump(current: Version, part: str) -> Version:
         major, minor, patch = major + 1, 0, 0
     else:
         raise SystemExit(
-            f"不认识的段位：{part}（可用：alpha / beta / rc / patch / minor / major）"
+            f"不认识的段位：{part}（可用：alpha / beta / rc / release / patch / minor / major）"
         )
 
     if minor > MAX_MINOR:
