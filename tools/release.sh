@@ -470,6 +470,13 @@ $ASSETS"
         || { cat /tmp/release-manifest-ch.log; die "生成通道清单失败"; }
     printf '  %-24s OK\n' "manifest-ch.json"
 
+    # 资产名必须**真的**叫 manifest.json。原先写 `manifest-ch.json#manifest.json`
+    # 想用 gh 的「上传时改名」语法，实测 gh 2.108.0 不认这串 #：上传成功、
+    # 名字照旧是 manifest-ch.json，于是三条通道全部 404，自检当场拦下来。
+    # 现在先把文件复制成真名再传。
+    mkdir -p "../output/ch-manifest"
+    cp "../output/manifest-ch.json" "../output/ch-manifest/manifest.json"
+
     say "通道滚动清单（本版通道 $VCHAN）"
     for c in alpha beta rc release; do
         if [ "$(chan_rank "$c")" -gt "$VRANK" ]; then
@@ -488,7 +495,7 @@ $ASSETS"
                 || die "建通道 release ch-$c 失败：这条通道的客户端会 404"
             echo "通道 release ch-$c 已建"
         fi
-        gh_retry release upload "ch-$c" "../output/manifest-ch.json#manifest.json" --clobber > /dev/null \
+        gh_retry release upload "ch-$c" "../output/ch-manifest/manifest.json" --clobber > /dev/null \
             || die "上传 ch-$c/manifest.json 失败：这条通道的客户端会 404"
         printf '  %-24s OK\n' "ch-$c/manifest.json"
     done
