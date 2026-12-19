@@ -9,6 +9,9 @@
     --line:#1D2C42; --border:#22344D; --text:#F2F6FB; --muted:#8FA3BC;
     --accent:#67E8F9; --deep:#0B1422; --busy:#E8C079; --err:#F0A29B;
     --docbg:#070B12;
+    --brd:rgba(34,52,77,.5); --a06:rgba(103,232,249,.06); --a10:rgba(103,232,249,.10);
+    --a13:rgba(103,232,249,.13); --a14:rgba(103,232,249,.14); --a24:rgba(103,232,249,.24);
+    --a45:rgba(103,232,249,.45); --a50:rgba(103,232,249,.5); --muted2:#A9BACE; --logbg:#0A1622;
   }
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{background:var(--docbg);color:#DCE6F2;
@@ -42,7 +45,7 @@
   .cell{width:412px}
   .scr{width:412px;height:915px;background:var(--bg);border-radius:40px;position:relative;
     display:flex;flex-direction:column;overflow:hidden;
-    border:1px solid rgba(103,232,249,.13);
+    border:1px solid var(--a13);
     box-shadow:0 26px 60px -20px rgba(0,0,0,.9),0 0 0 7px #10161F,0 0 0 8px #1B2430}
   .scr.land{width:900px;height:412px;border-radius:26px;flex-direction:row;display:flex}
   .sb{height:34px;display:flex;align-items:center;justify-content:space-between;
@@ -70,7 +73,7 @@
   .hero{font-size:28px;font-weight:800;letter-spacing:.3px;color:#F5FAFF;line-height:36px}
   .sub{margin-top:6px;font-size:12.5px;color:var(--muted);letter-spacing:.1px}
   /* 卡片 */
-  .card{background:var(--surface);border:1px solid rgba(34,52,77,.5);border-radius:16px;
+  .card{background:var(--surface);border:1px solid var(--brd);border-radius:16px;
     padding:14px;display:flex;align-items:center;gap:12px;min-height:72px}
   .card + .card{margin-top:10px}
   .card .t{font-size:16px;font-weight:600;color:var(--text)}
@@ -79,12 +82,12 @@
   .tile{width:44px;height:44px;border-radius:12px;background:#16334A;border:1px solid #2B5C72;
     display:grid;place-items:center;flex:none}
   .tile svg{width:22px;height:22px;fill:none;stroke:var(--accent);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-  .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none;box-shadow:0 0 0 3px rgba(103,232,249,.10)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none;box-shadow:0 0 0 3px var(--a10)}
   .dot.warn{background:var(--busy);box-shadow:0 0 0 3px rgba(232,192,121,.12)}
   .dot.bad{background:var(--err);box-shadow:0 0 0 3px rgba(240,162,155,.12)}
   .dot.idle{background:#3E5068;box-shadow:none}
-  .chip{font-size:12px;font-weight:600;color:var(--accent);background:rgba(103,232,249,.10);
-    border:1px solid rgba(103,232,249,.24);border-radius:999px;padding:5px 11px;white-space:nowrap}
+  .chip{font-size:12px;font-weight:600;color:var(--accent);background:var(--a10);
+    border:1px solid var(--a24);border-radius:999px;padding:5px 11px;white-space:nowrap}
   .chip.ghost{color:var(--muted);background:rgba(143,163,188,.08);border-color:rgba(143,163,188,.20)}
   .chip.warn{color:var(--busy);background:rgba(232,192,121,.10);border-color:rgba(232,192,121,.24)}
   .chip.bad{color:var(--err);background:rgba(240,162,155,.10);border-color:rgba(240,162,155,.24)}
@@ -92,7 +95,7 @@
     display:grid;place-items:center;font-size:13px;font-weight:700;color:var(--accent);letter-spacing:.2px}
   .link{height:38px;display:flex;align-items:center;font-size:12px;color:var(--muted)}
   /* 状态条 */
-  .strip{margin-top:14px;background:var(--surface);border:1px solid rgba(34,52,77,.5);border-radius:14px;
+  .strip{margin-top:14px;background:var(--surface);border:1px solid var(--brd);border-radius:14px;
     padding:11px 12px;display:flex;align-items:center;gap:10px;min-height:52px}
   .strip .st{font-size:13px;font-weight:600;color:var(--text)}
   .strip .sd{margin-top:2px;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -104,7 +107,7 @@
   .btn.off{background:#1B2A3E;color:#5C6E85}
   .btn.ghost{background:transparent;border:1px solid var(--border);color:#D6E3F1;font-weight:600;font-size:14px;height:50px}
   /* 设置列表 */
-  .grp{background:var(--surface);border:1px solid rgba(34,52,77,.45);border-radius:16px;overflow:hidden}
+  .grp{background:var(--surface);border:1px solid var(--brd);border-radius:16px;overflow:hidden}
   .grp + .grp{margin-top:14px}
   .r{min-height:56px;display:flex;align-items:center;padding:0 16px;gap:10px;border-top:1px solid var(--line)}
   .r:first-child{border-top:0}
@@ -125,15 +128,15 @@
   .sl{position:relative;height:4px;border-radius:2px;background:#22344D;width:172px;margin-left:auto;flex:none}
   .sl i{position:absolute;left:0;top:0;height:4px;border-radius:2px;background:var(--accent)}
   .sl b{position:absolute;top:50%;width:16px;height:16px;border-radius:50%;background:var(--accent);
-    transform:translate(-50%,-50%);box-shadow:0 0 0 4px rgba(103,232,249,.14)}
+    transform:translate(-50%,-50%);box-shadow:0 0 0 4px var(--a14)}
   .stp{display:flex;align-items:center;gap:8px;margin-left:auto;flex:none}
   .stp .k{width:30px;height:30px;border-radius:50%;background:#1B3049;display:grid;place-items:center;
     font-size:15px;color:#CFDDEC;font-weight:600}
   .stp .val{min-width:62px;text-align:center;font-size:13px;color:var(--text);font-weight:600}
   .seg{display:flex;gap:8px;margin-top:14px}
-  .seg .s{flex:1;height:42px;border-radius:11px;background:#16283F;border:1px solid rgba(34,52,77,.5);
+  .seg .s{flex:1;height:42px;border-radius:11px;background:var(--raised);border:1px solid var(--brd);
     display:grid;place-items:center;font-size:13px;color:#A9BACE;font-weight:600}
-  .seg .s.on{background:rgba(103,232,249,.13);border-color:rgba(103,232,249,.45);color:var(--accent)}
+  .seg .s.on{background:var(--a13);border-color:var(--a45);color:var(--accent)}
   .field{height:50px;border-radius:12px;background:var(--field);border:1px solid var(--border);
     display:flex;align-items:center;padding:0 14px;font-size:14px;color:#E4EDF7}
   .field.hint{color:#5F7288}
@@ -143,26 +146,26 @@
   /* 弹层 */
   .scrim{position:absolute;inset:0;background:rgba(3,7,12,.66)}
   .sheet{position:absolute;left:0;right:0;bottom:0;background:var(--raised);
-    border-radius:26px 26px 0 0;padding:24px 20px 26px;border-top:1px solid rgba(103,232,249,.14)}
+    border-radius:26px 26px 0 0;padding:24px 20px 26px;border-top:1px solid var(--a14)}
   .sheet h4{font-size:17px;font-weight:700;color:var(--text)}
   .sheet p{margin-top:8px;font-size:12.5px;color:var(--muted);line-height:19px}
   .sheet .acts{display:flex;gap:10px;margin-top:20px}
   .sheet .acts .btn{flex:1;height:50px;font-size:14px}
   .btn.danger{background:#2A1620;color:#FF9E96;border:1px solid rgba(255,158,150,.30)}
   /* 主题卡 */
-  .theme{display:flex;align-items:center;gap:14px;background:var(--surface);border:1px solid rgba(34,52,77,.5);
+  .theme{display:flex;align-items:center;gap:14px;background:var(--surface);border:1px solid var(--brd);
     border-radius:16px;padding:14px;min-height:64px}
   .theme + .theme{margin-top:10px}
   .theme .sw3{width:26px;height:26px;border-radius:9px}
   .theme .n{font-size:15px;color:var(--text);font-weight:600}
-  .theme.on{border-color:rgba(103,232,249,.5);background:rgba(103,232,249,.06)}
+  .theme.on{border-color:var(--a50);background:var(--a06)}
   .theme .ck{margin-left:auto;width:20px;height:20px;border-radius:50%;border:1.5px solid #3A4F68}
   .theme.on .ck{border-color:var(--accent);background:var(--accent);position:relative}
   .theme.on .ck::after{content:"";position:absolute;left:6px;top:4px;width:5px;height:9px;
     border-right:2px solid var(--deep);border-bottom:2px solid var(--deep);transform:rotate(42deg)}
   /* 日志 */
   .mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:11px;line-height:18px;color:#9FB4CB}
-  .logbox{background:#0A1622;border:1px solid #16283F;border-radius:14px;padding:12px 14px;margin-top:12px}
+  .logbox{background:var(--logbg);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-top:12px}
   .logbox .hd{font-size:11.5px;color:#6F849D;letter-spacing:.08em;margin-bottom:8px}
   .logbox .ln{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .logbox .ln b{color:var(--accent);font-weight:600}
@@ -177,6 +180,39 @@
   .cap li{font-size:11.5px;line-height:18px;color:#8195AD;padding-left:10px;position:relative}
   .cap li::before{content:"";position:absolute;left:0;top:7px;width:3px;height:3px;border-radius:50%;background:#3F5470}
   .cap li b{color:#B9C8DA;font-weight:600}
+  /* ---------- 浅色皮肤（跟随系统） ---------- */
+  .scr.light{
+    --bg:#F4F6F9; --surface:#FFFFFF; --raised:#FFFFFF; --field:#EBEFF4;
+    --line:#E3E9F0; --border:#D8E0E9; --text:#101B28; --muted:#5A6B7E; --muted2:#46566A;
+    --accent:#0B7285; --deep:#FFFFFF; --busy:#A25B00; --err:#B4261B;
+    --brd:rgba(15,32,54,.10); --logbg:#F7F9FB;
+    box-shadow:0 24px 54px -22px rgba(24,38,58,.30),0 0 0 7px #E7ECF2,0 0 0 8px #D9E1EA;
+  }
+  .scr.light .sb,.scr.light .sb span{color:#33465A}
+  .scr.light .sig{background-image:linear-gradient(to right,#33465A 0 2px,transparent 2px 4px,#33465A 4px 6px,transparent 6px 8px,#33465A 8px 10px,transparent 10px 12px,#33465A 12px 14px,transparent 14px 15px)}
+  .scr.light .bat::before{background:#33465A}
+  .scr.light .bat{border-color:#33465A}
+  .scr.light .back{border-color:#33465A}
+  .scr.light .gear{fill:#3C4E62}
+  .scr.light .hero{color:#0F1B2A}
+  .scr.light .tile{background:#E8F1F4;border-color:#CFE0E6}
+  .scr.light .dot.idle{background:#C3CEDB}
+  .scr.light .addrow{border-color:#CBD6E1;color:#3C4E62}
+  .scr.light .btn.off{background:#E6EBF1;color:#96A4B4}
+  .scr.light .btn.ghost{background:transparent;border-color:var(--border);color:var(--text)}
+  .scr.light .sw::after{background:#FFFFFF}
+  .scr.light .sw.off{background:#CBD6E1}
+  .scr.light .sl{background:#DCE4ED}
+  .scr.light .stp .k{background:#EAF0F6;color:#22333F}
+  .scr.light .seg .s{background:#FFFFFF;color:#5A6B7E}
+  .scr.light .field.hint{color:#7A8B9D}
+  .scr.light .btn.danger{background:#FCEDEB;color:#B4261B;border-color:rgba(180,38,27,.22)}
+  .scr.light .theme .ck{border-color:#CBD6E1}
+  .scr.light .mono{color:#42556A}
+  .scr.light .chev{border-color:#7A8B9D}
+  .scr.light .more{color:#5A6B7E}
+  .scr.light .lab{color:#7A8B9D}
+  .scr.light .scrim{background:rgba(16,28,44,.32)}
 </style>
 </head>
 <body>
@@ -186,18 +222,19 @@
 <section class="sec" data-sec="0">
   <div class="dhead">
     <h1>GazeReel 手机端 · 全页面设计稿</h1>
-    <div class="meta">基线 2.6.1 · 画布 412 × 915 dp（横屏 915 × 412）· 26 屏 · 深色单主题，三色可选 · 2026-12-20</div>
+    <div class="meta">基线 2.6.1 · 画布 412 × 915 dp（横屏 915 × 412）· 27 屏 · 明暗跟随系统，强调色三选 · 2026-12-20</div>
   </div>
 
   <div class="cols">
     <div class="blk">
-      <h3>五条原则</h3>
+      <h3>六条原则</h3>
       <ol>
         <li><b>一屏一个任务。</b>首屏只回答「现在能不能进 VR」，其余全部下沉。</li>
         <li><b>选项常驻，解释按需。</b>2.6.1 里那些 11sp 长说明不进界面，最多留一行状态。</li>
         <li><b>一个动作一个入口。</b>添加片库只有一个「＋」，设置只有一个齿轮。</li>
         <li><b>层级只用明度。</b>底色 / 卡面 / 浮起 三级，不再靠内边框叠层次。</li>
         <li><b>触控 48 起，主按钮 56。</b>行高、命中区、间距全部落在 4 的倍数上。</li>
+        <li><b>明暗跟随系统。</b>浅色与深色两套令牌同构，界面不设明暗开关，只切强调色。</li>
       </ol>
     </div>
     <div class="blk">
@@ -206,7 +243,7 @@
         <li>设置从 <b>1290 行的单层弹窗</b> 拆成「设置首页 + 6 个子页」，每个子页只放一组。</li>
         <li>「添加片库」从两张 76dp 大卡收成 <b>一行虚线 ＋</b>：它不是常用动作，不该和片库抢权重；空库时才升成大卡。</li>
         <li>片库卡片从三行压成 <b>两行</b>，重新扫描 / 更换文件夹 / 隐藏收进行尾「⋯」。</li>
-        <li>更新从首屏末尾移到 <b>设置 › 关于</b>；有新版本时首屏才出现一条状态条。</li>
+        <li>更新从首屏末尾移到 <b>设置 › 关于</b>；通道扩成 <b>正式 / RC / Beta / Alpha</b>，镜像改成下拉 + 测速自动选最快。</li>
         <li>对话框全部改为 <b>整页</b>（添加、选文件夹、编辑），只保留删除确认一个底部弹层。</li>
       </ul>
     </div>
@@ -228,6 +265,14 @@
         <div><i style="background:#E8C079"></i>进行 <code>#E8C079</code></div>
         <div><i style="background:#F0A29B"></i>错误 <code>#F0A29B</code></div>
         <div><i style="background:#33445C"></i>关闭 <code>#33445C</code></div>
+      </div>
+      <div class="tok" style="margin-top:16px;padding-top:14px;border-top:1px solid #16233A">
+        <div><i style="background:#F4F6F9;border:1px solid #D8E0E9"></i>浅底 <code>#F4F6F9</code></div>
+        <div><i style="background:#FFFFFF;border:1px solid #D8E0E9"></i>浅卡 <code>#FFFFFF</code></div>
+        <div><i style="background:#EBEFF4;border:1px solid #D8E0E9"></i>浅输入 <code>#EBEFF4</code></div>
+        <div><i style="background:#101B28"></i>浅主文 <code>#101B28</code></div>
+        <div><i style="background:#5A6B7E"></i>浅次文 <code>#5A6B7E</code></div>
+        <div><i style="background:#0B7285"></i>浅强调 <code>#0B7285</code></div>
       </div>
       <div class="tok" style="margin-top:16px">
         <div>字号 28 / 20 / 16 / 14 / 12.5 / 11</div>
@@ -263,6 +308,7 @@
         <span><b>V</b>关于 · 有更新</span>
         <span><b>W</b>关于 · 下载中</span>
         <span><b>X</b>更新源</span>
+        <span><b>AA</b>更新源 · 镜像</span>
         <span><b>Y</b>首屏 · 片库为空</span>
         <span><b>Z</b>画面 · 鱼眼档</span>
       </div>
@@ -526,7 +572,7 @@
             <div class="field hint">账号</div>
             <div class="field hint">密码</div>
           </div>
-          <div class="r" style="background:var(--surface);border-radius:14px;margin-top:14px;border:1px solid rgba(34,52,77,.5)">
+          <div class="r" style="background:var(--surface);border-radius:14px;margin-top:14px;border:1px solid var(--brd)">
             <div><div class="k">不扫描子文件夹</div><div class="k2">仅扫描当前目录</div></div>
             <div class="sw off"></div>
           </div>
@@ -545,9 +591,9 @@
         <div class="nav"><div class="back"></div><div class="ttl">选择文件夹</div></div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="sub" style="margin-top:8px;color:#A9BACE">192.168.1.10 / <span style="color:var(--accent)">VR</span></div>
+          <div class="sub" style="margin-top:8px;color:var(--muted2)">192.168.1.10 / <span style="color:var(--accent)">VR</span></div>
           <div style="margin-top:14px">
-            <div class="r" style="background:var(--surface);border-radius:14px;border:1px solid rgba(34,52,77,.5);color:var(--accent);font-size:14px;font-weight:600;min-height:52px">返回上一层</div>
+            <div class="r" style="background:var(--surface);border-radius:14px;border:1px solid var(--brd);color:var(--accent);font-size:14px;font-weight:600;min-height:52px">返回上一层</div>
             <div class="grp" style="margin-top:10px">
               <div class="r"><div class="k">Movies</div><div class="v">25 个视频</div><div class="chev"></div></div>
               <div class="r"><div class="k">TV</div><div class="v">12 个视频</div><div class="chev"></div></div>
@@ -654,7 +700,10 @@
         <div class="nav"><div class="back"></div><div class="ttl">外观</div></div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="theme on" style="margin-top:6px">
+          <div class="grp" style="margin-top:6px">
+            <div class="r"><div class="k">明暗</div><div class="v">跟随系统</div></div>
+          </div>
+          <div class="theme on" style="margin-top:14px">
             <div class="sw3" style="background:#67E8F9"></div>
             <div class="n">品牌青</div><div class="ck"></div>
           </div>
@@ -669,7 +718,7 @@
         </div>
       </div>
       <div class="cap"><div class="n"><em>L</em>外观</div>
-        <ul><li>三套主题只换强调色，<b>布局字号不跟着变</b>，所以用色块而不是整屏预览。</li>
+        <ul><li>明暗<b>跟随系统</b>，界面不设开关；这里只切强调色，布局字号不跟着变。</li>
         <li>选中态同时用描边 + 勾，不靠颜色单独区分。</li></ul></div>
     </div>
 
@@ -792,8 +841,8 @@
               <div class="chip">检查更新</div></div>
           </div>
           <div class="grp">
-            <div class="r"><div class="k">更新通道</div><div class="v">正式</div><div class="chev"></div></div>
-            <div class="r"><div class="k">更新源</div><div class="v">内置</div><div class="chev"></div></div>
+            <div class="r"><div class="k">更新通道</div><div class="v">正式版</div><div class="chev"></div></div>
+            <div class="r"><div class="k">更新源</div><div class="v">自动 · 78 ms</div><div class="chev"></div></div>
             <div class="r"><div class="k">运行日志</div><div class="chev"></div></div>
           </div>
           <div class="grp">
@@ -803,7 +852,7 @@
       </div>
       <div class="cap"><div class="n"><em>Q</em>关于与更新</div>
         <ul><li>检查 / 下载 / 安装仍是<b>同一条线</b>：胶囊文字随状态变，位置不变。</li>
-        <li>通道（正式 / 测试）与更新源都收在这里，首页不再出现「更新」整行。</li></ul></div>
+        <li>通道（正式 / RC / Beta / Alpha）与更新源都收在这里，首页不再出现「更新」整行。</li></ul></div>
     </div>
 
   </div>
@@ -933,7 +982,7 @@
 
 <!-- ============ 5 其余状态 ============ -->
 <section class="sec" data-sec="5">
-  <div class="sech"><h2>其余状态</h2><p>空结果、更新三段、更新源，以及球面 / 鱼眼两档参数</p></div>
+  <div class="sech"><h2>其余状态</h2><p>空结果、更新三段、通道与镜像下拉，以及球面 / 鱼眼两档参数</p></div>
   <div class="grid">
 
     <!-- U -->
@@ -970,10 +1019,10 @@
             <div class="r" style="min-height:74px"><div><div class="k">GazeReel 凝影</div><div class="k2">2.6.1 → 2.6.2</div></div>
               <div class="chip">下载</div></div>
             <div class="r"><div class="k">大小</div><div class="v">33.4 MB</div></div>
-            <div class="r"><div class="k">通道</div><div class="v">正式</div></div>
+            <div class="r"><div class="k">通道</div><div class="v">正式版</div></div>
           </div>
           <div class="grp">
-            <div class="r"><div class="k">更新源</div><div class="v">内置</div><div class="chev"></div></div>
+            <div class="r"><div class="k">更新源</div><div class="v">自动 · 78 ms</div><div class="chev"></div></div>
             <div class="r"><div class="k">运行日志</div><div class="chev"></div></div>
           </div>
         </div>
@@ -1001,7 +1050,7 @@
             </div>
           </div>
           <div class="grp">
-            <div class="r"><div class="k">更新源</div><div class="v">内置</div><div class="chev"></div></div>
+            <div class="r"><div class="k">更新源</div><div class="v">自动 · 78 ms</div><div class="chev"></div></div>
             <div class="r"><div class="k">运行日志</div><div class="chev"></div></div>
           </div>
         </div>
@@ -1018,22 +1067,51 @@
         <div class="nav"><div class="back"></div><div class="ttl">更新源</div></div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="seg"><div class="s on">内置</div><div class="s">自定义</div></div>
-          <div class="lab">manifest.json 地址</div>
-          <div class="field hint" style="font-size:13px">http://192.168.1.2:8080/GazeReel/manifest.json</div>
+          <div class="seg"><div class="s on">正式</div><div class="s">RC</div><div class="s">Beta</div><div class="s">Alpha</div></div>
+          <div class="grp" style="margin-top:16px">
+            <div class="r"><div class="k">镜像</div><div class="v">自动 · 78 ms</div><div class="chev"></div></div>
+          </div>
           <div class="lab">上次检查</div>
-          <div class="field" style="color:#A9BACE">今天 08:40 · 2.6.2</div>
+          <div class="field" style="color:var(--muted2)">今天 08:40 · 2.6.2 · 正式</div>
         </div>
         <div class="foot">
           <div class="btn">保存</div>
-          <div style="text-align:center;margin-top:10px;font-size:13px;color:var(--muted)">恢复内置源</div>
+          <div style="text-align:center;margin-top:10px;font-size:13px;color:var(--muted)">恢复默认</div>
         </div>
       </div>
       <div class="cap"><div class="n"><em>X</em>更新源</div>
-        <ul><li>内置 / 自定义用<b>段选</b>分叉，选自定义才出现地址栏，避免「填了才说不走内置」。</li>
-        <li>地址旁给出一次成功检查的时间与版本，用来判断源是否真的通。</li></ul></div>
+        <ul><li>通道四段选：<b>正式 / RC / Beta / Alpha</b>，选哪条就检查哪条，不再靠改 manifest 试。</li>
+        <li>镜像收成一行下拉，默认<b>自动选最快</b>；上次检查那一行给出时间、版本与当前通道。</li></ul></div>
     </div>
 
+    <!-- AA -->
+    <div class="cell">
+      <div class="scr">
+        <div class="sb"><span>9:41</span><span class="r"><span class="sig"></span><span class="bat"></span></span></div>
+        <div class="nav"><div class="back"></div><div class="ttl">更新源</div></div>
+        <div class="hr"></div>
+        <div class="body pad">
+          <div class="seg"><div class="s on">正式</div><div class="s">RC</div><div class="s">Beta</div><div class="s">Alpha</div></div>
+          <div class="grp" style="margin-top:16px">
+            <div class="r" style="background:var(--field)"><div class="k" style="font-weight:700">镜像</div><div class="v">自动 · 78 ms</div></div>
+            <div class="r"><div class="k">自动（最快）</div><div class="v">78 ms</div><div class="chip">已选</div></div>
+            <div class="r"><div class="k">官方直连</div><div class="v">78 ms</div></div>
+            <div class="r"><div class="k">jsDelivr</div><div class="v">132 ms</div></div>
+            <div class="r"><div class="k">GitHub 镜像</div><div class="v">210 ms</div></div>
+            <div class="r"><div class="k">自定义地址</div><div class="chev"></div></div>
+          </div>
+          <div class="lab">上次检查</div>
+          <div class="field" style="color:var(--muted2)">今天 08:40 · 2.6.2 · 正式</div>
+        </div>
+        <div class="foot">
+          <div class="btn">保存</div>
+          <div style="text-align:center;margin-top:10px;font-size:13px;color:var(--muted)">重新测速</div>
+        </div>
+      </div>
+      <div class="cap"><div class="n"><em>AA</em>更新源 · 镜像展开</div>
+        <ul><li>下拉在<b>原位展开</b>，不弹浮层：五条选项都是同一类值，展开即可比。</li>
+        <li>「自动（最快）」置顶并标已选，用户不必懂镜像也能用默认那条。</li></ul></div>
+    </div>
     <!-- Y -->
     <div class="cell">
       <div class="scr">
@@ -1095,11 +1173,19 @@
 
 </div>
 <script>
-  var s = location.hash.replace(/^#s=/, '');
-  if (location.hash.indexOf('#s=') === 0) {
+  var h = location.hash.replace(/^#/, '');
+  var s = null, light = false;
+  h.split(';').forEach(function (p) {
+    if (p.indexOf('s=') === 0) s = p.slice(2);
+    if (p === 'light') light = true;
+  });
+  if (s !== null) {
     document.querySelectorAll('.sec').forEach(function (el) {
       if (el.dataset.sec !== s) el.style.display = 'none';
     });
+  }
+  if (light) {
+    document.querySelectorAll('.scr').forEach(function (el) { el.classList.add('light'); });
   }
 </script>
 </body>
