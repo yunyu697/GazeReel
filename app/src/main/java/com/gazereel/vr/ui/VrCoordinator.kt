@@ -17,6 +17,7 @@ import com.gazereel.vr.data.FormatProber
 import com.gazereel.vr.data.LibraryRepository
 import com.gazereel.vr.data.MediaAccess
 import com.gazereel.vr.data.RunLog
+import com.gazereel.vr.data.SourceAddress
 import com.gazereel.vr.data.db.FileNameOrder
 import com.gazereel.vr.data.db.MediaItemEntity
 import com.gazereel.vr.data.db.PlayProgressEntity
@@ -1136,17 +1137,37 @@ class VrCoordinator(
      * 只有一个片源时这一层没有意义，UI 会据此不画「换片库」按钮——
      * 多一层就是多一次要理解的选择，没有收益就别加。
      */
+    private data class NamedCabinet(
+        val id: Long,
+        val count: Int,
+        val type: SourceType,
+        val source: SourceEntity,
+        val label: String
+    )
+
     private fun buildCabinets(items: List<MediaItemEntity>): List<Cabinet> {
         if (items.isEmpty()) return emptyList()
         val out = mutableListOf(Cabinet(0L, "全部片库", items.size))
         val groups = items.groupBy { it.sourceId }
-        for ((id, list) in groups) {
-            val source = sources[id] ?: continue
+        // V2.6.1：柜子标题只写片库名（不再从主机名开头），主机名只在「两台机器同名」时
+        // 补进来 —— 卡片只有两行字，IP 占满第一行就等于把所有柜子画成同一张脸。
+        val named = groups.mapNotNull { (id, list) ->
+            val source = sources[id] ?: return@mapNotNull null
+            val type = runCatching { SourceType.valueOf(source.type) }
+                .getOrDefault(SourceType.LOCAL)
+            NamedCabinet(id, list.size, type, source, SourceAddress.cardTitle(type, source.address, source.displayName))
+        }
+        val clashes = named.groupingBy { it.label }.eachCount()
+        for (cabinet in named) {
+            val label = if ((clashes[cabinet.label] ?: 0) > 1) {
+                val host = SourceAddress.hostLabel(cabinet.type, cabinet.source.address)
+                if (host.isBlank()) cabinet.label else "${cabinet.label} · $host"
+            } else cabinet.label
             out += Cabinet(
-                sourceId = id,
-                label = source.displayName.ifBlank { "片库 $id" },
-                count = list.size,
-                chip = cabinetChip(source.type)
+                sourceId = cabinet.id,
+                label = label,
+                count = cabinet.count,
+                chip = cabinetChip(cabinet.source.type)
             )
         }
         // 柜子按名字排，和戴镜前配置页里的顺序一致，用户不用重新建立方位感。

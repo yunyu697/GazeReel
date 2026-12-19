@@ -96,6 +96,80 @@ object SourceAddress {
         SourceType.FTP -> address
     }
 
+    /**
+     * V2.6.1：卡片第一行，只写「这是哪个片库」。
+     *
+     * 旧的第一行从主机名开始（`192.168.1.10 · VR · Movies`）。同一网段的所有片库前
+     * 12 个字符完全一样，而卡片只有一行（配置页）或两行（换片库），折行与省略都先
+     * 吃掉这 12 个字符 —— 真正能区分的 `VR`、`Movies` 反而看不见，换个片库像没换。
+     * 主机与完整路径下移到地址行（[addressLabel]），那里字号最小、放得下整串。
+     *
+     * 规则：主机之后的层级取最后两级（`\\nas\VR\Movies` → `VR / Movies`），
+     * 只填了主机就用主机名；用户手动改过名的，一直用他改的（见 [cardTitle]）。
+     */
+    fun nameLabel(type: SourceType, address: String): String = when (type) {
+        SourceType.SMB -> {
+            val parts = address.trimStart('\\').split(SEP).filter { it.isNotBlank() }
+            val tail = parts.drop(1)
+            when {
+                tail.isEmpty() -> parts.firstOrNull().orEmpty().ifBlank { "网络共享" }
+                tail.size <= 2 -> tail.joinToString(" / ")
+                else -> tail.takeLast(2).joinToString(" / ")
+            }
+        }
+        SourceType.WEBDAV, SourceType.HTTP -> runCatching {
+            val url = URL(address)
+            val last = url.path.split('/').lastOrNull { it.isNotBlank() }.orEmpty()
+            val decoded = runCatching { URLDecoder.decode(last, "UTF-8") }.getOrDefault(last)
+            decoded.ifBlank { url.host }
+        }.getOrDefault(address)
+        SourceType.DLNA -> "DLNA / UPnP（自动发现）"
+        SourceType.LOCAL -> if (address.isBlank()) "手机里的视频"
+        else File(address).name.ifBlank { "手机里的视频" }
+        SourceType.FTP -> address
+    }
+
+    /** 卡片最后一行：人能读的定位串（主机 · 各层路径），不出现 `\\` 与 `http://` 这些机器语法。 */
+    fun addressLabel(type: SourceType, address: String): String = when (type) {
+        SourceType.SMB ->
+            address.trimStart('\\').split(SEP).filter { it.isNotBlank() }.joinToString(" · ")
+        SourceType.WEBDAV, SourceType.HTTP -> runCatching {
+            val url = URL(address)
+            val host = hostLabel(type, address)
+            val path = url.path.split('/').filter { it.isNotBlank() }
+                .joinToString(" / ") { segment ->
+                    runCatching { URLDecoder.decode(segment, "UTF-8") }.getOrDefault(segment)
+                }
+            if (path.isBlank()) host else "$host · $path"
+        }.getOrDefault(address)
+        SourceType.LOCAL -> address
+        // DLNA 存的是内部 control URL，FTP 本期未开放：这两串对用户没有信息量。
+        SourceType.DLNA, SourceType.FTP -> ""
+    }
+
+    /** 只留主机（带端口）；本机与 DLNA 没有主机这个概念。 */
+    fun hostLabel(type: SourceType, address: String): String = when (type) {
+        SourceType.SMB -> address.trimStart('\\').split(SEP).firstOrNull { it.isNotBlank() }.orEmpty()
+        SourceType.WEBDAV, SourceType.HTTP -> runCatching {
+            val url = URL(address)
+            if (url.port > 0) "${url.host}:${url.port}" else url.host
+        }.getOrDefault("")
+        else -> ""
+    }
+
+    /**
+     * 卡片第一行的最终取值：改过名就用改后的；没改过（库里存的还是自动生成的那一串）
+     * 就直接用当前的 [nameLabel] —— 老库里那些 `192.168.1.10 · VR · Movies` 因此不需要迁移。
+     */
+    fun cardTitle(type: SourceType, address: String, stored: String): String {
+        val auto = nameLabel(type, address)
+        if (stored.isBlank()) return auto
+        val untouched = stored == auto ||
+            stored == displayName(type, address) ||
+            stored == hostLabel(type, address)
+        return if (untouched) auto else stored
+    }
+
     /** 输入框 hint：只说「设备地址」，不再展示协议语法。 */
     fun hint(type: SourceType?): String = when (type) {
         SourceType.SMB -> "例如 192.168.1.10 或 NAS 的名称"

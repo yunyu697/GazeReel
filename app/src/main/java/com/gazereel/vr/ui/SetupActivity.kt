@@ -2002,7 +2002,9 @@ class SetupActivity : AppCompatActivity() {
         view.editBrowse.visibility = accountVisibility
         view.editNoSubfolders.visibility = accountVisibility
         view.editNoSubfolders.isChecked = !source.recursive
-        view.editName.setText(source.displayName)
+        // 对话框里显示的名字与卡片第一行保持一致（V2.6.1：卡片已改为只写片库名）。
+        val shownName = SourceAddress.cardTitle(type, source.address, source.displayName)
+        view.editName.setText(shownName)
         view.editAddress.text = source.address.ifBlank { getString(R.string.setup_local_title) }
         view.editNote.text = getString(
             if (folderable) R.string.edit_source_browse_note
@@ -2020,8 +2022,10 @@ class SetupActivity : AppCompatActivity() {
                         view.editAddress.text = state.address
                         // V2.17：换了文件夹，名字跟着换 —— 用户没自己改过名字时才动，
                         // 否则会把他特意起的名字冲掉。
-                        if (view.editName.text.toString().trim() == source.displayName) {
-                            view.editName.setText(state.displayName)
+                        if (view.editName.text.toString().trim() == shownName) {
+                            view.editName.setText(
+                                SourceAddress.cardTitle(type, state.address, state.displayName)
+                            )
                         }
                         view.editNote.text = getString(R.string.edit_source_ready, state.displayName)
                     }
@@ -2039,7 +2043,7 @@ class SetupActivity : AppCompatActivity() {
             // 名字留在原来的值上（= 用户没自己改过），就交给 saveEdit 按新地址重新生成，
             // 免得换了文件夹之后卡片上还写着旧文件夹的名字。
             val typed = view.editName.text.toString().trim()
-            val name = if (typed == source.displayName) "" else typed
+            val name = if (typed == shownName) "" else typed
             val user = view.editUser.text.toString().trim()
             val pass = view.editPass.text.toString()
             val recursive = !view.editNoSubfolders.isChecked
@@ -2270,13 +2274,19 @@ class SetupActivity : AppCompatActivity() {
         sources.forEach { source ->
             val row = ItemSourceBinding.inflate(layoutInflater, binding.sourceList, false)
             val count = mediaCounts[source.id] ?: 0
-            row.sourceTitle.text = source.displayName
+            val sourceType = runCatching { SourceType.valueOf(source.type) }
+                .getOrDefault(SourceType.LOCAL)
+            // V2.6.1：第一行只写片库名 —— 旧写法从 IP 开头，同一网段的片库截断后长得一样。
+            // 主机与完整路径放到最后一行（字号最小，整串放得下，也不再出现 \\ 语法）。
+            val title = SourceAddress.cardTitle(sourceType, source.address, source.displayName)
+            row.sourceTitle.text = title
             row.sourceSubtitle.text = getString(R.string.source_video_count, count)
             row.sourceChip.text =
                 if (source.enabled) chipFor(source) else getString(R.string.source_hidden)
             row.sourceChip.setTextColor(if (source.enabled) cyan else muted)
-            if (source.address.isNotBlank()) {
-                row.sourceAddress.text = source.address
+            val addressText = SourceAddress.addressLabel(sourceType, source.address)
+            if (addressText.isNotBlank() && addressText != title) {
+                row.sourceAddress.text = addressText
                 row.sourceAddress.visibility = View.VISIBLE
             } else {
                 row.sourceAddress.visibility = View.GONE
