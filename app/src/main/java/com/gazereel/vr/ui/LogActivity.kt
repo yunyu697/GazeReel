@@ -93,8 +93,19 @@ class LogActivity : AppCompatActivity() {
     private fun refresh() {
         val run = RunLog.read(this)
         val crash = CrashLog.read(this)
+        // 2.6.0-rc5：性能行原来混在几千行 [fmt] 探测里，要翻到底才看得到，等于没做。
+        // 现在把 [perf] 单独提到最前，完整日志里就不再重复贴一遍。
+        val perf = run.lineSequence().filter { it.contains("[perf]") }.toList()
+        val rest = run.lineSequence().filterNot { it.contains("[perf]") }
         body.text = buildString {
             appendLine(RunLog.deviceHeader())
+            appendLine("— 性能（最近 4 条 · 每 5 秒一条：fps / 帧均 / 重绘代价 / 准星帧数）—")
+            if (perf.isEmpty()) {
+                appendLine("（还没有性能记录。进一次 VR 播一段再回来看）")
+            } else {
+                perf.takeLast(4).forEach { appendLine(it) }
+            }
+            appendLine()
             appendLine("— 姿态诊断（V2.24 第 0 步 · 只读）—")
             append(PoseTrace.summary())
             appendLine()
@@ -102,7 +113,8 @@ class LogActivity : AppCompatActivity() {
             appendLine(crash?.takeIf { it.isNotBlank() } ?: "（没有记录）")
             appendLine()
             appendLine("— 运行日志（新 → 旧顺序倒着看更省事）—")
-            append(run.takeIf { it.isNotBlank() } ?: "（还没有记录。进一次 VR 再回来看）")
+            val tail = rest.joinToString("\n").trim()
+            append(if (tail.isNotEmpty()) tail else "（还没有记录。进一次 VR 再回来看）")
         }
     }
 
