@@ -179,7 +179,11 @@ def main() -> int:
     # 且失败判据要落到「远端到底有没有这个 ref」而不是命令返回值。
     retry_def = bool(re.search(r"^push_retry\(\) \{", body, re.M))
     retried = "push_retry HEAD" in body and 'push_retry "v$VERSION"' in body
-    lsremote = 'git ls-remote origin "$ref"' in body
+    # 2026-12-20：push 现在走 "${GIT[@]}"（本地代理关着时临时绕过它，见 --publish 段），
+    # 判据从「写死 git ls-remote」放宽成「这两种调用形态里的任一种」，
+    # 仍然是「以远端有没有这个 ref 为准」，不是看命令返回值。
+    lsremote = ('git ls-remote origin "$ref"' in body
+                or '"${GIT[@]}" ls-remote origin "$ref"' in body)
     print(f"推送走重试 + 以远端 ref 为准  "
           f"{'OK' if retry_def and retried and lsremote else 'FAIL 一次连接抖动就会判发版失败'}")
     ok &= retry_def and retried and lsremote
