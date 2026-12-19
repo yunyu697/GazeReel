@@ -129,6 +129,26 @@ class VrRenderer(
     private var crossSig = Int.MIN_VALUE
     private var lastCrossLight = -1
     /**
+     * 2.6.0-rc4：性能自检，每 5 秒往 RunLog 写一行。
+     *
+     * 为什么需要：rc3 把准星从位图里拆出来之后，用户仍然报「准星移动卡顿」。
+     * 那时准星已经是每帧重画的，所以剩下的可能只有两个 —— ①整帧率本身不够
+     * （准星再跟手也只能跑到帧率）；②UI 位图的全量重绘把 GL 线程占住了
+     * （重绘那一帧会掉帧，看起来就是「准星一顿」）。
+     *
+     * 这两个数只能实测，猜不出来，所以常开一行：fps、帧均耗时、UI 重绘次数
+     * 与它自己的画/传耗时、以及准星真正被画的帧数（用来确认四顶点路径确实在跑，
+     * 而不是被 `crosshairVisible` 挡掉）。
+     *
+     * 开销：每帧两个 ++、每 5 秒一次字符串拼接。可以忽略。
+     */
+    private var perfFrames = 0
+    private var perfCrossFrames = 0
+    private var perfUiRedraws = 0
+    private var perfUiRenderMs = 0.0
+    private var perfUiUploadMs = 0.0
+    private var perfSinceMs = 0L
+    /**
      * 2.5.1-alpha28：360° 全景环境底 —— 2.5.2-alpha13 起它是**唯一**的环境层
      * （四档环境各对应一张图，见 `Environment`）。
      */
@@ -427,6 +447,32 @@ class VrRenderer(
         // 立刻更新（按钮、格式、消息、准星都不延迟），静止时靠 100ms 量化时间
         // 推动淡出动画，200ms 兜底刷新。
         val nowMs = SystemClock.elapsedRealtime()
+        // 2.6.0-rc4：性能自检的窗口计数，见 [perfFrames]。放在这里是因为
+        // nowMs 已经取到，且这一行之后就是本帧真正的活儿。
+        perfFrames++
+        if (crossGeometry != null) perfCrossFrames++
+        if (perfSinceMs == 0L) perfSinceMs = nowMs
+        if (nowMs - perfSinceMs >= 5_000L) {
+            val span = nowMs - perfSinceMs
+            val redraws = perfUiRedraws
+            val detail = if (redraws > 0) {
+                " 重绘${redraws}次/画${"%.1f".format(perfUiRenderMs / redraws)}ms" +
+                    "/传${"%.1f".format(perfUiUploadMs / redraws)}ms"
+            } else ""
+            RunLog.append(
+                "perf",
+                "fps=${"%.1f".format(perfFrames * 1000f / span)}" +
+                    " 帧均=${"%.1f".format(span.toFloat() / perfFrames)}ms" +
+                    detail +
+                    " 准星${perfCrossFrames}/${perfFrames}帧"
+            )
+            perfSinceMs = nowMs
+            perfFrames = 0
+            perfCrossFrames = 0
+            perfUiRedraws = 0
+            perfUiRenderMs = 0.0
+            perfUiUploadMs = 0.0
+        }
         val uiKey = uiSignature(state, gazeId, gazeProgress, cursor, nowMs)
         // 12-09：转储待落盘时必须继续重画，否则静态浮层（瞳距胶囊）签名不变、
         // 一帧都不再 produce，maybeSave 永远等不到 due 之后的那一次调用，
@@ -436,9 +482,16 @@ class VrRenderer(
         ) {
             lastUiKey = uiKey
             lastUiUploadMs = nowMs
+            val t0 = SystemClock.elapsedRealtimeNanos()
             val uiBitmap = uiLayer.render(state, gazeId, gazeProgress, cursor)
+            val t1 = SystemClock.elapsedRealtimeNanos()
             if (UiDump.active()) UiDump.maybeSave(uiBitmap)
             GlUtils.uploadBitmap(uiTextureId, uiBitmap)
+            val t2 = SystemClock.elapsedRealtimeNanos()
+            // 这两个耗时会包含缓冲/纹理撑住 GL 线程的时间，正是「准星一顿」的候选来源。
+            perfUiRedraws++
+            perfUiRenderMs += (t1 - t0) / 1_000_000.0
+            perfUiUploadMs += (t2 - t1) / 1_000_000.0
         }
 
         // beginFrame 必须在 glClear 之前——清的是离屏纹理，不是屏幕；
