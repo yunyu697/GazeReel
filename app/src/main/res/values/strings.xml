@@ -233,6 +233,14 @@
     <string name="setup_update_source_hint">自定义清单地址（选填）</string>
     <string name="setup_update_source_save">保存</string>
     <string name="setup_update_source_clear">恢复内置源</string>
+    <!-- 2.7.0：设置从单页拆成目录 + 分组。分组名是名词，不用动词短语。 -->
+    <string name="settings_back">返回</string>
+    <string name="settings_page_appearance">外观</string>
+    <string name="settings_page_view">画面与环境</string>
+    <string name="settings_page_ui">界面与操作</string>
+    <string name="settings_page_gesture">头部动作</string>
+    <string name="settings_page_play">播放与显示</string>
+    <string name="settings_page_about">关于与更新</string>
     <string name="setup_update_bad_source">地址要以 http:// 或 https:// 开头</string>
     <string name="setup_update_need_permission">系统还没允许 GazeReel 安装应用，请在「安装未知应用」里打开</string>
     <string name="update_channel_name">应用更新</string>

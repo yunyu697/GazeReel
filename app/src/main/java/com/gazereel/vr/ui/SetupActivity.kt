@@ -138,6 +138,9 @@ class SetupActivity : AppCompatActivity() {
     private var updatePercent = -1
     private var updateJob: Job? = null
 
+    /** 设置›关于里那行更新状态；设置关掉后置空，避免往已经拆掉的视图里写。 */
+    private var settingsUpdateDetail: TextView? = null
+
     /**
      * 2.4.0-alpha3：待安装的那份包。**真相在 prefs 里**（见 `restorePending`），
      * 这个字段只是把刚读到的那份攥在手上，免得每次点击都去读一次磁盘。
@@ -696,6 +699,9 @@ class SetupActivity : AppCompatActivity() {
     private fun renderUpdate() {
         binding.updateDetail.text = updateDetailText
         binding.updateChip.text = updateChipText
+        // 设置›关于里那一行跟着同一条状态走：两处显示同一份状态，
+        // 不做「弹窗里是新的、设置里还是上次」的两套。
+        settingsUpdateDetail?.text = updateDetailText
         // 失败用告警色，其余靠明度分层——一屏只有一处强调色，这个原则在全页面都成立。
         val color = if (updateState == UpdateState.ERROR) statusColor(Status.ERR) else grColor(R.attr.gr_muted)
         binding.updateChip.setTextColor(color)
@@ -1664,9 +1670,306 @@ class SetupActivity : AppCompatActivity() {
      * `VrActivity.onCreate` 每次都新建一份 repository，所以这里改完直接进 VR 就生效，
      * 不需要重启，也不存在两套缓存。
      */
+    /**
+     * 2.7.0：设置从「一个长弹窗」改成「目录 + 分组」。
+     *
+     * 为什么分页而不是继续加长：一千多行的单页设置里，找「亮度」要滑三次，
+     * 而每一组本来就是一个心智对象（外观、画面、界面、手势、播放）。
+     *
+     * 实现上按**控件本身**认组：每组认一个起始控件，视图原地搬进分组容器，
+     * id 一个都没变，所以原来那几百行接线不用跟着改——
+     * 换布局最怕的是「改一处、错五处」，这条路把改动面压在一处。
+     */
+    private fun buildSettingsNav(view: DialogSettingsBinding, dialog: AlertDialog): () -> Boolean {
+        val root = view.root.getChildAt(0) as? LinearLayout ?: return { false }
+        val children = (0 until root.childCount).map { root.getChildAt(it) }
+        val header = children.take(2)
+        val body = children.drop(2).filter { it !== view.settingsDone }
+
+        fun contains(target: View, node: View): Boolean {
+            if (node === target) return true
+            if (node is android.view.ViewGroup) {
+                for (i in 0 until node.childCount) {
+                    if (contains(target, node.getChildAt(i))) return true
+                }
+            }
+            return false
+        }
+
+        // 分组边界认「小标题」而不是控件：标题往往单独一行、排在控件前面，
+        // 认控件的话标题会留在上一页末尾（上一版就吃过这个亏），而亮度、音量这类
+        // 控件贴着标题后面走，认控件同样会把它们吞到上一页去。
+        fun findTitle(res: Int): View? {
+            val text = getString(res)
+            fun scan(node: View): View? {
+                if (node is TextView && node.text?.toString() == text) return node
+                if (node is android.view.ViewGroup) {
+                    for (i in 0 until node.childCount) {
+                        scan(node.getChildAt(i))?.let { return it }
+                    }
+                }
+                return null
+            }
+            return body.firstNotNullOfOrNull { scan(it) }
+        }
+
+        val groups = listOf(
+            R.string.settings_page_appearance to findTitle(R.string.settings_theme_title),
+            R.string.settings_page_view to findTitle(R.string.settings_view_title),
+            R.string.settings_page_ui to findTitle(R.string.settings_align_title),
+            R.string.settings_page_gesture to findTitle(R.string.settings_gesture_title),
+            R.string.settings_page_play to findTitle(R.string.settings_play_title),
+            R.string.settings_page_about to null
+        )
+
+        val buckets = Array(groups.size) { mutableListOf<View>() }
+        var page = 0
+        body.forEach { child ->
+            var hit = -1
+            groups.forEachIndexed { index, group ->
+                val marker = group.second
+                if (marker != null && contains(marker, child)) hit = index
+            }
+            if (hit > page) page = hit
+            buckets[page].add(child)
+        }
+        // 跨组的 1dp 分隔线直接丢掉：分组本身已经把两段隔开了，再留一条线会在
+        // 「‹ 分组名」返回行下面多出一道横杠。
+        for (target in 1 until buckets.size) {
+            val previous = buckets[target - 1]
+            while (previous.isNotEmpty() && previous.last().javaClass == View::class.java) {
+                previous.removeAt(previous.lastIndex)
+            }
+        }
+
+        val density = resources.displayMetrics.density
+        fun px(value: Int): Int = (value * density).toInt()
+
+        // 开关原来是「一行两列」的紧凑排法，占满宽度后两列的标签和开关被拉开、
+        // 列宽还不齐；改成一行一个，标签在左、开关贴右，和浮条以外的设置行同一种形状。
+        fun switchCount(node: View): Int {
+            if (node is SwitchMaterial) return 1
+            if (node !is android.view.ViewGroup) return 0
+            var total = 0
+            for (i in 0 until node.childCount) total += switchCount(node.getChildAt(i))
+            return total
+        }
+
+        buckets.forEach { bucket ->
+            val grids = bucket.filterIsInstance<LinearLayout>().filter {
+                it.orientation == LinearLayout.HORIZONTAL && it.childCount == 2 && switchCount(it) == 2
+            }
+            grids.forEach { grid ->
+                val cells = (0 until grid.childCount).map { grid.getChildAt(it) }
+                grid.removeAllViews()
+                val column = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                }
+                cells.forEach { cell ->
+                    val host = cell as? android.view.ViewGroup
+                    val label = (0 until (host?.childCount ?: 0))
+                        .map { host!!.getChildAt(it) }
+                        .firstOrNull { it is TextView } as? TextView
+                    val toggle = (0 until (host?.childCount ?: 0))
+                        .map { host!!.getChildAt(it) }
+                        .firstOrNull { it is SwitchMaterial } as View?
+                    if (label == null || toggle == null) {
+                        column.addView(cell)
+                        return@forEach
+                    }
+                    host!!.removeView(label)
+                    host.removeView(toggle)
+                    val line = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = android.view.Gravity.CENTER_VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            px(48)
+                        )
+                    }
+                    label.layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        1f
+                    )
+                    line.addView(label)
+                    line.addView(toggle)
+                    column.addView(line)
+                }
+                val index = bucket.indexOf(grid)
+                bucket[index] = column
+            }
+        }
+
+        fun row(title: String, onClick: () -> Unit): LinearLayout {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    px(56)
+                )
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+            }
+            row.addView(TextView(this).apply {
+                text = title
+                textSize = 14f
+                setTextColor(grColor(R.attr.gr_text))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(TextView(this).apply {
+                text = "›"
+                textSize = 16f
+                setTextColor(grColor(R.attr.gr_muted))
+            })
+            return row
+        }
+
+        root.removeAllViews()
+        header.forEach { root.addView(it) }
+
+        val indexBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val pageBoxes = buckets.mapIndexed { index, bucket ->
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.GONE
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                addView(TextView(this@SetupActivity).apply {
+                    text = "‹ " + getString(groups[index].first)
+                    textSize = 13f
+                    setTextColor(grColor(R.attr.gr_muted))
+                    setPadding(0, px(10), 0, px(6))
+                    isClickable = true
+                    setOnClickListener { }
+                })
+                bucket.forEach { addView(it) }
+            }
+        }
+
+        fun showIndex() {
+            indexBox.visibility = View.VISIBLE
+            pageBoxes.forEach { it.visibility = View.GONE }
+            view.settingsDone.text = getString(R.string.settings_done)
+            view.root.scrollTo(0, 0)
+        }
+
+        fun open(which: Int) {
+            indexBox.visibility = View.GONE
+            pageBoxes.forEachIndexed { i, box ->
+                box.visibility = if (i == which) View.VISIBLE else View.GONE
+            }
+            view.settingsDone.text = getString(R.string.settings_back)
+            view.root.scrollTo(0, 0)
+        }
+
+        // 子页顶部那行「‹ 分组名」就是返回：子页里没有别的导航，
+        // 只在右上角放一个「完成」会让人以为要退到底。
+        pageBoxes.forEach { box ->
+            (box.getChildAt(0) as? TextView)?.setOnClickListener { showIndex() }
+        }
+
+        groups.forEachIndexed { index, group ->
+            indexBox.addView(row(getString(group.first)) { open(index) })
+            if (index < groups.lastIndex) {
+                indexBox.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        px(1)
+                    )
+                    setBackgroundColor(grColor(R.attr.gr_divider))
+                })
+            }
+        }
+
+        // 关于与更新：版本、更新状态、运行日志。更新入口留在首屏一行，
+        // 这里显示同一条状态的缩写，点一下等同于点首屏那一行。
+        val about = pageBoxes.last()
+        // 版本是只读信息，不给箭头——带箭头就表示「点进去还有一页」。
+        about.addView(TextView(this).apply {
+            text = "版本 · ${currentVersion()}"
+            textSize = 14f
+            setTextColor(grColor(R.attr.gr_text))
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                px(56)
+            )
+        })
+        about.addView(row("运行日志") {
+            startActivity(Intent(this, LogActivity::class.java))
+        })
+        val updateDetail = TextView(this).apply {
+            text = updateDetailText
+            textSize = 12f
+            setTextColor(grColor(R.attr.gr_muted))
+            setPadding(0, px(8), 0, px(8))
+        }
+        settingsUpdateDetail = updateDetail
+        about.addView(
+            row("更新") {
+                dialog.dismiss()
+                onUpdateTap()
+            }.apply { setOnLongClickListener { dialog.dismiss(); promptUpdateSource(); true } }
+        )
+        about.addView(updateDetail)
+
+        root.addView(indexBox)
+        pageBoxes.forEach { root.addView(it) }
+        root.addView(view.settingsDone)
+        indexBox.visibility = View.VISIBLE
+
+        view.settingsDone.setOnClickListener {
+            if (indexBox.visibility == View.VISIBLE) dialog.dismiss() else showIndex()
+        }
+        return {
+            if (indexBox.visibility == View.VISIBLE) {
+                false
+            } else {
+                showIndex()
+                true
+            }
+        }
+    }
+
     private fun showSettings() {
         val view = DialogSettingsBinding.inflate(layoutInflater)
         val dialog = darkDialog(view.root)
+        // 2.7.0：整页。原来是一个居中弹窗，内容一多就得在小窗里滚三次，
+        // 而设置本来就是「一屏一个分组」的事。
+        dialog.window?.setLayout(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT
+        )
+        // AlertDialog 的 onStart 会按 windowMinWidth 再套一次尺寸，
+        // 所以真正生效点在 onShow 之后：这里再定一次，内容才会铺满整屏。
+        dialog.setOnShowListener {
+            dialog.window?.setLayout(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT
+            )
+        }
+        val backToIndex = buildSettingsNav(view, dialog)
+        dialog.setOnDismissListener { settingsUpdateDetail = null }
+        dialog.setOnKeyListener { _, keyCode, event ->
+            keyCode == android.view.KeyEvent.KEYCODE_BACK &&
+                event.action == android.view.KeyEvent.ACTION_UP &&
+                backToIndex()
+        }
         val repo = SettingsRepository(this)
         var half = repo.current.ipdHalfMm
 
@@ -1696,8 +1999,6 @@ class SetupActivity : AppCompatActivity() {
         view.ipdMinus.setOnClickListener { apply(half - VrSettings.IPD_FINE_HALF) }
         view.ipdPlus.setOnClickListener { apply(half + VrSettings.IPD_FINE_HALF) }
         view.ipdReset.setOnClickListener { apply(VrSettings.IPD_DEFAULT_HALF) }
-
-        view.settingsDone.setOnClickListener { dialog.dismiss() }
 
         // V2.38：重定「正前方」的倒计时时长。它是「在限定时间内调整并稳定姿态」里的
         // 那个限定时间——摆好只需确认的人给 3–5 秒，躺下再找角度的人给 15 秒。
@@ -2056,6 +2357,12 @@ class SetupActivity : AppCompatActivity() {
 
         render()
         dialog.show()
+        // 窗口尺寸要在 show 之后再定一次：SetupDialog 主题自带最小宽度，
+        // 提前设会被 show 覆盖回去，结果就是一整页内容缩在一个居中小窗里。
+        dialog.window?.setLayout(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT
+        )
     }
 
     private fun darkDialog(view: View): AlertDialog {
