@@ -404,9 +404,74 @@ $ASSETS"
     printf '  %-24s OK\n' "release assets"
     printf '%s\n' "$ASSETS" | sed 's/^/      /'
 
+    # ── 8.5 通道滚动清单（2.7.0）────────────────────────────────────────
+    # 客户端按通道取清单：releases/download/ch-<通道>/manifest.json。
+    # 单条 `latest` 只能指向一版，天然只服务一条通道 —— 发了 rc，正式版用户
+    # 就被顶到 rc 上。所以每条通道要有自己的**长期 release**：tag 固定不换，
+    # 每次发版只 clobber 里面那份 manifest.json。
+    #
+    # 阶梯规则：一版只能进「不比它更正式」的通道。发 rc 时 ch-alpha / ch-beta /
+    # ch-rc 一起指过来，ch-release 原地不动；发正式版则四条一起动。
+    # 反过来的后果是「正式用户被推到 rc」，客户端那道 rank 比较会把更新静默拒掉，
+    # 表现成「检查更新永远是最新」，比报错难查得多。
+    case "$VERSION" in
+        *-alpha[0-9]*) VCHAN=alpha ;;
+        *-beta[0-9]*)  VCHAN=beta ;;
+        *-rc[0-9]*)    VCHAN=rc ;;
+        *)             VCHAN=release ;;
+    esac
+    # 与 update/UpdateGate.kt 的 CHANNEL_RANK 同一张表；两张表不一致时
+    # 客户端会拒掉这一版，而脚本这边看不出任何异常。
+    chan_rank() {
+        case "$1" in
+            alpha) echo 0 ;;
+            beta) echo 1 ;;
+            rc) echo 2 ;;
+            release) echo 3 ;;
+            *) echo -1 ;;
+        esac
+    }
+    VRANK=$(chan_rank "$VCHAN")
+    [ "$VRANK" -ge 0 ] || die "认不出 $VERSION 属于哪条通道"
+
+    # 通道清单里包地址必须写成版本 tag 下的**绝对**地址：
+    # 通道清单落在 ch-<c>/ 目录下，相对地址会解析成
+    # ch-<c>/GazeReel-<版本>.apk —— 那个资产不存在，每次下载都白 404 一次。
+    # 同源规则不受影响（都是 github.com，客户端只比 scheme/host/port）。
+    python tools/make_update_manifest.py "../output/GazeReel-$VERSION.apk" \
+        --notes "GazeReel $VERSION" \
+        --url "https://github.com/$RELEASE_REPO/releases/download/v$VERSION/GazeReel-$VERSION.apk" \
+        --repo "$RELEASE_REPO" --tag "v$VERSION" \
+        --out "../output/manifest-ch.json" > /tmp/release-manifest-ch.log 2>&1 \
+        || { cat /tmp/release-manifest-ch.log; die "生成通道清单失败"; }
+    printf '  %-24s OK\n' "manifest-ch.json"
+
+    say "通道滚动清单（本版通道 $VCHAN）"
+    for c in alpha beta rc release; do
+        if [ "$(chan_rank "$c")" -gt "$VRANK" ]; then
+            printf '  %-24s 跳过（比本版更正式，不跟）\n' "ch-$c"
+            continue
+        fi
+        if gh_retry release view "ch-$c" --json tagName -q .tagName > /dev/null 2>&1; then
+            :
+        else
+            # --latest=false：通道 release 只是清单容器，抢了 latest 会把
+            # 「通道清单没发出来时的兜底」也带偏到当前通道上。
+            gh_retry release create "ch-$c" \
+                --title "GazeReel 通道清单 · $c" \
+                --notes "滚动清单：ch-$c 始终指向该通道当前最新的一版。tag 固定，只替换 manifest.json。" \
+                --latest=false > /dev/null \
+                || die "建通道 release ch-$c 失败：这条通道的客户端会 404"
+            echo "通道 release ch-$c 已建"
+        fi
+        gh_retry release upload "ch-$c" "../output/manifest-ch.json#manifest.json" --clobber > /dev/null \
+            || die "上传 ch-$c/manifest.json 失败：这条通道的客户端会 404"
+        printf '  %-24s OK\n' "ch-$c/manifest.json"
+    done
+
     # ── 9. 通道自检：不通过就不算发完 ──────────────────────────────────
-    say "更新通道自检（直连 / 镜像 / 清单字段 / 包 sha256 / latest 指针）"
-    python tools/verify_update_channel.py --expect "$VERSION" \
+    say "更新通道自检（通道阶梯 / 直连 / 镜像 / 清单字段 / 包 sha256 / latest 指针）"
+    python tools/verify_update_channel.py --expect "$VERSION" --repo "$RELEASE_REPO" \
         || die "通道自检未通过：设备大概率收不到 $VERSION。上面哪条红就先修哪条，别宣布发版"
 fi
 

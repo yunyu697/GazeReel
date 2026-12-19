@@ -218,6 +218,42 @@ def main() -> int:
     ok &= verify_tail
 
     print()
+    print("=== 8c. 通道滚动清单（2.7.0 起的取数路径） ===")
+    # 客户端 2.7 起先问 releases/download/ch-<通道>/manifest.json，那条不存在才退回
+    # latest。只发 v<版本> 的话，四条通道全 404 —— 表现是「能更新」，但 rc 用户
+    # 永远收不到 rc（退回 latest，而 latest 可能被更正式的版本占着）。
+    # 判据：脚本必须自己发 ch-* 的 manifest.json。
+    chan_upload = bool(re.search(r'release upload "ch-\$c"', body))
+    print(f"发 ch-<通道>/manifest.json  {'OK' if chan_upload else 'FAIL 通道全 404，终端只会退回 latest'}")
+    ok &= chan_upload
+
+    chan_create = bool(re.search(r'release create "ch-\$c"', body))
+    print(f"通道 release 首次自动建  {'OK' if chan_create else 'FAIL 第一次发版会死在 upload'}")
+    ok &= chan_create
+
+    no_latest = "--latest=false" in body
+    print(f"通道 release 不抢 latest 指针  {'OK' if no_latest else 'FAIL 兜底地址会被带到当前通道'}")
+    ok &= no_latest
+
+    # 阶梯：一版只能进「不比它更正式」的通道。写错方向 = 正式用户被推到 rc。
+    ladder = bool(re.search(r'chan_rank\\?\s*"\$c"', body)) and "VCHAN" in body
+    print(f"按通道 rank 只推进不比本版更正式的通道  {'OK' if ladder else 'FAIL 会把正式通道带偏'}")
+    ok &= ladder
+
+    # 通道清单里的包地址必须是版本 tag 的绝对地址：相对地址会解析到
+    # ch-<通道>/GazeReel-<版本>.apk，那个资产不存在，每次下载白 404 一次。
+    abs_url = "--url \"https://github.com/$RELEASE_REPO/releases/download/v$VERSION/" in body
+    print(f"通道清单写版本 tag 的绝对包地址  {'OK' if abs_url else 'FAIL 相对地址在 ch-* 下必然 404'}")
+    ok &= abs_url
+
+    print()
+    print("=== 8d. 通道自检覆盖阶梯 ===")
+    verifier_text = (ROOT / "tools" / "verify_update_channel.py").read_text(encoding="utf-8")
+    ladder_check = "ch-{ch}" in verifier_text and '"rc"' in verifier_text
+    print(f"自检逐条核 ch-* 且认识 rc  {'OK' if ladder_check else 'FAIL rc 或通道核验缺一支'}")
+    ok &= ladder_check
+
+    print()
     print("=== 9. 产物与版本号一致性 ===")
     name_guard = bool(re.search(r'\*"\$VERSION"\*', body)) and "产物名" in text
     print(f"产物名不含版本号即中止  {'OK' if name_guard else 'FAIL'}")

@@ -23,6 +23,10 @@
     <!-- V2.5 主题：主题色要作为 colorPrimary / colorAccent 的颜色资源，单独列出。 -->
     <!-- 开关关闭态：中性灰，三套主题共用，只要对暗底可辨 -->
     <color name="switch_off">#FF6B7789</color>
+    <!-- 2.7.0 浅色皮肤（跟随系统）：强调色与关闭态都要按白底重取，
+         暗场那支青（#67E8F9）在白底上对比度不到 1.6:1，等于看不见。 -->
+    <color name="setup_accent_light">#FF0B7285</color>
+    <color name="switch_off_light">#FFB9C4D0</color>
     <color name="theme_amber_accent">#FFFFD570</color>
     <color name="theme_indigo_accent">#FF8FA8FF</color>
     <!-- visionOS 26：控件层没有彩色笔，强调色就是白。紫/黄/青那三支是品牌色，

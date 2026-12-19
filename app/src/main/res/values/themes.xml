@@ -26,6 +26,8 @@
         <item name="gr_chip_fill">#FF16384A</item>
         <item name="gr_chip_edge">#FF2E6B7E</item>
         <item name="gr_divider">#FF1D2C42</item>
+        <item name="gr_busy">#FFE8C079</item>
+        <item name="gr_err">#FFF0A29B</item>
 
         <item name="colorPrimary">@color/brand_cyan</item>
         <item name="colorPrimaryDark">?attr/gr_bg</item>
@@ -58,6 +60,8 @@
         <item name="gr_chip_fill">#FF30281F</item>
         <item name="gr_chip_edge">#FF6E5836</item>
         <item name="gr_divider">#FF2B2520</item>
+        <item name="gr_busy">#FFE8C079</item>
+        <item name="gr_err">#FFF0A29B</item>
 
         <item name="colorPrimary">@color/theme_amber_accent</item>
         <item name="colorAccent">@color/theme_amber_accent</item>
@@ -81,6 +85,8 @@
         <item name="gr_chip_fill">#FF1E2A4C</item>
         <item name="gr_chip_edge">#FF40598C</item>
         <item name="gr_divider">#FF1F2842</item>
+        <item name="gr_busy">#FFE8C079</item>
+        <item name="gr_err">#FFF0A29B</item>
 
         <item name="colorPrimary">@color/theme_indigo_accent</item>
         <item name="colorAccent">@color/theme_indigo_accent</item>
@@ -112,6 +118,8 @@
         <item name="gr_chip_fill">#FF26262B</item>
         <item name="gr_chip_edge">#FF47474E</item>
         <item name="gr_divider">#FF232328</item>
+        <item name="gr_busy">#FFE8C079</item>
+        <item name="gr_err">#FFF0A29B</item>
 
         <item name="colorPrimary">@color/theme_vision_accent</item>
         <item name="colorAccent">@color/theme_vision_accent</item>
@@ -119,8 +127,62 @@
         <item name="colorControlActivated">@color/theme_vision_accent</item>
     </style>
 
+    <!--
+      2.7.0：浅色皮肤（跟随系统）。
+
+      这是「纸」而不是「笔」：**只有一套浅色**，不按强调色分四支。
+      依据 design/phone-ui.html 的 `.scr.light` —— 稿里浅色只有一组令牌，
+      强调色是一条 #0B7285（暗场那支青在白底上不到 2:1，不能直接搬）。
+      强调色选择仍然有效，它决定的是**戴镜后** VR 内的强调色（VrTheme 读 themeId）；
+      手机上浅色时不必再分四套，否则等于替稿发明三组未验证的配色。
+
+      `gr_deep` 在浅色里是白色：它表示「压在强调色上的文字」，
+      稿里 `.btn{background:var(accent);color:var(deep)}` 就是白字压青底。
+    -->
+    <style name="Theme.GazeReel.Light" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="gr_bg">#FFF4F6F9</item>
+        <item name="gr_card">#FFFFFFFF</item>
+        <item name="gr_field">#FFEBEFF4</item>
+        <item name="gr_deep">#FFFFFFFF</item>
+        <item name="gr_text">#FF101B28</item>
+        <item name="gr_muted">#FF5A6B7E</item>
+        <item name="gr_border">#FFD8E0E9</item>
+        <item name="gr_accent">#FF0B7285</item>
+        <item name="gr_surface">#FFFFFFFF</item>
+        <item name="gr_icon_tile">#FFE8F1F4</item>
+        <item name="gr_icon_edge">#FFCFE0E6</item>
+        <item name="gr_chip_fill">#FFE7F1F3</item>
+        <item name="gr_chip_edge">#FFDFEDEF</item>
+        <item name="gr_divider">#FFE3E9F0</item>
+        <item name="gr_busy">#FFA25B00</item>
+        <item name="gr_err">#FFB4261B</item>
+
+        <item name="colorPrimary">@color/setup_accent_light</item>
+        <item name="colorPrimaryDark">?attr/gr_bg</item>
+        <item name="colorAccent">@color/setup_accent_light</item>
+        <item name="colorSecondary">@color/setup_accent_light</item>
+        <item name="colorControlActivated">@color/setup_accent_light</item>
+        <item name="colorControlNormal">@color/switch_off_light</item>
+        <item name="colorSwitchThumbNormal">@color/switch_off_light</item>
+        <item name="android:colorBackground">?attr/gr_bg</item>
+        <item name="android:textColorPrimary">?attr/gr_text</item>
+        <item name="android:textColorHint">?attr/gr_muted</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">?attr/gr_bg</item>
+    </style>
+
     <!-- V2.6：选文件夹 / 编辑 / 删除确认对话框沿用当前主题，别突然弹出一块白 -->
     <style name="SetupDialog" parent="Theme.MaterialComponents.Dialog.Alert">
+        <item name="android:windowBackground">?attr/gr_card</item>
+        <item name="android:textColorPrimary">?attr/gr_text</item>
+        <item name="android:textColorSecondary">?attr/gr_muted</item>
+        <item name="colorAccent">?attr/gr_accent</item>
+        <item name="android:colorBackground">?attr/gr_card</item>
+    </style>
+
+    <!-- 浅色下的同一支对话框：父样式换成 Light，否则弹层里的分隔线、输入框底
+         仍按暗色 Material 画，一块白卡上会浮出几道浅灰线。 -->
+    <style name="SetupDialog.Light" parent="Theme.MaterialComponents.Light.Dialog.Alert">
         <item name="android:windowBackground">?attr/gr_card</item>
         <item name="android:textColorPrimary">?attr/gr_text</item>
         <item name="android:textColorSecondary">?attr/gr_muted</item>

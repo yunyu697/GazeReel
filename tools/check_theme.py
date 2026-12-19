@@ -35,8 +35,11 @@ COORD = JAVA / "ui/VrCoordinator.kt"
 TOKENS = [
     "gr_bg", "gr_card", "gr_field", "gr_deep", "gr_text", "gr_muted",
     "gr_border", "gr_accent", "gr_surface", "gr_icon_tile", "gr_icon_edge",
-    "gr_chip_fill", "gr_chip_edge", "gr_divider",
+    "gr_chip_fill", "gr_chip_edge", "gr_divider", "gr_busy", "gr_err",
 ]
+DARK_STYLES = ["Theme.GazeReel", "Theme.GazeReel.Amber", "Theme.GazeReel.Indigo"]
+# 2.7.0：浅色皮肤跟随系统。只有一套（稿里 `.scr.light` 也只给一组令牌）。
+LIGHT_STYLE = "Theme.GazeReel.Light"
 STATUS_COLORS = {"setup_busy", "setup_err"}
 
 checks = 0
@@ -59,12 +62,12 @@ themes = text(THEMES)
 for token in TOKENS:
     ok(f'name="{token}"' in attrs, f"attrs.xml 缺 {token}")
 
-for style in ["Theme.GazeReel", "Theme.GazeReel.Amber", "Theme.GazeReel.Indigo"]:
+for style in DARK_STYLES + [LIGHT_STYLE]:
     ok(f'name="{style}"' in themes, f"themes.xml 缺样式 {style}")
 
 # 每套主题块里都要有全部令牌
 blocks = {}
-for name in ["Theme.GazeReel", "Theme.GazeReel.Amber", "Theme.GazeReel.Indigo"]:
+for name in DARK_STYLES + [LIGHT_STYLE]:
     m = re.search(
         r'<style name="' + re.escape(name) + r'"[^>]*>(.*?)</style>', themes, re.S
     )
@@ -72,6 +75,27 @@ for name in ["Theme.GazeReel", "Theme.GazeReel.Amber", "Theme.GazeReel.Indigo"]:
 for name, body in blocks.items():
     for token in TOKENS:
         ok(f'name="{token}"' in body, f"{name} 未给 {token} 赋值")
+
+# 浅色不是暗色的复制：底色必须真的亮、文字必须真的暗，否则「跟随系统」只是换了个名字
+def color_of(body, token):
+    m = re.search(r'name="' + token + r'">#([0-9A-Fa-f]{8})<', body)
+    return int(m.group(1)[2:], 16) if m else None
+
+
+def luma(rgb):
+    r, g, b = (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+light = blocks.get(LIGHT_STYLE, "")
+if light:
+    lbg, ltext, laccent = (color_of(light, "gr_bg"), color_of(light, "gr_text"),
+                           color_of(light, "gr_accent"))
+    ok(lbg is not None and luma(lbg) > 200, "浅色底不够亮（稿是 #F4F6F9）")
+    ok(ltext is not None and luma(ltext) < 60, "浅色文字不够暗（稿是 #101B28）")
+    # 强调色要在白底上可读：稿把暗场那支青换成了 #0B7285
+    ok(laccent is not None and luma(laccent) < 110, "浅色强调色太亮，白底上看不见")
+    ok(color_of(light, "gr_deep") == 0xFFFFFF, "浅色 gr_deep 应为白（压在强调色上的文字）")
 
 # 布局 / drawable 不得再直接引用旧颜色
 for path in sorted(list(RES.rglob("*.xml"))):
@@ -90,6 +114,16 @@ ok(
 ok("recreate()" in setup, "SetupActivity 换主题后没有重建")
 ok("ThemeStore.apply(this)" in text(LOG), "LogActivity 未套主题")
 ok("recreate()" not in text(LOG), "LogActivity 不应自己重建")
+
+# 2.7.0：手机端明暗跟随系统（用户定的是跟随，不是再加一个开关）
+store = text(STORE)
+ok("UI_MODE_NIGHT_MASK" in store, "ThemeStore 没读系统深浅色，浅色皮肤永远不会生效")
+ok("Theme_GazeReel_Light" in store, "ThemeStore 没把浅色样式接上")
+ok("ThemeStore.dialogStyleOf(this)" in setup,
+   "弹层没跟着明暗走：浅色卡上套暗色 Material 弹层会浮出浅灰线")
+ok("R.style.SetupDialog" not in setup, "还有地方直接用暗色弹层样式")
+# 状态色必须走令牌，写死 @color/setup_err 的话浅色下是白底浅粉，读不清
+ok("gr_err" in setup and "gr_busy" in setup, "状态色没走 gr_err / gr_busy 令牌")
 store = text(STORE)
 for tid in ["CYAN", "AMBER", "INDIGO"]:
     ok(f'const val {tid}' in store, f"ThemeStore 缺 {tid}")
@@ -130,7 +164,16 @@ for path in list(JAVA.rglob("*.kt")):
 # 页函数也随之改名 sheetXxxPage → settingsXxxPage，页码分派仍写在 drawSettings 的 when 里，
 # 所以这里认「2 -> settingsGesturePage(state)」这条分派，不再认字面量比较）
 ui = text(UI)
-ok("2 -> settingsGesturePage(state)" in ui, "VrUiLayer 缺设置第 3 页")
+# 2026-12-20 重定基线：设置已收成三页（字幕与播放 / 画面与环境 / 界面与操作），
+# 原判据绑的是四页时代的 `2 -> settingsGesturePage(state)`，一直红着而红的不是包。
+# 现在按当前分派核：三页都必须在 when 里，且页码先 clamp（旧会话的 settingsPage=3 不至于落到 else）。
+three_pages = all(s in ui for s in (
+    "1 -> settingsScreenPage(state)",
+    "2 -> settingsUiPage(state)",
+    "else -> settingsHomePage(state)",
+))
+ok(three_pages, "VrUiLayer 设置分派不是三页（字幕与播放 / 画面与环境 / 界面与操作）")
+ok("state.settingsPage.coerceIn(0, 2)" in ui, "设置页码没有 clamp 到 0..2")
 # 2.5.2-alpha18：点头播放/暂停、点头确认建议格式两张卡已并入第 1 页开关组（用户要求做减法），
 # 卡片文案随之消失；它们作为设置键仍在 VrCoordinator 里有分支，判据改在后面按 key 认。
 for card in ['"界面大小"', '"快退 / 快进步长"', '"重定倒计时"', '"摇头翻页"']:

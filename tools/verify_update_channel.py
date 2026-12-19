@@ -22,7 +22,10 @@ from urllib.parse import urljoin
 
 DEFAULT_MANIFEST = "https://github.com/yunyu697/GazeReel/releases/latest/download/manifest.json"
 MIRRORS = ("https://ghfast.top/", "https://gh-proxy.com/")
-CHANNELS = {"alpha", "beta", "release"}
+CHANNELS = {"alpha", "beta", "rc", "release"}
+# 与 update/UpdateGate.kt 的 CHANNEL_RANK、tools/release.sh 的 chan_rank 同一张表。
+# 三张表里任何一张写错，客户端会静默拒掉更新（显示「已是最新」），脚本这边全绿。
+RANKS = {"alpha": 0, "beta": 1, "rc": 2, "release": 3}
 SHA256_HEX = re.compile(r"^[0-9a-fA-F]{64}$")
 
 ctx = ssl.create_default_context()
@@ -43,10 +46,20 @@ def candidates(url):
     return out
 
 
+def channel_of(version_name):
+    """从版本名推断通道：与 make_update_manifest.channel_of、UpdateGate.channelOf 同一规则。"""
+    name = (version_name or "").strip().lower()
+    for suffix, channel in (("-alpha", "alpha"), ("-beta", "beta"), ("-rc", "rc")):
+        if suffix in name:
+            return channel
+    return "release"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest-url", default=DEFAULT_MANIFEST)
     ap.add_argument("--expect", default="", help="期望的 versionName，例如 2.5.4-alpha1")
+    ap.add_argument("--repo", default="yunyu697/GazeReel", help="owner/name，用于拼通道清单地址")
     args = ap.parse_args()
 
     bad = []
@@ -123,6 +136,53 @@ def main():
 
     if not apk_ok:
         bad.append("没有一条通道能下到与清单一致的包")
+
+    # ── 通道阶梯：客户端按 ch-<通道> 取清单，每条都要真的指对 ────────────────
+    # 只核 latest 是不够的：2.7 起客户端先问 ch-<自己的通道>，那条 404 就退回
+    # latest —— 于是「通道发漏了」表现成「能更新」，只有错通道才发现得了。
+    if args.expect:
+        this_channel = channel_of(args.expect)
+        this_rank = RANKS[this_channel]
+        print(f"\n[i ] 通道阶梯（本版 {args.expect} 属 {this_channel}，rank {this_rank}）")
+
+        def channel_doc(ch):
+            url = f"https://github.com/{args.repo}/releases/download/ch-{ch}/manifest.json"
+            try:
+                code, data, _ = fetch(url)
+            except Exception as error:
+                return None, f"{url} 取不到：{error}"
+            if code != 200 or not data:
+                return None, f"{url} 状态 {code}"
+            try:
+                return json.loads(data.decode("utf-8")), ""
+            except Exception as error:
+                return None, f"{url} 不是合法 JSON：{error}"
+
+        for ch, ch_rank in RANKS.items():
+            doc_ch, why = channel_doc(ch)
+            if ch_rank <= this_rank:
+                # 不比本版更正式的通道必须已经指到本版
+                if doc_ch is None:
+                    bad.append(f"ch-{ch} 取不到清单（{why}）：该通道的客户端会一律退回 latest")
+                    print(f"[!!] ch-{ch}  {why}")
+                    continue
+                if doc_ch.get("versionName") != args.expect:
+                    bad.append(f"ch-{ch} 指向 {doc_ch.get('versionName')}，期望 {args.expect}"
+                               f"（channel release 没跟这一版？）")
+                    print(f"[!!] ch-{ch}  {doc_ch.get('versionName')}")
+                else:
+                    print(f"[ok] ch-{ch}  {doc_ch.get('versionName')}")
+            else:
+                # 更正式的通道不许被这版带偏：正式版用户被顶到 rc 是查不出来的那种错
+                if doc_ch is not None:
+                    got = str(doc_ch.get("versionName") or "")
+                    if RANKS.get(channel_of(got), 0) < ch_rank:
+                        bad.append(f"ch-{ch} 被带到了 {got}（比该通道更早的段位）")
+                        print(f"[!!] ch-{ch}  {got}")
+                    else:
+                        print(f"[i ] ch-{ch}  {got}（未动，符合阶梯）")
+                else:
+                    print(f"[i ] ch-{ch}  还没有清单（{why}）")
 
     if bad:
         print("\n[红] " + "\n[红] ".join(bad))

@@ -1,6 +1,7 @@
 package com.gazereel.vr.ui
 
 import android.content.Context
+import android.content.res.Configuration
 import android.util.TypedValue
 import com.gazereel.vr.R
 
@@ -79,10 +80,32 @@ object ThemeStore {
         else -> R.style.Theme_GazeReel
     }
 
+    /**
+     * 2.7.0：手机端明暗**跟随系统**（用户定的是「跟随」，不是再来一个开关）。
+     *
+     * 只影响戴镜前的这套界面：VR 内的明暗是 `ThemeStore.looks` 的「夜 / 日」，
+     * 由 `VrTheme` 自己读，**不看系统的深浅色** —— 戴着头显时系统怎么切都不该改画面。
+     *
+     * 系统没表过态（UI_MODE_NIGHT_UNDEFINED，多数手机第一次开机就是这样）按浅色算：
+     * 跟随的语义是「跟系统走」，系统没说要暗，就不该把它当成暗。
+     */
+    fun isSystemLight(context: Context): Boolean {
+        val mode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        return mode != Configuration.UI_MODE_NIGHT_YES
+    }
+
+    /** 浅色只有一套（稿 `.scr.light` 也只给了一组令牌），强调色轴不参与。 */
+    fun phoneStyleOf(context: Context): Int =
+        if (isSystemLight(context)) R.style.Theme_GazeReel_Light else styleOf(of(context))
+
+    /** 弹层跟同一套明暗：浅色卡上套暗色 Material 弹层会浮出几道浅灰分隔线。 */
+    fun dialogStyleOf(context: Context): Int =
+        if (isSystemLight(context)) R.style.SetupDialog_Light else R.style.SetupDialog
+
     /** 在 `setContentView` 之前调用；返回本次生效的主题 id。 */
     fun apply(context: Context): String {
         val id = of(context)
-        context.setTheme(styleOf(id))
+        context.setTheme(phoneStyleOf(context))
         return id
     }
 

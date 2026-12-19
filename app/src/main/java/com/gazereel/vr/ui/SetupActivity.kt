@@ -973,7 +973,7 @@ class SetupActivity : AppCompatActivity() {
             CrashLog.headline(java) ?: "原因没记下来"
         }
         val showDetail: () -> Unit = {
-            AlertDialog.Builder(this, R.style.SetupDialog)
+            AlertDialog.Builder(this, ThemeStore.dialogStyleOf(this))
                 .setTitle("上次进入 VR 的失败记录")
                 .setMessage(detail.take(8000))
                 .setNegativeButton("知道了", null)
@@ -1043,7 +1043,7 @@ class SetupActivity : AppCompatActivity() {
             mediaPermission.launch(mediaPermissionNames())
             return
         }
-        AlertDialog.Builder(this, R.style.SetupDialog)
+        AlertDialog.Builder(this, ThemeStore.dialogStyleOf(this))
             .setTitle(R.string.setup_permission_title)
             .setMessage(
                 getString(
@@ -1067,7 +1067,7 @@ class SetupActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("gazereel", MODE_PRIVATE)
         if (prefs.getBoolean(KEY_NOTIF_ASKED, false)) return
         prefs.edit().putBoolean(KEY_NOTIF_ASKED, true).apply()
-        AlertDialog.Builder(this, R.style.SetupDialog)
+        AlertDialog.Builder(this, ThemeStore.dialogStyleOf(this))
             .setTitle(R.string.setup_notify_title)
             .setMessage(R.string.setup_notify_rationale)
             .setNegativeButton(R.string.setup_notify_later, null)
@@ -1452,9 +1452,9 @@ class SetupActivity : AppCompatActivity() {
     // V2.5：空闲/就绪跟随主题，扫描中（琥珀）与错误（红）是状态语义，跨主题固定。
     private fun statusColor(status: Status): Int = when (status) {
         Status.IDLE -> grColor(R.attr.gr_muted)
-        Status.BUSY -> getColor(R.color.setup_busy)
+        Status.BUSY -> grColor(R.attr.gr_busy)
         Status.OK -> grColor(R.attr.gr_accent)
-        Status.ERR -> getColor(R.color.setup_err)
+        Status.ERR -> grColor(R.attr.gr_err)
     }
 
     /**
@@ -1952,18 +1952,9 @@ class SetupActivity : AppCompatActivity() {
         val dialog = darkDialog(view.root)
         // 2.7.0：整页。原来是一个居中弹窗，内容一多就得在小窗里滚三次，
         // 而设置本来就是「一屏一个分组」的事。
-        dialog.window?.setLayout(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT
-        )
         // AlertDialog 的 onStart 会按 windowMinWidth 再套一次尺寸，
         // 所以真正生效点在 onShow 之后：这里再定一次，内容才会铺满整屏。
-        dialog.setOnShowListener {
-            dialog.window?.setLayout(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT
-            )
-        }
+        dialog.setOnShowListener { pageWindow(dialog) }
         val backToIndex = buildSettingsNav(view, dialog)
         dialog.setOnDismissListener { settingsUpdateDetail = null }
         dialog.setOnKeyListener { _, keyCode, event ->
@@ -2367,6 +2358,32 @@ class SetupActivity : AppCompatActivity() {
     }
 
     /**
+     * 2.7.0：整页窗口的公共部分。
+     *
+     * AlertDialog 默认 `FLAG_DIM_BEHIND`——它给「浮在页面上的小窗」压暗背后那层，
+     * 但整页窗口背后已经没有内容了，这层 dim 只会把**状态栏**压成一条灰带
+     * （浅色皮肤下最明显：白页面顶上看不出，状态栏却是灰的）。
+     * 状态栏 / 导航栏也一并按当前皮肤取令牌，否则浅色页面会顶着一块暗色系统条。
+     */
+    private fun pageWindow(dialog: AlertDialog) {
+        val window = dialog.window ?: return
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window.statusBarColor = grColor(R.attr.gr_bg)
+        window.navigationBarColor = grColor(R.attr.gr_bg)
+        // 浅色皮肤要深色状态栏图标，否则白底上看不见时间与信号
+        val light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        @Suppress("DEPRECATION")
+        val flags = window.decorView.systemUiVisibility
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility =
+            if (ThemeStore.isSystemLight(this)) flags or light else flags and light.inv()
+        window.setLayout(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT
+        )
+    }
+
+    /**
      * 2.7.0：表单类弹层改成**整页**。
      *
      * 加片库、添加地址、选文件夹、片库详情这四步本来就是「进一层页面」，
@@ -2375,14 +2392,9 @@ class SetupActivity : AppCompatActivity() {
      * 删除确认仍然留在弹层——那是一次性确认，不该占一页。
      */
     private fun pageDialog(view: View): AlertDialog {
-        val dialog = AlertDialog.Builder(this, R.style.SetupDialog).setView(view).create()
+        val dialog = AlertDialog.Builder(this, ThemeStore.dialogStyleOf(this)).setView(view).create()
         dialog.window?.setBackgroundDrawable(ColorDrawable(grColor(R.attr.gr_card)))
-        val full = {
-            dialog.window?.setLayout(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT
-            )
-        }
+        val full = { pageWindow(dialog) }
         if (view.layoutParams != null) {
             view.layoutParams.width = WindowManager.LayoutParams.MATCH_PARENT
             view.layoutParams.height = WindowManager.LayoutParams.MATCH_PARENT
@@ -2502,7 +2514,7 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun darkDialog(view: View): AlertDialog {
-        val dialog = AlertDialog.Builder(this, R.style.SetupDialog).setView(view).create()
+        val dialog = AlertDialog.Builder(this, ThemeStore.dialogStyleOf(this)).setView(view).create()
         dialog.window?.setBackgroundDrawable(ColorDrawable(grColor(R.attr.gr_card)))
         // V2.45：默认对话框很窄，表单里的两个输入框会被挤成两截。
         // show 之后统一给到屏宽的 92%，横屏也留边，不会被拉伸成一条。
@@ -2783,7 +2795,7 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun confirmDelete(source: SourceEntity) {
-        AlertDialog.Builder(this, R.style.SetupDialog)
+        AlertDialog.Builder(this, ThemeStore.dialogStyleOf(this))
             .setTitle("删除「${source.displayName}」？")
             .setMessage("只从本机移除这个片库和它的索引、断点记录；设备里的视频文件不会被动到。")
             .setNegativeButton(R.string.folder_cancel, null)

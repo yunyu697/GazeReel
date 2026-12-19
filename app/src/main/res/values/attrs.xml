@@ -20,4 +20,11 @@
     <attr name="gr_chip_fill" format="color" />
     <attr name="gr_chip_edge" format="color" />
     <attr name="gr_divider" format="color" />
+    <!--
+      2.7.0：状态色也进令牌。暗场里「忙=浅琥珀、错=浅珊瑚」在白底上是糊的
+      （对比度不到 2:1），而状态行恰恰是用户最需要读清的一处。
+      浅色皮肤的取值见 design/phone-ui.html 的 `.scr.light`（其中 busy / err 两条）。
+    -->
+    <attr name="gr_busy" format="color" />
+    <attr name="gr_err" format="color" />
 </resources>

@@ -47,7 +47,7 @@
             android:textSize="12sp"
             android:lineSpacingExtra="2dp"
             android:visibility="gone"
-            android:textColor="@color/setup_err" />
+            android:textColor="?attr/gr_err" />
 
         <TextView
             android:layout_width="wrap_content"
