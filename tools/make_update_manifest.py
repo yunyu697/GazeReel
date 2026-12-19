@@ -99,6 +99,23 @@ def channel_of(version_name: str) -> str:
     return "release"
 
 
+# 2.6.0-rc3：清单是全网共享的单点，它的 `channel` 会被**每一个存量客户端**校验，
+# 而老版本的通道白名单是硬编码的。遇到不认识的通道，客户端不是「忽略这一条」，
+# 而是把整份清单判成 bad-json —— 界面上就是一句「清单格式不对」，
+# 等于所有老用户一起失去更新能力。
+#
+# 所以：`rc` 只作为**本机版本名**的通道存在，不进清单。清单只写老客户端见过的值。
+CHANNEL_COMPAT = {"alpha", "beta", "rc", "release"}
+SAFE_CHANNELS = {"alpha", "beta", "release"}
+
+
+def warn_channel(channel: str) -> None:
+    if channel not in SAFE_CHANNELS:
+        print(f"  ⚠ 清单通道 {channel} 不在存量客户端白名单内（2.5.x 与 rc1 只有 "
+              f"alpha/beta/release）：它们会把这份清单判成 bad-json，收不到更新。"
+              f"要面向全部用户发布，请用 --channel release。", file=sys.stderr)
+
+
 def build_manifest(apk: Path, notes: str = "", url: str | None = None, mirrors: list[str] | None = None):
     """把一个 APK 变成清单 dict。所有数值都现场算，没有任何默认值兜底。"""
     if not apk.is_file():
@@ -144,6 +161,9 @@ def main():
     parser.add_argument("--tag", default=None, help="release tag，如 v2.5.0-alpha3；与 --repo 同用")
     parser.add_argument("--mirror", action="append", default=None, help="额外镜像（绝对 https 地址），可重复")
     parser.add_argument("--out", default=None, help="输出路径；默认与 APK 同目录的 manifest.json")
+    parser.add_argument("--channel", default=None,
+                        help="覆盖清单里的通道（默认从版本名推断）。清单是全网共享的单点，"
+                             "写进去的通道必须是所有存量客户端都认识的值，见 CHANNEL_COMPAT。")
     args = parser.parse_args()
 
     apk = Path(args.apk).resolve()
@@ -156,6 +176,14 @@ def main():
         mirrors += [m.strip() for m in args.mirror if m.strip()]
 
     manifest = build_manifest(apk, args.notes, args.url, mirrors)
+    if args.channel:
+        if args.channel not in CHANNEL_COMPAT:
+            raise SystemExit(f"--channel 只能是 {sorted(CHANNEL_COMPAT)}，收到 {args.channel!r}")
+        warn_channel(args.channel)
+        manifest["channel"] = args.channel
+    else:
+        warn_channel(manifest["channel"])
+
     out = Path(args.out).resolve() if args.out else apk.parent / "manifest.json"
     out.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 

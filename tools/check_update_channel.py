@@ -316,6 +316,17 @@ ck("清单生成器自动生成镜像地址（不手抄）",
 ck("生成器与客户端用同一组前缀",
    all(prefix in manifest_tool and prefix in source3
        for prefix in ("https://ghfast.top/", "https://gh-proxy.com/")))
+# 2.6.0-rc3：清单通道写错一次，就是全网一起失去更新能力 ——
+# 客户端对不认识的通道不是「跳过这一条」而是整份 bad-json（界面上叫「清单格式不对」）。
+# 所以生成器必须允许显式指定通道，并对不在存量白名单里的值告警。
+ck("清单生成器能显式指定通道（清单是全网共享的单点，不能由版本名单独决定）",
+   '"--channel"' in manifest_tool and "manifest[\"channel\"] = args.channel" in manifest_tool)
+ck("清单生成器对存量客户端不认识的通道告警",
+   "warn_channel" in manifest_tool)
+safe_match = re.search(r'SAFE_CHANNELS\s*=\s*\{([^}]*)\}', manifest_tool)
+ck("生成器把 rc 挡在安全通道之外（rc 只作本机版本名，不进清单）",
+   safe_match is not None and '"rc"' not in safe_match.group(1)
+   and '"release"' in safe_match.group(1))
 
 # 不存在「绕过开关」：这类开关一定会被某次调试留下并带进正式版。
 update_sources = "\n".join(live(txt[k]) for k in ("gate", "manifest", "client", "installer", "setup"))
