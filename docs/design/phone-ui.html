@@ -195,7 +195,7 @@
       <ol>
         <li><b>一屏一个任务。</b>首屏只回答「现在能不能进 VR」，其余全部下沉。</li>
         <li><b>选项常驻，解释按需。</b>2.6.1 里那些 11sp 长说明不进界面，最多留一行状态。</li>
-        <li><b>一个动作一个入口。</b>加片库只有一个「＋」，设置只有一个齿轮。</li>
+        <li><b>一个动作一个入口。</b>添加片库只有一个「＋」，设置只有一个齿轮。</li>
         <li><b>层级只用明度。</b>底色 / 卡面 / 浮起 三级，不再靠内边框叠层次。</li>
         <li><b>触控 48 起，主按钮 56。</b>行高、命中区、间距全部落在 4 的倍数上。</li>
       </ol>
@@ -204,8 +204,8 @@
       <h3>与 2.6.1 的结构差异</h3>
       <ul>
         <li>设置从 <b>1290 行的单层弹窗</b> 拆成「设置首页 + 6 个子页」，每个子页只放一组。</li>
-        <li>「加片库」从两张 76dp 大卡收成 <b>一行虚线 ＋</b>：它不是常用动作，不该和片库抢权重；空库时才升成大卡。</li>
-        <li>片库卡片从三行压成 <b>两行</b>，重扫 / 换文件夹 / 隐藏收进行尾「⋯」。</li>
+        <li>「添加片库」从两张 76dp 大卡收成 <b>一行虚线 ＋</b>：它不是常用动作，不该和片库抢权重；空库时才升成大卡。</li>
+        <li>片库卡片从三行压成 <b>两行</b>，重新扫描 / 更换文件夹 / 隐藏收进行尾「⋯」。</li>
         <li>更新从首屏末尾移到 <b>设置 › 关于</b>；有新版本时首屏才出现一条状态条。</li>
         <li>对话框全部改为 <b>整页</b>（添加、选文件夹、编辑），只保留删除确认一个底部弹层。</li>
       </ul>
@@ -241,11 +241,11 @@
       <div class="pages">
         <span><b>A</b>首屏 · 有片库</span>
         <span><b>B</b>首屏 · 空库</span>
-        <span><b>C</b>首屏 · 重扫中</span>
-        <span><b>D</b>首屏 · 连不上</span>
+        <span><b>C</b>首屏 · 重新扫描</span>
+        <span><b>D</b>首屏 · 连接失败</span>
         <span><b>E</b>添加片库</span>
         <span><b>F</b>局域网设备</span>
-        <span><b>G</b>手动填地址</span>
+        <span><b>G</b>手动添加地址</span>
         <span><b>H</b>选择文件夹</span>
         <span><b>I</b>片库详情</span>
         <span><b>J</b>删除确认</span>
@@ -259,7 +259,7 @@
         <span><b>R</b>运行日志</span>
         <span><b>S</b>权限说明</span>
         <span><b>T</b>横屏首屏</span>
-        <span><b>U</b>局域网 · 没找到</span>
+        <span><b>U</b>局域网 · 未发现</span>
         <span><b>V</b>关于 · 有更新</span>
         <span><b>W</b>关于 · 下载中</span>
         <span><b>X</b>更新源</span>
@@ -287,7 +287,7 @@
         </div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="hero">看点什么</div>
+          <div class="hero">片库</div>
           <div class="sub">3 个片库 · 128 个视频</div>
 
           <div style="margin-top:22px">
@@ -306,7 +306,7 @@
               <div class="g"><div class="t">dav</div><div class="m">39 个视频 · 192.168.1.10:5005</div></div>
               <div class="more">⋯</div>
             </div>
-            <div class="addrow">＋ 加片库</div>
+            <div class="addrow">＋ 添加片库</div>
           </div>
         </div>
         <div class="foot"><div class="btn">放入纸盒，进入 VR</div></div>
@@ -327,28 +327,28 @@
         </div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="hero">看点什么</div>
-          <div class="sub">先加一个片库，再放进纸盒</div>
+          <div class="hero">片库</div>
+          <div class="sub">尚未添加片库</div>
 
           <div style="margin-top:26px">
             <div class="card" style="min-height:84px">
               <div class="tile"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.4"/><path d="M10.5 5.2h3"/><path d="M11 18.6h2"/></svg></div>
-              <div class="g"><div class="t">手机里的视频</div><div class="m">读系统视频库，点一下就收进来</div></div>
+              <div class="g"><div class="t">手机里的视频</div><div class="m">读取系统媒体库</div></div>
               <div class="chip">加入</div>
             </div>
             <div class="card" style="min-height:84px">
               <div class="tile"><svg viewBox="0 0 24 24"><path d="M2.6 8.7a13 13 0 0 1 18.8 0"/><path d="M5.8 12.2a8.6 8.6 0 0 1 12.4 0"/><path d="M9 15.7a4.2 4.2 0 0 1 6 0"/><circle cx="12" cy="19" r="1.1" fill="#67E8F9" stroke="none"/></svg></div>
-              <div class="g"><div class="t">同一 Wi-Fi 下的设备</div><div class="m">自动找 NAS 和电脑上的共享</div></div>
-              <div class="chip">开始找</div>
+              <div class="g"><div class="t">同一 Wi-Fi 下的设备</div><div class="m">扫描局域网内的共享</div></div>
+              <div class="chip">扫描</div>
             </div>
-            <div class="link" style="justify-content:center;margin-top:6px">手动填地址</div>
+            <div class="link" style="justify-content:center;margin-top:6px">手动添加地址</div>
           </div>
         </div>
-        <div class="foot"><div class="btn off">先加一个片库</div></div>
+        <div class="foot"><div class="btn off">添加片库</div></div>
       </div>
       <div class="cap"><div class="n"><em>B</em>首屏 · 空库</div>
         <ul><li>只有这一屏把两个入口升成<b>84dp 大卡</b>：此刻它们就是主行动。</li>
-        <li>主按钮置灰并改写为「先加一个片库」，<b>不用 toast 拦人</b>。</li></ul></div>
+        <li>主按钮置灰并改写为「添加片库」，<b>不用 toast 拦人</b>。</li></ul></div>
     </div>
 
     <!-- C -->
@@ -362,12 +362,12 @@
         </div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="hero">看点什么</div>
-          <div class="sub">片库已就绪，放进纸盒就能看</div>
+          <div class="hero">片库</div>
+          <div class="sub">片库已就绪，可进入 VR</div>
 
           <div class="strip">
             <div class="dot warn"></div>
-            <div class="g"><div class="st">正在重扫 VR</div><div class="sd">已收 18 个，共 25 个</div></div>
+            <div class="g"><div class="st">正在重新扫描 VR</div><div class="sd">18 / 25</div></div>
             <div class="chip ghost">停止</div>
           </div>
 
@@ -377,19 +377,19 @@
               <div class="chip ghost">系统库</div>
             </div>
             <div class="card">
-              <div class="dot warn"></div><div class="g"><div class="t">VR</div><div class="m">重扫中 18 / 25</div></div>
+              <div class="dot warn"></div><div class="g"><div class="t">VR</div><div class="m">扫描中 18 / 25</div></div>
               <div class="more">⋯</div>
             </div>
             <div class="card">
               <div class="dot"></div><div class="g"><div class="t">dav</div><div class="m">39 个视频 · 192.168.1.10:5005</div></div>
               <div class="more">⋯</div>
             </div>
-            <div class="addrow">＋ 加片库</div>
+            <div class="addrow">＋ 添加片库</div>
           </div>
         </div>
         <div class="foot"><div class="btn">放入纸盒，进入 VR</div></div>
       </div>
-      <div class="cap"><div class="n"><em>C</em>首屏 · 重扫中</div>
+      <div class="cap"><div class="n"><em>C</em>首屏 · 重新扫描</div>
         <ul><li>进行中的事只占<b>一条 52dp 状态条</b>，标签写「在做什么 + 到哪一步」，不写解释。</li>
         <li>对应卡片同步变色，用户不必去状态条里找是哪一条。</li></ul></div>
     </div>
@@ -405,12 +405,12 @@
         </div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="hero">看点什么</div>
+          <div class="hero">片库</div>
           <div class="sub">2 个片库可用，128 个视频</div>
 
           <div class="strip" style="border-color:rgba(240,162,155,.28)">
             <div class="dot bad"></div>
-            <div class="g"><div class="st">VR 连不上</div><div class="sd">192.168.1.10 没有响应</div></div>
+            <div class="g"><div class="st">VR 连接失败</div><div class="sd">192.168.1.10 无响应</div></div>
             <div class="chip bad">重试</div>
           </div>
 
@@ -427,7 +427,7 @@
               <div class="dot"></div><div class="g"><div class="t">dav</div><div class="m">39 个视频 · 192.168.1.10:5005</div></div>
               <div class="more">⋯</div>
             </div>
-            <div class="addrow">＋ 加片库</div>
+            <div class="addrow">＋ 添加片库</div>
           </div>
         </div>
         <div class="foot"><div class="btn">放入纸盒，进入 VR</div></div>
@@ -457,7 +457,7 @@
             </div>
             <div class="card" style="min-height:80px">
               <div class="tile"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.4"/><path d="M3 9.5h18"/><path d="M7.2 13.4h5"/><path d="M7.2 16.2h3"/></svg></div>
-              <div class="g"><div class="t">手动填地址</div><div class="m">SMB、WebDAV、FTP、直链</div></div>
+              <div class="g"><div class="t">手动添加地址</div><div class="m">SMB、WebDAV、FTP、直链</div></div>
               <div class="chev"></div>
             </div>
           </div>
@@ -477,7 +477,7 @@
         <div class="body pad">
           <div class="strip" style="margin-top:6px">
             <div class="dot warn"></div>
-            <div class="g"><div class="st">正在扫描</div><div class="sd">2 台设备响应</div></div>
+            <div class="g"><div class="st">正在扫描</div><div class="sd">已发现 2 台</div></div>
             <div class="chip ghost">停止</div>
           </div>
 
@@ -513,7 +513,7 @@
     <div class="cell">
       <div class="scr">
         <div class="sb"><span>9:41</span><span class="r"><span class="sig"></span><span class="bat"></span></span></div>
-        <div class="nav"><div class="back"></div><div class="ttl">手动填地址</div></div>
+        <div class="nav"><div class="back"></div><div class="ttl">手动添加地址</div></div>
         <div class="hr"></div>
         <div class="body pad">
           <div class="seg">
@@ -527,13 +527,13 @@
             <div class="field hint">密码</div>
           </div>
           <div class="r" style="background:var(--surface);border-radius:14px;margin-top:14px;border:1px solid rgba(34,52,77,.5)">
-            <div><div class="k">不扫描子文件夹</div><div class="k2">只收当前这一层</div></div>
+            <div><div class="k">不扫描子文件夹</div><div class="k2">仅扫描当前目录</div></div>
             <div class="sw off"></div>
           </div>
         </div>
         <div class="foot"><div class="btn">连接并选文件夹</div></div>
       </div>
-      <div class="cap"><div class="n"><em>G</em>手动填地址</div>
+      <div class="cap"><div class="n"><em>G</em>手动添加地址</div>
         <ul><li>类型用<b>四段胶囊</b>一行铺开，切档不跳页；切到「直链」时账号片区自动收起。</li>
         <li>地址栏给<b>两个真实例子</b>，不写「不用写协议头、斜杠和文件夹名」这类说明。</li></ul></div>
     </div>
@@ -547,7 +547,7 @@
         <div class="body pad">
           <div class="sub" style="margin-top:8px;color:#A9BACE">192.168.1.10 / <span style="color:var(--accent)">VR</span></div>
           <div style="margin-top:14px">
-            <div class="r" style="background:var(--surface);border-radius:14px;border:1px solid rgba(34,52,77,.5);color:var(--accent);font-size:14px;font-weight:600;min-height:52px">↑ 返回上一层</div>
+            <div class="r" style="background:var(--surface);border-radius:14px;border:1px solid rgba(34,52,77,.5);color:var(--accent);font-size:14px;font-weight:600;min-height:52px">返回上一层</div>
             <div class="grp" style="margin-top:10px">
               <div class="r"><div class="k">Movies</div><div class="v">25 个视频</div><div class="chev"></div></div>
               <div class="r"><div class="k">TV</div><div class="v">12 个视频</div><div class="chev"></div></div>
@@ -557,7 +557,7 @@
           </div>
         </div>
         <div class="foot">
-          <div class="btn">就用这一层</div>
+          <div class="btn">使用当前文件夹</div>
           <div style="text-align:center;margin-top:10px;font-size:13px;color:var(--muted)">取消</div>
         </div>
       </div>
@@ -580,9 +580,9 @@
             <div class="r"><div class="k">上次扫描</div><div class="v">今天 09:12</div></div>
           </div>
           <div class="grp">
-            <div class="r"><div class="k">换个文件夹</div><div class="chev"></div></div>
+            <div class="r"><div class="k">更更换文件夹</div><div class="chev"></div></div>
             <div class="r"><div class="k">重新扫描</div><div class="chev"></div></div>
-            <div class="r"><div class="k">在片库里隐藏</div><div class="sw off"></div></div>
+            <div class="r"><div class="k">在片库中隐藏</div><div class="sw off"></div></div>
           </div>
           <div class="grp" style="margin-top:14px;border-color:rgba(240,162,155,.22)">
             <div class="r"><div class="k" style="color:#FF9E96">删除片库</div></div>
@@ -590,7 +590,7 @@
         </div>
       </div>
       <div class="cap"><div class="n"><em>I</em>片库详情</div>
-        <ul><li>改名、换文件夹、重扫都收进这一页；首页卡片上不再常驻三个按钮。</li>
+        <ul><li>改名、更换文件夹、重扫都收进这一页；首页卡片上不再常驻三个按钮。</li>
         <li>「隐藏」是开关，「删除」单独成组并保持危险色，误触成本拉开。</li></ul></div>
     </div>
 
@@ -610,7 +610,7 @@
         <div class="scrim"></div>
         <div class="sheet">
           <h4>删除「VR」？</h4>
-          <p>只删这条片库记录，NAS 上的文件不动。下次可以重新添加。</p>
+          <p>仅删除这条片库记录，不修改 NAS 上的文件。可重新添加。</p>
           <div class="acts">
             <div class="btn ghost">取消</div>
             <div class="btn danger">删除</div>
@@ -869,13 +869,13 @@
         </div>
         <div class="hr"></div>
         <div class="body pad" style="opacity:.5">
-          <div class="hero">看点什么</div>
-          <div class="sub">先加一个片库，再放进纸盒</div>
+          <div class="hero">片库</div>
+          <div class="sub">尚未添加片库</div>
         </div>
         <div class="scrim"></div>
         <div class="sheet">
           <h4>需要读取视频的权限</h4>
-          <p>只看视频文件，不上传、不改动。允许之后点「手机里的视频」就能收进片库。</p>
+          <p>仅访问视频文件，不上传、不修改。<br>授权后可导入手机内的视频。</p>
           <div class="acts">
             <div class="btn ghost">稍后</div>
             <div class="btn">去授权</div>
@@ -900,11 +900,11 @@
             <svg class="gear" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
           </div>
           <div style="margin-top:auto">
-            <div class="hero" style="font-size:26px">看点什么</div>
+            <div class="hero" style="font-size:26px">片库</div>
             <div class="sub">3 个片库 · 128 个视频</div>
           </div>
           <div style="margin-top:26px">
-            <div class="addrow" style="margin-top:0">＋ 加片库</div>
+            <div class="addrow" style="margin-top:0">＋ 添加片库</div>
             <div class="btn" style="margin-top:12px;height:54px">放入纸盒，进入 VR</div>
           </div>
         </div>
@@ -946,15 +946,15 @@
           <div class="tile" style="width:64px;height:64px;border-radius:20px">
             <svg viewBox="0 0 24 24" style="width:30px;height:30px"><path d="M2.6 8.7a13 13 0 0 1 18.8 0"/><path d="M5.8 12.2a8.6 8.6 0 0 1 12.4 0"/><path d="M9 15.7a4.2 4.2 0 0 1 6 0"/><circle cx="12" cy="19" r="1.1" fill="#67E8F9" stroke="none"/></svg>
           </div>
-          <div style="margin-top:18px;font-size:17px;font-weight:700;color:var(--text)">没找到设备</div>
-          <div style="margin-top:8px;font-size:12.5px;color:var(--muted);text-align:center;line-height:19px">确认 NAS 或电脑开着共享，<br>并且和手机在同一个 Wi-Fi</div>
+          <div style="margin-top:18px;font-size:17px;font-weight:700;color:var(--text)">未发现设备</div>
+          <div style="margin-top:8px;font-size:12.5px;color:var(--muted);text-align:center;line-height:19px">请确认 NAS 或电脑已开启共享，<br>并与手机处于同一网络</div>
         </div>
         <div class="foot">
-          <div class="btn">手动填地址</div>
+          <div class="btn">手动添加地址</div>
           <div style="text-align:center;margin-top:10px;font-size:13px;color:var(--muted)">重新扫描</div>
         </div>
       </div>
-      <div class="cap"><div class="n"><em>U</em>局域网 · 没找到设备</div>
+      <div class="cap"><div class="n"><em>U</em>局域网 · 未发现设备</div>
         <ul><li>空结果给<b>两个出口</b>：换手动地址，或再扫一次；不把用户锁死在扫描里。</li>
         <li>点明两个最常见原因（共享没开、不同网段），不写「请检查网络配置」。</li></ul></div>
     </div>
@@ -1045,8 +1045,8 @@
         </div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="hero">看点什么</div>
-          <div class="sub">片库是空的，重扫或换个文件夹</div>
+          <div class="hero">片库</div>
+          <div class="sub">1 个片库为空</div>
           <div style="margin-top:22px">
             <div class="card">
               <div class="dot"></div><div class="g"><div class="t">手机里的视频</div><div class="m">64 个视频</div></div>
@@ -1054,15 +1054,15 @@
             </div>
             <div class="card">
               <div class="dot warn"></div><div class="g"><div class="t">VR</div><div class="m">0 个视频 · /VR/Movies</div></div>
-              <div class="chip">重扫</div>
+              <div class="chip">扫描</div>
             </div>
-            <div class="addrow">＋ 加片库</div>
+            <div class="addrow">＋ 添加片库</div>
           </div>
         </div>
         <div class="foot"><div class="btn">放入纸盒，进入 VR</div></div>
       </div>
       <div class="cap"><div class="n"><em>Y</em>首屏 · 片库为空</div>
-        <ul><li>空库差事是「重扫 / 换文件夹」，所以把动作<b>放到那张卡上</b>，不再顶一条全局提示。</li>
+        <ul><li>空库差事是「重扫 / 更换文件夹」，所以把动作<b>放到那张卡上</b>，不再顶一条全局提示。</li>
         <li>主行动仍可进 VR——空库只影响这一个片库。</li></ul></div>
     </div>
 
