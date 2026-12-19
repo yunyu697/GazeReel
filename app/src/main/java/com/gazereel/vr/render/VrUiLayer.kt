@@ -2899,7 +2899,7 @@ class VrUiLayer(
      * `left+4 … width-4` 的直横条，没裁进 22 圆角 → 左右各甩出约 10px 悬空白线；
      * 现在这条约束是**全类唯一**的（见 [surface] 注释与 tools/check_ui_edges.py）。
      */
-    private fun libPill(left: Float, width: Float = 90f) {
+    private fun libPill(left: Float, width: Float) {
         surface(
             RectF(left, 24f, left + width, 68f), 22f,
             color = VrTheme.onLight(0x33000000, 0x0E0A0E16),
@@ -3762,43 +3762,6 @@ class VrUiLayer(
                 VrTheme.onLight(0x61FFFFFF, 0x610A0E16), Paint.Align.RIGHT
             )
         }
-    }
-
-    /**
-     * alpha43：片库底栏的分页大按钮。
-     *
-     * 不可用（已在首页 / 末页）时画成暗色且**不注册凝视目标**——不放假按钮，
-     * 和 `railItem` 是同一条约定。命中区就是可见矩形本身，不做「图标小、命中区大」
-     * 那套：分页是要一眼看见并按得中的主操作。
-     */
-    private fun pageButton(
-        id: String,
-        text: String,
-        left: Float,
-        top: Float,
-        chevron: Glyph,
-        action: VrAction,
-        enabled: Boolean
-    ) {
-        val rect = RectF(left, top, left + 170f, top + 48f)
-        // 2.5.1-alpha12：翻页是「按住不放连续推进」的两个入口（见 GazeRepeat）。
-        if (enabled) addHit(
-            id, text, RectF(rect), action, repeatable = true,
-            lift = RectF(rect), liftRadius = VrTheme.R_BUTTON
-        )
-        val hovered = enabled && gazeHot(id)
-        val ink = if (enabled) C_TEXT else C_DIM
-        fill.color = if (hovered) C_PANEL_HI else if (enabled) C_POSTER else C_PANEL
-        canvas.drawRoundRect(rect, VrTheme.R_BUTTON, VrTheme.R_BUTTON, fill)
-        stroke.color = if (hovered) C_ACCENT else C_BORDER
-        stroke.strokeWidth = if (hovered) 3f else 1.5f
-        canvas.drawRoundRect(rect, VrTheme.R_BUTTON, VrTheme.R_BUTTON, stroke)
-        glyph(
-            chevron,
-            if (chevron == Glyph.CHEVRON_LEFT) rect.left + 26f else rect.right - 26f,
-            rect.centerY(), 16f, ink, 2.4f
-        )
-        label(text, rect.centerX(), rect.centerY() + 8f,VrType.BODY, ink, Paint.Align.CENTER)
     }
 
     /**

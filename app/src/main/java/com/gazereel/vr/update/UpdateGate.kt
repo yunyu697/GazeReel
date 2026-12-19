@@ -53,14 +53,27 @@ object UpdateGate {
     /**
      * 版本名里的通道就是通道，不另设开关。
      *
-     * `2.4.0-alpha1` → alpha，`2.5.0-beta2` → beta，`2.5.0` → release。
+     * `2.4.0-alpha1` → alpha，`2.5.0-beta2` → beta，`2.6.0-rc2` → rc，`2.6.0` → release。
      * 这样「我装的是哪个通道」永远能从版本名读出来，不需要用户选，也不需要多存一份配置。
+     *
+     * 2.6.0-rc2：原来只认 alpha/beta，`-rc` 落进 else 被当成 release —— 于是 rc1 自报
+     * release 通道，既收不到 alpha/beta 的清单，也和自己的 `channel=rc` 清单对不上，
+     * 装上去就是个死通道。
      */
     fun channelOf(versionName: String): String = when {
         versionName.contains("-alpha") -> "alpha"
         versionName.contains("-beta") -> "beta"
+        versionName.contains("-rc") -> "rc"
         else -> "release"
     }
+
+    /**
+     * 通道的正式程度：数字越大越"靠后"。跨通道只许往上，不许往回。
+     *
+     * 没有这张表时 [offer] 要求通道**完全相等**，后果是每个预发布档都是一座孤岛：
+     * 装 alpha 的人永远收不到 beta / rc / 正式版，只能自己记得去网页下载。
+     */
+    private val CHANNEL_RANK = mapOf("alpha" to 0, "beta" to 1, "rc" to 2, "release" to 3)
 
     /**
      * 检查阶段：远端清单值不值得下。
@@ -70,7 +83,11 @@ object UpdateGate {
      * 点下去才发现装不了——那是把拒绝原因浪费在一次下载之后。
      */
     fun offer(local: Local, remote: UpdateManifest): Verdict {
-        if (remote.channel != local.channel) return Verdict.Refused(Reasons.CHANNEL)
+        val localRank = CHANNEL_RANK[local.channel] ?: 0
+        val remoteRank = CHANNEL_RANK[remote.channel] ?: 0
+        // 往回退一律拒：正式版用户不该被一条 alpha 清单顶下去（GitHub 的 latest
+        // 在没发正式版时会指向预发布，这条闸门就是防它）。
+        if (remoteRank < localRank) return Verdict.Refused(Reasons.CHANNEL)
         if (remote.minSdk > local.sdkInt) return Verdict.Refused(Reasons.MIN_SDK)
         // 只比 versionCode，不比 versionName：字符串比较会把 2.10.0 判成小于 2.9.0。
         if (remote.versionCode < local.versionCode) return Verdict.Refused(Reasons.DOWNGRADE)

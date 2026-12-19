@@ -139,6 +139,42 @@ class VrActivity : AppCompatActivity() {
     /** 长按期间允许的抖动，超过就取消（24dp）。 */
     private val moveCancelPx by lazy { 24f * resources.displayMetrics.density }
 
+    // ── 2.6.0-rc2：边缘横滑 = 手机已从盒子里拿出来，直接退出 VR ──
+    //
+    // 为什么必须自己识别：alpha10 为了治「摇头触发返回」把左右各 200dp 设成了
+    // `systemGestureExclusionRects`（见 excludeSystemGestures），系统的边缘返回手势
+    // 被整条排除，事件落到 onTouchEvent 却没人接——用户侧滑时**什么都不会发生**。
+    //
+    // 判据按「手持手机故意滑」设计，盒内误触几乎不可能同时满足：
+    //   起点在左右边缘带内 + 横移 ≥ 视宽 15%（且不少于 160dp） + 纵向不超过横移的 3/4
+    //   + 800ms 内完成 + 方向向内。
+    // 这也避开了 UI 自己的横向拖动：音量/亮度/瞳距那几条都离屏幕边缘很远。
+
+    /** 边缘带宽度：48dp。手势导航的返回区就在最边上一条，取这么宽只为了容错。 */
+    private val swipeEdgePx by lazy { 48f * resources.displayMetrics.density }
+
+    /** 横移下限：160dp 与视宽 15% 取大 —— 小屏上 160dp 已经过半屏，不会再要 15%。 */
+    private val swipeMinPx by lazy {
+        val w = screenWidthPx()
+        (160f * resources.displayMetrics.density).coerceAtLeast(w * 0.15f)
+    }
+
+    /** 一次侧滑的时长上限；手持慢滑也能算上，但超过这个数就不是「一划」了。 */
+    private val swipeMaxMs = 800L
+
+    /** 这个包是不是 debuggable。本项目没开 buildConfig 生成，直接问系统，语义更准。 */
+    private val debuggable by lazy {
+        (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    }
+
+    /** 本段触摸的起点落在哪条边缘：-1 左、1 右、0 不在边缘带内。 */
+    private var swipeEdge = 0
+
+    private fun screenWidthPx(): Float {
+        val w = window?.decorView?.width ?: 0
+        return if (w > 0) w.toFloat() else resources.displayMetrics.widthPixels.toFloat()
+    }
+
     private var touchStartX = 0f
     private var touchStartY = 0f
 
@@ -1414,10 +1450,20 @@ class VrActivity : AppCompatActivity() {
             MotionEvent.ACTION_DOWN -> {
                 touchStartX = event.x
                 touchStartY = event.y
+                // 2.6.0-rc2：先记起点在不在边缘带，UP 时才有得判。贴在脸上那种接触
+                // 下面就被丢掉了，所以不会攒出一次「侧滑」。
+                swipeEdge = when {
+                    touchStartX <= swipeEdgePx -> -1
+                    touchStartX >= screenWidthPx() - swipeEdgePx -> 1
+                    else -> 0
+                }
                 // alpha10：贴脸接触直接整段丢弃。`size` 是触点相对屏幕的归一化面积，
                 // 鼻梁、脸颊压上来时远大于手指点击；这类接触即便被当作「长按」也
                 // 绝不是用户意图。
-                if (event.size > faceSizeLimit) {
+                // 注入事件（`adb shell input`）的 size 恒为 1.0，真实手指到不了这个值；
+                // 只在 debuggable 包放行，否则模拟器上任何触摸都会被当成贴脸丢掉，侧滑无从验证。
+                val injected = debuggable && event.size >= 0.99f
+                if (event.size > faceSizeLimit && !injected) {
                     touchRejected = true
                     RunLog.append(
                         "ui",
@@ -1442,20 +1488,76 @@ class VrActivity : AppCompatActivity() {
             }
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(longPress)
+                // 2.6.0-rc2：边缘横滑优先于单击判定 —— 它必然已经被 MOVE 标成
+                // touchRejected（位移远超 24dp），走不到下面那条单击分支。
+                if (isEdgeSwipe(event)) {
+                    val edge = swipeEdge
+                    touchRejected = false
+                    longPressFired = false
+                    swipeEdge = 0
+                    exitBySwipe(event, edge)
+                    return true
+                }
                 // alpha11：长按已经跑成的这一按不再算单击 —— 否则一次按压出两个动作。
                 if (!touchRejected && !longPressFired) {
                     handleTap()
                 }
                 touchRejected = false
                 longPressFired = false
+                swipeEdge = 0
             }
             MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(longPress)
                 touchRejected = false
                 longPressFired = false
+                swipeEdge = 0
             }
         }
         return true
+    }
+
+    /**
+     * 2.6.0-rc2：这一下松手算不算「边缘横滑」。
+     *
+     * 五条全中才算：起点在边缘带内、横移够长、纵向不喧宾夺主、方向向内、800ms 内完成。
+     * 任意一条不中就当普通触摸处理，行为与改动前完全一致。
+     */
+    private fun isEdgeSwipe(event: MotionEvent): Boolean {
+        if (swipeEdge == 0) return false
+        val dx = event.x - touchStartX
+        val dy = event.y - touchStartY
+        if (Math.abs(dx) < swipeMinPx) return false
+        if (Math.abs(dy) > Math.abs(dx) * 0.75f) return false
+        // 从左边缘起手必须往右划、从右边缘必须往左划；向外划不是返回。
+        if (swipeEdge < 0 && dx <= 0f) return false
+        if (swipeEdge > 0 && dx >= 0f) return false
+        val dur = SystemClock.elapsedRealtime() - downAt
+        return dur in 1..swipeMaxMs
+    }
+
+    /**
+     * 侧滑即退出 VR，不走逐层退。
+     *
+     * 依据是「能干净地做一次边缘横滑」本身就说明手机已经离开纸盒：盒内人脸压着屏幕，
+     * 产生的是大面积贴脸触点，在 DOWN 就被 [faceSizeLimit] 丢掉；摇头蹭边缘则过不了
+     * 位移与方向判据。这时用户要的是离开，不是再看一层。
+     *
+     * 退出前落盘断点由 [VrCoordinator] 的 `VrAction.Exit` 分支统一做，这里不另写一份。
+     */
+    private fun exitBySwipe(event: MotionEvent, edge: Int) {
+        val dx = (event.x - touchStartX).toInt()
+        val dy = (event.y - touchStartY).toInt()
+        RunLog.append(
+            "ui",
+            "边缘横滑 · 退出 VR（${if (edge < 0) "左" else "右"}边缘起手 · " +
+                "dx=$dx dy=$dy · ${SystemClock.elapsedRealtime() - downAt}ms）"
+        )
+        cancelPendingTap()
+        if (::coordinator.isInitialized) {
+            coordinator.handle(VrAction.Exit, InputChannel.SYSTEM)
+        } else {
+            finish()
+        }
     }
 
     /**

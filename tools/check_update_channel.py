@@ -71,7 +71,7 @@ ck("闸门只比 versionCode，不拿 versionName 比大小",
    "versionCode" in gate and not re.search(r"versionName\s*[<>]", gate))
 
 order = [
-    ("channel", gate.find("remote.channel != local.channel")),
+    ("channel", gate.find("remoteRank < localRank")),
     ("minSdk", gate.find("remote.minSdk > local.sdkInt")),
     ("下界", gate.find("remote.versionCode < local.versionCode")),
     ("同版", gate.find("remote.versionCode == local.versionCode")),
@@ -79,7 +79,7 @@ order = [
 ]
 ck("四条判定齐全（通道 / 最低系统 / 降级 / 同版）",
    all(pos >= 0 for _, pos in order), str([(n, p) for n, p in order]))
-ck("先判通道再判版本（别给另一个通道的包弹更新）",
+ck("先判通道再判版本（别给往回退的通道弹更新）",
    order[0][1] < order[2][1])
 ck("先判 minSdk 再判版本（装不上的系统不该进入下载）",
    order[1][1] < order[2][1])
@@ -107,8 +107,8 @@ for field in ("channel", "versionCode", "versionName", "sizeBytes", "sha256", "u
 ck("缺字段一律 BAD_JSON，不落默认值",
    manifest_src.count("throw Refusal(Reasons.BAD_JSON)") >= 8)
 ck("sha256 必须是 64 位十六进制", '{64}' in manifest_src and "SHA256_HEX" in manifest_src)
-ck("通道白名单只认 alpha/beta/release",
-   'setOf("alpha", "beta", "release")' in manifest_src)
+ck("通道白名单只认 alpha/beta/rc/release",
+   'setOf("alpha", "beta", "rc", "release")' in manifest_src)
 ck("minSdk 出范围视为写错（不拿去比较）", "minSdk < 1L || minSdk > 35L" in manifest_src)
 ck("主包地址必须与清单同源（镜像是唯一的例外，另走白名单）",
    "resolved.host != base.host || resolved.port != base.port" in manifest_src)
@@ -327,10 +327,13 @@ ck("更新通道里没有旁路开关（skip / bypass / 强制放行）",
 # 这一段不是「再写一遍 Kotlin」，而是把规格独立实现一次，两边必须给同一个答案。
 SHA_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
+# 与 UpdateGate.CHANNEL_RANK 同一张表：跨通道只许往上，不许往回。
+RANK = {"alpha": 0, "beta": 1, "rc": 2, "release": 3}
+
 
 def offer(local, remote):
     """与 UpdateGate.offer 同一顺序、同一结论。"""
-    if remote["channel"] != local["channel"]:
+    if RANK.get(remote["channel"], 0) < RANK.get(local["channel"], 0):
         return "channel-mismatch"
     if remote["minSdk"] > local["sdkInt"]:
         return "min-sdk"
@@ -365,10 +368,24 @@ ck("夹具：同版本 → 无更新", offer(LOCAL, remote(versionCode=204000001
 ck("夹具：更低版本 → 拒绝降级", offer(LOCAL, remote(versionCode=203000001)) == "downgrade")
 ck("夹具：版本名更大但 versionCode 更低 → 仍算降级",
    offer(LOCAL, remote(versionCode=203999999, versionName="9.9.9-alpha1")) == "downgrade")
-ck("夹具：另一个通道 → 拒绝", offer(LOCAL, remote(channel="release")) == "channel-mismatch")
+# 2.6.0-rc2：通道从「必须完全相等」改成「只许往上」——
+# 否则每个预发布档都是孤岛，装 alpha 的人永远收不到 rc 与正式版。
+ck("夹具：alpha 收到 beta / rc / 正式版 → 都能升级",
+   offer(LOCAL, remote(channel="beta")) == "offer" and
+   offer(LOCAL, remote(channel="rc")) == "offer" and
+   offer(LOCAL, remote(channel="release")) == "offer")
+REL = {"versionCode": 206009000, "versionName": "2.6.0", "channel": "release", "sdkInt": 33}
+ck("夹具：正式版收到 alpha 清单 → 拒绝往回退",
+   offer(REL, remote(channel="alpha")) == "channel-mismatch")
+ck("夹具：rc 收到同通道更高版本 → 可升级",
+   offer({"versionCode": 206006001, "versionName": "2.6.0-rc1", "channel": "rc", "sdkInt": 33},
+         remote(channel="rc", versionCode=206006002)) == "offer")
+ck("夹具：rc 收到正式版 → 可升级",
+   offer({"versionCode": 206006002, "versionName": "2.6.0-rc2", "channel": "rc", "sdkInt": 33},
+         remote(channel="release", versionCode=206009000)) == "offer")
 ck("夹具：要求更高系统 → 拒绝", offer(LOCAL, remote(minSdk=34)) == "min-sdk")
-ck("夹具：通道与 minSdk 同时不符时先报通道（顺序）",
-   offer(LOCAL, remote(channel="beta", minSdk=34)) == "channel-mismatch")
+ck("夹具：往回退与 minSdk 同时不符时先报通道（顺序）",
+   offer(REL, remote(channel="alpha", minSdk=99)) == "channel-mismatch")
 ck("夹具：字节数不符 → 拒绝", keep(remote(), 123, "a" * 64) == "size-mismatch")
 ck("夹具：摘要不符 → 拒绝", keep(remote(), 16_540_001, "b" * 64) == "sha256-mismatch")
 ck("夹具：全对 → 放行", keep(remote(), 16_540_001, "A" * 64) is None)
@@ -389,7 +406,10 @@ version = re.search(r"^version=(.+)$", (ROOT / "version.properties").read_text(e
                     re.M).group(1).strip()
 ck("version.properties 有版本号", bool(version), version)
 ck("版本名推断通道与 Kotlin 一致",
-   channel_of(version) == ("alpha" if "-alpha" in version else "beta" if "-beta" in version else "release"))
+   channel_of(version) == ("alpha" if "-alpha" in version
+                           else "beta" if "-beta" in version
+                           else "rc" if "-rc" in version
+                           else "release"))
 
 apk = ROOT.parent / "output" / f"GazeReel-{version}.apk"
 if not apk.is_file():

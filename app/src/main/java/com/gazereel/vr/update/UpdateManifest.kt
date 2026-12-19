@@ -32,7 +32,8 @@ data class UpdateManifest(
     companion object {
 
         private val SHA256_HEX = Regex("^[0-9a-fA-F]{64}$")
-        private val CHANNELS = setOf("alpha", "beta", "release")
+        /** 2.6.0-rc2：补上 rc —— 预发布三档 alpha → beta → rc 都要能被清单声明。 */
+        private val CHANNELS = setOf("alpha", "beta", "rc", "release")
 
         /**
          * 2.5.0：允许出现在 `mirrors` 里的 host。

@@ -94,6 +94,8 @@ def channel_of(version_name: str) -> str:
         return "alpha"
     if "-beta" in version_name:
         return "beta"
+    if "-rc" in version_name:
+        return "rc"
     return "release"
 
 
