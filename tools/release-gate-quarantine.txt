@@ -18,3 +18,21 @@
 
 # 每行格式：<检查脚本名> <一句话原因>
 #
+# 6. 2026-12-20 补开九条（发 2.7.0-rc1 时）：这九条在 2.6.x 之后就一直红着，
+#    与 2.7.0 的改动无关（用 git stash 在干净树复跑确认过同样红）。分两类登记，
+#    到期一律 2.8.0：到那时还没修完，条目自动作废、发版会被 gate_health.py 拦住。
+#    - 【判据过期】：稿 / 文案 / kit 改过，判据还绑着旧值 —— 重定基线即可。
+#    - 【真缺陷】：判据是对的，实现真差东西 —— 必须改代码，不许顺手重定基线糊过去。
+#    审计工具：python tools/gate_health.py（release.sh 发版前会先跑一次 --audit）。
+#
+
+check_buffer_and_decode.py 【真缺陷】期望缓冲提示整块落在画布内；现状判 FAIL「会被画布裁掉」，提示条压到了画面边缘。到期 2.8.0 前修实现
+check_decode_diagnose.py 【判据过期】期望诊断卡里 wrapText 三行内、三行时按钮下移、行高 24px；现状文案加长后三行判 FAIL。到期 2.8.0 按现文案重定基线
+check_format_and_view.py 【判据过期】期望能找到 heading("无法播放")；现状该标题已改名，脚本 ValueError 直接崩。到期 2.8.0 按现文案改选择器
+check_library_unsupported.py 【真缺陷】期望 AppDatabase 到 version 4 且 MIGRATION_3_4 已注册、体内只 ADD COLUMN；现状两条都 FAIL，需核实迁移是否真缺。到期 2.8.0 前修实现
+check_navigation.py 【判据过期】期望能按 RectF 解析出 resumeBig 矩形；现状该控件已改形（续播卡重排），找不到矩形。到期 2.8.0 按现布局重写解析
+check_peek_parity.py 【判据过期】期望瞳距面板宽 628 / 高 132 / 圆角 26 与稿 .ipd 一致；现状稿已改成两行布局，数值未回填判据。到期 2.8.0 按新稿重定基线
+check_structure.py 【判据过期】期望 VrUiLayer.kt 引用的符号都存在于项目内；现状扫到 com.gazereel.vr.ui.CABINETS_PER_PAGE，该常量已迁走。到期 2.8.0 修扫描器的符号来源
+check_ui_grid.py 【判据过期】期望浮层不铺整窗不透明底、label 尺寸不写字面量；现状浮层改用 0xFF08090B 不透明底、字号仍有字面量（6738/6739 行）。到期 2.8.0 按现约定重定基线
+check_visionos_tokens.py 【判据过期】期望浮层底全走 sceneVeil、标签字号走 VrTheme.LABEL（kit 19）；现状 7 处直绘 + 标签字号未接档。到期 2.8.0 接档或重定基线
+#

@@ -102,6 +102,10 @@ FAILED=0
 # 重定基线后必须删掉，不许当永久白名单。
 QUARANTINE="tools/release-gate-quarantine.txt"
 QUARANTINED_LIST=""
+# 先审名单本身：到期没清掉的豁免、没写到期版本的豁免，都在这里拦住。
+# 2026-12-20 加：以前豁免只被 grep 到就当过了，到期条款全靠人记；结果九条
+# 豁免挂了一个月没人回头，每次发版都在门禁阶段被人肉分析一遍。
+python tools/gate_health.py --audit || die "豁免名单到期或有缺项，见 tools/release-gate-quarantine.txt"
 quarantined() {
     [ -f "$QUARANTINE" ] || return 1
     grep -qE "^$1[[:space:]]" "$QUARANTINE"
