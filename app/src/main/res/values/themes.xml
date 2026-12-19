@@ -191,6 +191,30 @@
     </style>
 
     <!--
+      2.7.0：整页窗口用的对话框样式（设置目录、六个分组页、四个表单页）。
+
+      「浮窗」这条属性是这组样式的全部意义：AlertDialog 的父样式带
+      windowIsFloating=true，窗口按内容大小居中浮起、四周留一圈投影，
+      于是整页内容压不到底边，屏幕最下面露出一道灰带（浅色最明显）。
+      改成非浮窗后窗口就是一块满屏的表面，没有投影也没有那圈留白。
+
+      dim 也在这里关：整页背后没有内容可压暗，留着只会把状态栏抹灰。
+    -->
+    <style name="SetupDialog.Page" parent="SetupDialog">
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFrame">@null</item>
+    </style>
+
+    <style name="SetupDialog.Light.Page" parent="SetupDialog.Light">
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFrame">@null</item>
+    </style>
+
+    <!--
       2.7.0：更新通道的四段选。胶囊形状与状态 chip 同一套（bg_setup_chip_solid），
       选中态靠代码 tint 成强调色，不另做一份选中底图。
     -->

@@ -102,6 +102,13 @@ object ThemeStore {
     fun dialogStyleOf(context: Context): Int =
         if (isSystemLight(context)) R.style.SetupDialog_Light else R.style.SetupDialog
 
+    /**
+     * 整页窗口的同一支：与非浮窗版并行，差别只在「窗口要不要按浮窗摆」。
+     * 浮窗会在四周留一圈投影，整页内容就压不到底边，屏幕下方露一条灰带。
+     */
+    fun pageStyleOf(context: Context): Int =
+        if (isSystemLight(context)) R.style.SetupDialog_Light_Page else R.style.SetupDialog_Page
+
     /** 在 `setContentView` 之前调用；返回本次生效的主题 id。 */
     fun apply(context: Context): String {
         val id = of(context)

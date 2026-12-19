@@ -13,6 +13,7 @@ import android.provider.Settings
 import android.graphics.Typeface
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.LinearLayout
@@ -1949,7 +1950,10 @@ class SetupActivity : AppCompatActivity() {
 
     private fun showSettings() {
         val view = DialogSettingsBinding.inflate(layoutInflater)
-        val dialog = darkDialog(view.root)
+        // 2.7.0：整页。原来是一个居中弹窗，内容一多就得在小窗里滚三次，
+        // 而设置本来就是「一屏一个分组」的事。
+        // 走 pageDialog：窗口是非浮窗样式，满屏且没有投影，底边不会再露灰带。
+        val dialog = pageDialog(view.root)
         // 2.7.0：整页。原来是一个居中弹窗，内容一多就得在小窗里滚三次，
         // 而设置本来就是「一屏一个分组」的事。
         // AlertDialog 的 onStart 会按 windowMinWidth 再套一次尺寸，
@@ -2360,16 +2364,19 @@ class SetupActivity : AppCompatActivity() {
     /**
      * 2.7.0：整页窗口的公共部分。
      *
-     * AlertDialog 默认 `FLAG_DIM_BEHIND`——它给「浮在页面上的小窗」压暗背后那层，
-     * 但整页窗口背后已经没有内容了，这层 dim 只会把**状态栏**压成一条灰带
-     * （浅色皮肤下最明显：白页面顶上看不出，状态栏却是灰的）。
-     * 状态栏 / 导航栏也一并按当前皮肤取令牌，否则浅色页面会顶着一块暗色系统条。
+     * 三件事：把窗口铺满、让系统条取页面的底色、把内容让进安全区。
+     *
+     * - 非浮窗样式（`SetupDialog.Page`）省掉了四周那圈投影，代价是窗口顶到了
+     *   状态栏底下：不补安全区，「设置」标题会和时钟叠在一起。
+     * - 系统条取 `gr_card` 而不是窗口外那层 `gr_bg`：整页的表面就是 card 色，
+     *   两者不同会在状态栏下留一道色差缝。
+     * - dim 在这里再关一次：个别机型 onStart 会把 dim 重新加回来。
      */
     private fun pageWindow(dialog: AlertDialog) {
         val window = dialog.window ?: return
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        window.statusBarColor = grColor(R.attr.gr_bg)
-        window.navigationBarColor = grColor(R.attr.gr_bg)
+        window.statusBarColor = grColor(R.attr.gr_card)
+        window.navigationBarColor = grColor(R.attr.gr_card)
         // 浅色皮肤要深色状态栏图标，否则白底上看不见时间与信号
         val light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         @Suppress("DEPRECATION")
@@ -2377,10 +2384,21 @@ class SetupActivity : AppCompatActivity() {
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility =
             if (ThemeStore.isSystemLight(this)) flags or light else flags and light.inv()
+        val decor = window.decorView
+        decor.setOnApplyWindowInsetsListener { v, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars())
+            if (v.paddingTop != bars.top || v.paddingBottom != bars.bottom) {
+                v.setPadding(0, bars.top, 0, bars.bottom)
+            }
+            insets
+        }
         window.setLayout(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT
         )
+        // 窗口已经按旧尺寸排过一遍了，监听器挂上后要主动再求一次 inset，
+        // 否则回调不会来，内容照样压在状态栏下面。
+        decor.requestApplyInsets()
     }
 
     /**
@@ -2392,7 +2410,7 @@ class SetupActivity : AppCompatActivity() {
      * 删除确认仍然留在弹层——那是一次性确认，不该占一页。
      */
     private fun pageDialog(view: View): AlertDialog {
-        val dialog = AlertDialog.Builder(this, ThemeStore.dialogStyleOf(this)).setView(view).create()
+        val dialog = AlertDialog.Builder(this, ThemeStore.pageStyleOf(this)).setView(view).create()
         dialog.window?.setBackgroundDrawable(ColorDrawable(grColor(R.attr.gr_card)))
         val full = { pageWindow(dialog) }
         if (view.layoutParams != null) {
