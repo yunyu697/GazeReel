@@ -10,7 +10,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.graphics.Typeface
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.LinearLayout
@@ -1208,11 +1210,7 @@ class SetupActivity : AppCompatActivity() {
             labels += label
             actions += { openSmbHost(host) }
         }
-        AlertDialog.Builder(this, R.style.SetupDialog)
-            .setTitle(R.string.setup_lan_pick)
-            .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
-            .setNegativeButton(R.string.folder_cancel, null)
-            .show()
+        showChoicePage(getString(R.string.setup_lan_pick), labels) { which -> actions[which]() }
     }
 
     private fun addDlnaServer(server: DlnaScanner.Server) {
@@ -1394,9 +1392,12 @@ class SetupActivity : AppCompatActivity() {
     private fun showAddSourceDialog(state: AddFormState? = null) {
         dismissAddDialog()
         val form = DialogAddSourceBinding.inflate(layoutInflater)
-        val dialog = darkDialog(form.root)
+        val dialog = pageDialog(form.root)
         addBinding = form
         addDialog = dialog
+        (form.root.getChildAt(0) as? ViewGroup)?.let { column ->
+            addPageBack(column, getString(R.string.setup_add_source_title)) { dismissAddDialog() }
+        }
 
         state?.let {
             form.shareType.setSelection(it.typePosition)
@@ -2365,6 +2366,141 @@ class SetupActivity : AppCompatActivity() {
         )
     }
 
+    /**
+     * 2.7.0：表单类弹层改成**整页**。
+     *
+     * 加片库、添加地址、选文件夹、片库详情这四步本来就是「进一层页面」，
+     * 弹层把它们压成半屏，文件夹列表只能看到三四行，横屏还要再收一次键盘。
+     * 改成整页后纵向空间一次给足，返回键、取消按钮的语义也没变。
+     * 删除确认仍然留在弹层——那是一次性确认，不该占一页。
+     */
+    private fun pageDialog(view: View): AlertDialog {
+        val dialog = AlertDialog.Builder(this, R.style.SetupDialog).setView(view).create()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(grColor(R.attr.gr_card)))
+        val full = {
+            dialog.window?.setLayout(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT
+            )
+        }
+        if (view.layoutParams != null) {
+            view.layoutParams.width = WindowManager.LayoutParams.MATCH_PARENT
+            view.layoutParams.height = WindowManager.LayoutParams.MATCH_PARENT
+        }
+        dialog.setOnShowListener { full() }
+        return dialog
+    }
+
+    /**
+     * 2.7.0：选择类列表（选设备、片库「更多」）也走自己的页，不用系统的 setItems。
+     *
+     * 系统 setItems 的按钮吃的是主题 accent——那是 Material 默认紫，和全站配色不是一家；
+     * 行高、分隔线、字重也都不归我们管。这里给一张整页列表，行 56dp、行间 1dp 分隔线。
+     */
+    private fun showChoicePage(title: String, labels: List<String>, onPick: (Int) -> Unit) {
+        val density = resources.displayMetrics.density
+        fun px(value: Int): Int = (value * density).toInt()
+        // 行的点击要收掉对话框，但对话框得等整块内容建好才能创建——先留个坑。
+        var dialog: AlertDialog? = null
+        val rows = mutableListOf<TextView>()
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(20), px(20), px(20), px(20))
+            setBackgroundColor(grColor(R.attr.gr_card))
+        }
+        column.addView(TextView(this).apply {
+            text = title
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(grColor(R.attr.gr_text))
+            setPadding(0, 0, 0, px(6))
+        })
+        labels.forEachIndexed { index, label ->
+            if (index > 0) {
+                column.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        px(1)
+                    )
+                    setBackgroundColor(grColor(R.attr.gr_divider))
+                })
+            }
+            val row = TextView(this).apply {
+                text = label
+                textSize = 14f
+                setTextColor(grColor(R.attr.gr_text))
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    px(56)
+                )
+                isClickable = true
+                isFocusable = true
+            }
+            rows += row
+            column.addView(row)
+        }
+        rows.forEachIndexed { index, row ->
+            row.setOnClickListener {
+                dialog?.dismiss()
+                onPick(index)
+            }
+        }
+        // 「取消」贴底，不跟着行数走：行只有一两条时它不该停在屏幕中间。
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(grColor(R.attr.gr_card))
+        }
+        val scroll = android.widget.ScrollView(this).apply {
+            addView(column)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+        page.addView(scroll)
+        page.addView(TextView(this).apply {
+            text = getString(R.string.folder_cancel)
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(grColor(R.attr.gr_accent))
+            gravity = android.view.Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                px(56)
+            )
+            isClickable = true
+            setOnClickListener { dialog?.dismiss() }
+        })
+        dialog = pageDialog(page)
+        dialog.show()
+    }
+
+    /**
+     * 2.7.0：整页表单顶部补一行「‹ 返回」。
+     *
+     * 这些页原来是弹层，右上角没有关闭、靠点外面收掉；变成整页之后点外面没地方点，
+     * 只剩底部「取消」和系统返回键，手指在屏幕上半部分时够不着。
+     */
+    private fun addPageBack(container: ViewGroup, text: String, onBack: () -> Unit) {
+        val density = resources.displayMetrics.density
+        val row = TextView(this).apply {
+            this.text = "‹ $text"
+            textSize = 14f
+            setTextColor(grColor(R.attr.gr_muted))
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (44 * density).toInt()
+            )
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onBack() }
+        }
+        container.addView(row, 0)
+    }
+
     private fun darkDialog(view: View): AlertDialog {
         val dialog = AlertDialog.Builder(this, R.style.SetupDialog).setView(view).create()
         dialog.window?.setBackgroundDrawable(ColorDrawable(grColor(R.attr.gr_card)))
@@ -2393,7 +2529,8 @@ class SetupActivity : AppCompatActivity() {
         onChoose: (BrowseState) -> Unit
     ) {
         val view = DialogFolderBinding.inflate(layoutInflater)
-        val dialog = darkDialog(view.root)
+        val dialog = pageDialog(view.root)
+        addPageBack(view.root, getString(R.string.folder_title)) { dialog.dismiss() }
         var state = initial
 
         fun render() {
@@ -2456,7 +2593,10 @@ class SetupActivity : AppCompatActivity() {
 
     private fun showEditDialog(source: SourceEntity) {
         val view = DialogEditSourceBinding.inflate(layoutInflater)
-        val dialog = darkDialog(view.root)
+        val dialog = pageDialog(view.root)
+        (view.root.getChildAt(0) as? ViewGroup)?.let { column ->
+            addPageBack(column, source.displayName) { dialog.dismiss() }
+        }
         var chosen = source.address
         val type = runCatching { SourceType.valueOf(source.type) }
             .getOrDefault(SourceType.LOCAL)
@@ -2794,20 +2934,18 @@ class SetupActivity : AppCompatActivity() {
      * 现在收进「更多」，而且 confirmDelete 仍有二次确认。
      */
     private fun showSourceMenu(source: SourceEntity) {
-        val labels = arrayOf(
-            getString(R.string.source_more_edit),
-            getString(R.string.source_more_delete)
-        )
-        AlertDialog.Builder(this, R.style.SetupDialog)
-            .setTitle(getString(R.string.source_more_title, source.displayName))
-            .setItems(labels) { _, which ->
-                when (which) {
-                    0 -> showEditDialog(source)
-                    1 -> confirmDelete(source)
-                }
+        showChoicePage(
+            getString(R.string.source_more_title, source.displayName),
+            listOf(
+                getString(R.string.source_more_edit),
+                getString(R.string.source_more_delete)
+            )
+        ) { which ->
+            when (which) {
+                0 -> showEditDialog(source)
+                1 -> confirmDelete(source)
             }
-            .setNegativeButton(R.string.folder_cancel, null)
-            .show()
+        }
     }
 
     /** 卡片上不写协议缩写，写「这是什么」。 */
