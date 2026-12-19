@@ -125,6 +125,25 @@ class VrUiLayer(
          * 代价是位图内存 2MB → 8MB，可接受（真机堆 512MB）。
          */
         const val TEX_SCALE = 2
+
+        /**
+         * 2.6.0：准星从 UI 位图里拆出来单独画。
+         *
+         * 位图是「内容签名变了才重传」的（省每帧 2MB），准星画在里面就被钉在
+         * 10fps、每格约 0.7° 上，实机观感是「转头时准星一格一格跳」。
+         * 现在给准星一张自己的小纹理（[CROSS_TEX] 见方），位置由每帧重建的
+         * 小 quad 决定，60fps 跟手；位图那条省电策略一行不动。
+         *
+         * [CROSS_PX]：这张纹理覆盖多少个**画布单位**。准星环 r=11、描边 3，
+         * 外径 25，取 32 留 3.5 的余量。quad 的物理边长由渲染器按
+         * `CROSS_PX / W × 面板宽` 换算，所以视觉大小与原位图里**完全一致**。
+         * [CROSS_SCALE]：每画布单位的纹理像素数（4 倍超采样，准星是全屏最细的
+         * 一条曲线，2 倍在 2 米外仍能看出棱）。
+         */
+        const val CROSS_PX = 32
+        const val CROSS_SCALE = 4
+        const val CROSS_TEX = CROSS_PX * CROSS_SCALE
+
         // V2.50 / 01：配色全部改从 VrTheme 取（APK 序列化真值），
         // 这里保留旧名字，是为了让 1864 行绘制代码不用一次性改完——
         // 逐个函数重写时再把调用点换成 VrTheme.xxx，避免「改名 + 改布局」混在一次改动里。
@@ -626,6 +645,15 @@ class VrUiLayer(
     var debugHold: String? = null
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    /**
+     * 2.6.0：准星自己的 128×128 位图与画布（与 [bitmap] / [canvas] 分开）。
+     *
+     * 不能借用主画布：主画布每帧 `eraseColor` + 全量重画，准星纹理只在亮暗档变了
+     * 才重传一次，用它会被擦掉。
+     */
+    private val crossBitmap =
+        Bitmap.createBitmap(CROSS_TEX, CROSS_TEX, Bitmap.Config.ARGB_8888)
+    private val crossCanvas = Canvas(crossBitmap)
     /** 2.5.5-alpha5：准星定位线的专用画笔（1px 细线，不复用共享 stroke）。 */
     private val cursorLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val cursorTickHalo = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -1196,7 +1224,13 @@ class VrUiLayer(
         // 传 [holdState] 而不是 state：取证件时独占层的入参在 holdState 里，
         // 传 state 会让「这一层有没有目标」的判据看不到那个伪造的 postureCandidate，
         // 准星就照样画在两张按钮中间（实测第一轮就是这样漏掉的）。
-        cursor?.let { drawCursor(it, holdState) }
+        //
+        // 2.6.0：**只在取证件时画进位图**。正常运行准星已经搬到
+        // `VrRenderer` 的独立 quad 上（位图按需重传，准星画在里面只有 10fps）。
+        // 转储图里必须仍能看见准星落在哪儿 —— 「准星压没压住控件」的对稿证据
+        // 全靠它，所以这里不是删掉，是降级成取证专用。
+        // 取证件本来就走 `UiDump.active()` 强制重绘，不存在「纹理不刷新」的问题。
+        if (UiDump.active()) cursor?.let { drawCursor(it, holdState) }
 
         // 17:6x：唤醒区的环画在独立徽标纹理里（热区在 ±38°，主画布只覆盖 ±16.7°，
         // 在这里画只会被画布边界裁掉 —— 用户看到的「圈被遮挡」就是这个）。
@@ -1360,6 +1394,49 @@ class VrUiLayer(
         canvas.drawCircle(point.x, point.y, 11f, ring)
         fill.color = C_ACCENT
         canvas.drawCircle(point.x, point.y, 3f, fill)
+    }
+
+    /**
+     * 2.6.0：准星该不该画 —— [drawCursor] 的六条例外原样搬过来，一条都不改。
+     *
+     * 这六条每一条都对应过一次实测：关掉开关不画、没上膛不画（凝视本来不生效）、
+     * 姿态确认层没有目标（画出来像能瞄、实际点不动）、重定中心层同理、
+     * 播放中纯看片不画、落在面板之外画个贴边假光标只会误导。
+     *
+     * 纹理里那份（取证用）仍走 [drawCursor]，两边判据必须一致 —— 否则
+     * 「转储里有、实机没有」这种差异会把人骗进沟里。
+     */
+    fun crosshairVisible(state: VrUiState, point: PointF?): Boolean {
+        if (point == null) return false
+        if (!state.settings.cursorEnabled) return false
+        if (!state.gazeArmed) return false
+        if (state.postureCandidate != null) return false
+        if (state.alignCountdown != null) return false
+        if (state.screen == VrScreen.PLAYER &&
+            state.overlay == VrOverlay.NONE && !state.consoleVisible && !state.ipdTuning
+        ) return false
+        if (point.x < 0f || point.y < 0f || point.x > W || point.y > H) return false
+        return true
+    }
+
+    /**
+     * 2.6.0：准星纹理 —— 「环 + 心点」，与 [drawCursor] 同一套画笔与数值。
+     *
+     * 只在亮暗档变了才需要调一次（环色跟 `VrTheme.onLight` 走），位置由几何负责，
+     * 所以这张纹理在整场观看里最多重传两次。
+     */
+    fun renderCrosshair(): Bitmap {
+        crossBitmap.eraseColor(Color.TRANSPARENT)
+        crossCanvas.save()
+        crossCanvas.scale(CROSS_SCALE.toFloat(), CROSS_SCALE.toFloat())
+        val c = CROSS_PX / 2f
+        ring.strokeWidth = 3f
+        ring.color = VrTheme.onLight(0xCCEAF2FA, 0xCC14161B)
+        crossCanvas.drawCircle(c, c, 11f, ring)
+        fill.color = C_ACCENT
+        crossCanvas.drawCircle(c, c, 3f, fill)
+        crossCanvas.restore()
+        return crossBitmap
     }
 
     /**

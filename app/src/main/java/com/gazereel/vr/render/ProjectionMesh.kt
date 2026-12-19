@@ -298,6 +298,72 @@ class ProjectionMesh {
     }
 
     /**
+     * 2.6.0：贴在 UI 平面上的小四边形（准星）。
+     *
+     * 准星原来画在 2048×1024 的 UI 位图里，而那张位图是「内容签名变了才重传」的
+     * （省掉每帧 2MB 上传），于是准星被钉在 10fps、每格约 0.7° 上。它得跟着头
+     * 每帧走，所以从位图里拆出来，做成这个 6 顶点的小 quad：位置每帧由 `gazePoint`
+     * 给出，吃同一个 mvp，与面板严丝合缝。
+     *
+     * [u]/[v]：准星中心在画布上的归一化位置（v 向下，与位图同向）。
+     * [size]：quad 边长（米）。[yaw]/[pitch]/[width]/[height] 必须与同一帧
+     * `uiQuad(...)` 完全一致 —— 基向量同一套写法，改一处必须改另一处。
+     * [lift]：沿法线朝眼睛方向的微抬，避免与面板共面。
+     */
+    fun crossQuad(
+        yaw: Float,
+        pitch: Float,
+        width: Float,
+        height: Float,
+        u: Float,
+        v: Float,
+        size: Float,
+        lift: Float = 0.002f
+    ): Geometry {
+        val cy = cos(yaw)
+        val sy = sin(yaw)
+        val cp = cos(pitch)
+        val sp = sin(pitch)
+
+        val fx = sy * cp
+        val fy = sp
+        val fz = -cy * cp
+        val rx = cy
+        val rz = sy
+        val ux = -sy * sp
+        val uy = cp
+        val uz = cy * sp
+
+        // 准星中心：面板中心（2 m 处）+ 画布内偏移 + 法线微抬
+        val ox = (u - 0.5f) * width
+        val oy = (0.5f - v) * height
+        val bx = 2f * fx + ox * rx + oy * ux + lift * fx
+        val by = 2f * fy + oy * uy + lift * fy
+        val bz = 2f * fz + ox * rz + oy * uz + lift * fz
+        val hs = size / 2f
+
+        fun corner(sx: Float, sy2: Float): FloatArray = floatArrayOf(
+            bx + sx * hs * rx + sy2 * hs * ux,
+            by + sy2 * hs * uy,
+            bz + sx * hs * rz + sy2 * hs * uz
+        )
+
+        val bl = corner(-1f, -1f)
+        val br = corner(1f, -1f)
+        val tl = corner(-1f, 1f)
+        val tr = corner(1f, 1f)
+
+        val out = mutableListOf<Float>()
+        fun emit(p: FloatArray, uu: Float, vv: Float) {
+            out.add(p[0]); out.add(p[1]); out.add(p[2]); out.add(uu); out.add(vv)
+        }
+        // 与 uiQuad 同一套顶点顺序与 UV（v=0 是顶部）。
+        emit(bl, 0f, 1f); emit(br, 1f, 1f); emit(tl, 0f, 0f)
+        emit(tl, 0f, 0f); emit(br, 1f, 1f); emit(tr, 1f, 0f)
+        return toGeometry(out)
+    }
+
+    /**
      * V2.20：整屏四边形（裁剪空间 −1..1），只给「离屏读回」用。
      *
      * 抽帧判立体布局要把同一张视频纹理原样画进一块小 FBO 再读像素，

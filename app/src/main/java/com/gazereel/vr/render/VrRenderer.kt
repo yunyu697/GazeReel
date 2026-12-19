@@ -112,6 +112,23 @@ class VrRenderer(
     private var lastWakeDeg: Float? = null
     private var lastWakeStep = -1
     /**
+     * 2.6.0：准星（独立小 quad）。
+     *
+     * 原来准星画在 UI 位图里，而位图是「内容签名变了才重传」的，于是准星被钉在
+     * 10fps、每格约 0.7°（`uiSignature` 里 cursor 量化到 0.1 画布单位 +
+     * `nowMs / 100`）。实机观感是「转头时准星一格一格跳」。现在它有自己的
+     * [VrUiLayer.CROSS_TEX] 见方的纹理与一个 6 顶点 quad：纹理只管造型
+     * （环 + 心点，亮暗档变了才重传），位置每帧重建，60fps 跟手。
+     *
+     * [crossSig]：位置签名（量化到 1/4 画布像素）。不动时不重建几何，
+     * 省下每帧一个 FloatBuffer 分配。
+     * [lastCrossLight]：上传时的亮暗档。−1 = 还没传过。
+     */
+    private var crossTextureId = 0
+    private var crossGeometry: ProjectionMesh.Geometry? = null
+    private var crossSig = Int.MIN_VALUE
+    private var lastCrossLight = -1
+    /**
      * 2.5.1-alpha28：360° 全景环境底 —— 2.5.2-alpha13 起它是**唯一**的环境层
      * （四档环境各对应一张图，见 `Environment`）。
      */
@@ -187,6 +204,11 @@ class VrRenderer(
             videoProgram = GlProgram.video()
             uiProgram = GlProgram(Shaders.UI_VERTEX, Shaders.UI_FRAGMENT)
             wakeTextureId = GlUtils.createUiTexture(VrUiLayer.WAKE_W, VrUiLayer.WAKE_H)
+            // 2.6.0：准星独立纹理。上下文重建后上一轮的上传也作废，
+            // `lastCrossLight` 归位，下一帧按当前亮暗档重传一次。
+            crossTextureId = GlUtils.createUiTexture(VrUiLayer.CROSS_TEX, VrUiLayer.CROSS_TEX)
+            lastCrossLight = -1
+            crossSig = Int.MIN_VALUE
             surfaceTexture = SurfaceTexture(videoTextureId).apply {
                 setOnFrameAvailableListener(this@VrRenderer)
             }
@@ -447,6 +469,41 @@ class VrRenderer(
         if (uiSpec != specKey) {
             uiSpec = specKey
             uiGeometry = mesh.uiQuad(specKey.yaw, specKey.pitch, specKey.width, specKey.height)
+        }
+
+        // 2.6.0：准星几何（见 [crossTextureId] 的注释）。
+        //
+        // 基准取的是 [specKey] —— 用来建 uiGeometry 的那份**已量化**的平面参数，
+        // 不是原始的 `panel`：准星要贴在同一帧真正画出去的那块平面上，用原始值
+        // 会在缓动期间与面板差半步（准星看着「浮在按钮外」）。
+        // 位置量化到 1/4 画布像素（约 0.04°）：肉眼无差，静止时省掉每帧的顶点缓冲分配。
+        //
+        // 取证件（`UiDump.active()`）期间让位：那时 `VrUiLayer.render()` 会把准星
+        // 画进位图（对稿证据链不变），这里再画一遍就是同一张图上两个准星。
+        val crossPoint =
+            if (!UiDump.active() && uiLayer.crosshairVisible(state, cursor)) cursor else null
+        val crossKey = if (crossPoint == null) {
+            -1
+        } else {
+            ((crossPoint.x * 4f).toInt() shl 16) xor (crossPoint.y * 4f).toInt()
+        }
+        if (crossKey != crossSig) {
+            crossSig = crossKey
+            crossGeometry = crossPoint?.let { p ->
+                mesh.crossQuad(
+                    specKey.yaw, specKey.pitch, specKey.width, specKey.height,
+                    p.x / VrUiLayer.W, p.y / VrUiLayer.H,
+                    size = VrUiLayer.CROSS_PX.toFloat() / VrUiLayer.W * specKey.width
+                )
+            }
+        }
+        // 纹理只管造型：环色跟亮暗档走，一场观看里最多重传两次。
+        if (crossPoint != null) {
+            val light = if (VrTheme.mode == VrTheme.MODE_LIGHT) 1 else 0
+            if (light != lastCrossLight) {
+                lastCrossLight = light
+                GlUtils.uploadBitmap(crossTextureId, uiLayer.renderCrosshair())
+            }
         }
 
         // 17:6x：唤出徽标。热区离「当前内容正前方」±75°~±81°（中心 ±78°），
@@ -756,6 +813,22 @@ class VrRenderer(
                     geometry = geometry,
                     samplerUnit = GLES20.GL_TEXTURE0,
                     bindTexture = { GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, uiTextureId) },
+                    samplerName = "uUi",
+                    mvpMatrix = uiMvpMatrix
+                )
+            }
+
+            // 2.6.0：准星压在 UI 之上 —— 同一个程序、同一份 mvp，只换一张纹理。
+            // 每帧都在画（几何已经跟着姿态更新过），所以它不再是 10fps 的一格一格。
+            crossGeometry?.let { geometry ->
+                val program = uiProgram ?: return@let
+                drawGeometry(
+                    program = program,
+                    geometry = geometry,
+                    samplerUnit = GLES20.GL_TEXTURE0,
+                    bindTexture = {
+                        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, crossTextureId)
+                    },
                     samplerName = "uUi",
                     mvpMatrix = uiMvpMatrix
                 )
