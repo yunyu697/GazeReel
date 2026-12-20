@@ -36,8 +36,9 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
             android:text="@string/setup_brand"
-            android:textSize="15sp"
+            android:textSize="16sp"
             android:textStyle="bold"
+            android:maxLines="1"
             android:letterSpacing="0.04"
             android:textColor="?attr/gr_text" />
 
@@ -46,7 +47,8 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:text="@string/setup_brand_cn"
-            android:textSize="12sp"
+            android:textSize="13sp"
+            android:maxLines="1"
             android:textColor="?attr/gr_muted" />
 
         <View
@@ -262,69 +264,7 @@
                     android:clickable="true"
                     android:focusable="true" />
 
-                <!-- 2.4.0：更新通道。横竖屏同一套 id，只换排布，不换语义。 -->
-                <LinearLayout
-                    android:id="@+id/updateRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:minHeight="60dp"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:paddingTop="10dp"
-                    android:paddingBottom="10dp"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:background="@drawable/bg_setup_strip"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground">
-
-                    <ImageView
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:src="@drawable/ic_setup_update"
-                        android:contentDescription="@string/setup_update_title" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:layout_marginStart="12dp"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/setup_update_title"
-                            android:textSize="13sp"
-                            android:textColor="?attr/gr_text" />
-
-                        <TextView
-                            android:id="@+id/updateDetail"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:maxLines="2"
-                            android:ellipsize="end"
-                            android:textSize="11sp"
-                            android:textColor="?attr/gr_muted" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/updateChip"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:background="@drawable/bg_setup_chip"
-                        android:paddingStart="8dp"
-                        android:paddingEnd="8dp"
-                        android:paddingTop="2dp"
-                        android:paddingBottom="2dp"
-                        android:textSize="11sp"
-                        android:textColor="?attr/gr_muted" />
-                </LinearLayout>
-
+                
             </LinearLayout>
         </ScrollView>
 

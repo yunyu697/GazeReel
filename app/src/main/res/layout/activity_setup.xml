@@ -27,12 +27,9 @@
     <!-- 顶栏：品牌 + 两个常驻的次要入口 -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:minHeight="56dp"
+        android:layout_height="64dp"
         android:paddingStart="20dp"
-        android:paddingEnd="12dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="6dp"
+        android:paddingEnd="20dp"
         android:orientation="horizontal"
         android:gravity="center_vertical">
 
@@ -46,9 +43,10 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
             android:text="@string/setup_brand"
-            android:textSize="15sp"
+            android:textSize="16sp"
             android:textStyle="bold"
-            android:letterSpacing="0.04"
+            android:letterSpacing="0.02"
+            android:maxLines="1"
             android:textColor="?attr/gr_text" />
 
         <TextView
@@ -56,7 +54,8 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:text="@string/setup_brand_cn"
-            android:textSize="12sp"
+            android:textSize="13sp"
+            android:maxLines="1"
             android:textColor="?attr/gr_muted" />
 
         <View
@@ -73,6 +72,25 @@
             android:padding="12dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/cd_settings" />
+
+        <!-- 稿 A：主行动上顶栏，落在设置键右侧，只承担「进入 VR」这一件事。 -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/enterVrButton"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginStart="6dp"
+            android:minWidth="0dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:paddingStart="22dp"
+            android:paddingEnd="22dp"
+            android:maxLines="1"
+            android:text="@string/setup_enter"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:textColor="?attr/gr_deep"
+            app:cornerRadius="13dp"
+            app:backgroundTint="?attr/gr_accent" />
     </LinearLayout>
 
     <View
@@ -371,108 +389,10 @@
                 android:clickable="true"
                 android:focusable="true" />
 
-            <!-- 2.4.0：更新通道。整行只做一件事——检查 / 下载 / 安装是一条线，
-                 不在中途换按钮；长按改更新源（地址是外部事实，改它属于维护）。
-                 放在内容末尾：它是维护动作，不该抢首屏两个大卡的位置。 -->
-            <LinearLayout
-                android:id="@+id/updateRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:minHeight="60dp"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
-                android:paddingTop="10dp"
-                android:paddingBottom="10dp"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:background="@drawable/bg_setup_strip"
-                android:clickable="true"
-                android:focusable="true"
-                android:foreground="?attr/selectableItemBackground">
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:src="@drawable/ic_setup_update"
-                    android:contentDescription="@string/setup_update_title" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginStart="12dp"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/setup_update_title"
-                        android:textSize="13sp"
-                        android:textColor="?attr/gr_text" />
-
-                    <TextView
-                        android:id="@+id/updateDetail"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:maxLines="2"
-                        android:ellipsize="end"
-                        android:textSize="11sp"
-                        android:textColor="?attr/gr_muted" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/updateChip"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:background="@drawable/bg_setup_chip"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
-                    android:paddingTop="2dp"
-                    android:paddingBottom="2dp"
-                    android:textSize="11sp"
-                    android:textColor="?attr/gr_muted" />
-            </LinearLayout>
-
+            
         </LinearLayout>
     </ScrollView>
 
-    <!-- 主行动常驻首屏，不随内容滚动 -->
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="?attr/gr_divider" />
-
-    <!--
-      2.7.0-rc4：主行动不再拉满整行。行宽等于文字宽度 + 左右各 28dp，
-      在底部居中——「进入 VR」四个字撑不出一条通栏按钮，留白比全宽更像一个动作。
-    -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:gravity="center_horizontal"
-        android:paddingStart="20dp"
-        android:paddingEnd="20dp"
-        android:paddingTop="12dp"
-        android:paddingBottom="20dp"
-        android:background="?attr/gr_bg">
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/enterVrButton"
-            android:layout_width="wrap_content"
-            android:layout_height="56dp"
-            android:minWidth="0dp"
-            android:paddingStart="28dp"
-            android:paddingEnd="28dp"
-            android:text="@string/setup_enter"
-            android:textSize="16sp"
-            android:textStyle="bold"
-            android:textColor="?attr/gr_deep"
-            app:cornerRadius="14dp"
-            app:backgroundTint="?attr/gr_accent" />
-    </LinearLayout>
+    <!-- 2.7.0：底部不再有通栏主行动，入口固定在上顶栏右侧。 -->
 
 </LinearLayout>

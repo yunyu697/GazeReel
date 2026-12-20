@@ -9,4 +9,13 @@
         <item>局域网网页目录（HTTP）</item>
         <item>媒体服务器（DLNA）</item>
     </string-array>
+
+    <!-- 2.7.0 正式版：协议胶囊的短标签。四段胶囊一行排开，只能用协议名本身；
+         上面那支带中文说明的是旧下拉框用的，一行只显示一个，所以放得下。 -->
+    <string-array name="share_types_short">
+        <item>SMB</item>
+        <item>WebDAV</item>
+        <item>HTTP</item>
+        <item>DLNA</item>
+    </string-array>
 </resources>

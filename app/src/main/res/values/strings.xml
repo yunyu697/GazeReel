@@ -186,6 +186,8 @@
     <string name="source_address_hint_label">设备地址</string>
     <string name="cd_settings">设置</string>
     <string name="cd_log">运行日志</string>
+    <!-- 2.7.0 正式版：目录页「运行日志」那一行的读数位，标明它是诊断入口。 -->
+    <string name="settings_log_tag">诊断</string>
     <string name="cd_more">更多操作</string>
     <string name="edit_source_local_note">本机视频来自系统媒体库，没有目录和账号要改。</string>
     <string name="edit_source_browse_note">换文件夹不用重新添加；账号密码留空表示保持原样。</string>

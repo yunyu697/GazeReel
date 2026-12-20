@@ -1,206 +1,250 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  V2.45：加片库从「页面里的折叠区」改成「点一下就弹出的对话框」。
-
-  原来点「＋ 加片库」会把页面下方一整块表单展开、再 requestFocus 到地址框：
-  · 用户得先滚过去，横屏更是在另一栏里；
-  · DLNA 不需要地址，addressBlock 被隐藏，焦点却仍打在一个看不见的框上；
-  · 表单把首屏撑得很长，配置页因此永远读不完。
-  现在表单独立成一层，取消 / 返回键都能收掉，地址与账号按类型显隐。
+  2.7.0 正式版：加片库按稿 `phone-ui.html` 的 G 页排。
+  从「一个居中的表单窗口」改成「一页」：顶栏 64dp（返回 + 26sp 标题），
+  内容按同一套卡片规则——一类一卡，协议与地址在同一张卡，选项单独一张卡。
+  协议从下拉框改成四段胶囊（Spinner 仍在，只是不显示：选中态仍由它保管，
+  老的选择监听一行都不用改）。
 -->
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fillViewport="true">
+    android:orientation="vertical"
+    android:background="?attr/gr_card">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="16dp">
+
+            <!-- 连接失败 / 正在连接要写在这一层里。状态条在对话框背后，用户看不见。 -->
+            <TextView
+                android:id="@+id/addSourceNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textSize="12sp"
+                android:lineSpacingExtra="2dp"
+                android:visibility="gone"
+                android:textColor="?attr/gr_err" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="vertical"
+                android:background="@drawable/bg_grp">
+
+                <!-- 卡首行：协议四段。文字与选中态由代码按 share_types 生成。 -->
+                <LinearLayout
+                    android:id="@+id/shareSeg"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp"
+                    android:orientation="horizontal" />
+
+                <!-- Spinner 只当状态容器用：不显示，选中值仍由它保管。 -->
+                <Spinner
+                    android:id="@+id/shareType"
+                    android:layout_width="1dp"
+                    android:layout_height="1dp"
+                    android:visibility="gone"
+                    android:entries="@array/share_types" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="?attr/gr_border" />
+
+                <LinearLayout
+                    android:id="@+id/addressBlock"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingTop="14dp"
+                    android:paddingBottom="14dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/source_address_hint_label"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        android:textColor="?attr/gr_text" />
+
+                    <EditText
+                        android:id="@+id/shareAddress"
+                        android:layout_width="match_parent"
+                        android:layout_height="46dp"
+                        android:layout_marginTop="9dp"
+                        android:background="@drawable/bg_setup_field"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp"
+                        android:inputType="textUri"
+                        android:textSize="13sp"
+                        android:textColor="?attr/gr_text"
+                        android:textColorHint="?attr/gr_muted"
+                        android:hint="@string/setup_address_hint"
+                        android:singleLine="true"
+                        android:importantForAutofill="no" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="?attr/gr_border" />
+
+                <LinearLayout
+                    android:id="@+id/addAccountBlock"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingTop="14dp"
+                    android:paddingBottom="14dp">
+
+                    <TextView
+                        android:id="@+id/addAccountLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/setup_account_label"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        android:textColor="?attr/gr_text" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="9dp"
+                        android:orientation="horizontal"
+                        android:baselineAligned="false">
+
+                        <EditText
+                            android:id="@+id/shareUser"
+                            android:layout_width="0dp"
+                            android:layout_height="46dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_setup_field"
+                            android:paddingStart="14dp"
+                            android:paddingEnd="14dp"
+                            android:hint="@string/setup_username"
+                            android:textSize="13sp"
+                            android:textColor="?attr/gr_text"
+                            android:textColorHint="?attr/gr_muted"
+                            android:inputType="text"
+                            android:singleLine="true"
+                            android:importantForAutofill="no" />
+
+                        <EditText
+                            android:id="@+id/sharePass"
+                            android:layout_width="0dp"
+                            android:layout_height="46dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="10dp"
+                            android:background="@drawable/bg_setup_field"
+                            android:paddingStart="14dp"
+                            android:paddingEnd="14dp"
+                            android:hint="@string/setup_password"
+                            android:textSize="13sp"
+                            android:textColor="?attr/gr_text"
+                            android:textColorHint="?attr/gr_muted"
+                            android:inputType="textPassword"
+                            android:singleLine="true"
+                            android:importantForAutofill="no" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/addressHelp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:textSize="12sp"
+                android:lineSpacingExtra="3dp"
+                android:textColor="?attr/gr_muted" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="vertical"
+                android:background="@drawable/bg_grp">
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/scanNoSubfolders"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="56dp"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:checked="false"
+                    android:text="@string/setup_no_subfolders"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:textColor="?attr/gr_text" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="?attr/gr_border" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="20dp"
-        android:background="?attr/gr_card">
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="20dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/setup_add_source_title"
-            android:textSize="18sp"
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/scanButton"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:minWidth="0dp"
+            android:text="@string/setup_scan"
+            android:textSize="15sp"
             android:textStyle="bold"
-            android:textColor="?attr/gr_text" />
+            android:textColor="?attr/gr_deep"
+            app:cornerRadius="13dp"
+            app:backgroundTint="?attr/gr_accent" />
 
         <TextView
+            android:id="@+id/addSourceCancel"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="44dp"
             android:layout_marginTop="4dp"
-            android:text="@string/setup_add_source_lead"
-            android:textSize="12sp"
-            android:lineSpacingExtra="2dp"
-            android:textColor="?attr/gr_muted" />
-
-        <!-- 连接失败 / 正在连接要写在这一层里。状态条在对话框背后，用户看不见。 -->
-        <TextView
-            android:id="@+id/addSourceNote"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:textSize="12sp"
-            android:lineSpacingExtra="2dp"
-            android:visibility="gone"
-            android:textColor="?attr/gr_err" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/setup_share_type"
-            android:textSize="12sp"
-            android:textColor="?attr/gr_muted" />
-
-        <Spinner
-            android:id="@+id/shareType"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="6dp"
-            android:background="@drawable/bg_setup_field"
-            android:popupBackground="?attr/gr_card"
-            android:entries="@array/share_types" />
-
-        <LinearLayout
-            android:id="@+id/addressBlock"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:text="@string/source_address_hint_label"
-                android:textSize="12sp"
-                android:textColor="?attr/gr_muted" />
-
-            <EditText
-                android:id="@+id/shareAddress"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="6dp"
-                android:background="@drawable/bg_setup_field"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:inputType="textUri"
-                android:textSize="14sp"
-                android:textColor="?attr/gr_text"
-                android:textColorHint="?attr/gr_muted"
-                android:hint="@string/setup_address_hint"
-                android:singleLine="true"
-                android:importantForAutofill="no" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/addressHelp"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:textSize="11sp"
-            android:lineSpacingExtra="2dp"
-            android:textColor="?attr/gr_muted" />
-
-        <TextView
-            android:id="@+id/addAccountLabel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="@string/setup_account_label"
-            android:textSize="12sp"
-            android:textColor="?attr/gr_muted" />
-
-        <LinearLayout
-            android:id="@+id/addAccountBlock"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="horizontal"
-            android:baselineAligned="false">
-
-            <EditText
-                android:id="@+id/shareUser"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_setup_field"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:hint="@string/setup_username"
-                android:textSize="14sp"
-                android:textColor="?attr/gr_text"
-                android:textColorHint="?attr/gr_muted"
-                android:inputType="text"
-                android:singleLine="true"
-                android:importantForAutofill="no" />
-
-            <EditText
-                android:id="@+id/sharePass"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/bg_setup_field"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:hint="@string/setup_password"
-                android:textSize="14sp"
-                android:textColor="?attr/gr_text"
-                android:textColorHint="?attr/gr_muted"
-                android:inputType="textPassword"
-                android:singleLine="true"
-                android:importantForAutofill="no" />
-        </LinearLayout>
-
-        <CheckBox
-            android:id="@+id/scanNoSubfolders"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:minHeight="44dp"
-            android:checked="false"
-            android:buttonTint="?attr/gr_accent"
-            android:text="@string/setup_no_subfolders"
+            android:gravity="center"
+            android:text="@string/setup_add_cancel"
             android:textSize="13sp"
-            android:textColor="?attr/gr_text" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/addSourceCancel"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1"
-                android:text="@string/setup_add_cancel"
-                android:textSize="13sp"
-                android:textColor="?attr/gr_text"
-                app:cornerRadius="12dp"
-                app:strokeColor="?attr/gr_border"
-                app:strokeWidth="1dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/scanButton"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1.6"
-                android:layout_marginStart="8dp"
-                android:text="@string/setup_scan"
-                android:textSize="13sp"
-                android:textStyle="bold"
-                android:textColor="?attr/gr_deep"
-                app:cornerRadius="12dp"
-                app:backgroundTint="?attr/gr_accent" />
-        </LinearLayout>
-
+            android:textColor="?attr/gr_muted"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true" />
     </LinearLayout>
-</ScrollView>
+
+</LinearLayout>

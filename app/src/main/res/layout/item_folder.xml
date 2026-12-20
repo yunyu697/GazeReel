@@ -1,33 +1,54 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- V2.45：一行就是一个可点的大目标（56dp），名字是用户认得的文件夹名，不是 URL / UNC。 -->
+<!--
+  2.7.0 正式版：目录行按稿 `.r` 排进选文件夹那张卡里——
+  行高 56、行名 16/700、右侧视频数 12、尾随箭头；行间 1dp 分隔线由这一行自己带上，
+  卡内不再另插分隔线（列表是动态的，插一条就要在代码里数一次位置）。
+-->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="8dp"
-    android:minHeight="56dp"
-    android:paddingStart="14dp"
-    android:paddingEnd="14dp"
-    android:orientation="horizontal"
-    android:gravity="center_vertical"
-    android:background="@drawable/bg_setup_field"
-    android:foreground="?attr/selectableItemBackground">
+    android:orientation="vertical">
 
-    <TextView
-        android:id="@+id/folderName"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:textSize="14sp"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:textColor="?attr/gr_text" />
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="?attr/gr_border" />
 
-    <TextView
-        android:id="@+id/folderDetail"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="10dp"
-        android:textSize="11sp"
-        android:textColor="?attr/gr_muted" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:foreground="?attr/selectableItemBackground">
 
+        <TextView
+            android:id="@+id/folderName"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textColor="?attr/gr_text" />
+
+        <TextView
+            android:id="@+id/folderDetail"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:maxLines="1"
+            android:textSize="12sp"
+            android:textColor="?attr/gr_muted" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="›"
+            android:textSize="15sp"
+            android:textColor="?attr/gr_muted" />
+    </LinearLayout>
 </LinearLayout>

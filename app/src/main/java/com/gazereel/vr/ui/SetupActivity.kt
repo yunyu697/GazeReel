@@ -96,6 +96,13 @@ import kotlin.math.abs
 class SetupActivity : AppCompatActivity() {
 
     companion object {
+        /**
+         * 已在代码里按稿排好的字（`row()` 的行名 / 读数 / 箭头、关于页品牌行）。
+         * `styleSettingsPages` 的「按原字号改排」只处理从 XML 抬过来的旧控件，
+         * 遇到这些就跳过——否则 16/700 的行名会被当成旧读数压成 12。
+         */
+        private const val TAG_TYPED = "typed"
+
         /** 通知权限只主动问一次，拒绝后不再每次冷启动都弹。 */
         private const val KEY_NOTIF_ASKED = "notif_permission_asked"
 
@@ -427,11 +434,10 @@ class SetupActivity : AppCompatActivity() {
         // 现在各归各位：「＋ 加片库」带路去首屏那两张卡，「手动填地址」才是真的填地址。
         binding.sourceAdd.setOnClickListener { guideToEntries() }
         binding.enterVrButton.setOnClickListener {
-            // V2.46 / P0：空片库不能带着用户进 VR。原来按钮永远可用，
-            // 戴镜后先见「戴稳了？」遮罩、再被叫回配置页，白折腾一趟。
+            // 2.7.0 正式版：按钮只承担「进入 VR」这一件事——文字恒为「进入 VR」，
+            // 不写「尚未添加片库」也不置灰（空库状态页内已经写着，用户不瞎）。
+            // 空库时点它仍然去带路，仍然不会带着用户戴镜后再被赶回来。
             if (currentSources.isEmpty()) {
-                // 2026-12-03 / E6：原来这里只往页内插一张同名卡「先加一个片库」，
-                // 页面没动、也没告诉用户下一步，点完等于什么都没发生。
                 guideToEntries()
                 return@setOnClickListener
             }
@@ -442,14 +448,8 @@ class SetupActivity : AppCompatActivity() {
         // V2.34 / B13 补齐：戴镜前的设置。瞳距是戴镜前就该定好的参数，
         // V2.45 起入口挪到顶栏 48dp 图标，不再藏在底部主按钮下面。
         binding.settingsEntry.setOnClickListener { showSettings() }
-        // 2.4.0：更新条。整行只做一件事：检查 → 下载 → 安装，一路点同一个地方。
-        // 长按改更新源：地址是外部事实，改它属于维护动作，不该占一个常驻按钮。
-        binding.updateRow.setOnClickListener { onUpdateTap() }
-        binding.updateRow.setOnLongClickListener {
-            promptUpdateSource()
-            true
-        }
-        // 横屏换了一整套 view，这一行也必须立刻按当前状态重画。
+        // 2.7.0 正式版：首屏不再有「更新 / 检查」整行。更新是维护动作，
+        // 唯一入口留在 设置 › 关于与更新（那里同一行还能长按切更新源）。
         renderUpdate()
     }
 
@@ -748,15 +748,9 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun renderUpdate() {
-        binding.updateDetail.text = updateDetailText
-        binding.updateChip.text = updateChipText
-        // 设置›关于里那一行跟着同一条状态走：两处显示同一份状态，
+        // 2.7.0 正式版：首屏那一行已撤掉，状态只在 设置 › 关于与更新 里显示一份，
         // 不做「弹窗里是新的、设置里还是上次」的两套。
         settingsUpdateDetail?.text = updateDetailText
-        // 失败用告警色，其余靠明度分层——一屏只有一处强调色，这个原则在全页面都成立。
-        val color = if (updateState == UpdateState.ERROR) statusColor(Status.ERR) else grColor(R.attr.gr_muted)
-        binding.updateChip.setTextColor(color)
-        binding.updateChip.background?.mutate()?.setTint(color)
     }
 
     private fun idleUpdateDetail(): String =
@@ -1487,8 +1481,49 @@ class SetupActivity : AppCompatActivity() {
         val dialog = pageDialog(form.root)
         addBinding = form
         addDialog = dialog
-        (form.root.getChildAt(0) as? ViewGroup)?.let { column ->
+        // 2.7.0 正式版：顶栏挂在**页根**上，不挂在滚动内容里——
+        // 原来挂在内层 column 上，标题和返回跟着内容一起滚走，滚到一半就没有出口了。
+        (form.root as? ViewGroup)?.let { column ->
             mountPageHeader(column, getString(R.string.setup_add_source_title)) { dismissAddDialog() }
+        }
+
+        // 2.7.0 正式版：协议改成四段胶囊（稿 `.seg`）。Spinner 仍是唯一的状态容器，
+        // `selectedItemPosition` 与选择监听一行都不用改——这里只把它的选中值画出来，
+        // 并把胶囊的点击转成 setSelection。
+        val density = resources.displayMetrics.density
+        fun dp(value: Int): Int = (value * density).toInt()
+        val segLabels = resources.getStringArray(R.array.share_types_short)
+        val segCells = segLabels.mapIndexed { index, label ->
+            TextView(this).apply {
+                text = label
+                textSize = 13f
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = android.view.Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+                    .apply { marginEnd = if (index == segLabels.lastIndex) 0 else dp(8) }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { form.shareType.setSelection(index) }
+            }.also { form.shareSeg.addView(it) }
+        }
+        val segAccent = grColor(R.attr.gr_accent)
+        val segFill = (segAccent and 0x00FFFFFF) or (0x21 shl 24)
+        val segEdge = (segAccent and 0x00FFFFFF) or (0x73 shl 24)
+
+        fun paintSeg() {
+            val on = form.shareType.selectedItemPosition
+            segCells.forEachIndexed { index, cell ->
+                val selected = index == on
+                cell.background = GradientDrawable().apply {
+                    cornerRadius = dp(11).toFloat()
+                    setColor(if (selected) segFill else grColor(R.attr.gr_surface))
+                    setStroke(
+                        dp(1).coerceAtLeast(1),
+                        if (selected) segEdge else grColor(R.attr.gr_border)
+                    )
+                }
+                cell.setTextColor(if (selected) segAccent else grColor(R.attr.gr_text))
+            }
         }
 
         state?.let {
@@ -1502,7 +1537,10 @@ class SetupActivity : AppCompatActivity() {
         form.shareType.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(
                 parent: AdapterView<*>?, view: View?, position: Int, id: Long
-            ) = syncFormForType()
+            ) {
+                syncFormForType()
+                paintSeg()
+            }
 
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
@@ -1514,6 +1552,10 @@ class SetupActivity : AppCompatActivity() {
             addDialog = null
         }
         syncFormForType()
+        paintSeg()
+        // 开关跟主题走（`styleSettingsPages` 里同一套），这里是同一支开关的独立入口。
+        form.scanNoSubfolders.thumbTintList = switchThumbTint()
+        form.scanNoSubfolders.trackTintList = switchTrackTint()
         dialog.show()
     }
 
@@ -1793,6 +1835,33 @@ class SetupActivity : AppCompatActivity() {
      * 色标一行就能看全四支，选中态靠**环 + 勾**表达，不依赖颜色深浅。
      * 名字放在圆点下面（11sp）：色标本身是色相，名字只作确认。
      */
+    /** 开关的圆点：开 = 强调色，关 = muted。见 `styleSettingsPages` 里的说明。 */
+    private fun switchThumbTint(): ColorStateList = ColorStateList(
+        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+        intArrayOf(grColor(R.attr.gr_accent), grColor(R.attr.gr_muted))
+    )
+
+    /** 开关的轨道：开 = 强调色 35%，关 = 边框色。 */
+    private fun switchTrackTint(): ColorStateList {
+        val accent = grColor(R.attr.gr_accent)
+        return ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf((accent and 0x00FFFFFF) or (0x59 shl 24), grColor(R.attr.gr_border))
+        )
+    }
+
+    /**
+     * 当前强调色的名字。目录页「外观」那一行的读数和外观页的色标名同一份映射。
+     */
+    private fun accentName(): String = getString(
+        when (ThemeStore.of(this)) {
+            ThemeStore.CYAN -> R.string.settings_theme_cyan
+            ThemeStore.AMBER -> R.string.settings_theme_amber
+            ThemeStore.INDIGO -> R.string.settings_theme_indigo
+            else -> R.string.settings_theme_vision
+        }
+    )
+
     private fun buildThemeSwatches(view: DialogSettingsBinding, dialog: AlertDialog) {
         val labelOf = { id: String ->
             getString(
@@ -1918,6 +1987,168 @@ class SetupActivity : AppCompatActivity() {
         setUpdate(updateState, updateDetailText)
         if (dialog != null) showSettings(page, reuse = dialog)
     }
+    /**
+     * 2.7.0 正式版：设置子页的「容器 + 排印」只在这一处定义。
+     *
+     * 上一版每个子页各写各的：有的控件包在卡里、有的直接躺在页面上；行名 13sp、
+     * 读数 15/16sp——读数比行名还大，层级是颠倒的。这一版收成一套：
+     *   一类一卡（卡 = 抬升面 + 1dp 边 + 16 圆角，行间只留 1dp 分隔线）
+     *   行名 16/700 · 读数与说明 12 · 步进值 13/700 · 分段与输入 13
+     * 判定靠**改写前**记下的原字号与原字重：改完就分不清「这是行名还是读数」了。
+     */
+    private fun styleSettingsPages(pageBoxes: List<LinearLayout>, titles: List<String>) {
+        val density = resources.displayMetrics.density
+        val scaled = resources.displayMetrics.scaledDensity
+        fun px(value: Int): Int = (value * density).toInt()
+
+        fun walk(node: View, action: (View) -> Unit) {
+            action(node)
+            if (node is ViewGroup) for (i in 0 until node.childCount) walk(node.getChildAt(i), action)
+        }
+
+        pageBoxes.forEachIndexed { pageIndex, box ->
+            val pageTitle = titles.getOrNull(pageIndex).orEmpty()
+            val orig = HashMap<View, Float>()
+            val origBold = HashMap<View, Boolean>()
+            walk(box) { v ->
+                if (v is TextView) {
+                    orig[v] = v.textSize / scaled
+                    origBold[v] = v.typeface?.isBold == true
+                }
+            }
+            val kids = (0 until box.childCount).map { box.getChildAt(it) }
+            box.removeAllViews()
+            box.setPadding(0, 0, 0, px(24))
+
+            var card: LinearLayout? = null
+            var rows = 0
+            fun startCard() {
+                val next = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundResource(R.drawable.bg_grp)
+                    clipToOutline = true
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = px(12) }
+                }
+                box.addView(next)
+                card = next
+                rows = 0
+            }
+            fun addRow(node: View) {
+                if (card == null) startCard()
+                if (rows > 0) card!!.addView(dividerLineFor())
+                (node.layoutParams as? LinearLayout.LayoutParams)?.topMargin = 0
+                if (node is LinearLayout) {
+                    node.setPadding(px(16), 0, px(16), 0)
+                    if (node.minimumHeight < px(56)) node.minimumHeight = px(56)
+                }
+                card!!.addView(node)
+                rows++
+            }
+            fun addNote(node: TextView) {
+                if (card == null) startCard()
+                node.setPadding(px(16), 0, px(16), px(14))
+                card!!.addView(node)
+            }
+            fun addSection(node: TextView) {
+                startCard()
+                node.setPadding(px(16), px(14), px(16), px(2))
+                card!!.addView(node)
+            }
+
+            kids.forEach { child ->
+                val size = orig[child] ?: 0f
+                val bold = origBold[child] == true
+                when {
+                    // 顶栏已经写着这一页的名字，页内不再重复一遍。
+                    child is TextView && child.text?.toString() == pageTitle -> Unit
+                    child is TextView && size <= 11.6f -> addNote(child)
+                    child is TextView && size <= 12.6f -> addSection(child)
+                    child is TextView && size <= 14.6f && bold -> addSection(child)
+                    else -> addRow(child)
+                }
+            }
+            if (card == null) startCard()
+
+            // ── 排印 ────────────────────────────────────────────────
+            walk(box) { v ->
+                if (v !is TextView) return@walk
+                val size = orig[v] ?: return@walk
+                // 品牌行自带 16/700，不参与这套改排（16sp 粗体会被当成旧读数压成 12）。
+                if (v.tag == TAG_TYPED) return@walk
+                // 分段胶囊、色标、开关自带底色，按各自的形状走，不进这套字号。
+                if (v.background != null) return@walk
+                val bold = origBold[v] == true
+                val idName = if (v.id == View.NO_ID) "" else
+                    runCatching { resources.getResourceEntryName(v.id) }.getOrDefault("")
+                when {
+                    idName.endsWith("Value") -> {
+                        v.textSize = 13f
+                        v.setTypeface(v.typeface, Typeface.BOLD)
+                        v.setTextColor(grColor(R.attr.gr_text))
+                    }
+                    size >= 15f || size <= 12.6f || (bold && size <= 14.6f) -> {
+                        v.textSize = 12f
+                        v.setTypeface(v.typeface, Typeface.NORMAL)
+                        v.setTextColor(grColor(R.attr.gr_muted))
+                    }
+                    else -> {
+                        v.textSize = 16f
+                        v.setTypeface(v.typeface, Typeface.BOLD)
+                        v.setTextColor(grColor(R.attr.gr_text))
+                    }
+                }
+            }
+
+            // ── 开关 ────────────────────────────────────────────────
+            // Material 开关不跟着主题走：关态是棕灰轨道，跟这套深蓝面完全两套。
+            // 开 = 强调色；关 = 边框色轨道 + muted 圆点（稿 `.sw` / `.sw.off`）。
+            walk(box) { v ->
+                if (v !is SwitchMaterial) return@walk
+                v.thumbTintList = switchThumbTint()
+                v.trackTintList = switchTrackTint()
+            }
+
+            // ── 步进与分段 ──────────────────────────────────────────
+            walk(box) { v ->
+                if (v !is com.google.android.material.button.MaterialButton) return@walk
+                val idName = if (v.id == View.NO_ID) "" else
+                    runCatching { resources.getResourceEntryName(v.id) }.getOrDefault("")
+                val lp = v.layoutParams as? LinearLayout.LayoutParams
+                when {
+                    // ± 从 48dp 描边方按钮收成 30dp 圆（稿 `.stp .k`）。
+                    idName.endsWith("Minus") || idName.endsWith("Plus") -> {
+                        // 样式里的 minWidth/minHeight 会把 30dp 又撑回 48dp，先清零。
+                        v.minWidth = 0
+                        v.minimumWidth = 0
+                        v.minHeight = 0
+                        v.minimumHeight = 0
+                        lp?.apply { width = px(30); height = px(30); marginStart = px(6) }
+                        v.cornerRadius = px(15)
+                        v.strokeWidth = 0
+                        v.backgroundTintList = ColorStateList.valueOf(grColor(R.attr.gr_field))
+                        v.textSize = 15f
+                        v.setTextColor(grColor(R.attr.gr_text))
+                        v.setPadding(0, 0, 0, 0)
+                    }
+                    // 分段胶囊 42dp / 13sp / 圆角 11（稿 `.seg .s`）。
+                    idName.startsWith("fishPreset") || idName.startsWith("fishFrame") -> {
+                        lp?.apply { height = px(42) }
+                        v.cornerRadius = px(11)
+                        v.textSize = 13f
+                    }
+                }
+            }
+        }
+    }
+
+    private fun dividerLineFor(): View = View(this).apply {
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
+        setBackgroundColor(grColor(R.attr.gr_border))
+    }
+
     /**
      * 2.7.0-rc4：设置导航。
      *
@@ -2054,30 +2285,76 @@ class SetupActivity : AppCompatActivity() {
             }
         }
 
-        fun row(title: String, onClick: () -> Unit): LinearLayout {
-            val row = LinearLayout(this).apply {
+        // 2.7.0 正式版：设置里的「一行」只有一种形状——16/700 行名 + 可选读数 +
+        // 可选右箭头，56dp 高、左右 16。目录页和各子页都用它，不再各写一套。
+        fun row(title: String, value: String? = null, onClick: (() -> Unit)? = null): LinearLayout {
+            val line = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     px(56)
                 )
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { onClick() }
+                setPadding(px(16), 0, px(16), 0)
+                if (onClick != null) {
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { onClick() }
+                }
             }
-            row.addView(TextView(this).apply {
+            line.addView(TextView(this).apply {
                 text = title
-                textSize = 14f
+                tag = TAG_TYPED
+                textSize = 16f
+                setTypeface(typeface, Typeface.BOLD)
                 setTextColor(grColor(R.attr.gr_text))
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
-            row.addView(TextView(this).apply {
-                text = "›"
-                textSize = 16f
-                setTextColor(grColor(R.attr.gr_muted))
-            })
-            return row
+            if (value != null) {
+                line.addView(TextView(this).apply {
+                    text = value
+                    tag = TAG_TYPED
+                    textSize = 12f
+                    setTextColor(grColor(R.attr.gr_muted))
+                    maxLines = 1
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { marginStart = px(10) }
+                })
+            }
+            if (onClick != null) {
+                line.addView(TextView(this).apply {
+                    text = "›"
+                    tag = TAG_TYPED
+                    textSize = 15f
+                    setTextColor(grColor(R.attr.gr_muted))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { marginStart = px(8) }
+                })
+            }
+            return line
+        }
+
+        // 一类一卡：卡 = 抬升面 + 1dp 边 + 16 圆角（稿 `.grp`）。
+        fun cardBox(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_grp)
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = px(12) }
+        }
+
+        // 卡内分隔线用边框色：gr_divider 比卡面只深 8 个色阶，1dp 在手机上等于看不见。
+        fun dividerLine(): View = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
+            setBackgroundColor(grColor(R.attr.gr_border))
         }
 
         // 2.7.0-rc4：横屏走「左栏导航 + 右栏内容」，竖屏走「目录页 + 子页」。
@@ -2093,6 +2370,7 @@ class SetupActivity : AppCompatActivity() {
         val leftRows = mutableListOf<Pair<LinearLayout, Int>>()
 
         fun applyTitle() {
+            title.textSize = 26f
             title.text = if (current < 0) {
                 getString(R.string.settings_title)
             } else {
@@ -2197,37 +2475,53 @@ class SetupActivity : AppCompatActivity() {
         appearancePage.addView(lookRow, 0)
         appearancePage.addView(lookTitle, 0)
 
-        // ── 关于与更新：版本、运行日志、更新状态 ────────────────────
-        // 运行日志是**唯一**入口：顶栏那个已经撤掉，它是诊断，不是日常动作。
+        // ── 关于与更新：一张卡（稿 Q）────────────────────────────────
+        // 运行日志是**唯一**入口：首屏与顶栏那两个都已经撤掉，它是诊断，不是日常动作。
         val about = pageBoxes.last()
-        // 版本是只读信息，不给箭头——带箭头就表示「点进去还有一页」。
-        about.addView(TextView(this).apply {
-            text = "版本 · ${currentVersion()}"
-            textSize = 14f
-            setTextColor(grColor(R.attr.gr_text))
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                px(56)
-            )
+        about.removeAllViews()
+        about.setPadding(0, 0, 0, px(24))
+        val aboutCard = cardBox()
+        about.addView(aboutCard)
+        // 卡首行是「品牌 + 版本」，版本作副标题——它和更新状态是同一件事的两面。
+        aboutCard.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(16), px(14), px(16), px(14))
+            addView(TextView(this@SetupActivity).apply {
+                text = "GazeReel 凝影"
+                textSize = 16f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(grColor(R.attr.gr_text))
+                tag = TAG_TYPED
+            })
+            addView(TextView(this@SetupActivity).apply {
+                text = "版本 · ${currentVersion()}"
+                textSize = 12f
+                setTextColor(grColor(R.attr.gr_muted))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = px(3) }
+            })
         })
-        about.addView(row(getString(R.string.cd_log)) {
-            startActivity(Intent(this, LogActivity::class.java))
-        })
-        val updateDetail = TextView(this).apply {
-            text = updateDetailText
-            textSize = 12f
-            setTextColor(grColor(R.attr.gr_muted))
-            setPadding(0, px(8), 0, px(8))
-        }
-        settingsUpdateDetail = updateDetail
-        about.addView(
-            row(getString(R.string.setup_update_title)) {
+        aboutCard.addView(dividerLine())
+        aboutCard.addView(
+            row(getString(R.string.setup_update_title), updateChipText) {
                 dialog.dismiss()
                 onUpdateTap()
             }.apply { setOnLongClickListener { dialog.dismiss(); promptUpdateSource(); true } }
         )
-        about.addView(updateDetail)
+        val updateDetail = TextView(this).apply {
+            text = updateDetailText
+            textSize = 12f
+            setTextColor(grColor(R.attr.gr_muted))
+            setPadding(px(16), 0, px(16), px(14))
+        }
+        settingsUpdateDetail = updateDetail
+        aboutCard.addView(updateDetail)
+        aboutCard.addView(dividerLine())
+        aboutCard.addView(row(getString(R.string.cd_log)) {
+            startActivity(Intent(this, LogActivity::class.java))
+        })
 
         val indexBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2271,18 +2565,41 @@ class SetupActivity : AppCompatActivity() {
             resetScroll()
         }
 
-        groups.forEachIndexed { index, group ->
-            indexBox.addView(row(getString(group.first)) { open(index) })
-            if (index < groups.lastIndex) {
-                indexBox.addView(View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        px(1)
-                    )
-                    setBackgroundColor(grColor(R.attr.gr_divider))
+        // 目录页（稿 K）分两张卡：前五组是「改画面/改操作」，后两组是「关于与诊断」。
+        // 行序按**用的人怎么找**排，不按 XML 文档顺序：外观 / 画面与环境 / 头部动作 /
+        // 播放与显示 / 界面与操作。分桶仍走文档顺序，只在这里置换显示顺序。
+        val pageOrder = listOf(0, 1, 3, 4, 2, 5).filter { it < groups.size }
+        val repo = SettingsRepository(this)
+        val now = repo.current
+        // 每行右侧直接给当前值（稿 K）：用户不用点进去才知道现在是哪一档。
+        fun readout(index: Int): String = when (groups[index].first) {
+            R.string.settings_page_appearance -> accentName()
+            R.string.settings_page_view -> "银幕 ${now.screenSpanDeg}°"
+            R.string.settings_page_gesture -> "${listOf(now.shakePage, now.nodPlay, now.nodConfirmFormat).count { it }} 项"
+            R.string.settings_page_play -> "音量 ${now.volume}%"
+            R.string.settings_page_ui -> "${now.uiScalePercent}%"
+            else -> currentVersion()
+        }
+        indexBox.setPadding(0, 0, 0, px(24))
+        listOf(pageOrder.take(5), pageOrder.drop(5)).filter { it.isNotEmpty() }.forEachIndexed { slot, range ->
+            val card = cardBox()
+            indexBox.addView(card)
+            range.forEachIndexed { offset, index ->
+                if (offset > 0) card.addView(dividerLine())
+                card.addView(row(getString(groups[index].first), readout(index)) { open(index) })
+            }
+            // 稿 K：运行日志与「关于与更新」同一张卡——它是诊断，不是日常动作，
+            // 但入口得在两级之内，所以直接挂在目录页这一行，点一下就是日志页。
+            if (slot == 1) {
+                card.addView(dividerLine())
+                card.addView(row(getString(R.string.cd_log), getString(R.string.settings_log_tag)) {
+                    startActivity(Intent(this, LogActivity::class.java))
                 })
             }
         }
+
+        // 六个子页的容器与排印在这里一次收口，装配之前跑。
+        styleSettingsPages(pageBoxes, groups.map { getString(it.first) })
 
         if (landscape) {
             // 左栏：常驻分组列表（208dp）；右栏：选中那组的控件，自己滚。
@@ -2303,7 +2620,9 @@ class SetupActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(px(10), px(10), px(10), px(10))
             }
-            groups.forEachIndexed { index, group ->
+            // 左栏顺序与竖向目录页同一张置换表，横竖屏看到的分组顺序一致。
+            pageOrder.forEach { index ->
+                val group = groups[index]
                 val line = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = android.view.Gravity.CENTER_VERTICAL
@@ -3078,7 +3397,8 @@ class SetupActivity : AppCompatActivity() {
         val view = DialogEditSourceBinding.inflate(layoutInflater)
         val dialog = pageDialog(view.root)
 
-        (view.root.getChildAt(0) as? ViewGroup)?.let { column ->
+        // 2.7.0 正式版：同加片库——顶栏挂页根，滚动时返回箭头不跟着走。
+        (view.root as? ViewGroup)?.let { column ->
             mountPageHeader(column, source.displayName) { dialog.dismiss() }
         }
         var chosen = source.address
@@ -3095,6 +3415,8 @@ class SetupActivity : AppCompatActivity() {
         view.editBrowse.visibility = accountVisibility
         view.editNoSubfolders.visibility = accountVisibility
         view.editNoSubfolders.isChecked = !source.recursive
+        view.editNoSubfolders.thumbTintList = switchThumbTint()
+        view.editNoSubfolders.trackTintList = switchTrackTint()
         // 对话框里显示的名字与卡片第一行保持一致（V2.6.1：卡片已改为只写片库名）。
         val shownName = SourceAddress.cardTitle(type, source.address, source.displayName)
         view.editName.setText(shownName)
@@ -3338,10 +3660,8 @@ class SetupActivity : AppCompatActivity() {
             R.string.source_library_count, sources.size, totalVideos
         )
         binding.sourceList.removeAllViews()
-        // V2.46 / P0：主按钮自己说明「现在还不能进」，不用等点了才被告知。
-        binding.enterVrButton.text = getString(
-            if (sources.isEmpty()) R.string.setup_enter_first else R.string.setup_enter
-        )
+        // V2.46 / P0：文字恒为「进入 VR」——空库与否是页内的事，按钮不兼职报状态。
+        binding.enterVrButton.text = getString(R.string.setup_enter)
 
         val hasLocal = sources.any { it.type == SourceType.LOCAL.name }
         binding.localChip.text = getString(

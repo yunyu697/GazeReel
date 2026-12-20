@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  2.7.0-rc7：整页子项共用一条顶栏，规格与设置页 `.nav` 完全一致——
-  54dp 行、48dp 触摸区的返回箭头、17sp/600 的页名、右侧可选的动作文字、下面 1dp 分隔线。
+  2.7.0 正式版：整页子项共用一条顶栏，规格与设置页 `.nav` 完全一致——
+  64dp 行、48dp 触摸区的返回箭头、26sp/700 的页名、右侧可选的动作文字（13sp/700）、
+  下面 1dp 分隔线。2.7.0-rc7 那版是 54dp / 17sp，比同一层级的设置子页矮一头、小一号。
 
   为什么单独抽出这一支：更新源、选文件夹、添加源、编辑源这四个整页各自塞过一行
   「‹ 页名」的 13sp 小字，触摸区只有 44dp 高、字色还是 muted，和设置子页的顶栏
@@ -10,7 +11,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/pageNav"
     android:layout_width="match_parent"
-    android:layout_height="54dp"
+    android:layout_height="64dp"
     android:orientation="horizontal"
     android:gravity="center_vertical"
     android:paddingStart="8dp"
@@ -32,8 +33,10 @@
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:layout_marginStart="4dp"
-        android:textSize="17sp"
+        android:textSize="26sp"
         android:textStyle="bold"
+        android:maxLines="1"
+        android:ellipsize="end"
         android:textColor="?attr/gr_text" />
 
     <TextView
@@ -45,6 +48,7 @@
         android:paddingStart="8dp"
         android:paddingEnd="8dp"
         android:textSize="13sp"
+        android:textStyle="bold"
         android:textColor="?attr/gr_accent"
         android:clickable="true"
         android:focusable="true"

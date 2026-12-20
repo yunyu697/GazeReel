@@ -242,15 +242,20 @@ ck("两个接收器都是 exported=false",
 ck("MY_PACKAGE_REPLACED 过滤器存在",
    'android.intent.action.MY_PACKAGE_REPLACED' in ANDROID_MANIFEST)
 
+# 2.7.0：更新入口从首屏整行搬进「设置 › 关于与更新」。首屏只该有「片库 + 进入 VR」，
+# 更新是维护动作，占着首屏一整行等于把「看片」的入口往下压。判据跟着入口一起搬：
+# 首屏这些 id 必须**不在**，设置页那一条必须是活的行。
 for name, layout in (("竖屏", LAYOUT), ("横屏", LAYOUT_LAND)):
     for view in ("updateRow", "updateDetail", "updateChip"):
-        ck(f"{name}布局有 {view}", f'@+id/{view}' in layout)
+        ck(f"{name}首屏不再有 {view}", f'@+id/{view}' not in layout)
 
 setup = live(txt["setup"])
+ck("设置 › 关于与更新 有一条「检查更新」行",
+   "row(getString(R.string.setup_update_title), updateChipText)" in setup)
 ck("整行可点（检查 → 下载 → 安装同一条线）",
-   "binding.updateRow.setOnClickListener" in setup)
+   "onUpdateTap()" in setup)
 ck("长按改更新源（地址属于维护动作）",
-   "binding.updateRow.setOnLongClickListener" in setup and "promptUpdateSource()" in setup)
+   "setOnLongClickListener" in setup and "promptUpdateSource()" in setup)
 ck("装之前先看「安装未知应用」授权",
    "canRequestPackageInstalls()" in setup and "ACTION_MANAGE_UNKNOWN_APP_SOURCES" in setup)
 ck("联网与下载都在 IO 线程", setup.count("Dispatchers.IO") >= 2)

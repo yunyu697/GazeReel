@@ -57,13 +57,13 @@
   .sb .bat{width:22px;height:11px;border:1px solid rgba(231,240,250,.7);border-radius:3px;position:relative}
   .sb .bat::before{content:"";position:absolute;left:1.5px;top:1.5px;bottom:1.5px;width:12px;background:#E7F0FA;border-radius:1.5px}
   .sb .bat::after{content:"";position:absolute;right:-3px;top:3.5px;width:2px;height:4px;background:rgba(231,240,250,.7);border-radius:0 1px 1px 0}
-  .nav{height:54px;flex:none;display:flex;align-items:center;padding:0 12px 0 20px;gap:10px}
+  .nav{height:64px;flex:none;display:flex;align-items:center;padding:0 20px;gap:10px}
 /* rc7：子页动作（保存/完成）在顶栏右侧，13px 强调色，不做底部通栏按钮 */
-.nav .act{margin-left:auto;font-size:13px;color:var(--accent);padding:0 6px}
-  .nav .ttl{font-size:16px;font-weight:600;color:var(--text)}
+.nav .act{margin-left:auto;font-size:13px;font-weight:700;color:var(--accent);padding:0 6px}
+  .nav .ttl{font-size:26px;font-weight:700;color:var(--text);letter-spacing:.2px}
   .nav .brandbar{width:3px;height:22px;background:var(--accent);border-radius:2px}
-  .nav .brand{font-size:15px;font-weight:800;letter-spacing:.06em}
-  .nav .brandcn{font-size:12px;color:var(--muted);margin-left:2px;letter-spacing:.08em}
+  .nav .brand{font-size:16px;font-weight:700;letter-spacing:.06em}
+  .nav .brandcn{font-size:13px;font-weight:400;color:var(--muted);margin-left:2px;letter-spacing:.08em}
   .nav .sp{flex:1}
   .back{width:11px;height:11px;border-left:1.7px solid #D6E3F1;border-bottom:1.7px solid #D6E3F1;
     transform:rotate(45deg);margin:0 6px 0 6px;border-radius:1px}
@@ -72,13 +72,13 @@
   .hr{height:1px;background:var(--line);flex:none;margin:0}
   .body{flex:1;padding:6px 20px 0;min-height:0}
   .body.pad{padding-top:10px}
-  .hero{font-size:28px;font-weight:800;letter-spacing:.3px;color:#F5FAFF;line-height:36px}
-  .sub{margin-top:6px;font-size:12.5px;color:var(--muted);letter-spacing:.1px}
+  .hero{font-size:26px;font-weight:700;letter-spacing:.3px;color:#F5FAFF;line-height:34px}
+  .sub{margin-top:6px;font-size:12px;color:var(--muted);letter-spacing:.1px}
   /* 卡片 */
   .card{background:var(--surface);border:1px solid var(--brd);border-radius:16px;
     padding:14px;display:flex;align-items:center;gap:12px;min-height:72px}
   .card + .card{margin-top:10px}
-  .card .t{font-size:16px;font-weight:600;color:var(--text)}
+  .card .t{font-size:16px;font-weight:700;color:var(--text)}
   .card .m{margin-top:3px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .card .g{flex:1;min-width:0}
   .tile{width:44px;height:44px;border-radius:12px;background:#16334A;border:1px solid #2B5C72;
@@ -99,18 +99,22 @@
   /* 状态条 */
   .strip{margin-top:14px;background:var(--surface);border:1px solid var(--brd);border-radius:14px;
     padding:11px 12px;display:flex;align-items:center;gap:10px;min-height:52px}
-  .strip .st{font-size:13px;font-weight:600;color:var(--text)}
-  .strip .sd{margin-top:2px;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .strip .st{font-size:13px;font-weight:700;color:var(--text)}
+  .strip .sd{margin-top:2px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .strip .g{flex:1;min-width:0}
   /* 底部动作 */
   .foot{flex:none;border-top:1px solid var(--line);padding:12px 20px 22px;background:var(--bg)}
   .btn{height:56px;border-radius:14px;background:var(--accent);color:var(--deep);
-    display:grid;place-items:center;font-size:16px;font-weight:800;letter-spacing:.4px}
+    display:grid;place-items:center;font-size:16px;font-weight:700;letter-spacing:.4px}
   .btn.off{background:#1B2A3E;color:#5C6E85}
   .btn.ghost{background:transparent;border:1px solid var(--border);color:#D6E3F1;font-weight:600;font-size:14px;height:50px}
   /* 主行动按钮按内容宽度：不做通栏（用户 2.7.0-rc4 决定） */
   .foot.ctr{display:flex;justify-content:center}
   .btn.auto{display:inline-flex;width:auto;padding:0 34px;align-items:center;justify-content:center;justify-self:start}
+  /* 顶栏主行动：设置键右侧，宽度按内容，不占满 */
+  .navpill{height:48px;padding:0 22px;font-size:14px;font-weight:700;letter-spacing:.3px;
+    border-radius:13px;margin-left:6px;flex:none;white-space:nowrap}
+  .nav .brand,.nav .brandcn{flex:none;white-space:nowrap}
   /* 横屏设置：左栏常驻分组导航（208）+ 右栏选中组内容 */
   .setbody{display:flex;flex:1;min-height:0}
   .setl{width:208px;flex:none;padding:10px;overflow:hidden}
@@ -120,18 +124,26 @@
   .setr{flex:1;border-left:1px solid var(--line);padding:6px 20px 16px;min-width:0;overflow:hidden}
   /* 设置列表 */
   .grp{background:var(--surface);border:1px solid var(--brd);border-radius:16px;overflow:hidden}
-  .grp + .grp{margin-top:14px}
+  .grp + .grp{margin-top:12px}
+  .grp .note{padding:0 16px 14px;font-size:12px;line-height:1.55;color:var(--muted)}
+  .grp .segr{padding:12px 16px;display:block}
+  .grp .swtr{padding:14px 16px 6px}
+  .r.fr{display:block;padding:14px 16px}
+  .r.fr .k{display:block;margin-bottom:9px}
+  .r.fr .field{height:46px}
+  .r.fr .two{display:flex;gap:10px}
+  .r.danger .k{color:#FF9E96}
   .r{min-height:56px;display:flex;align-items:center;padding:0 16px;gap:10px;border-top:1px solid var(--line)}
   .r:first-child{border-top:0}
   .r > div:first-child{flex:1;min-width:0}
   .r .chip{flex:none}
-  .r .k{font-size:15px;color:var(--text)}
-  .r .k2{font-size:11.5px;color:var(--muted);margin-top:2px}
-  .r .v{margin-left:auto;font-size:13px;color:var(--muted);white-space:nowrap}
+  .r .k{font-size:16px;font-weight:700;color:var(--text)}
+  .r .k2{font-size:12px;color:var(--muted);margin-top:2px}
+  .r .v{margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap}
   .r .v.a{color:var(--accent)}
   .chev{width:7px;height:7px;border-right:1.4px solid #6F849D;border-top:1.4px solid #6F849D;
     transform:rotate(45deg);margin-left:9px;flex:none}
-  .lab{margin:18px 0 8px;font-size:11px;letter-spacing:.14em;color:#6F849D}
+  .lab{margin:18px 0 8px;font-size:12px;letter-spacing:.10em;color:#8FA3BC}
   /* 控件 */
   .sw{width:46px;height:27px;border-radius:999px;background:var(--accent);position:relative;margin-left:auto;flex:none}
   .sw::after{content:"";position:absolute;top:3px;right:3px;width:21px;height:21px;border-radius:50%;background:#06121A}
@@ -144,13 +156,13 @@
   .stp{display:flex;align-items:center;gap:8px;margin-left:auto;flex:none}
   .stp .k{width:30px;height:30px;border-radius:50%;background:#1B3049;display:grid;place-items:center;
     font-size:15px;color:#CFDDEC;font-weight:600}
-  .stp .val{min-width:62px;text-align:center;font-size:13px;color:var(--text);font-weight:600}
+  .stp .val{min-width:62px;text-align:center;font-size:13px;color:var(--text);font-weight:700}
   .seg{display:flex;gap:8px;margin-top:14px}
   .seg .s{flex:1;height:42px;border-radius:11px;background:var(--raised);border:1px solid var(--brd);
     display:grid;place-items:center;font-size:13px;color:#A9BACE;font-weight:600}
   .seg .s.on{background:var(--a13);border-color:var(--a45);color:var(--accent)}
   .field{height:50px;border-radius:12px;background:var(--field);border:1px solid var(--border);
-    display:flex;align-items:center;padding:0 14px;font-size:14px;color:#E4EDF7}
+    display:flex;align-items:center;padding:0 14px;font-size:13px;color:#E4EDF7}
   .field.hint{color:#5F7288}
   .field + .field{margin-top:10px}
   .two{display:flex;gap:10px}
@@ -184,7 +196,7 @@
 .swt .disc{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;
   font-size:15px;font-weight:700;color:#101B28}
 .swt .disc.tk{color:#FFFFFF}
-.swt .nm{font-size:11px;color:var(--muted)}
+.swt .nm{font-size:12px;color:var(--muted)}
 .swt.on .nm{color:var(--accent);font-weight:700}  /* 日志 */
   .mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:11px;line-height:18px;color:#9FB4CB}
   .logbox{background:var(--logbg);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-top:12px}
@@ -192,6 +204,10 @@
   .logbox .ln{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .logbox .ln b{color:var(--accent);font-weight:600}
   /* 横屏 */
+  .landbar{height:64px;flex:none;display:flex;align-items:center;gap:10px;
+    padding:0 22px 0 26px;border-bottom:1px solid var(--line)}
+  .landbar .sp{flex:1}
+  .landrow{flex:1;display:flex;min-height:0}
   .landl{width:340px;padding:26px 26px 26px 30px;display:flex;flex-direction:column;flex:none}
   .landr{flex:1;border-left:1px solid var(--line);padding:26px 26px 22px;display:flex;flex-direction:column}
   /* 说明 */
@@ -297,7 +313,7 @@
         <div><i style="background:#0B7285"></i>浅强调 <code>#0B7285</code></div>
       </div>
       <div class="tok" style="margin-top:16px">
-        <div>字号 28 / 20 / 16 / 14 / 12.5 / 11</div>
+        <div>字号 26 / 16 / 13 / 12 / 11（主页与设置页同一套，一处一角色）</div>
         <div>行高 1.30 – 1.45</div>
         <div>圆角 卡 16 · 输入 12 · 按钮 14 · 胶囊 999</div>
         <div>边距 栅格 20 · 段间 24 · 行间 10</div>
@@ -352,6 +368,7 @@
           <div class="brand">GazeReel</div><div class="brandcn">凝影</div>
           <div class="sp"></div>
           <svg class="gear" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+          <div class="btn auto navpill">进入 VR</div>
         </div>
         <div class="hr"></div>
         <div class="body pad">
@@ -377,7 +394,6 @@
             <div class="addrow">＋ 添加片库</div>
           </div>
         </div>
-        <div class="foot ctr"><div class="btn auto">进入 VR</div></div>
       </div>
       <div class="cap"><div class="n"><em>A</em>首屏 · 有片库（主态）</div>
         <ul><li>主张句下面直接是<b>片库本体</b>，不再有「我的片库 / N 个片库 · M 个视频」这一类二级标题。</li>
@@ -427,6 +443,7 @@
           <div class="brandbar"></div><div class="brand">GazeReel</div><div class="brandcn">凝影</div>
           <div class="sp"></div>
           <svg class="gear" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+          <div class="btn auto navpill">进入 VR</div>
         </div>
         <div class="hr"></div>
         <div class="body pad">
@@ -455,7 +472,6 @@
             <div class="addrow">＋ 添加片库</div>
           </div>
         </div>
-        <div class="foot ctr"><div class="btn auto">进入 VR</div></div>
       </div>
       <div class="cap"><div class="n"><em>C</em>首屏 · 重新扫描</div>
         <ul><li>进行中的事只占<b>一条 52dp 状态条</b>，标签写「在做什么 + 到哪一步」，不写解释。</li>
@@ -470,6 +486,7 @@
           <div class="brandbar"></div><div class="brand">GazeReel</div><div class="brandcn">凝影</div>
           <div class="sp"></div>
           <svg class="gear" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+          <div class="btn auto navpill">进入 VR</div>
         </div>
         <div class="hr"></div>
         <div class="body pad">
@@ -498,7 +515,6 @@
             <div class="addrow">＋ 添加片库</div>
           </div>
         </div>
-        <div class="foot ctr"><div class="btn auto">进入 VR</div></div>
       </div>
       <div class="cap"><div class="n"><em>D</em>首屏 · 连不上</div>
         <ul><li>错误条只给<b>一句原因 + 一个动作</b>；完整报错留给运行日志，不铺在首页。</li>
@@ -584,19 +600,18 @@
         <div class="nav"><div class="back"></div><div class="ttl">手动添加地址</div></div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="seg">
-            <div class="s on">SMB</div><div class="s">WebDAV</div><div class="s">FTP</div><div class="s">直链</div>
+          <div class="grp" style="margin-top:12px">
+            <div class="r segr"><div class="seg" style="margin-top:0">
+              <div class="s on">SMB</div><div class="s">WebDAV</div><div class="s">FTP</div><div class="s">直链</div>
+            </div></div>
+            <div class="r fr"><div class="k">地址</div>
+              <div class="field hint">192.168.1.10 或 192.168.1.10:8080</div></div>
+            <div class="r fr"><div class="k">账号 / 密码</div>
+              <div class="two"><div class="field hint">账号</div><div class="field hint">密码</div></div></div>
           </div>
-          <div class="lab">地址</div>
-          <div class="field hint">192.168.1.10 或 192.168.1.10:8080</div>
-          <div class="lab">账号 / 密码</div>
-          <div class="two">
-            <div class="field hint">账号</div>
-            <div class="field hint">密码</div>
-          </div>
-          <div class="r" style="background:var(--surface);border-radius:14px;margin-top:14px;border:1px solid var(--brd)">
-            <div><div class="k">不扫描子文件夹</div><div class="k2">仅扫描当前目录</div></div>
-            <div class="sw off"></div>
+          <div class="grp">
+            <div class="r"><div><div class="k">不扫描子文件夹</div><div class="k2">仅扫描当前目录</div></div>
+              <div class="sw off"></div></div>
           </div>
         </div>
         <div class="foot"><div class="btn">连接并选文件夹</div></div>
@@ -613,15 +628,13 @@
         <div class="nav"><div class="back"></div><div class="ttl">选择文件夹</div></div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="sub" style="margin-top:8px;color:var(--muted2)">192.168.1.10 / <span style="color:var(--accent)">VR</span></div>
-          <div style="margin-top:14px">
-            <div class="r" style="background:var(--surface);border-radius:14px;border:1px solid var(--brd);color:var(--accent);font-size:14px;font-weight:600;min-height:52px">返回上一层</div>
-            <div class="grp" style="margin-top:10px">
-              <div class="r"><div class="k">Movies</div><div class="v">25 个视频</div><div class="chev"></div></div>
-              <div class="r"><div class="k">TV</div><div class="v">12 个视频</div><div class="chev"></div></div>
-              <div class="r"><div class="k" style="color:#6F849D">backup</div><div class="v">空</div><div class="chev"></div></div>
-              <div class="r"><div class="k">未分类</div><div class="v">4 个视频</div><div class="chev"></div></div>
-            </div>
+          <div class="grp" style="margin-top:12px">
+            <div class="r" style="min-height:44px"><div class="k2" style="margin:0">192.168.1.10 / <span style="color:var(--accent)">VR</span></div></div>
+            <div class="r" style="min-height:52px;color:var(--accent);font-size:14px;font-weight:600">返回上一层</div>
+            <div class="r"><div class="k">Movies</div><div class="v">25 个视频</div><div class="chev"></div></div>
+            <div class="r"><div class="k">TV</div><div class="v">12 个视频</div><div class="chev"></div></div>
+            <div class="r"><div class="k" style="color:#6F849D">backup</div><div class="v">空</div><div class="chev"></div></div>
+            <div class="r"><div class="k">未分类</div><div class="v">4 个视频</div><div class="chev"></div></div>
           </div>
         </div>
         <div class="foot">
@@ -641,19 +654,17 @@
         <div class="nav"><div class="back"></div><div class="ttl">VR</div><div class="sp"></div><div class="more">⋯</div></div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="grp" style="margin-top:4px">
+          <div class="grp" style="margin-top:12px">
             <div class="r"><div class="k">地址</div><div class="v">192.168.1.10</div></div>
             <div class="r"><div class="k">视频</div><div class="v">25 个</div></div>
             <div class="r"><div class="k">文件夹</div><div class="v">/VR/Movies</div></div>
             <div class="r"><div class="k">上次扫描</div><div class="v">今天 09:12</div></div>
           </div>
           <div class="grp">
-            <div class="r"><div class="k">更更换文件夹</div><div class="chev"></div></div>
+            <div class="r"><div class="k">更换文件夹</div><div class="chev"></div></div>
             <div class="r"><div class="k">重新扫描</div><div class="chev"></div></div>
             <div class="r"><div class="k">在片库中隐藏</div><div class="sw off"></div></div>
-          </div>
-          <div class="grp" style="margin-top:14px;border-color:rgba(240,162,155,.22)">
-            <div class="r"><div class="k" style="color:#FF9E96">删除片库</div></div>
+            <div class="r danger"><div class="k">删除片库</div></div>
           </div>
         </div>
       </div>
@@ -722,19 +733,19 @@
         <div class="nav"><div class="back"></div><div class="ttl">外观</div></div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="lab" style="margin-top:10px">明暗</div>
-          <div class="seg" style="margin-top:2px">
-            <div class="s on">跟随系统</div><div class="s">浅色</div><div class="s">深色</div>
+          <div class="grp" style="margin-top:12px">
+            <div class="r segr"><div class="seg" style="margin-top:0"><div class="s on">跟随系统</div><div class="s">浅色</div><div class="s">深色</div></div></div>
+            <div class="note" style="padding-top:2px">跟随系统时随系统深浅色切换；选择浅色或深色即固定，不再跟随。</div>
           </div>
-          <div class="sub" style="margin-top:10px">跟随系统时随系统深浅色切换；选择浅色或深色即固定，不再跟随。</div>
-          <div class="lab">强调色</div>
-          <div class="swtrow">
+          <div class="grp" style="margin-top:12px">
+          <div class="swtrow swtr">
             <div class="swt"><div class="ring"><div class="disc" style="background:#101B28"></div></div><div class="nm">中性</div></div>
             <div class="swt on"><div class="ring"><div class="disc tk" style="background:#67E8F9">✓</div></div><div class="nm">品牌青</div></div>
             <div class="swt"><div class="ring"><div class="disc" style="background:#FFD570"></div></div><div class="nm">放映琥珀</div></div>
             <div class="swt"><div class="ring"><div class="disc tk" style="background:#8FA8FF"></div></div><div class="nm">靛蓝</div></div>
           </div>
-          <div class="sub" style="margin-top:12px">只换强调色，布局与字号不变。</div>
+          <div class="note">只换强调色，布局与字号不变。</div>
+          </div>
         </div>
       <div class="cap"><div class="n"><em>L</em>外观</div>
         <ul><li>明暗三档：<b>跟随系统</b>为默认，浅色 / 深色是固定档；三枚 chip 一行排开，选中 = 强调色底。</li>
@@ -756,8 +767,8 @@
         <div class="nav"><div class="back"></div><div class="ttl">画面与环境</div></div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="seg"><div class="s on">2D 银幕</div><div class="s">球面</div><div class="s">鱼眼</div></div>
-          <div class="grp" style="margin-top:16px">
+          <div class="grp" style="margin-top:12px">
+            <div class="r segr"><div class="seg" style="margin-top:0"><div class="s on">2D 银幕</div><div class="s">球面</div><div class="s">鱼眼</div></div></div>
             <div class="r"><div class="k">场景</div><div class="v">起居厅</div><div class="chev"></div></div>
             <div class="r"><div class="k">银幕形状</div><div class="v">平面 16:9</div><div class="chev"></div></div>
             <div class="r" style="min-height:64px"><div class="k">银幕张角</div>
@@ -778,7 +789,7 @@
         <div class="nav"><div class="back"></div><div class="ttl">头部动作</div></div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="grp" style="margin-top:6px">
+          <div class="grp" style="margin-top:12px">
             <div class="r" style="min-height:64px"><div><div class="k">摇头翻页</div></div><div class="swt"></div></div>
             <div class="r" style="min-height:64px"><div><div class="k">点头播放 / 暂停</div></div><div class="swt"></div></div>
             <div class="r" style="min-height:64px"><div><div class="k">点头确认建议格式</div></div><div class="swt"></div></div>
@@ -797,7 +808,7 @@
         <div class="nav"><div class="back"></div><div class="ttl">播放与显示</div></div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="grp" style="margin-top:6px">
+          <div class="grp" style="margin-top:12px">
             <div class="r" style="min-height:62px"><div class="k">亮度</div>
               <div class="sl"><i style="width:70%"></i><b style="left:70%"></b></div></div>
             <div class="r" style="min-height:62px"><div class="k">音量</div>
@@ -825,7 +836,7 @@
         <div class="nav"><div class="back"></div><div class="ttl">界面与操作</div></div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="grp" style="margin-top:6px">
+          <div class="grp" style="margin-top:12px">
             <div class="r" style="min-height:64px"><div><div class="k">界面大小</div></div>
               <div class="stp"><div class="k">−</div><div class="val">115%</div><div class="k">+</div></div></div>
             <div class="r" style="min-height:64px"><div><div class="k">前进 / 后退步长</div></div>
@@ -855,16 +866,12 @@
         <div class="nav"><div class="back"></div><div class="ttl">关于与更新</div></div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="grp" style="margin-top:6px">
+          <div class="grp" style="margin-top:12px">
             <div class="r" style="min-height:70px"><div><div class="k">GazeReel 凝影</div><div class="k2">2.6.1 · 正式版</div></div>
               <div class="chip">检查更新</div></div>
-          </div>
-          <div class="grp">
             <div class="r"><div class="k">更新通道</div><div class="v">正式版</div><div class="chev"></div></div>
             <div class="r"><div class="k">更新源</div><div class="v">自动 · 78 ms</div><div class="chev"></div></div>
             <div class="r"><div class="k">运行日志</div><div class="chev"></div></div>
-          </div>
-          <div class="grp">
             <div class="r"><div class="k">开源许可</div><div class="chev"></div></div>
           </div>
         </div>
@@ -959,42 +966,42 @@
   <div style="margin-top:48px;display:flex;gap:44px;align-items:flex-start">
     <!-- T -->
     <div>
-      <div class="scr land">
-        <div class="landl">
-          <div style="display:flex;align-items:center;gap:10px">
-            <div class="brandbar" style="width:3px;height:20px;background:var(--accent);border-radius:2px"></div>
-            <div class="brand">GazeReel</div><div class="brandcn">凝影</div>
-            <div style="flex:1"></div>
-            <svg class="gear" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
-          </div>
-          <div style="margin-top:auto">
+      <div class="scr land" style="flex-direction:column;display:flex">
+        <div class="landbar">
+          <div class="brandbar" style="width:3px;height:20px;background:var(--accent);border-radius:2px"></div>
+          <div class="brand">GazeReel</div><div class="brandcn">凝影</div>
+          <div class="sp"></div>
+          <svg class="gear" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+          <div class="btn auto navpill">进入 VR</div>
+        </div>
+        <div class="landrow">
+          <div class="landl">
             <div class="hero" style="font-size:26px">片库</div>
             <div class="sub">3 个片库 · 128 个视频</div>
+            <div style="margin-top:22px">
+              <div class="addrow" style="margin-top:0">＋ 添加片库</div>
+            </div>
           </div>
-          <div style="margin-top:26px">
-            <div class="addrow" style="margin-top:0">＋ 添加片库</div>
-            <div class="btn auto" style="margin-top:12px;height:54px">进入 VR</div>
-          </div>
-        </div>
-        <div class="landr">
-          <div class="card" style="margin-top:0">
-            <div class="dot"></div><div class="g"><div class="t">手机里的视频</div><div class="m">64 个视频</div></div>
-            <div class="chip ghost">系统库</div>
-          </div>
-          <div class="card">
-            <div class="dot"></div><div class="g"><div class="t">VR</div><div class="m">25 个视频 · 192.168.1.10</div></div>
-            <div class="more">⋯</div>
-          </div>
-          <div class="card">
-            <div class="dot warn"></div><div class="g"><div class="t">dav</div><div class="m">39 个视频 · 192.168.1.10:5005</div></div>
-            <div class="more">⋯</div>
+          <div class="landr">
+            <div class="card" style="margin-top:0">
+              <div class="dot"></div><div class="g"><div class="t">手机里的视频</div><div class="m">64 个视频</div></div>
+              <div class="chip ghost">系统库</div>
+            </div>
+            <div class="card">
+              <div class="dot"></div><div class="g"><div class="t">VR</div><div class="m">25 个视频 · 192.168.1.10</div></div>
+              <div class="more">⋯</div>
+            </div>
+            <div class="card">
+              <div class="dot warn"></div><div class="g"><div class="t">dav</div><div class="m">39 个视频 · 192.168.1.10:5005</div></div>
+              <div class="more">⋯</div>
+            </div>
           </div>
         </div>
       </div>
       <div class="cap" style="width:900px"><div class="n"><em>T</em>横屏首屏</div>
-        <ul><li>同一套组件换排法：左栏放主张与主行动，右栏放片库，<b>不改 id 与语义</b>。</li>
-        <li>横屏下主按钮不再贴底固定，跟着左栏走，避免出现两条底边。</li>
-        <li>主行动按内容宽度居中，不做通栏（2.7.0-rc4 决定）。</li></ul></div>
+        <ul><li>顶栏一条：<b>品牌在左、齿轮与进入 VR 在右</b>，下面才分两栏；竖屏同一顺序，切向不断层。</li>
+        <li>入口只表达「进入 VR」，<b>不写「尚未添加片库」这类状态</b>；空库由右栏空态说明。</li>
+        <li>按钮按内容宽度，不做通栏、不贴底。</li></ul></div>
     </div>
 
     <!-- X -->
@@ -1012,14 +1019,18 @@
             <div class="lr">关于与更新</div>
           </div>
           <div class="setr">
-            <div class="lab" style="margin-top:0">明暗</div>
-            <div class="seg" style="margin-top:0"><div class="s on">跟随系统</div><div class="s">浅色</div><div class="s">深色</div></div>
-            <div class="lab">强调色</div>
-            <div class="swtrow">
+            <div class="grp" style="margin-top:8px">
+              <div class="r segr"><div class="seg" style="margin-top:0"><div class="s on">跟随系统</div><div class="s">浅色</div><div class="s">深色</div></div></div>
+              <div class="note" style="padding-top:2px">跟随系统时随系统深浅色切换；选择浅色或深色即固定，不再跟随。</div>
+            </div>
+            <div class="grp">
+              <div class="swtrow swtr">
               <div class="swt"><div class="ring"><div class="disc" style="background:#101B28"></div></div><div class="nm">中性</div></div>
               <div class="swt on"><div class="ring"><div class="disc tk" style="background:#67E8F9">✓</div></div><div class="nm">品牌青</div></div>
               <div class="swt"><div class="ring"><div class="disc" style="background:#FFD570"></div></div><div class="nm">放映琥珀</div></div>
               <div class="swt"><div class="ring"><div class="disc tk" style="background:#8FA8FF"></div></div><div class="nm">靛蓝</div></div>
+              </div>
+              <div class="note">只换强调色，布局与字号不变。</div>
             </div>
           </div>
         </div>
@@ -1067,7 +1078,7 @@
         <div class="nav"><div class="back"></div><div class="ttl">关于与更新</div></div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="grp" style="margin-top:6px">
+          <div class="grp" style="margin-top:12px">
             <div class="r" style="min-height:74px"><div><div class="k">GazeReel 凝影</div><div class="k2">2.6.1 → 2.6.2</div></div>
               <div class="chip">下载</div></div>
             <div class="r"><div class="k">大小</div><div class="v">33.4 MB</div></div>
@@ -1091,7 +1102,7 @@
         <div class="nav"><div class="back"></div><div class="ttl">关于与更新</div></div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="grp" style="margin-top:6px">
+          <div class="grp" style="margin-top:12px">
             <div class="r" style="min-height:74px"><div><div class="k">GazeReel 凝影</div><div class="k2">正在下载 2.6.2</div></div>
               <div class="chip ghost">暂停</div></div>
             <div class="r" style="min-height:64px;display:block">
@@ -1120,7 +1131,7 @@
         <div class="hr"></div>
         <div class="body pad">
           <div class="seg"><div class="s on">正式版</div><div class="s">测试版</div></div>
-          <div class="grp" style="margin-top:16px">
+          <div class="grp" style="margin-top:12px">
             <div class="r"><div class="k">镜像</div><div class="v">自动 · 78 ms</div><div class="chev"></div></div>
           </div>
           <div class="lab">上次检查</div>
@@ -1142,7 +1153,7 @@
         <div class="hr"></div>
         <div class="body pad">
           <div class="seg"><div class="s on">正式版</div><div class="s">测试版</div></div>
-          <div class="grp" style="margin-top:16px">
+          <div class="grp" style="margin-top:12px">
             <div class="r" style="background:var(--field)"><div class="k" style="font-weight:700">镜像</div><div class="v">自动 · 78 ms</div></div>
             <div class="r"><div class="k">自动（最快）</div><div class="v">78 ms</div><div class="chip">已选</div></div>
             <div class="r"><div class="k">官方直连</div><div class="v">78 ms</div></div>
@@ -1166,6 +1177,7 @@
           <div class="brandbar"></div><div class="brand">GazeReel</div><div class="brandcn">凝影</div>
           <div class="sp"></div>
           <svg class="gear" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+          <div class="btn auto navpill">进入 VR</div>
         </div>
         <div class="hr"></div>
         <div class="body pad">
@@ -1183,7 +1195,6 @@
             <div class="addrow">＋ 添加片库</div>
           </div>
         </div>
-        <div class="foot ctr"><div class="btn auto">进入 VR</div></div>
       </div>
       <div class="cap"><div class="n"><em>Y</em>首屏 · 片库为空</div>
         <ul><li>空库差事是「重扫 / 更换文件夹」，所以把动作<b>放到那张卡上</b>，不再顶一条全局提示。</li>
@@ -1198,7 +1209,7 @@
         <div class="hr"></div>
         <div class="body pad">
           <div class="seg" style="margin-top:6px"><div class="s">2D 银幕</div><div class="s">球面</div><div class="s on">鱼眼</div></div>
-          <div class="grp" style="margin-top:16px">
+          <div class="grp" style="margin-top:12px">
             <div class="r"><div class="k">场景</div><div class="v">起居厅</div><div class="chev"></div></div>
             <div class="r" style="min-height:64px"><div class="k">鱼眼张角</div>
               <div class="stp"><div class="k">−</div><div class="val">180°</div><div class="k">+</div></div></div>
