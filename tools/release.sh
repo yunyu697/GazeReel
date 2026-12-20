@@ -140,7 +140,17 @@ done
 # check_*.py 只看清单文件自身合法，一条都拦不住顺序错。这里是真跑 Kotlin。
 printf '  %-34s ' ":app:testDebugUnitTest"
 if bash tools/gradlew-direct.sh --no-daemon :app:testDebugUnitTest > /tmp/release-unit.log 2>&1; then
-    echo "PASS ($(grep -cE '^UpdateResolveTest|^GazeRepeatTest|^SubtitleDecodeTest' /tmp/release-unit.log || true) 类)"
+    echo "PASS ($(ls app/build/test-results/testDebugUnitTest/*.xml 2>/dev/null | wc -l | tr -d ' ') 类 / $(python - <<'PY'
+import glob, re
+n = f = 0
+for p in glob.glob("app/build/test-results/testDebugUnitTest/*.xml"):
+    t = open(p, encoding="utf-8").read(2000)
+    m = re.search(r'tests="(\d+)".*?failures="(\d+)"', t)
+    if m:
+        n += int(m.group(1)); f += int(m.group(2))
+print(f"{n} 例, {f} 红")
+PY
+))"
 else
     echo "FAIL"
     grep -E "^e: |FAILED|tests completed" /tmp/release-unit.log | tail -20
