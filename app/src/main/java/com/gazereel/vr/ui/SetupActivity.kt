@@ -277,6 +277,7 @@ class SetupActivity : AppCompatActivity() {
         // 2.4.0-alpha3：把「已经下好、还没装成」的包摆回界面。
         // 这一步必须无条件跑：进程被杀、手机重启、用户点过取消，都靠它把入口找回来。
         restorePending()
+        debugOpenPage(intent?.getStringExtra("page"))
         if (intent?.getBooleanExtra(EXTRA_INSTALL_NOW, false) == true) {
             pending?.let { lifecycleScope.launch { installApk(it) } }
         }
@@ -3369,8 +3370,24 @@ class SetupActivity : AppCompatActivity() {
      *   两者不同会在状态栏下留一道色差缝。
      * - dim 在这里再关一次：个别机型 onStart 会把 dim 重新加回来。
      */
-    private fun pageWindow(dialog: AlertDialog) {
+    private fun pageWindow(dialog: AlertDialog, content: View? = null) {
         val window = dialog.window ?: return
+        // 2.7.2：把 content 到 decorView 之间的祖先高度全部设为 MATCH_PARENT。
+        // AlertController 的 customPanel 是 WRAP_CONTENT，根视图写了 match_parent
+        // 也会被它包回去——局域网页的「重新扫描」就是这么贴在内容下方而不是页面底部。
+        // 只改祖先，不动后代，行高不受影响。
+        var node: android.view.ViewParent? = content?.parent
+        while (node is View && node !== window.decorView) {
+            val lp = node.layoutParams ?: android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            if (lp.height != android.view.ViewGroup.LayoutParams.MATCH_PARENT) {
+                lp.height = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                node.layoutParams = lp
+            }
+            node = node.parent
+        }
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         window.statusBarColor = grColor(R.attr.gr_card)
         window.navigationBarColor = grColor(R.attr.gr_card)
@@ -3410,10 +3427,32 @@ class SetupActivity : AppCompatActivity() {
      * 改成整页后纵向空间一次给足，返回键、取消按钮的语义也没变。
      * 删除确认仍然留在弹层——那是一次性确认，不该占一页。
      */
+    /**
+     * 验收通道（只给截图与自查用）：`adb shell am start -n com.gazereel.vr/.ui.SetupActivity -e page lan`。
+     *
+     * 为什么需要它：模拟器 `input tap` 会间歇性丢事件，靠点击进页面截图不可复现，
+     * 于是「某页长什么样」全靠碰运气。有了这个入口，一屏一条命令，浅色档也能一次拍齐。
+     * 传入未知值等于什么都不做，正常运行路径完全不受影响。
+     */
+    private fun debugOpenPage(page: String?) {
+        if (page.isNullOrBlank()) return
+        binding.root.postDelayed({
+            when {
+                page == "picker" -> showAddPicker()
+                page == "lan" -> showLanPicker(LanScan())
+                page == "manual" -> showAddSourceDialog()
+                page.startsWith("settings") -> {
+                    val index = page.substringAfter(':', "-1").toIntOrNull() ?: -1
+                    showSettings(index)
+                }
+            }
+        }, 600L)
+    }
+
     private fun pageDialog(view: View): AlertDialog {
         val dialog = AlertDialog.Builder(this, ThemeStore.pageStyleOf(this)).setView(view).create()
         dialog.window?.setBackgroundDrawable(ColorDrawable(grColor(R.attr.gr_card)))
-        val full = { pageWindow(dialog) }
+        val full = { pageWindow(dialog, view) }
         // 2.7.1：根视图没有 layoutParams（inflate(xml, null) 就是这样）时也要补一份，
         // 否则父层按 WRAP_CONTENT 量，整页弹层的内容高度塌成内容本身，
         // 里面 ScrollView 的 weight 失效——局域网页的「重新扫描」就是这么飘在卡片下面的。
