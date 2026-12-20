@@ -120,6 +120,8 @@ def main(argv):
             commits.append(cur)
         elif ln.strip() and cur is not None:
             cur["files"].append(ln.strip())
+    # 只关心 .html 稿本身：台账、规则这些 md 不产生「稿被改」的问题
+    commits = [c for c in commits if any(f.endswith(".html") for f in c["files"])]
 
     print(f"guardSince 之后动过稿的提交：{len(commits)} 条")
     for c in commits:
