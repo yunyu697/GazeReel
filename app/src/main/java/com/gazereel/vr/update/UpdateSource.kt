@@ -283,7 +283,6 @@ object UpdateSources {
 
     val MIRRORS = listOf(
         Mirror("direct", "官方直连", ""),
-        Mirror("ghfast", "ghfast.top", "https://ghfast.top/"),
         Mirror("ghproxy", "gh-proxy.com", "https://gh-proxy.com/")
     )
 
