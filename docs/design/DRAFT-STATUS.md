@@ -1,0 +1,87 @@
+# 设计稿清单与改动方向台账
+
+**这份文件回答两个问题：这份稿是不是当前基准、它上下次改动是谁批准的。**
+
+判据在 `tools/check_draft_direction.py`。它读三样东西：本文件的表格、`guardSince`、
+以及 `git log`。判据不看我怎么说，只看有没有标记。
+
+## 为什么要有它（2026-12-20）
+
+`bee68f6` 那条提交的说明写的是「画面与环境三档补『投影模式』行，**与实现对齐**」——
+这就把顺序颠倒了：稿是基准，代码是派生；「与实现对齐」等于让基准服从派生，之后任何
+「码跟稿一致」的检查都失去意义（因为稿已经被改成码的样子）。
+而且这种颠倒从提交说明上看是**正常提交**，没有任何东西会红。
+
+所以立三条：
+
+1. 每份稿在本表里有且只有一行（新增稿不登记 → 红）。
+2. `guardSince` 之后的提交，只要动了 `docs/design/*.html`，说明里必须带方向标记：
+   - `[稿→码]`：先改稿，同一提交里改代码；这是正常方向。
+   - `[待批准]`：代码先有、稿后补（或反过来），必须在下节登记，等用户裁决。
+3. 「待批准」小节非空时**不许发版** —— release.sh 会跑到这支判据，红就中止。
+
+## 基线
+
+```
+guardSince: 7c9b168
+```
+
+`7c9b168`（2.7.0-rc2 版本号）之前的 47 条历史提交不追溯：那时还没有这条规矩，
+现在补标记等于伪造时间线。已知倒置的提交登记在下面「历史倒置」，不算通过，算留案。
+
+## 稿清单
+
+| 稿 | 状态 | 代码内引用（判定实际实现） |
+|---|---|---|
+| `_verify_proj.html` | 辅助 | 一次性投影校验页，不上屏 |
+| `overlay-actions-draft.html` | 参考·已取代 | 浮层动作钮已被 `fltPill` 单通道取代（2.7.0-rc2 删 `ovCol/ovAct`） |
+| `phone-ui.html` | 定稿·已实现 | `SetupActivity.kt`（27 屏未逐屏核对，见下方「未核对」说明） |
+| `visionos-align-sample.html` | 未核对 | — |
+| `visionos-armed-sample.html` | 未核对 | — |
+| `visionos-binding-sample.html` | 未核对 | — |
+| `visionos-cabinets-sample.html` | 定稿·已实现 | VrAction.kt:249、VrUiLayer.kt:4152… |
+| `visionos-centerline-sample.html` | 未核对 | — |
+| `visionos-controls-draft-v1.html` | 参考·已取代 | 控制台总草稿，已被各分稿（cabinets/fatal/filter/format/toast…）取代 |
+| `visionos-fatal-sample.html` | 定稿·已实现 | VrUiLayer.kt:1603、VrUiLayer.kt:1650 |
+| `visionos-filter-sample.html` | 定稿·已实现 | VrUiLayer.kt:3280、VrUiLayer.kt:3344 |
+| `visionos-format-sample.html` | 定稿·已实现 | VrUiLayer.kt:98、VrUiLayer.kt:5384… |
+| `visionos-gesture-sample.html` | 未核对 | — |
+| `visionos-ipd-sample.html` | 未核对 | — |
+| `visionos-lib-photo.html` | 未核对 | — |
+| `visionos-lib-placeholder.html` | 未核对 | — |
+| `visionos-libmenu-sample.html` | 定稿·已实现 | VrUiLayer.kt:2909 |
+| `visionos-library-empty-sample.html` | 定稿·已实现 | VrUiLayer.kt:2712 |
+| `visionos-library-sample.html` | 定稿·已实现 | VrUiLayer.kt:3033、VrUiLayer.kt:3045 |
+| `visionos-library-views-sample.html` | 未核对 | — |
+| `visionos-playstate-sample.html` | 定稿·已实现 | VrUiLayer.kt:4580、VrUiLayer.kt:7464 |
+| `visionos-posture-sample.html` | 未核对 | — |
+| `visionos-screen-fisheye-sample.html` | 定稿·已实现 | VrUiLayer.kt:6694（码内以 `-fisheye-` 简写引用，全名未出现） |
+| `visionos-screen-sample.html` | 定稿·已实现 | VrUiLayer.kt:6694 |
+| `visionos-settings-sample.html` | 定稿·已实现 | VrUiLayer.kt:6435 |
+| `visionos-stack-detail-sample.html` | 定稿·已实现 | VrUiLayer.kt:2628 |
+| `visionos-subtitle-sample.html` | 定稿·已实现 | VrUiLayer.kt:5042、VrUiLayer.kt:5055 |
+| `visionos-subtitle-style-sample.html` | 定稿·已实现 | VrUiLayer.kt:5150 |
+| `visionos-toast-sample.html` | 定稿·已实现 | VrUiLayer.kt:1566 |
+| `visionos-uiops-sample.html` | 定稿·已实现 | VrUiLayer.kt:6211、VrUiLayer.kt:6993 |
+
+状态列口径：
+- `定稿·已实现`：代码注释里按文件名引用了它 —— 有据可查。
+- `未核对`：代码里找不到按名引用。不代表没实现，代表**我没核对过**，不许当成已实现用。
+- `参考·已取代` / `辅助`：见备注，由人补。
+
+## 历史倒置（留案，不追溯判红）
+
+| 提交 | 日期 | 做了什么 | 为什么算倒置 |
+|---|---|---|---|
+| `bee68f6` | 2026-12-20 | 给 `visionos-screen-sample.html` 与 `visionos-screen-fisheye-sample.html` 补「投影模式」行 | 说明写「与实现对齐」：稿服从码。事后核查该行确实是先有代码（`16739cf`）、后补稿，属真漂移后补，方向可接受；但说明必须写「补录漂移」，不能写「与实现对齐」 |
+
+## 待批准（未裁决 · 非空即不许发版）
+
+暂无。
+
+## 用法
+
+```
+python tools/check_draft_direction.py     # 红=有稿没登记 / 有提交没标记 / 有待批准未裁决
+```
+
