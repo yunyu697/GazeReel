@@ -2724,6 +2724,28 @@ class SetupActivity : AppCompatActivity() {
             return if (suffix == null) label else "$label · $suffix"
         }
 
+        fun pill(text: String, primary: Boolean): TextView = TextView(this).apply {
+            this.text = text
+            textSize = 13f
+            gravity = android.view.Gravity.CENTER
+            setPadding(px(20), 0, px(20), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                px(44)
+            ).apply { marginEnd = px(10) }
+            setTextColor(if (primary) onAccentColor() else grColor(R.attr.gr_text))
+            background = GradientDrawable().apply {
+                cornerRadius = px(22).toFloat()
+                if (primary) {
+                    setColor(grColor(R.attr.gr_accent))
+                } else {
+                    setColor(grColor(R.attr.gr_chip_fill))
+                    setStroke(px(1).coerceAtLeast(1), grColor(R.attr.gr_chip_edge))
+                }
+            }
+            isClickable = true
+            isFocusable = true
+        }
         var toggleMirror: () -> Unit = {}
         val mirrorRow = row(getString(R.string.setup_update_mirror_label), mirrorLabel()) { toggleMirror() }
         // row() 的行尾是 ›，这一行是展开/收起，换成上下箭头更贴动作。
@@ -2734,13 +2756,27 @@ class SetupActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         mirrorCard.addView(mirrorList)
-        val speedRow = row(getString(R.string.setup_update_speed_again), "")
-        (speedRow.getChildAt(0) as? TextView)?.setTextColor(grColor(R.attr.gr_accent))
+        // 「重新测速」是一件动作，不是一行读数：给成右对齐的灰胶囊，形状与「保存/恢复内置源」一致，
+        // 免得读起来像第二张小标题。
+        val speedHost = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL
+            setPadding(px(16), px(0), px(16), px(12))
+        }
+        val speedAt = TextView(this).apply {
+            textSize = 12f
+            setTextColor(grColor(R.attr.gr_muted))
+            setPadding(0, 0, px(10), 0)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val speedPill = pill(getString(R.string.setup_update_speed_again), false)
+        speedHost.addView(speedAt)
+        speedHost.addView(speedPill)
 
         fun paintMirrorValue() {
             (mirrorRow.getChildAt(1) as? TextView)?.text = mirrorLabel()
             val at = updateSource.latenciesMeasuredAt
-            (speedRow.getChildAt(1) as? TextView)?.text = if (at <= 0L) "" else {
+            speedAt.text = if (at <= 0L) "" else {
                 getString(R.string.setup_update_speed_at, clockLabel(at))
             }
         }
@@ -2788,7 +2824,7 @@ class SetupActivity : AppCompatActivity() {
         }
 
         mirrorCard.addView(dividerLine())
-        mirrorCard.addView(speedRow)
+        mirrorCard.addView(speedHost)
         paintMirrorValue()
 
         toggleMirror = {
@@ -2798,14 +2834,13 @@ class SetupActivity : AppCompatActivity() {
             if (opening) paintMirrorList()
         }
 
-        speedRow.setOnClickListener {
-            val label = speedRow.getChildAt(0) as? TextView
-            label?.text = getString(R.string.setup_update_speed_running)
-            speedRow.isEnabled = false
+        speedPill.setOnClickListener {
+            speedPill.text = getString(R.string.setup_update_speed_running)
+            speedPill.isEnabled = false
             lifecycleScope.launch {
                 withContext(Dispatchers.IO) { UpdateMirrors.measure(this@SetupActivity, updateSource) }
-                label?.text = getString(R.string.setup_update_speed_again)
-                speedRow.isEnabled = true
+                speedPill.text = getString(R.string.setup_update_speed_again)
+                speedPill.isEnabled = true
                 paintMirrorValue()
                 paintMirrorList()
             }
@@ -2850,28 +2885,6 @@ class SetupActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = px(10) }
-        }
-        fun pill(text: String, primary: Boolean): TextView = TextView(this).apply {
-            this.text = text
-            textSize = 13f
-            gravity = android.view.Gravity.CENTER
-            setPadding(px(20), 0, px(20), 0)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                px(44)
-            ).apply { marginEnd = px(10) }
-            setTextColor(if (primary) onAccentColor() else grColor(R.attr.gr_text))
-            background = GradientDrawable().apply {
-                cornerRadius = px(22).toFloat()
-                if (primary) {
-                    setColor(grColor(R.attr.gr_accent))
-                } else {
-                    setColor(grColor(R.attr.gr_chip_fill))
-                    setStroke(px(1).coerceAtLeast(1), grColor(R.attr.gr_chip_edge))
-                }
-            }
-            isClickable = true
-            isFocusable = true
         }
         val saveSource = pill(getString(R.string.setup_update_source_save), true)
         val clearSource = pill(getString(R.string.setup_update_source_clear), false)
