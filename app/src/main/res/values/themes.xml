@@ -130,11 +130,15 @@
     <!--
       2.7.0：浅色皮肤（跟随系统）。
 
-      这是「纸」而不是「笔」：**只有一套浅色**，不按强调色分四支。
-      依据 design/phone-ui.html 的 `.scr.light` —— 稿里浅色只有一组令牌，
-      强调色是一条 #0B7285（暗场那支青在白底上不到 2:1，不能直接搬）。
-      强调色选择仍然有效，它决定的是**戴镜后** VR 内的强调色（VrTheme 读 themeId）；
-      手机上浅色时不必再分四套，否则等于替稿发明三组未验证的配色。
+      明暗跟系统走，强调色仍然是「笔」：浅色下每支强调色各有一支浅底版
+      （见 `colors.xml` 的 `theme_*_accent_light`），令牌只有 gr_accent 与
+      胶囊/图标底三组跟着换，其余纸面令牌四支共用。
+
+      上一版浅色只给了一套令牌、强调色钉死 #0B7285，于是「切换强调色」在浅色下
+      什么都不会变——用户点完以为没生效。这一版把浅底也按强调色分开：
+        · 默认（中性 / 品牌青）沿用稿 `.scr.light` 的 accent 原值 #0B7285；
+        · 琥珀、靛蓝用压深后的同色相；中性在浅底没有可用的「白」，跟品牌青同支。
+      深色里的过亮强调色（#67E8F9 之类）在白底上不到 2:1，不能直接搬。
 
       `gr_deep` 在浅色里是白色：它表示「压在强调色上的文字」，
       稿里 `.btn{background:var(accent);color:var(deep)}` 就是白字压青底。
@@ -169,6 +173,50 @@
         <item name="android:textColorHint">?attr/gr_muted</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:statusBarColor">?attr/gr_bg</item>
+    </style>
+
+    <!--
+      2.7.0-rc4：浅底的另外三支强调色。
+      只覆盖随强调色走的四组令牌（accent / icon_tile / icon_edge / chip_*），
+      纸面令牌继承 Theme.GazeReel.Light，不重复抄一遍。
+    -->
+    <style name="Theme.GazeReel.Light.Cyan" parent="Theme.GazeReel.Light">
+        <item name="gr_accent">@color/theme_cyan_accent_light</item>
+        <item name="gr_icon_tile">#FFE3F0F3</item>
+        <item name="gr_icon_edge">#FFC9E0E6</item>
+        <item name="gr_chip_fill">#FFE3F1F4</item>
+        <item name="gr_chip_edge">#FFCFE6EA</item>
+
+        <item name="colorPrimary">@color/theme_cyan_accent_light</item>
+        <item name="colorAccent">@color/theme_cyan_accent_light</item>
+        <item name="colorSecondary">@color/theme_cyan_accent_light</item>
+        <item name="colorControlActivated">@color/theme_cyan_accent_light</item>
+    </style>
+
+    <style name="Theme.GazeReel.Light.Amber" parent="Theme.GazeReel.Light">
+        <item name="gr_accent">@color/theme_amber_accent_light</item>
+        <item name="gr_icon_tile">#FFF6EFE1</item>
+        <item name="gr_icon_edge">#FFE4D3B3</item>
+        <item name="gr_chip_fill">#FFF7F0E2</item>
+        <item name="gr_chip_edge">#FFE7D8BC</item>
+
+        <item name="colorPrimary">@color/theme_amber_accent_light</item>
+        <item name="colorAccent">@color/theme_amber_accent_light</item>
+        <item name="colorSecondary">@color/theme_amber_accent_light</item>
+        <item name="colorControlActivated">@color/theme_amber_accent_light</item>
+    </style>
+
+    <style name="Theme.GazeReel.Light.Indigo" parent="Theme.GazeReel.Light">
+        <item name="gr_accent">@color/theme_indigo_accent_light</item>
+        <item name="gr_icon_tile">#FFE9ECFB</item>
+        <item name="gr_icon_edge">#FFD0D7F1</item>
+        <item name="gr_chip_fill">#FFEAEEFB</item>
+        <item name="gr_chip_edge">#FFD4DAF3</item>
+
+        <item name="colorPrimary">@color/theme_indigo_accent_light</item>
+        <item name="colorAccent">@color/theme_indigo_accent_light</item>
+        <item name="colorSecondary">@color/theme_indigo_accent_light</item>
+        <item name="colorControlActivated">@color/theme_indigo_accent_light</item>
     </style>
 
     <!-- V2.6：选文件夹 / 编辑 / 删除确认对话框沿用当前主题，别突然弹出一块白 -->

@@ -73,16 +73,6 @@
             android:padding="12dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/cd_settings" />
-
-        <ImageButton
-            android:id="@+id/logEntry"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:src="@drawable/ic_setup_log"
-            android:scaleType="fitCenter"
-            android:padding="12dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/cd_log" />
     </LinearLayout>
 
     <View
@@ -455,10 +445,15 @@
         android:layout_height="1dp"
         android:background="?attr/gr_divider" />
 
+    <!--
+      2.7.0-rc4：主行动不再拉满整行。行宽等于文字宽度 + 左右各 28dp，
+      在底部居中——「进入 VR」四个字撑不出一条通栏按钮，留白比全宽更像一个动作。
+    -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
+        android:gravity="center_horizontal"
         android:paddingStart="20dp"
         android:paddingEnd="20dp"
         android:paddingTop="12dp"
@@ -467,8 +462,11 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/enterVrButton"
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="56dp"
+            android:minWidth="0dp"
+            android:paddingStart="28dp"
+            android:paddingEnd="28dp"
             android:text="@string/setup_enter"
             android:textSize="16sp"
             android:textStyle="bold"

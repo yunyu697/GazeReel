@@ -27,8 +27,30 @@
          暗场那支青（#67E8F9）在白底上对比度不到 1.6:1，等于看不见。 -->
     <color name="setup_accent_light">#FF0B7285</color>
     <color name="switch_off_light">#FFB9C4D0</color>
+    <!-- 2.7.0-rc4：手机设置页开关按稿 phone-ui.html 的 .sw / .scr.light .sw 取色，
+         轨道与滑块分开列，避免拿正文色当滑块（日间会变成黑药丸）。 -->
+    <color name="switch_track_off_dark">#FF33445C</color>
+    <color name="switch_track_off_light">#FFCBD6E1</color>
+    <color name="switch_thumb_on_dark">#FF06121A</color>
+    <color name="switch_thumb_off_dark">#FFC6D4E4</color>
+    <color name="switch_thumb_on_light">#FFFFFFFF</color>
+    <color name="switch_thumb_off_light">#FFFFFFFF</color>
     <color name="theme_amber_accent">#FFFFD570</color>
     <color name="theme_indigo_accent">#FF8FA8FF</color>
+    <!--
+      2.7.0-rc4：浅底强调色。
+
+      上一版浅色只有一支青，于是「换强调色」在浅色下完全看不到变化——同一支笔写在
+      同一种纸上。这里给每支强调色补一支**浅底版**：色相不动，把明度压到白底上
+      能读（≥4.5:1），不是新造颜色。
+        · 品牌青 #67E8F9 → #0B7285（稿 `.scr.light` 的 accent 原值，沿用）
+        · 琥珀   #FFD570 → #8A5A00（黄在白底上必然要压深，与 gr_busy 同族）
+        · 靛蓝   #8FA8FF → #3D51C4
+      中性（vision）在浅底没有可用的「白」，按稿走品牌青，不另造灰。
+    -->
+    <color name="theme_cyan_accent_light">#FF0E7490</color>
+    <color name="theme_amber_accent_light">#FF8A5A00</color>
+    <color name="theme_indigo_accent_light">#FF3D51C4</color>
     <!-- visionOS 26：控件层没有彩色笔，强调色就是白。紫/黄/青那三支是品牌色，
          不属于这套规范 —— 见 DESIGN-CONTRACT §11「配色：无彩优先」。 -->
     <color name="theme_vision_accent">#FFFFFFFF</color>

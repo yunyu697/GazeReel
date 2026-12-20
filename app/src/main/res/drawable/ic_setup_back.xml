@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  设置导航栏的返回箭头（2.7.0-rc4）。
+
+  形状取自稿 `phone-ui.html` 的 `.back`：11×11 的 L 形描边旋转 45°，
+  换算到 24 视口就是「竖线 + 两段斜线」的 chevron，stroke 1.7→1.8。
+  颜色不写死：由代码按 `gr_text` 上 tint，深浅两套皮肤共用一张图。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M14.6,4.8 L7.4,12 L14.6,19.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

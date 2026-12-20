@@ -11,12 +11,15 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.graphics.Typeface
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -115,6 +118,17 @@ class SetupActivity : AppCompatActivity() {
          */
         @Volatile
         private var reopenSettingsAfterRecreate = false
+
+        /**
+         * 2.7.0-rc4：重建后回到**哪一页**。
+         * 换强调色是从「外观」页发起的，回来还该停在外观页；上一版无条件开回目录，
+         * 用户看到的是「点了一下主题，页面跳回设置第一页」。
+         */
+        @Volatile
+        private var reopenSettingsPage = -1
+
+        /** 外观在 `buildSettingsNav` 的 groups 里排第一。 */
+        private const val SETTINGS_PAGE_APPEARANCE = 0
     }
 
     private enum class Status { IDLE, BUSY, OK, ERR }
@@ -214,6 +228,7 @@ class SetupActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivitySetupBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applySystemBarInsets(binding.root)
         database = AppDatabase.get(this)
         credentials = CredentialStore(this)
         indexer = MediaIndexer(this, database, pool, credentials)
@@ -264,7 +279,9 @@ class SetupActivity : AppCompatActivity() {
         // 尺寸与颜色落位，否则会先闪一下旧尺寸再跳。
         if (reopenSettingsAfterRecreate) {
             reopenSettingsAfterRecreate = false
-            binding.root.post { showSettings() }
+            val page = reopenSettingsPage
+            reopenSettingsPage = -1
+            binding.root.post { showSettings(page) }
         }
     }
 
@@ -354,6 +371,7 @@ class SetupActivity : AppCompatActivity() {
 
         binding = ActivitySetupBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applySystemBarInsets(binding.root)
         bindViews()
 
         // 状态条也要重画：它不在 renderSources 里，漏了就是一片空白。
@@ -361,6 +379,52 @@ class SetupActivity : AppCompatActivity() {
         renderSources(currentSources)
         keptForm?.let { showAddSourceDialog(it) }
     }
+
+    /**
+     * 2.7.0-rc4：系统条让位。
+     *
+     * targetSdk 35 起窗口强制 edge-to-edge，内容默认一直画到状态栏、导航条下面。
+     * 竖屏只丢顶部几十像素；**横屏是右侧整整一条**被导航条压住，右栏控件就贴着
+     * 屏幕边缘、一点间距都没有。这里把 systemBars + 刘海换算成根布局的额外内边距，
+     * 布局 XML 里原有的 20dp 内边距照旧（是叠加，不是覆盖）。
+     */
+    private fun applySystemBarInsets(root: View) {
+        val base = intArrayOf(
+            root.paddingLeft,
+            root.paddingTop,
+            root.paddingRight,
+            root.paddingBottom
+        )
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val bars = systemBarInsets(insets)
+            v.setPadding(
+                base[0] + bars[0],
+                base[1] + bars[1],
+                base[2] + bars[2],
+                base[3] + bars[3]
+            )
+            insets
+        }
+        // 窗口按旧尺寸排过一遍了，监听器挂上后要主动再求一次，否则回调不会来。
+        root.requestApplyInsets()
+    }
+
+    /** 系统条与刘海的四边像素（左、上、右、下）。 */
+    private fun systemBarInsets(insets: WindowInsets): IntArray =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bars = insets.getInsets(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+            )
+            intArrayOf(bars.left, bars.top, bars.right, bars.bottom)
+        } else {
+            @Suppress("DEPRECATION")
+            intArrayOf(
+                insets.systemWindowInsetLeft,
+                insets.systemWindowInsetTop,
+                insets.systemWindowInsetRight,
+                insets.systemWindowInsetBottom
+            )
+        }
 
     /**
      * 视图绑定集中在这里，因为 [onConfigurationChanged] 换了一整套 view 之后
@@ -387,10 +451,8 @@ class SetupActivity : AppCompatActivity() {
             }
             startActivity(Intent(this, VrActivity::class.java))
         }
-        // V2.7.4 测试版：一页能截图的运行日志，不用连电脑也能反馈问题。
-        binding.logEntry.setOnClickListener {
-            startActivity(Intent(this, LogActivity::class.java))
-        }
+        // 2.7.0-rc4：顶栏不再有日志入口。日志是诊断，不是日常动作，
+        // 唯一入口留在 设置 › 关于与更新（见 buildSettingsNav 里的那一行）。
         // V2.34 / B13 补齐：戴镜前的设置。瞳距是戴镜前就该定好的参数，
         // V2.45 起入口挪到顶栏 48dp 图标，不再藏在底部主按钮下面。
         binding.settingsEntry.setOnClickListener { showSettings() }
@@ -1682,8 +1744,107 @@ class SetupActivity : AppCompatActivity() {
      * id 一个都没变，所以原来那几百行接线不用跟着改——
      * 换布局最怕的是「改一处、错五处」，这条路把改动面压在一处。
      */
-    private fun buildSettingsNav(view: DialogSettingsBinding, dialog: AlertDialog): () -> Boolean {
-        val root = view.root.getChildAt(0) as? LinearLayout ?: return { false }
+    /** 设置导航的控制面：`open(分组序号)` 进子页，`back()` 处理系统返回键。 */
+    private class SettingsNav(val open: (Int) -> Unit, val back: () -> Boolean)
+
+    /**
+     * 2.7.0-rc4：强调色卡片清单。
+     *
+     * 稿 `phone-ui.html` 的 `.theme`：一行 64dp、26dp 色块、名称 15sp/600、右侧 20dp 勾；
+     * 选中态是「描边 + 勾」两件事，不只靠颜色（四张卡并排时颜色差异<看不出选中）。
+     *
+     * 上一版这块是「一排三枚按钮」，布局后来改成卡片容器 `themeCards`，Kotlin 没跟上，
+     * 于是卡片区永远是空的；点任何东西都不会换主题。卡是按 `ThemeStore.ids` 生成的，
+     * 加一支强调色不用改布局。
+     */
+    private fun buildThemeCards(view: DialogSettingsBinding, dialog: AlertDialog) {
+        val density = resources.displayMetrics.density
+        fun dp(value: Int): Int = (value * density).toInt()
+        val cards = view.themeCards
+        cards.removeAllViews()
+        val current = ThemeStore.of(this)
+
+        ThemeStore.ids.forEachIndexed { index, id ->
+            val on = id == current
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                minimumHeight = dp(64)
+                setPadding(dp(14), dp(14), dp(14), dp(14))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = if (index == 0) 0 else dp(10) }
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(16).toFloat()
+                    setColor(grColor(if (on) R.attr.gr_card else R.attr.gr_surface))
+                    setStroke(dp(1), grColor(if (on) R.attr.gr_accent else R.attr.gr_border))
+                }
+                isClickable = true
+                isFocusable = true
+            }
+            // 色块：取的是当前明暗下真实生效的那支（浅底强调色比暗场同色相要深）
+            card.addView(View(this).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(9).toFloat()
+                    setColor(ThemeStore.accentColorOf(this@SetupActivity, id))
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
+            })
+            card.addView(TextView(this).apply {
+                text = ThemeStore.labelOf(id)
+                textSize = 15f
+                setTextColor(grColor(R.attr.gr_text))
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f
+                ).apply { marginStart = dp(14) }
+            })
+            card.addView(TextView(this).apply {
+                text = if (on) "✓" else ""
+                textSize = 12f
+                gravity = android.view.Gravity.CENTER
+                setTextColor(grColor(R.attr.gr_deep))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    if (on) {
+                        setColor(grColor(R.attr.gr_accent))
+                    } else {
+                        setColor(Color.TRANSPARENT)
+                        setStroke(dp(1).coerceAtLeast(1), grColor(R.attr.gr_border))
+                    }
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+            })
+            card.setOnClickListener {
+                if (ThemeStore.of(this) == id) return@setOnClickListener
+                ThemeStore.set(this, id)
+                RunLog.append("ui", "强调色 → ${ThemeStore.labelOf(id)}")
+                // 颜色靠 attr 在 inflate 时解析，必须重建；重建后停在**外观**页，
+                // 不是跳回目录页（上一版就是在这里把用户甩回第一页的）。
+                reopenSettingsAfterRecreate = true
+                reopenSettingsPage = SETTINGS_PAGE_APPEARANCE
+                dialog.dismiss()
+                recreate()
+            }
+            cards.addView(card)
+        }
+    }
+
+    /**
+     * 2.7.0-rc4：设置导航。
+     *
+     * 一页一个分组，层级靠**顶栏标题**表达：目录页是「设置」，进子页换成子项名，
+     * 返回箭头回到上一级（目录页时等于关窗）。上一版子页顶部只有一行 13sp 的
+     * 「‹ 分组名」，触摸区 6dp，既点不准也看不出自己在第几层——这一版不再往
+     * 内容里塞任何返回行，标题与箭头都放大到 48dp 触摸区。
+     *
+     * 横屏另排一版：左栏是常驻的分组列表，右栏是选中那组的全部控件。原来横屏
+     * 只是把竖屏那套整页内容横向拉宽，一屏能看到的信息量并没有变多。
+     */
+    private fun buildSettingsNav(view: DialogSettingsBinding, dialog: AlertDialog): SettingsNav {
+        val root = view.root.getChildAt(0) as? LinearLayout ?: return SettingsNav({}, { false })
         val children = (0 until root.childCount).map { root.getChildAt(it) }
         val header = children.take(2)
         val body = children.drop(2).filter { it !== view.settingsDone }
@@ -1833,16 +1994,32 @@ class SetupActivity : AppCompatActivity() {
             return row
         }
 
-        root.removeAllViews()
-        header.forEach { root.addView(it) }
+        // 2.7.0-rc4：横屏走「左栏导航 + 右栏内容」，竖屏走「目录页 + 子页」。
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val base = root
+        base.removeAllViews()
 
-        val indexBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+        val title = view.settingsTitle
+        val backArrow = view.settingsBack
+        val doneButton = view.settingsDone
+        var current = -1
+        var rightScroll: ScrollView? = null
+        val leftRows = mutableListOf<Pair<LinearLayout, Int>>()
+
+        fun applyTitle() {
+            title.text = if (current < 0) {
+                getString(R.string.settings_title)
+            } else {
+                getString(groups[current].first)
+            }
         }
+
+        fun resetScroll() {
+            val scroller = rightScroll ?: view.root
+            scroller.scrollTo(0, 0)
+        }
+
+        // ── 六个分组页 ─────────────────────────────────────────────
         val pageBoxes = buckets.mapIndexed { index, bucket ->
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -1851,38 +2028,112 @@ class SetupActivity : AppCompatActivity() {
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
-                addView(TextView(this@SetupActivity).apply {
-                    text = "‹ " + getString(groups[index].first)
-                    textSize = 13f
-                    setTextColor(grColor(R.attr.gr_muted))
-                    setPadding(0, px(10), 0, px(6))
-                    isClickable = true
-                    setOnClickListener { }
-                })
                 bucket.forEach { addView(it) }
+                // 分桶用过的小标题如果和分组同名（「头部动作」页里那个小标题），
+                // 顶栏已经写着同一个词，页内再写一遍就是重复。分桶已完成，隐藏安全。
+                val first = bucket.firstOrNull() as? TextView
+                if (first != null && first.text?.toString() == getString(groups[index].first)) {
+                    first.visibility = View.GONE
+                }
+            }
+        }
+
+        // ── 外观页第一行：明暗，只读 ────────────────────────────────
+        // 手机端明暗跟随系统，这里不设开关。写这一行是为了让「换了强调色、
+        // 明暗没变」是页面上的事实，而不是看起来像没生效。
+        val lookRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                px(56)
+            )
+        }
+        lookRow.addView(TextView(this).apply {
+            text = getString(R.string.settings_look)
+            textSize = 14f
+            setTextColor(grColor(R.attr.gr_text))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        lookRow.addView(TextView(this).apply {
+            text = getString(R.string.settings_look_system)
+            textSize = 13f
+            setTextColor(grColor(R.attr.gr_muted))
+        })
+        pageBoxes[SETTINGS_PAGE_APPEARANCE].addView(lookRow, 0)
+
+        // ── 关于与更新：版本、运行日志、更新状态 ────────────────────
+        // 运行日志是**唯一**入口：顶栏那个已经撤掉，它是诊断，不是日常动作。
+        val about = pageBoxes.last()
+        // 版本是只读信息，不给箭头——带箭头就表示「点进去还有一页」。
+        about.addView(TextView(this).apply {
+            text = "版本 · ${currentVersion()}"
+            textSize = 14f
+            setTextColor(grColor(R.attr.gr_text))
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                px(56)
+            )
+        })
+        about.addView(row(getString(R.string.cd_log)) {
+            startActivity(Intent(this, LogActivity::class.java))
+        })
+        val updateDetail = TextView(this).apply {
+            text = updateDetailText
+            textSize = 12f
+            setTextColor(grColor(R.attr.gr_muted))
+            setPadding(0, px(8), 0, px(8))
+        }
+        settingsUpdateDetail = updateDetail
+        about.addView(
+            row(getString(R.string.setup_update_title)) {
+                dialog.dismiss()
+                onUpdateTap()
+            }.apply { setOnLongClickListener { dialog.dismiss(); promptUpdateSource(); true } }
+        )
+        about.addView(updateDetail)
+
+        val indexBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        fun paintLeftRows(which: Int) {
+            val accent = grColor(R.attr.gr_accent)
+            val tint = (accent and 0x00FFFFFF) or (0x1A shl 24)
+            leftRows.forEach { (rowView, index) ->
+                val on = index == which
+                rowView.background = GradientDrawable().apply {
+                    cornerRadius = px(10).toFloat()
+                    setColor(if (on) tint else Color.TRANSPARENT)
+                }
+                (rowView.getChildAt(0) as? TextView)?.setTextColor(
+                    grColor(if (on) R.attr.gr_accent else R.attr.gr_text)
+                )
             }
         }
 
         fun showIndex() {
+            current = -1
             indexBox.visibility = View.VISIBLE
             pageBoxes.forEach { it.visibility = View.GONE }
-            view.settingsDone.text = getString(R.string.settings_done)
-            view.root.scrollTo(0, 0)
+            applyTitle()
+            resetScroll()
         }
 
         fun open(which: Int) {
+            current = which
             indexBox.visibility = View.GONE
             pageBoxes.forEachIndexed { i, box ->
                 box.visibility = if (i == which) View.VISIBLE else View.GONE
             }
-            view.settingsDone.text = getString(R.string.settings_back)
-            view.root.scrollTo(0, 0)
-        }
-
-        // 子页顶部那行「‹ 分组名」就是返回：子页里没有别的导航，
-        // 只在右上角放一个「完成」会让人以为要退到底。
-        pageBoxes.forEach { box ->
-            (box.getChildAt(0) as? TextView)?.setOnClickListener { showIndex() }
+            applyTitle()
+            paintLeftRows(which)
+            resetScroll()
         }
 
         groups.forEachIndexed { index, group ->
@@ -1898,57 +2149,112 @@ class SetupActivity : AppCompatActivity() {
             }
         }
 
-        // 关于与更新：版本、更新状态、运行日志。更新入口留在首屏一行，
-        // 这里显示同一条状态的缩写，点一下等同于点首屏那一行。
-        val about = pageBoxes.last()
-        // 版本是只读信息，不给箭头——带箭头就表示「点进去还有一页」。
-        about.addView(TextView(this).apply {
-            text = "版本 · ${currentVersion()}"
-            textSize = 14f
-            setTextColor(grColor(R.attr.gr_text))
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                px(56)
-            )
-        })
-        about.addView(row("运行日志") {
-            startActivity(Intent(this, LogActivity::class.java))
-        })
-        val updateDetail = TextView(this).apply {
-            text = updateDetailText
-            textSize = 12f
-            setTextColor(grColor(R.attr.gr_muted))
-            setPadding(0, px(8), 0, px(8))
-        }
-        settingsUpdateDetail = updateDetail
-        about.addView(
-            row("更新") {
-                dialog.dismiss()
-                onUpdateTap()
-            }.apply { setOnLongClickListener { dialog.dismiss(); promptUpdateSource(); true } }
-        )
-        about.addView(updateDetail)
+        if (landscape) {
+            // 左栏：常驻分组列表（208dp）；右栏：选中那组的控件，自己滚。
+            // 装配就地在 base 上做，不另起 shell 再 dialog.setContentView：
+            // 那次替换没真正换掉弹层内容，只剩 106px 高的空壳（横屏点开一片空白）。
+            header.forEach { base.addView(it) }
 
-        root.addView(indexBox)
-        pageBoxes.forEach { root.addView(it) }
-        root.addView(view.settingsDone)
-        indexBox.visibility = View.VISIBLE
-
-        view.settingsDone.setOnClickListener {
-            if (indexBox.visibility == View.VISIBLE) dialog.dismiss() else showIndex()
-        }
-        return {
-            if (indexBox.visibility == View.VISIBLE) {
-                false
-            } else {
-                showIndex()
-                true
+            val bodyRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    0,
+                    1f
+                )
             }
+
+            val leftColumn = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(px(10), px(10), px(10), px(10))
+            }
+            groups.forEachIndexed { index, group ->
+                val line = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        px(48)
+                    )
+                    isClickable = true
+                    isFocusable = true
+                    setPadding(px(12), 0, px(12), 0)
+                    setOnClickListener { open(index) }
+                }
+                line.addView(TextView(this).apply {
+                    text = getString(group.first)
+                    textSize = 14f
+                    setTextColor(grColor(R.attr.gr_text))
+                    layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        1f
+                    )
+                })
+                leftRows.add(line to index)
+                leftColumn.addView(line)
+            }
+
+            bodyRow.addView(ScrollView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(px(208), LinearLayout.LayoutParams.MATCH_PARENT)
+                isFillViewport = true
+                isVerticalScrollBarEnabled = false
+                addView(leftColumn)
+            })
+            bodyRow.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(px(1), LinearLayout.LayoutParams.MATCH_PARENT)
+                setBackgroundColor(grColor(R.attr.gr_divider))
+            })
+            val rightHost = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(px(20), px(6), px(20), px(16))
+            }
+            pageBoxes.forEach { rightHost.addView(it) }
+            bodyRow.addView(ScrollView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                isFillViewport = true
+                isVerticalScrollBarEnabled = false
+                addView(rightHost)
+                rightScroll = this
+            })
+
+            base.addView(bodyRow)
+            open(SETTINGS_PAGE_APPEARANCE)
+        } else {
+            header.forEach { base.addView(it) }
+            base.addView(indexBox)
+            pageBoxes.forEach { base.addView(it) }
+            showIndex()
         }
+
+        // 顶栏三个件的语义：完成 = 关窗（只有一个出口）；返回箭头 = 退一级。
+        doneButton.setOnClickListener { dialog.dismiss() }
+        // 箭头是白色描边的矢量图，颜色必须在这里按皮肤染一遍：
+        // 浅色白底上不染就是「看不见的返回」（上一版就是这样，只能靠点标题区猜）。
+        backArrow.imageTintList = ColorStateList.valueOf(grColor(R.attr.gr_text))
+        backArrow.setOnClickListener {
+            if (landscape || current < 0) dialog.dismiss() else showIndex()
+        }
+        backArrow.contentDescription = getString(R.string.settings_back)
+
+        return SettingsNav(
+            open = { open(it) },
+            back = {
+                if (landscape || current < 0) {
+                    false
+                } else {
+                    showIndex()
+                    true
+                }
+            }
+        )
     }
 
-    private fun showSettings() {
+    /**
+     * @param startAt 直接落到第几组（换强调色重建后回到「外观」，不回目录）。
+     *                负数表示按默认走：竖屏开目录页，横屏开第一组。
+     */
+    private fun showSettings(startAt: Int = -1) {
         val view = DialogSettingsBinding.inflate(layoutInflater)
         // 2.7.0：整页。原来是一个居中弹窗，内容一多就得在小窗里滚三次，
         // 而设置本来就是「一屏一个分组」的事。
@@ -1959,12 +2265,15 @@ class SetupActivity : AppCompatActivity() {
         // AlertDialog 的 onStart 会按 windowMinWidth 再套一次尺寸，
         // 所以真正生效点在 onShow 之后：这里再定一次，内容才会铺满整屏。
         dialog.setOnShowListener { pageWindow(dialog) }
-        val backToIndex = buildSettingsNav(view, dialog)
+        // 强调色卡片必须在分页之前建好：`buildSettingsNav` 是按「已有子 View」分桶的。
+        buildThemeCards(view, dialog)
+        val nav = buildSettingsNav(view, dialog)
+        if (startAt >= 0) nav.open(startAt)
         dialog.setOnDismissListener { settingsUpdateDetail = null }
         dialog.setOnKeyListener { _, keyCode, event ->
             keyCode == android.view.KeyEvent.KEYCODE_BACK &&
                 event.action == android.view.KeyEvent.ACTION_UP &&
-                backToIndex()
+                nav.back()
         }
         val repo = SettingsRepository(this)
         var half = repo.current.ipdHalfMm
@@ -2217,57 +2526,41 @@ class SetupActivity : AppCompatActivity() {
         }
         renderFrame()
 
-        // ── V2.5 主题：三选一，只换颜色 ──────────────────────────────
-        // 切换后直接 recreate()：这套主题靠 attr 在 inflate 时解析，
-        // 不重建的话当前页还留着旧颜色，只有新打开的对话框才是新主题。
-        val themeButtons = listOf(
-            view.themeCyan to ThemeStore.CYAN,
-            view.themeAmber to ThemeStore.AMBER,
-            view.themeIndigo to ThemeStore.INDIGO
-        )
-        fun renderTheme() {
-            val current = ThemeStore.of(this)
-            // 只靠透明度区分不够：三个按钮并排时 0.72 与 1.0 差不出「选了哪个」。
-            // 选中项用强调色描边 + 强调色文字，未选中用普通边框与正文色。
-            val accent = grColor(R.attr.gr_accent)
-            val border = grColor(R.attr.gr_border)
-            val textColor = grColor(R.attr.gr_text)
-            val density = resources.displayMetrics.density
-            themeButtons.forEach { (button, id) ->
-                val active = id == current
-                button.isSelected = active
-                button.alpha = 1f
-                button.strokeWidth = ((if (active) 2 else 1) * density).toInt()
-                button.strokeColor = ColorStateList.valueOf(if (active) accent else border)
-                button.setTextColor(if (active) accent else textColor)
-            }
-        }
-        themeButtons.forEach { (button, id) ->
-            button.setOnClickListener {
-                if (ThemeStore.of(this) == id) return@setOnClickListener
-                ThemeStore.set(this, id)
-                RunLog.append("ui", "主题 → ${ThemeStore.labelOf(id)}")
-                // 2026-12-03：别让设置页跟着一起消失。见 `reopenSettingsAfterRecreate`。
-                reopenSettingsAfterRecreate = true
-                dialog.dismiss()
-                recreate()
-            }
-        }
-        renderTheme()
+        // ── 强调色 ────────────────────────────────────────────────
+        // 接线在 `buildThemeCards`（卡片要在分页之前建好）。这里不再有第二套按钮，
+        // 上一版就是布局换成 themeCards、接线还留在 themeCyan 上，点哪张都没反应。
 
         // ── V2.5 手势：三个独立开关，不做总闸 ────────────────────────
-        // M2 开关默认只吃 colorControlActivated 的半透明轨道，暗底上像「灰药丸 + 一点圆」，
-        // 开没开分不清。显式上色：开 = 强调色轨道 + 深色滑块，关 = 边框色轨道 + 次要文字色滑块。
+        // 稿 .sw / .sw::after / .scr.light .sw 两套令牌：
+        //   夜间 开 = 强调色轨道 + #06121A 滑块，关 = #33445C 轨道 + #C6D4E4 滑块
+        //   日间 开 = 强调色轨道 + #FFFFFF 滑块，关 = #CBD6E1 轨道 + #FFFFFF 滑块
+        // 之前统一拿 gr_text 当开态滑块，日间是近黑，成了「黑药丸 + 一圈强调色」。
         fun tintSwitch(sw: SwitchMaterial) {
+            val light = ThemeStore.isSystemLight(this)
             val on = intArrayOf(android.R.attr.state_checked)
             val off = intArrayOf()
             sw.trackTintList = ColorStateList(
                 arrayOf(on, off),
-                intArrayOf(grColor(R.attr.gr_accent), grColor(R.attr.gr_border))
+                intArrayOf(
+                    grColor(R.attr.gr_accent),
+                    ContextCompat.getColor(
+                        this,
+                        if (light) R.color.switch_track_off_light else R.color.switch_track_off_dark
+                    )
+                )
             )
             sw.thumbTintList = ColorStateList(
                 arrayOf(on, off),
-                intArrayOf(grColor(R.attr.gr_text), grColor(R.attr.gr_muted))
+                intArrayOf(
+                    ContextCompat.getColor(
+                        this,
+                        if (light) R.color.switch_thumb_on_light else R.color.switch_thumb_on_dark
+                    ),
+                    ContextCompat.getColor(
+                        this,
+                        if (light) R.color.switch_thumb_off_light else R.color.switch_thumb_off_dark
+                    )
+                )
             )
         }
 
@@ -2386,9 +2679,13 @@ class SetupActivity : AppCompatActivity() {
             if (ThemeStore.isSystemLight(this)) flags or light else flags and light.inv()
         val decor = window.decorView
         decor.setOnApplyWindowInsetsListener { v, insets ->
-            val bars = insets.getInsets(WindowInsets.Type.systemBars())
-            if (v.paddingTop != bars.top || v.paddingBottom != bars.bottom) {
-                v.setPadding(0, bars.top, 0, bars.bottom)
+            // 2.7.0-rc4：四边都要让。上一版只让上下，横屏时右侧那条导航条
+            // 正好压在设置内容的 20dp 内边距上，看起来像「控件贴边、没有间距」。
+            val bars = systemBarInsets(insets)
+            if (v.paddingLeft != bars[0] || v.paddingTop != bars[1] ||
+                v.paddingRight != bars[2] || v.paddingBottom != bars[3]
+            ) {
+                v.setPadding(bars[0], bars[1], bars[2], bars[3])
             }
             insets
         }

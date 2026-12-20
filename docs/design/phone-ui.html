@@ -106,6 +106,16 @@
     display:grid;place-items:center;font-size:16px;font-weight:800;letter-spacing:.4px}
   .btn.off{background:#1B2A3E;color:#5C6E85}
   .btn.ghost{background:transparent;border:1px solid var(--border);color:#D6E3F1;font-weight:600;font-size:14px;height:50px}
+  /* 主行动按钮按内容宽度：不做通栏（用户 2.7.0-rc4 决定） */
+  .foot.ctr{display:flex;justify-content:center}
+  .btn.auto{display:inline-flex;width:auto;padding:0 34px;align-items:center;justify-content:center;justify-self:start}
+  /* 横屏设置：左栏常驻分组导航（208）+ 右栏选中组内容 */
+  .setbody{display:flex;flex:1;min-height:0}
+  .setl{width:208px;flex:none;padding:10px;overflow:hidden}
+  .setl .lr{height:48px;display:flex;align-items:center;padding:0 12px;border-radius:10px;
+    font-size:14px;color:var(--text)}
+  .setl .lr.on{background:var(--a10);color:var(--accent);font-weight:600}
+  .setr{flex:1;border-left:1px solid var(--line);padding:6px 20px 16px;min-width:0;overflow:hidden}
   /* 设置列表 */
   .grp{background:var(--surface);border:1px solid var(--brd);border-radius:16px;overflow:hidden}
   .grp + .grp{margin-top:14px}
@@ -222,7 +232,7 @@
 <section class="sec" data-sec="0">
   <div class="dhead">
     <h1>GazeReel 手机端 · 全页面设计稿</h1>
-    <div class="meta">基线 2.6.1 · 画布 412 × 915 dp（横屏 915 × 412）· 27 屏 · 明暗跟随系统，强调色三选 · 2026-12-20</div>
+    <div class="meta">基线 2.6.1 · 画布 412 × 915 dp（横屏 915 × 412）· 28 屏 · 明暗跟随系统，强调色四选 · 2026-12-20</div>
   </div>
 
   <div class="cols">
@@ -355,7 +365,7 @@
             <div class="addrow">＋ 添加片库</div>
           </div>
         </div>
-        <div class="foot"><div class="btn">放入纸盒，进入 VR</div></div>
+        <div class="foot ctr"><div class="btn auto">进入 VR</div></div>
       </div>
       <div class="cap"><div class="n"><em>A</em>首屏 · 有片库（主态）</div>
         <ul><li>主张句下面直接是<b>片库本体</b>，不再有「我的片库 / N 个片库 · M 个视频」这一类二级标题。</li>
@@ -433,7 +443,7 @@
             <div class="addrow">＋ 添加片库</div>
           </div>
         </div>
-        <div class="foot"><div class="btn">放入纸盒，进入 VR</div></div>
+        <div class="foot ctr"><div class="btn auto">进入 VR</div></div>
       </div>
       <div class="cap"><div class="n"><em>C</em>首屏 · 重新扫描</div>
         <ul><li>进行中的事只占<b>一条 52dp 状态条</b>，标签写「在做什么 + 到哪一步」，不写解释。</li>
@@ -476,7 +486,7 @@
             <div class="addrow">＋ 添加片库</div>
           </div>
         </div>
-        <div class="foot"><div class="btn">放入纸盒，进入 VR</div></div>
+        <div class="foot ctr"><div class="btn auto">进入 VR</div></div>
       </div>
       <div class="cap"><div class="n"><em>D</em>首屏 · 连不上</div>
         <ul><li>错误条只给<b>一句原因 + 一个动作</b>；完整报错留给运行日志，不铺在首页。</li>
@@ -703,7 +713,11 @@
           <div class="grp" style="margin-top:6px">
             <div class="r"><div class="k">明暗</div><div class="v">跟随系统</div></div>
           </div>
-          <div class="theme on" style="margin-top:14px">
+          <div class="theme" style="margin-top:14px">
+            <div class="sw3" style="background:#FFFFFF"></div>
+            <div class="n">中性</div><div class="ck"></div>
+          </div>
+          <div class="theme on">
             <div class="sw3" style="background:#67E8F9"></div>
             <div class="n">品牌青</div><div class="ck"></div>
           </div>
@@ -954,7 +968,7 @@
           </div>
           <div style="margin-top:26px">
             <div class="addrow" style="margin-top:0">＋ 添加片库</div>
-            <div class="btn" style="margin-top:12px;height:54px">放入纸盒，进入 VR</div>
+            <div class="btn auto" style="margin-top:12px;height:54px">进入 VR</div>
           </div>
         </div>
         <div class="landr">
@@ -974,7 +988,37 @@
       </div>
       <div class="cap" style="width:900px"><div class="n"><em>T</em>横屏首屏</div>
         <ul><li>同一套组件换排法：左栏放主张与主行动，右栏放片库，<b>不改 id 与语义</b>。</li>
-        <li>横屏下主按钮不再贴底固定，跟着左栏走，避免出现两条底边。</li></ul></div>
+        <li>横屏下主按钮不再贴底固定，跟着左栏走，避免出现两条底边。</li>
+        <li>主行动按内容宽度居中，不做通栏（2.7.0-rc4 决定）。</li></ul></div>
+    </div>
+
+    <!-- X -->
+    <div>
+      <div class="scr land" style="flex-direction:column">
+        <div class="nav"><div class="back"></div><div class="ttl">外观</div><div class="sp"></div><div class="btn auto" style="height:34px;padding:0 14px;font-size:13px;background:transparent;color:var(--accent);font-weight:700">完成</div></div>
+        <div class="hr"></div>
+        <div class="setbody">
+          <div class="setl">
+            <div class="lr on">外观</div>
+            <div class="lr">画面与环境</div>
+            <div class="lr">界面与操作</div>
+            <div class="lr">头部动作</div>
+            <div class="lr">播放与显示</div>
+            <div class="lr">关于与更新</div>
+          </div>
+          <div class="setr">
+            <div class="r" style="min-height:48px;border-top:0"><div class="k">明暗</div><div class="v">跟随系统</div></div>
+            <div class="lab">强调色</div>
+            <div class="theme"><div class="sw3" style="background:#FFFFFF"></div><div class="n">中性</div><div class="ck"></div></div>
+            <div class="theme on"><div class="sw3" style="background:#67E8F9"></div><div class="n">品牌青</div><div class="ck"></div></div>
+            <div class="theme"><div class="sw3" style="background:#FFD570"></div><div class="n">放映琥珀</div><div class="ck"></div></div>
+            <div class="theme"><div class="sw3" style="background:#8FA8FF"></div><div class="n">靛蓝</div><div class="ck"></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap" style="width:900px"><div class="n"><em>T2</em>横屏设置</div>
+        <ul><li>横屏不把竖屏拉宽：左栏 <b>208</b> 常驻分组导航（行 48、选中 = 10% 强调色圆角底 + 强调色字），右栏是选中组的控件。</li>
+        <li>顶栏标题跟着选中项换；「完成」是唯一出口，返回箭头在横屏等同关窗，不做二级目录。</li></ul></div>
     </div>
 
   </div>
@@ -1137,7 +1181,7 @@
             <div class="addrow">＋ 添加片库</div>
           </div>
         </div>
-        <div class="foot"><div class="btn">放入纸盒，进入 VR</div></div>
+        <div class="foot ctr"><div class="btn auto">进入 VR</div></div>
       </div>
       <div class="cap"><div class="n"><em>Y</em>首屏 · 片库为空</div>
         <ul><li>空库差事是「重扫 / 更换文件夹」，所以把动作<b>放到那张卡上</b>，不再顶一条全局提示。</li>

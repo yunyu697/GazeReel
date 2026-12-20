@@ -19,21 +19,63 @@
         android:padding="20dp"
         android:background="?attr/gr_card">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/settings_title"
-            android:textSize="18sp"
-            android:textStyle="bold"
-            android:textColor="?attr/gr_text" />
-
-        <TextView
+        <!--
+          2.7.0-rc4：顶部改成稿 `phone-ui.html` 的导航栏（`.nav`：
+          高 54dp、左 8dp 起的返回箭头、标题 16sp/600，标题即当前页名）。
+          目录页标题「设置」，进子页换成子项名——层级靠标题区分，不再靠一行小字。
+          返回箭头触摸区给满 48dp（原来那行 13sp 的文字行只有 6dp 高，点不准）。
+          右侧「完成 / 返回」是文字按钮：进子页后点它回目录，在目录页才真正关窗。
+        -->
+        <LinearLayout
+            android:id="@+id/settingsNav"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="@string/settings_lead"
-            android:textSize="12sp"
-            android:textColor="?attr/gr_muted" />
+            android:layout_height="54dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp">
+
+            <ImageButton
+                android:id="@+id/settingsBack"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:padding="12dp"
+                android:src="@drawable/ic_setup_back"
+                android:scaleType="fitCenter"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/settings_back" />
+
+            <TextView
+                android:id="@+id/settingsTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:text="@string/settings_title"
+                android:textSize="17sp"
+                android:textStyle="bold"
+                android:textColor="?attr/gr_text" />
+
+            <TextView
+                android:id="@+id/settingsDone"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:minWidth="56dp"
+                android:gravity="center"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="@string/settings_done"
+                android:textSize="13sp"
+                android:textColor="?attr/gr_accent"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?attr/selectableItemBackgroundBorderless" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="?attr/gr_divider" />
 
         <!-- 外观 · 主题（V2.5）：三套主题只换颜色令牌，不改结构 -->
         <TextView
@@ -44,191 +86,24 @@
             android:textSize="12sp"
             android:textColor="?attr/gr_muted" />
 
+        <!--
+          2.7.0-rc4：主题从「一排三枚按钮」改成稿 `.theme` 的卡片清单（每行 64dp，
+          色块 26dp + 名称 + 右侧 20dp 勾）。按钮形态只能靠描边区分选中，
+          四枚并排时「选了哪个」看不出；卡片的勾是形状差异，不依赖颜色。
+          卡片由代码按 `ThemeStore.ids` 生成，加一支主题不用改布局。
+        -->
         <LinearLayout
+            android:id="@+id/themeCards"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/themeCyan"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1"
-                android:minWidth="0dp"
-                android:insetLeft="0dp"
-                android:insetRight="0dp"
-                android:paddingStart="2dp"
-                android:paddingEnd="2dp"
-                android:text="@string/settings_theme_cyan"
-                android:textSize="12sp"
-                android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
-                app:strokeColor="?attr/gr_border"
-                app:strokeWidth="1dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/themeAmber"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_marginStart="6dp"
-                android:layout_weight="1"
-                android:minWidth="0dp"
-                android:insetLeft="0dp"
-                android:insetRight="0dp"
-                android:paddingStart="2dp"
-                android:paddingEnd="2dp"
-                android:text="@string/settings_theme_amber"
-                android:textSize="12sp"
-                android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
-                app:strokeColor="?attr/gr_border"
-                app:strokeWidth="1dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/themeIndigo"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_marginStart="6dp"
-                android:layout_weight="1"
-                android:minWidth="0dp"
-                android:insetLeft="0dp"
-                android:insetRight="0dp"
-                android:paddingStart="2dp"
-                android:paddingEnd="2dp"
-                android:text="@string/settings_theme_indigo"
-                android:textSize="12sp"
-                android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
-                app:strokeColor="?attr/gr_border"
-                app:strokeWidth="1dp" />
-        </LinearLayout>
+            android:layout_marginTop="10dp"
+            android:orientation="vertical" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:text="@string/settings_theme_note"
-            android:textSize="11sp"
-            android:textColor="?attr/gr_muted" />
-
-        <!-- 瞳距 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/settings_ipd"
-                android:textSize="14sp"
-                android:textStyle="bold"
-                android:textColor="?attr/gr_text" />
-
-            <TextView
-                android:id="@+id/ipdValue"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minWidth="80dp"
-                android:gravity="end"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                android:textColor="?attr/gr_accent"
-                tools:text="62.0 mm" />
-        </LinearLayout>
-
-        <com.google.android.material.slider.Slider
-            android:id="@+id/ipdSlider"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:valueFrom="50.0"
-            android:valueTo="75.0"
-            android:stepSize="0.5"
-            android:value="62.0"
-            app:labelBehavior="gone" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/settings_ipd_min"
-                android:textSize="11sp"
-                android:textColor="?attr/gr_muted" />
-
-            <View
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/settings_ipd_max"
-                android:textSize="11sp"
-                android:textColor="?attr/gr_muted" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/ipdMinus"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1"
-                android:text="@string/settings_ipd_minus"
-                android:textSize="13sp"
-                android:textColor="?attr/gr_text"
-                app:cornerRadius="12dp"
-                app:strokeColor="?attr/gr_border"
-                app:strokeWidth="1dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/ipdPlus"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1"
-                android:layout_marginStart="8dp"
-                android:text="@string/settings_ipd_plus"
-                android:textSize="13sp"
-                android:textColor="?attr/gr_text"
-                app:cornerRadius="12dp"
-                app:strokeColor="?attr/gr_border"
-                app:strokeWidth="1dp" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/ipdReset"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:gravity="center"
-            android:text="@string/settings_ipd_reset"
-            android:textSize="12sp"
-            android:textColor="?attr/gr_accent"
-            android:clickable="true"
-            android:focusable="true" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/settings_ipd_note"
             android:textSize="11sp"
             android:textColor="?attr/gr_muted" />
 
@@ -744,6 +619,128 @@
             android:layout_marginTop="18dp"
             android:background="?attr/gr_divider" />
 
+        <!-- 瞳距 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/settings_ipd"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:textColor="?attr/gr_text" />
+
+            <TextView
+                android:id="@+id/ipdValue"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="80dp"
+                android:gravity="end"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:textColor="?attr/gr_accent"
+                tools:text="62.0 mm" />
+        </LinearLayout>
+
+        <com.google.android.material.slider.Slider
+            android:id="@+id/ipdSlider"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:valueFrom="50.0"
+            android:valueTo="75.0"
+            android:stepSize="0.5"
+            android:value="62.0"
+            app:labelBehavior="gone" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/settings_ipd_min"
+                android:textSize="11sp"
+                android:textColor="?attr/gr_muted" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/settings_ipd_max"
+                android:textSize="11sp"
+                android:textColor="?attr/gr_muted" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/ipdMinus"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:text="@string/settings_ipd_minus"
+                android:textSize="13sp"
+                android:textColor="?attr/gr_text"
+                app:cornerRadius="12dp"
+                app:strokeColor="?attr/gr_border"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/ipdPlus"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:text="@string/settings_ipd_plus"
+                android:textSize="13sp"
+                android:textColor="?attr/gr_text"
+                app:cornerRadius="12dp"
+                app:strokeColor="?attr/gr_border"
+                app:strokeWidth="1dp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/ipdReset"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="center"
+            android:text="@string/settings_ipd_reset"
+            android:textSize="12sp"
+            android:textColor="?attr/gr_accent"
+            android:clickable="true"
+            android:focusable="true" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/settings_ipd_note"
+            android:textSize="11sp"
+            android:textColor="?attr/gr_muted" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="18dp"
+            android:background="?attr/gr_divider" />
         <!-- alpha43：界面大小（UI 整体缩放） -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -1274,17 +1271,11 @@
             android:lineSpacingExtra="2dp"
             android:textColor="?attr/gr_muted" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/settingsDone"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="16dp"
-            android:text="@string/settings_done"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            android:textColor="?attr/gr_deep"
-            app:cornerRadius="12dp"
-            app:backgroundTint="?attr/gr_accent" />
+        <!--
+          2.7.0-rc4：这里原来是第二个 `settingsDone`——一条 match_parent 的 48dp 按钮，
+          被分页逻辑分到「关于」页末尾，于是每页底部都空着一条通栏。全删：
+          关窗只有一个出口，在顶栏右侧，宽度按文字（见 settingsNav 里的那个 TextView）。
+        -->
 
     </LinearLayout>
 </ScrollView>
