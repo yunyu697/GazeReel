@@ -34,7 +34,6 @@ GRADLE = ROOT / "app/build.gradle.kts"
 
 # 与 update/UpdateSource.kt 的 MIRROR_PREFIXES 保持一致，顺序按 2026-12-03 实测延迟排。
 MIRROR_PREFIXES = (
-    "https://ghfast.top/",
     "https://gh-proxy.com/",
 )
 

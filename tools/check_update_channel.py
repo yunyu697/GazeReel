@@ -365,9 +365,12 @@ manifest_tool = (TOOLS / "make_update_manifest.py").read_text(encoding="utf-8")
 ck("清单生成器自动生成镜像地址（不手抄）",
    "MIRROR_PREFIXES" in manifest_tool and
    "releases/download/{tag}/{asset}" in manifest_tool)
-ck("生成器与客户端用同一组前缀",
-   all(prefix in manifest_tool and prefix in source3
-       for prefix in ("https://ghfast.top/", "https://gh-proxy.com/")))
+# 2.7.1：不再硬编码域名——镜像会死（ghfast.top 于 2026-12-20 TLS 握手失败，发版自检直接红）。
+# 判据改成「两边前缀集合完全相等」：谁增谁删，都必须两边同步。
+gen_prefixes = set(re.findall(r'"(https://[^"]+/)"', manifest_tool))
+cli_prefixes = set(re.findall(r'"(https://[^"]+/)"', source3))
+ck("生成器与客户端用同一组镜像前缀（集合相等，不硬编码域名）",
+   bool(gen_prefixes) and gen_prefixes == cli_prefixes)
 # 2.6.0-rc3：清单通道写错一次，就是全网一起失去更新能力 ——
 # 客户端对不认识的通道不是「跳过这一条」而是整份 bad-json（界面上叫「清单格式不对」）。
 # 所以生成器必须允许显式指定通道，并对不在存量白名单里的值告警。
