@@ -227,10 +227,31 @@ object UpdateSources {
     /** 测不通的延迟标记：排序时永远排最后，界面上显示成「—」。 */
     const val LATENCY_FAIL = -1L
 
-    fun labelOf(channel: String): String = when (channel) {
-        "alpha" -> "Alpha"
-        "beta" -> "Beta"
-        "rc" -> "RC"
+    /**
+     * 界面上只有两档：测试版与正式版。
+     *
+     * 2.7.0-rc7：原来是 alpha / beta / rc / release 四段选，四个标签对用户没有可决策的差别
+     * ——三条预发布线在发版时都指向同一份清单，选 alpha 还是 rc 拿到的是同一个包。
+     * 通道标识（alpha/beta/rc/release）在清单和版本名里照旧保留，只是不再暴露成四选一。
+     */
+    const val GROUP_TEST = "test"
+    const val GROUP_STABLE = "stable"
+
+    /** 三条预发布线都算测试版。 */
+    private val TEST_CHANNELS = listOf("alpha", "beta", "rc")
+
+    fun groupOf(channel: String): String =
+        if (channel in TEST_CHANNELS) GROUP_TEST else GROUP_STABLE
+
+    /**
+     * 测试版落到 rc 这条滚动清单：发版时 ch-alpha / ch-beta / ch-rc 三个 tag 写的是同一版，
+     * 取最靠后的那条，装 alpha 的人也能收到。
+     */
+    fun channelOfGroup(group: String): String =
+        if (group == GROUP_TEST) "rc" else "release"
+
+    fun labelOf(channel: String): String = when (groupOf(channel)) {
+        GROUP_TEST -> "测试版"
         else -> "正式版"
     }
 

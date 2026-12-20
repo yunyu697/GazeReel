@@ -204,7 +204,7 @@
     <string name="setup_update_chip_installing">安装</string>
     <string name="setup_update_chip_latest">最新</string>
     <string name="setup_update_chip_error">失败</string>
-    <string name="setup_update_detail_idle">%1$s · %2$s 通道 · 长按切换通道</string>
+    <string name="setup_update_detail_idle">%1$s · %2$s · 长按切换更新设置</string>
     <string name="setup_update_detail_custom_source">%1$s · 自定义源 · 长按改回内置源</string>
     <string name="setup_update_detail_no_source">未设置更新源 · 长按填写地址</string>
     <string name="setup_update_detail_checking">正在读更新源…</string>
@@ -220,13 +220,11 @@
     <string name="setup_update_detail_latest">已是最新 · 上次检查 %1$s</string>
     <string name="setup_update_detail_error">%1$s · 检查失败</string>
     <string name="setup_update_detail_updated">已更新到 %1$s · 点这里再查一次</string>
-    <string name="setup_update_source_title">更新</string>
-    <string name="setup_update_source_lead">通道决定跟随哪条发布线，正式版最稳，RC、Beta、Alpha 依次更早。镜像按测速排序，也可固定一条。地址留空即用所选通道。</string>
-    <string name="setup_update_channel_label">通道</string>
-    <string name="setup_update_channel_release">正式</string>
-    <string name="setup_update_channel_rc">RC</string>
-    <string name="setup_update_channel_beta">Beta</string>
-    <string name="setup_update_channel_alpha">Alpha</string>
+    <string name="setup_update_source_title">更新源</string>
+    <string name="setup_update_source_lead">版本线只分两档：测试版比正式版更早拿到新版本。镜像按测速排序，也可固定一条。地址留空即用所选版本线。</string>
+    <string name="setup_update_channel_label">版本线</string>
+    <string name="setup_update_channel_stable">正式版</string>
+    <string name="setup_update_channel_test">测试版</string>
     <string name="setup_update_mirror_label">镜像</string>
     <string name="setup_update_mirror_auto">自动</string>
     <string name="setup_update_mirror_custom">自定义地址</string>

@@ -288,6 +288,36 @@ ck("点更新不再弹输入框",
    re.search(r"private fun onUpdateTap\(\)\s*\{[^}]*promptUpdateSource", setup3) is None)
 ck("长按仍能改源（高级逃生口保留）",
    "setOnLongClickListener" in setup3 and "promptUpdateSource()" in setup3)
+# 2.7.0-rc7：通道四段选收成两档。alpha/beta/rc 在清单里指向同一版，
+# 四个标签对用户没有可决策的差别，只剩「测试版 / 正式版」。
+CHANNEL_DIALOG = (ROOT / "app/src/main/res/layout/dialog_update_source.xml").read_text(encoding="utf-8")
+ck("通道界面只剩两档 chip（测试版 / 正式版）",
+   CHANNEL_DIALOG.count("style=\"@style/SetupSegChip\"") == 2 and
+   "@+id/updateChannelTest" in CHANNEL_DIALOG and
+   "@+id/updateChannelStable" in CHANNEL_DIALOG)
+ck("四通道 chip 的 id 已从界面撤掉（alpha/beta/rc 不再是可点项）",
+   not any(f"updateChannel{suffix}" in CHANNEL_DIALOG
+           for suffix in ("Release", "Rc", "Beta", "Alpha")))
+ck("三条预发布线归为测试版，测试版落到 rc 滚动清单",
+   'val TEST_CHANNELS = listOf("alpha", "beta", "rc")' in source3 and
+   'if (group == GROUP_TEST) "rc" else "release"' in source3)
+ck("界面显示的是版本线分组，不是清单通道名",
+   "UpdateSources.groupOf(" in setup3 and
+   "UpdateSources.channelOfGroup(id)" in setup3)
+ck("更新源是整页，不是方角弹层（与其他子页同一套页壳）",
+   "pageDialog(form.root)" in setup3 and
+   "mountPageHeader(" in setup3 and
+   "ScrollView" in CHANNEL_DIALOG)
+ck("整页顶栏只有一份实现（四个子页共用，不再各拼一行小字）",
+   (ROOT / "app/src/main/res/layout/view_page_nav.xml").is_file() and
+   setup3.count("mountPageHeader(") >= 5 and
+   "addPageBack" not in setup3)
+ck("保存这类动作在顶栏右侧，不做通栏按钮",
+   'action = getString(R.string.setup_update_source_save)' in setup3 and
+   "updateSourceSave" not in CHANNEL_DIALOG)
+ck("页底色取页面表面色（与状态栏同色，不另画一张卡片）",
+   "android:background=\"?attr/gr_card\"" in CHANNEL_DIALOG and
+   not (ROOT / "app/src/main/res/drawable/bg_dialog_card.xml").exists())
 ck("镜像靠前缀拼接，不维护一份完整地址表",
    "MIRROR_PREFIXES" in source3 and "prefix + trimmed" in source3)
 ck("镜像只对 github 系地址加前缀（NAS 地址不会被套一层代理）",

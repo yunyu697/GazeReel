@@ -18,6 +18,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.AdapterView
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -777,7 +778,24 @@ class SetupActivity : AppCompatActivity() {
      */
     private fun promptUpdateSource() {
         val form = DialogUpdateSourceBinding.inflate(layoutInflater)
-        val dialog = darkDialog(form.root)
+        // 2.7.0-rc7：这一页从「方角弹层」改为整页——与「添加」「选文件夹」同一套页壳。
+        // 弹层贴在暗幕上四角都是直的，和主界面的圆角卡片、整页子项是两套语汇；
+        // 稿里也早就写明「对话框全部改为整页」，只剩删除确认留在弹层。
+        // 整页的尺寸由窗口自己给：inflate 没带父容器，root 的 layoutParams 是空的，
+        // pageDialog 也就不去改它——结果窗口按内容高度收起，底部动作条停在半屏。
+        form.root.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.MATCH_PARENT
+        )
+        val dialog = pageDialog(form.root)
+        // 保存放顶栏右侧（与设置页的「完成」同位置、同字号），不做底部通栏按钮。
+        var commitSource: () -> Unit = {}
+        mountPageHeader(
+            form.root,
+            getString(R.string.setup_update_source_title),
+            action = getString(R.string.setup_update_source_save),
+            onAction = { commitSource() }
+        ) { dialog.dismiss() }
         // 输入框里放的是「手填的覆盖地址」，不是生效地址：
         // 生效地址默认是所选通道的清单，把它填进来会让人以为要自己维护这一串。
         form.updateSourceInput.setText(updateSource.overrideUrl)
@@ -805,15 +823,17 @@ class SetupActivity : AppCompatActivity() {
             return getString(R.string.setup_update_mirror_ms, ms)
         }
 
+        // 两档：测试版 / 正式版。chip 的 id 是「版本线分组」，不是清单通道名——
+        // 通道名（alpha/beta/rc/release）只活在版本名和清单里，界面上不再出现。
         val chipIds = listOf(
-            "release" to form.updateChannelRelease,
-            "rc" to form.updateChannelRc,
-            "beta" to form.updateChannelBeta,
-            "alpha" to form.updateChannelAlpha
+            UpdateSources.GROUP_TEST to form.updateChannelTest,
+            UpdateSources.GROUP_STABLE to form.updateChannelStable
         )
 
         fun paintChannels() {
-            val active = updateSource.channelOrDefault(UpdateGate.channelOf(currentVersion()))
+            val active = UpdateSources.groupOf(
+                updateSource.channelOrDefault(UpdateGate.channelOf(currentVersion()))
+            )
             chipIds.forEach { (id, chip) ->
                 val on = id == active
                 chip.backgroundTintList = ColorStateList.valueOf(
@@ -892,8 +912,9 @@ class SetupActivity : AppCompatActivity() {
 
         chipIds.forEach { (id, chip) ->
             chip.setOnClickListener {
-                if (updateSource.selectedChannel != id) {
-                    updateSource.selectedChannel = id
+                val channel = UpdateSources.channelOfGroup(id)
+                if (updateSource.selectedChannel != channel) {
+                    updateSource.selectedChannel = channel
                     offeredUpdate = null
                     updatePercent = -1
                     recheck = true
@@ -931,12 +952,12 @@ class SetupActivity : AppCompatActivity() {
             checkUpdate()
         }
 
-        form.updateSourceSave.setOnClickListener {
+        commitSource = commit@{
             val text = form.updateSourceInput.text.toString().trim()
             val schemeOk = text.isEmpty() || text.startsWith("http://") || text.startsWith("https://")
             if (!schemeOk) {
                 form.updateSourceInput.error = getString(R.string.setup_update_bad_source)
-                return@setOnClickListener
+                return@commit
             }
             updateSource.manifestUrl = text
             offeredUpdate = null
@@ -1467,7 +1488,7 @@ class SetupActivity : AppCompatActivity() {
         addBinding = form
         addDialog = dialog
         (form.root.getChildAt(0) as? ViewGroup)?.let { column ->
-            addPageBack(column, getString(R.string.setup_add_source_title)) { dismissAddDialog() }
+            mountPageHeader(column, getString(R.string.setup_add_source_title)) { dismissAddDialog() }
         }
 
         state?.let {
@@ -2932,41 +2953,48 @@ class SetupActivity : AppCompatActivity() {
     }
 
     /**
-     * 2.7.0：整页表单顶部补一行「‹ 返回」。
+     * 2.7.0-rc7：整页子项共用一条顶栏，规格与设置页那份完全一致（view_page_nav.xml）。
      *
-     * 这些页原来是弹层，右上角没有关闭、靠点外面收掉；变成整页之后点外面没地方点，
-     * 只剩底部「取消」和系统返回键，手指在屏幕上半部分时够不着。
+     * 上一版这里是代码拼的一行「‹ 页名」：13sp muted、44dp 高、没有分隔线，
+     * 而设置子页的顶栏是 54dp 行 + 48dp 箭头 + 17sp/600 页名 + 1dp 分隔线。
+     * 同一层级的页面两套长相，用户每进一页都得重新找一遍返回在哪。
+     *
+     * `action` 是右侧动作文字（如「保存」），不给就整块隐藏，不做通栏按钮。
      */
-    private fun addPageBack(container: ViewGroup, text: String, onBack: () -> Unit) {
-        val density = resources.displayMetrics.density
-        val row = TextView(this).apply {
-            this.text = "‹ $text"
-            textSize = 14f
-            setTextColor(grColor(R.attr.gr_muted))
-            gravity = android.view.Gravity.CENTER_VERTICAL
+    private fun mountPageHeader(
+        container: ViewGroup,
+        title: String,
+        action: String? = null,
+        onAction: (() -> Unit)? = null,
+        onBack: () -> Unit
+    ) {
+        val bar = layoutInflater.inflate(R.layout.view_page_nav, container, false)
+        bar.findViewById<TextView>(R.id.pageTitle).text = title
+        bar.findViewById<ImageButton>(R.id.pageBack).apply {
+            imageTintList = ColorStateList.valueOf(grColor(R.attr.gr_text))
+            setOnClickListener { onBack() }
+            contentDescription = getString(R.string.settings_back)
+        }
+        bar.findViewById<TextView>(R.id.pageAction).apply {
+            if (action == null || onAction == null) {
+                visibility = View.GONE
+            } else {
+                visibility = View.VISIBLE
+                text = action
+                setOnClickListener { onAction() }
+            }
+        }
+        val divider = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                (44 * density).toInt()
+                (resources.displayMetrics.density).toInt().coerceAtLeast(1)
             )
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { onBack() }
+            setBackgroundColor(grColor(R.attr.gr_divider))
         }
-        container.addView(row, 0)
+        container.addView(bar, 0)
+        container.addView(divider, 1)
     }
 
-    private fun darkDialog(view: View): AlertDialog {
-        val dialog = AlertDialog.Builder(this, ThemeStore.dialogStyleOf(this)).setView(view).create()
-        dialog.window?.setBackgroundDrawable(ColorDrawable(grColor(R.attr.gr_card)))
-        // V2.45：默认对话框很窄，表单里的两个输入框会被挤成两截。
-        // show 之后统一给到屏宽的 92%，横屏也留边，不会被拉伸成一条。
-        dialog.setOnShowListener {
-            val window = dialog.window ?: return@setOnShowListener
-            val width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
-            window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
-        }
-        return dialog
-    }
 
     private fun noteFor(state: BrowseState): String {
         val base = if (state.canChoose) {
@@ -2985,7 +3013,7 @@ class SetupActivity : AppCompatActivity() {
         val view = DialogFolderBinding.inflate(layoutInflater)
         val dialog = pageDialog(view.root)
 
-        addPageBack(view.root, getString(R.string.folder_title)) { dialog.dismiss() }
+        mountPageHeader(view.root, getString(R.string.folder_title)) { dialog.dismiss() }
         var state = initial
 
         fun render() {
@@ -3051,7 +3079,7 @@ class SetupActivity : AppCompatActivity() {
         val dialog = pageDialog(view.root)
 
         (view.root.getChildAt(0) as? ViewGroup)?.let { column ->
-            addPageBack(column, source.displayName) { dialog.dismiss() }
+            mountPageHeader(column, source.displayName) { dialog.dismiss() }
         }
         var chosen = source.address
         val type = runCatching { SourceType.valueOf(source.type) }
