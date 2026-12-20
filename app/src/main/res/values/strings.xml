@@ -11,7 +11,7 @@
     <string name="setup_address">设备地址</string>
     <string name="setup_username">账号（可留空）</string>
     <string name="setup_password">密码（可留空）</string>
-    <string name="setup_scan">连接并选文件夹</string>
+    <string name="setup_scan">连接</string>
     <string name="setup_sources_title">已添加的片库</string>
     <string name="setup_hint">配置只需做一次，凭证加密保存在本机</string>
     <string name="setup_skip">跳过（用本地片源）</string>
@@ -29,11 +29,11 @@
     <string name="setup_enter">进入 VR</string>
     <string name="setup_enter_first">尚未添加片库</string>
     <!-- V2.7：第一屏只有两个动作，都不需要输入 -->
-    <string name="setup_local_title">手机里的视频</string>
+    <string name="setup_local_title">本机视频</string>
     <string name="setup_local_chip">加入片库</string>
     <string name="setup_local_hint">不用选目录，也不用记路径：直接读系统里的视频索引。</string>
     <string name="setup_local_added">已加入</string>
-    <string name="setup_lan_title">同一 Wi-Fi 下的设备</string>
+    <string name="setup_lan_title">局域网设备</string>
     <string name="setup_lan_chip">开始找</string>
     <string name="setup_lan_hint">自动找 NAS、电脑上的共享，不用记 IP。</string>
     <string name="setup_manual_toggle">找不到设备？手动填地址</string>
@@ -61,13 +61,13 @@
     <string name="setup_rescan">重新扫描</string>
     <string name="setup_hide">隐藏</string>
     <string name="setup_show">显示</string>
-    <string name="setup_no_subfolders">不扫描子文件夹（只收当前这一层）</string>
+    <string name="setup_no_subfolders">不扫描子文件夹</string>
     <string name="setup_no_subfolders_hint">默认连下层文件夹一起扫；只想收当前这一层时勾上它</string>
     <string name="setup_delete">删除</string>
     <string name="folder_title">选择文件夹</string>
     <string name="folder_up">返回上一层</string>
     <string name="folder_cancel">取消</string>
-    <string name="folder_choose">就用这一层</string>
+    <string name="folder_choose">确认</string>
     <string name="edit_source_title">编辑片库</string>
     <string name="edit_source_name">给它起个名字</string>
     <string name="edit_source_user">账号（留空表示不改）</string>
@@ -170,11 +170,16 @@
     <string name="setup_sub_empty_lib">片库为空，使用「重新扫描」或更换文件夹</string>
     <string name="setup_local_short">读取系统媒体库</string>
     <string name="setup_lan_short">自动找 NAS 和电脑上的共享</string>
-    <string name="setup_add_source_title">添加片库</string>
+    <string name="setup_add_picker_title">添加片库</string>
+    <string name="setup_pick_local_sub">读取系统媒体库</string>
+    <string name="setup_pick_lan_sub">扫描同一 Wi-Fi 下的 NAS 和电脑</string>
+    <string name="setup_pick_manual_sub">SMB / WebDAV / FTP / 直链</string>
+    <string name="setup_confirm">确认</string>
+    <string name="setup_add_source_title">手动输入地址</string>
     <string name="setup_add_source_lead">未自动发现的设备，需填写一次地址。连接后直接选择文件夹，无需记录路径语法。</string>
     <string name="setup_account_label">账号 / 密码（可留空）</string>
     <string name="setup_add_cancel">取消</string>
-    <string name="setup_manual_section">手动填地址</string>
+    <string name="setup_manual_section">手动输入地址</string>
     <string name="source_library_count">%1$d 个片库 · %2$d 个视频</string>
     <string name="source_video_count">%1$d 个视频</string>
     <string name="source_hidden">已隐藏</string>

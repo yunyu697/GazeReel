@@ -33,7 +33,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:orientation="vertical"
-                android:background="@drawable/bg_grp">
+                android:tag="c16g">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -57,7 +57,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="46dp"
                         android:layout_marginTop="9dp"
-                        android:background="@drawable/bg_setup_field"
+                        android:tag="c10"
                         android:paddingStart="14dp"
                         android:paddingEnd="14dp"
                         android:hint="@string/edit_source_name"
@@ -131,7 +131,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="46dp"
                         android:layout_marginTop="9dp"
-                        android:background="@drawable/bg_setup_field"
+                        android:tag="c10"
                         android:paddingStart="14dp"
                         android:paddingEnd="14dp"
                         android:hint="@string/edit_source_user"
@@ -147,7 +147,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="46dp"
                         android:layout_marginTop="10dp"
-                        android:background="@drawable/bg_setup_field"
+                        android:tag="c10"
                         android:paddingStart="14dp"
                         android:paddingEnd="14dp"
                         android:hint="@string/edit_source_pass"
@@ -165,7 +165,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:orientation="vertical"
-                android:background="@drawable/bg_grp">
+                android:tag="c16g">
 
                 <TextView
                     android:id="@+id/editBrowse"
@@ -238,36 +238,48 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingStart="20dp"
-        android:paddingEnd="20dp"
+        android:orientation="horizontal"
+        android:gravity="center"
         android:paddingTop="12dp"
         android:paddingBottom="20dp">
 
+        <!-- 主行动按内容宽（minWidth 104dp），不为了凑长度拉成通栏；
+             取消同尺寸并排放在右边，灰底但对比度按 8:1 走。 -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/editSave"
-            android:layout_width="match_parent"
-            android:layout_height="50dp"
-            android:minWidth="0dp"
+            android:layout_width="wrap_content"
+            android:layout_height="56dp"
+            android:minWidth="104dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:paddingStart="28dp"
+            android:paddingEnd="28dp"
+            android:maxLines="1"
             android:text="@string/dialog_save"
-            android:textSize="15sp"
+            android:textSize="16sp"
             android:textStyle="bold"
             android:textColor="?attr/gr_deep"
-            app:cornerRadius="13dp"
+            app:cornerRadius="28dp"
             app:backgroundTint="?attr/gr_accent" />
 
         <TextView
             android:id="@+id/editCancel"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:layout_marginTop="4dp"
+            android:layout_width="wrap_content"
+            android:layout_height="56dp"
+            android:layout_marginStart="12dp"
+            android:minWidth="104dp"
+            android:paddingStart="28dp"
+            android:paddingEnd="28dp"
             android:gravity="center"
+            android:maxLines="1"
             android:text="@string/folder_cancel"
-            android:textSize="13sp"
-            android:textColor="?attr/gr_muted"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="?attr/gr_text"
             android:clickable="true"
-            android:focusable="true" />
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackgroundBorderless" />
     </LinearLayout>
+
 
 </LinearLayout>

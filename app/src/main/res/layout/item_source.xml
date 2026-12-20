@@ -16,7 +16,7 @@
     android:minHeight="76dp"
     android:padding="14dp"
     android:orientation="vertical"
-    android:background="@drawable/bg_setup_box"
+    android:tag="c16"
     android:foreground="?attr/selectableItemBackground">
 
     <LinearLayout
@@ -75,7 +75,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:background="@drawable/bg_setup_chip_solid"
+            android:tag="c12c"
             android:textSize="11sp"
             android:textColor="?attr/gr_accent" />
 
@@ -103,7 +103,7 @@
             android:layout_height="48dp"
             android:layout_weight="1"
             android:gravity="center"
-            android:background="@drawable/bg_setup_action"
+            android:tag="c12s"
             android:foreground="?attr/selectableItemBackground"
             android:text="@string/source_action_rescan"
             android:textSize="13sp"
@@ -116,7 +116,7 @@
             android:layout_weight="1"
             android:layout_marginStart="8dp"
             android:gravity="center"
-            android:background="@drawable/bg_setup_action"
+            android:tag="c12s"
             android:foreground="?attr/selectableItemBackground"
             android:text="@string/source_action_folder"
             android:textSize="13sp"
@@ -129,7 +129,7 @@
             android:layout_weight="1"
             android:layout_marginStart="8dp"
             android:gravity="center"
-            android:background="@drawable/bg_setup_action"
+            android:tag="c12s"
             android:foreground="?attr/selectableItemBackground"
             android:text="@string/setup_hide"
             android:textSize="13sp"

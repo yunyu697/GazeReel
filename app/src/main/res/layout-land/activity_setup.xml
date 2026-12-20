@@ -1,11 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  V2.45 横屏：和竖屏是同一个界面换一种排法，不是另一个 App。
-  · 顶栏品牌组、图标入口、主行动按钮与竖屏一致；
-  · 左栏「现在该做什么」，右栏「已经有什么」，中间一道细线；
-  · 状态条贴底通栏，横屏最缺高度，一行就够；
-  · 加片库一律弹对话框，两个方向都不再有折叠表单。
-  所有 id 与 layout/activity_setup.xml 一致，onConfigurationChanged 换整套 view 后照常重绑。
+  2.7.1：横屏与竖屏共用同一套结构（片库头一行 + 状态条 + 列表）。
+  首页的「本机视频 / 局域网设备」两张入口卡已收进「＋ 添加片库」，
+  左右两栏的前提（左=动作、右=已有）不存在了，继续留两栏只会让右栏空着。
+  横屏不再单独排版，品牌字距、齿轮点击区也随之与竖屏一致（0.02 / 48dp）。
+-->
+    <!--
+  V2.45：手机端（非 VR）首屏重做。
+
+  上一版的问题不是「不好看」，是**一屏里全是字**：品牌行、29sp 主张句、kicker、
+  两张各带两行 11sp 说明的卡、常驻状态条（标题 + 两行说明 + 胶囊）、片库标题、
+  折叠表单、底部说明、两个 11sp 次要入口。用户得先读完一页才敢点第一下。
+  而且「设置」藏在底部 CTA 下面，「删除」和「重扫」是 32dp 高的小字并排。
+
+  这一版只留两件事：现在该做什么 / 已经有什么。
+  · 顶栏：品牌 + 两个 48dp 图标入口（设置、日志），不再用 11sp 小字藏起来；
+  · 两张大卡：图标 + 一行短说明 + 状态胶囊，minHeight 76dp，按下去有水波纹；
+  · 状态条：空闲时整块隐藏，只有「忙 / 出错 / 有结果」才出现，不再常驻解释「点一个就行」；
+  · 加片库：点标题行的按钮直接弹对话框，不再滚到页面下面展开折叠区；
+  · 底部：只剩一个 56dp 主行动，凭证说明挪走。
+
+  横屏用 layout-land/activity_setup.xml，两栏重排但**共用同一套 id 与设计语言**。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -13,16 +28,14 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:fitsSystemWindows="true"
-    android:background="?attr/gr_bg"
-    android:paddingStart="20dp"
-    android:paddingEnd="20dp"
-    android:paddingTop="8dp"
-    android:paddingBottom="10dp">
+    android:background="?attr/gr_bg">
 
+    <!-- 顶栏：品牌 + 两个常驻的次要入口 -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:minHeight="52dp"
+        android:layout_height="64dp"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
         android:orientation="horizontal"
         android:gravity="center_vertical">
 
@@ -38,8 +51,8 @@
             android:text="@string/setup_brand"
             android:textSize="16sp"
             android:textStyle="bold"
+            android:letterSpacing="0.02"
             android:maxLines="1"
-            android:letterSpacing="0.04"
             android:textColor="?attr/gr_text" />
 
         <TextView
@@ -58,28 +71,32 @@
 
         <ImageButton
             android:id="@+id/settingsEntry"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:src="@drawable/ic_setup_settings"
             android:scaleType="fitCenter"
-            android:padding="11dp"
+            android:padding="12dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/cd_settings" />
 
+        <!-- 稿 A：主行动上顶栏，落在设置键右侧，只承担「进入 VR」这一件事。 -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/enterVrButton"
             android:layout_width="wrap_content"
             android:layout_height="48dp"
-            android:layout_marginStart="12dp"
+            android:layout_marginStart="6dp"
             android:minWidth="0dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
             android:paddingStart="22dp"
             android:paddingEnd="22dp"
+            android:maxLines="1"
             android:text="@string/setup_enter"
             android:textSize="14sp"
             android:textStyle="bold"
             android:textColor="?attr/gr_deep"
-            app:backgroundTint="?attr/gr_accent"
-            app:cornerRadius="12dp" />
+            app:cornerRadius="13dp"
+            app:backgroundTint="?attr/gr_accent" />
     </LinearLayout>
 
     <View
@@ -87,316 +104,147 @@
         android:layout_height="1dp"
         android:background="?attr/gr_divider" />
 
-    <LinearLayout
+    <ScrollView
+        android:id="@+id/setupScroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:layout_marginTop="12dp"
-        android:orientation="horizontal"
-        android:baselineAligned="false">
+        android:fillViewport="true"
+        android:scrollbars="none">
 
-        <!-- 左栏：现在该做什么 -->
-        <ScrollView
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:scrollbars="none">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:paddingTop="20dp"
+            android:paddingBottom="12dp">
+
+                    <!-- 片库头只有一行：左边是「片库」+ 计数，右边一颗 48dp 描边胶囊。
+             本机视频 / 局域网设备 / 手动输入地址 全部收进「＋ 添加片库」，
+             它们是动作，不该在片库里冒充一条库。 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
 
             <LinearLayout
-                android:layout_width="match_parent"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingEnd="4dp">
+                android:layout_weight="1"
+                android:orientation="vertical">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/setup_big"
-                    android:textSize="21sp"
+                    android:textSize="26sp"
                     android:textStyle="bold"
+                    android:maxLines="1"
                     android:textColor="?attr/gr_text" />
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:id="@+id/setupSub"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
+                    android:layout_marginTop="6dp"
                     android:text="@string/setup_sub"
-                    android:textSize="11sp"
+                    android:textSize="12sp"
+                    android:maxLines="2"
+                    android:ellipsize="end"
                     android:textColor="?attr/gr_muted" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/sourceAdd"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginStart="12dp"
+                android:minWidth="0dp"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:gravity="center"
+                android:foreground="?attr/selectableItemBackground"
+                android:text="@string/setup_add_source"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+
+<!-- 四态反馈：空闲时整块隐藏，忙 / 出错 / 有结果才出现。
+                 点它还能展开上次进 VR 的崩溃详情（见 showLastCrash）。 -->
+            <LinearLayout
+                android:id="@+id/statusBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:minHeight="52dp"
+                android:padding="12dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:visibility="gone"
+                android:tag="c12t">
+
+                <View
+                    android:id="@+id/statusDot"
+                    android:layout_width="9dp"
+                    android:layout_height="9dp"
+                    android:layout_marginEnd="10dp"
+                    android:background="@drawable/bg_setup_dot" />
 
                 <LinearLayout
-                    android:id="@+id/localCard"
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:minHeight="72dp"
-                    android:padding="12dp"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:background="@drawable/bg_setup_box"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground">
-
-                    <FrameLayout
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:background="@drawable/bg_setup_icon_tile">
-
-                        <ImageView
-                            android:layout_width="22dp"
-                            android:layout_height="22dp"
-                            android:layout_gravity="center"
-                            android:src="@drawable/ic_setup_phone"
-                            android:contentDescription="@string/setup_local_title" />
-                    </FrameLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:layout_marginStart="12dp"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/setup_local_title"
-                            android:textSize="15sp"
-                            android:textStyle="bold"
-                            android:textColor="?attr/gr_text" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/setup_local_short"
-                            android:textSize="11sp"
-                            android:maxLines="1"
-                            android:ellipsize="end"
-                            android:textColor="?attr/gr_muted" />
-                    </LinearLayout>
+                    android:layout_weight="1"
+                    android:orientation="vertical">
 
                     <TextView
-                        android:id="@+id/localChip"
-                        android:layout_width="wrap_content"
+                        android:id="@+id/statusTitle"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:background="@drawable/bg_setup_chip_solid"
-                        android:text="@string/setup_local_chip"
-                        android:textSize="11sp"
-                        android:textColor="?attr/gr_accent" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/lanCard"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:minHeight="72dp"
-                    android:padding="12dp"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:background="@drawable/bg_setup_box"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground">
-
-                    <FrameLayout
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:background="@drawable/bg_setup_icon_tile">
-
-                        <ImageView
-                            android:layout_width="22dp"
-                            android:layout_height="22dp"
-                            android:layout_gravity="center"
-                            android:src="@drawable/ic_setup_wifi"
-                            android:contentDescription="@string/setup_lan_title" />
-                    </FrameLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:layout_marginStart="12dp"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/setup_lan_title"
-                            android:textSize="15sp"
-                            android:textStyle="bold"
-                            android:textColor="?attr/gr_text" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/setup_lan_short"
-                            android:textSize="11sp"
-                            android:maxLines="1"
-                            android:ellipsize="end"
-                            android:textColor="?attr/gr_muted" />
-                    </LinearLayout>
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        android:textColor="?attr/gr_text" />
 
                     <TextView
-                        android:id="@+id/lanChip"
-                        android:layout_width="wrap_content"
+                        android:id="@+id/statusDetail"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:background="@drawable/bg_setup_chip_solid"
-                        android:text="@string/setup_lan_chip"
+                        android:layout_marginTop="2dp"
+                        android:maxLines="2"
+                        android:ellipsize="end"
                         android:textSize="11sp"
-                        android:textColor="?attr/gr_accent" />
+                        android:textColor="?attr/gr_muted" />
                 </LinearLayout>
 
                 <TextView
-                    android:id="@+id/manualToggle"
-                    android:layout_width="match_parent"
-                    android:layout_height="44dp"
-                    android:layout_marginTop="6dp"
-                    android:gravity="center_vertical"
-                    android:text="@string/setup_manual_toggle"
-                    android:textSize="12sp"
-                    android:textColor="?attr/gr_muted"
-                    android:clickable="true"
-                    android:focusable="true" />
-
-                
+                    android:id="@+id/statusChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/bg_setup_chip"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="2dp"
+                    android:textSize="11sp"
+                    android:textColor="?attr/gr_muted" />
             </LinearLayout>
-        </ScrollView>
-
-        <View
-            android:layout_width="1dp"
-            android:layout_height="match_parent"
-            android:layout_marginStart="16dp"
-            android:layout_marginEnd="16dp"
-            android:background="?attr/gr_divider" />
-
-        <!-- 右栏：已经有什么 -->
-        <ScrollView
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:scrollbars="none">
 
             <LinearLayout
+                android:id="@+id/sourceList"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingStart="4dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/setup_sources_ready"
-                            android:textSize="16sp"
-                            android:textStyle="bold"
-                            android:textColor="?attr/gr_text" />
-
-                        <TextView
-                            android:id="@+id/sourceCount"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:textSize="11sp"
-                            android:textColor="?attr/gr_muted" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/sourceAdd"
-                        android:layout_width="wrap_content"
-                        android:layout_height="44dp"
-                        android:minWidth="100dp"
-                        android:gravity="center"
-                        android:background="@drawable/bg_setup_action"
-                        android:foreground="?attr/selectableItemBackground"
-                        android:text="@string/setup_add_source"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        android:textColor="?attr/gr_accent"
-                        android:clickable="true"
-                        android:focusable="true" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/sourceList"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:orientation="vertical" />
+                android:layout_marginTop="12dp"
+                android:orientation="vertical" />
 
             </LinearLayout>
-        </ScrollView>
-    </LinearLayout>
+    </ScrollView>
 
-    <!-- 状态条贴底：空闲隐藏，一行写完 -->
-    <LinearLayout
-        android:id="@+id/statusBar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:minHeight="40dp"
-        android:padding="10dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:visibility="gone"
-        android:background="@drawable/bg_setup_strip">
-
-        <View
-            android:id="@+id/statusDot"
-            android:layout_width="8dp"
-            android:layout_height="8dp"
-            android:layout_marginEnd="10dp"
-            android:background="@drawable/bg_setup_dot" />
-
-        <TextView
-            android:id="@+id/statusTitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:textSize="13sp"
-            android:textStyle="bold"
-            android:textColor="?attr/gr_text" />
-
-        <TextView
-            android:id="@+id/statusDetail"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="10dp"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:textSize="11sp"
-            android:textColor="?attr/gr_muted" />
-
-        <TextView
-            android:id="@+id/statusChip"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
-            android:background="@drawable/bg_setup_chip"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:paddingTop="2dp"
-            android:paddingBottom="2dp"
-            android:textSize="11sp"
-            android:textColor="?attr/gr_muted" />
-    </LinearLayout>
+    <!-- 2.7.0：底部不再有通栏主行动，入口固定在上顶栏右侧。 -->
 
 </LinearLayout>

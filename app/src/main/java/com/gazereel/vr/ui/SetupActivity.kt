@@ -13,6 +13,10 @@ import android.provider.Settings
 import android.graphics.Typeface
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.text.Spannable
+import android.text.SpannableString
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -424,15 +428,11 @@ class SetupActivity : AppCompatActivity() {
      * 必须重新绑一遍——漏掉任何一个，横屏下那个按钮就是死的。
      */
     private fun bindViews() {
-        // 两个大入口：都不需要用户输入任何东西
-        binding.localCard.setOnClickListener { addLocalVideos() }
-        binding.lanCard.setOnClickListener { discoverLan() }
-        // V2.45：两处「添加」开的是同一个对话框，不再滚页面展开折叠区。
-        binding.manualToggle.setOnClickListener { showAddSourceDialog() }
-        // 2026-12-03 / B1：原来「＋ 加片库」和「找不到设备？手动填地址」绑的是同一个
-        // SMB 对话框——两个入口名字不同、做的事一模一样，用户分不出该点哪个。
-        // 现在各归各位：「＋ 加片库」带路去首屏那两张卡，「手动填地址」才是真的填地址。
-        binding.sourceAdd.setOnClickListener { guideToEntries() }
+        paintCards(binding.root)
+        // 2.7.1：首页只留「片库」。本机视频 / 局域网设备 / 手动输入地址 三个动作
+        // 全部收进「＋ 添加片库」——它们是动作，不是已经存在的库，不该在列表里冒充一条。
+        binding.sourceAdd.setOnClickListener { showAddPicker() }
+        binding.sourceAdd.post { styleSourcePill(currentSources.isEmpty()) }
         binding.enterVrButton.setOnClickListener {
             // 2.7.0 正式版：按钮只承担「进入 VR」这一件事——文字恒为「进入 VR」，
             // 不写「尚未添加片库」也不置灰（空库状态页内已经写着，用户不瞎）。
@@ -772,6 +772,7 @@ class SetupActivity : AppCompatActivity() {
      */
     private fun promptUpdateSource() {
         val form = DialogUpdateSourceBinding.inflate(layoutInflater)
+        paintCards(form.root)
         // 2.7.0-rc7：这一页从「方角弹层」改为整页——与「添加」「选文件夹」同一套页壳。
         // 弹层贴在暗幕上四角都是直的，和主界面的圆角卡片、整页子项是两套语汇；
         // 稿里也早就写明「对话框全部改为整页」，只剩删除确认留在弹层。
@@ -1187,8 +1188,7 @@ class SetupActivity : AppCompatActivity() {
             rescan(existing)
             return
         }
-        setBusy(true, "正在读取手机里的视频…")
-        binding.localChip.text = "读取中"
+        setBusy(true, "正在读取本机视频…")
         lifecycleScope.launch {
             val count = withContext(Dispatchers.IO) {
                 val entity = SourceEntity(
@@ -1234,15 +1234,11 @@ class SetupActivity : AppCompatActivity() {
 
     private fun discoverLan() {
         setBusy(true, "正在找同一 Wi-Fi 下的设备…（约 4 秒）")
-        binding.lanChip.text = "找…"
         lifecycleScope.launch {
             val scan = withContext(Dispatchers.IO) {
                 runCatching { indexer.lanScan() }.getOrElse { LanScan() }
             }
             setBusy(false)
-            binding.lanChip.text = if (scan.total == 0) {
-                getString(R.string.setup_lan_chip)
-            } else "${scan.total} 台"
             // V2.15：以前这里只有 DLNA 一条路，只开 SMB 的 NAS 永远发现不了，
             // 于是「局域网里有两台 NAS」和「这个 Wi-Fi 下没找到设备」同时成立。
             if (scan.total == 0) {
@@ -1454,13 +1450,11 @@ class SetupActivity : AppCompatActivity() {
         // 那样这句提示根本不会出现，点了还是像什么都没发生。
         renderStatus(
             Status.OK,
-            "先选一个入口",
-            "选择上方任意一张卡片，无需填写地址。",
-            "待选择"
+            "尚未添加片库",
+            "点「＋ 添加片库」：本机视频 / 局域网设备 / 手动输入地址，任选一个。",
+            "待添加"
         )
-        listOf(binding.localCard, binding.lanCard).forEachIndexed { index, card ->
-            card.postDelayed({ pulseCard(card) }, index * 140L)
-        }
+        binding.sourceAdd?.let { pulseCard(it) }
     }
 
     /** 轻微的放大再收回，用来指明「就是这两张」。不做无限循环，避免一直抢注意力。 */
@@ -1475,10 +1469,126 @@ class SetupActivity : AppCompatActivity() {
             .start()
     }
 
+    /**
+     * 添加片库：三个入口同屏，选完立刻进各自流程。
+     * 稿 E 的口径——首页不再摆两张入口卡，片库列表里也不给「本机视频」留一行。
+     */
+    private fun showAddPicker() {
+        val view = layoutInflater.inflate(R.layout.dialog_add_picker, null)
+        paintCards(view)
+        val dialog = pageDialog(view)
+        view.findViewById<View>(R.id.pickLocal).setOnClickListener {
+            dialog.dismiss()
+            addLocalVideos()
+        }
+        view.findViewById<View>(R.id.pickLan).setOnClickListener {
+            dialog.dismiss()
+            discoverLan()
+        }
+        view.findViewById<View>(R.id.pickManual).setOnClickListener {
+            dialog.dismiss()
+            showAddSourceDialog()
+        }
+        (view as? ViewGroup)?.let { column ->
+            mountPageHeader(column, getString(R.string.setup_add_picker_title)) { dialog.dismiss() }
+        }
+        dialog.show()
+    }
+
+    /**
+     * 「＋ 添加片库」胶囊：宽度由内容决定（不为了凑长度拉开成通栏），
+     * 空库实心、有库描边，圆角恒为高度一半。
+     * 用代码画而不是 `?attr/gr_*` 形状 drawable——后者在进程内换档后会被缓存成旧档那份。
+     */
+    /**
+     * 弹层的灰底次按钮：圆角 = 高度一半，底色 `gr_raised`、描边 `gr_border`、文字 `gr_text`。
+     * 不用 `?attr/gr_*` 形状 drawable——那样换档后会被缓存成旧档那份（深色档看见浅色胶囊）。
+     */
+    /**
+     * 卡面统一由代码画。
+     *
+     * 根因：`?attr/gr_*` 形状 drawable 在 Resources 里只解析一次，进程内换档（深/浅）后
+     * 再 inflate 会取回旧档那份——深色档看到浅白卡面就是这么来的，`updateConfiguration`
+     * 在 API 35 上也是空操作。所以颜色不能在 drawable 里定，只能在 inflate 之后现画。
+     *
+     * 同时：带 ripple foreground 的圆角容器一律 `clipToOutline = true`，
+     * 否则按下高亮是直角矩形，从圆角边上溢出来。
+     */
+    private fun paintCards(root: View) {
+        val tag = root.tag as? String
+        if (tag != null) {
+            val spec = when (tag) {
+                "c16" -> CardSpec(16, R.attr.gr_card, R.attr.gr_border, 16, 16)
+                "c16g" -> CardSpec(16, R.attr.gr_card, 0, 16, 16)
+                "c12s" -> CardSpec(12, R.attr.gr_surface, R.attr.gr_border, 12, 6)
+                "c10" -> CardSpec(10, R.attr.gr_field, R.attr.gr_border, 12, 10)
+                "c12c" -> CardSpec(12, R.attr.gr_chip_fill, R.attr.gr_chip_edge, 10, 4)
+                "c12i" -> CardSpec(12, R.attr.gr_icon_tile, R.attr.gr_icon_edge, 0, 0)
+                "c12t" -> CardSpec(12, R.attr.gr_card, R.attr.gr_border, 14, 8)
+                else -> null
+            }
+            if (spec != null) {
+                val density = resources.displayMetrics.density
+                val shape = GradientDrawable()
+                shape.cornerRadius = spec.radius * density
+                shape.setColor(grColor(spec.fill))
+                if (spec.stroke != 0) {
+                    shape.setStroke((1f * density).toInt(), grColor(spec.stroke))
+                }
+                if (spec.padH > 0 || spec.padV > 0) {
+                    shape.setPadding(
+                        (spec.padH * density).toInt(),
+                        (spec.padV * density).toInt(),
+                        (spec.padH * density).toInt(),
+                        (spec.padV * density).toInt()
+                    )
+                }
+                root.background = shape
+                root.clipToOutline = true
+            }
+        }
+        if (root is ViewGroup) {
+            for (index in 0 until root.childCount) paintCards(root.getChildAt(index))
+        }
+    }
+
+    private class CardSpec(
+        val radius: Int,
+        val fill: Int,
+        val stroke: Int,
+        val padH: Int,
+        val padV: Int
+    )
+
+    private fun styleSecondary(button: View) {
+        val shape = GradientDrawable()
+        shape.cornerRadius = button.layoutParams.height / 2f
+        shape.setColor(grColor(R.attr.gr_field))
+        shape.setStroke((1f * resources.displayMetrics.density).toInt(), grColor(R.attr.gr_border))
+        button.background = shape
+    }
+
+    private fun styleSourcePill(empty: Boolean) {
+        val pill = binding.sourceAdd ?: return
+        val shape = GradientDrawable()
+        shape.cornerRadius = pill.height / 2f
+        if (empty) {
+            shape.setColor(grColor(R.attr.gr_accent))
+            pill.setTextColor(grColor(R.attr.gr_deep))
+        } else {
+            shape.setColor(0x00000000)
+            shape.setStroke((1.2f * resources.displayMetrics.density).toInt(), grColor(R.attr.gr_accent))
+            pill.setTextColor(grColor(R.attr.gr_accent))
+        }
+        pill.background = shape
+    }
+
     private fun showAddSourceDialog(state: AddFormState? = null) {
         dismissAddDialog()
         val form = DialogAddSourceBinding.inflate(layoutInflater)
+        paintCards(form.root)
         val dialog = pageDialog(form.root)
+        styleSecondary(form.addSourceCancel)
         addBinding = form
         addDialog = dialog
         // 2.7.0 正式版：顶栏挂在**页根**上，不挂在滚动内容里——
@@ -1642,8 +1752,6 @@ class SetupActivity : AppCompatActivity() {
     )
 
     private fun setBusy(busy: Boolean, detail: String = "") {
-        binding.localCard.isEnabled = !busy
-        binding.lanCard.isEnabled = !busy
         addBinding?.scanButton?.isEnabled = !busy
         if (busy) {
             addBinding?.scanButton?.text = getString(R.string.setup_scan_busy)
@@ -1976,6 +2084,11 @@ class SetupActivity : AppCompatActivity() {
         val dialog = settingsDialog
         // 外观的颜色都从这里重新解析。
         ThemeStore.apply(this)
+        // 主题属性的 drawable（bg_grp / bg_setup_box …）在 Resources 里只解析一次，
+        // 换档后 setBackgroundResource 拿回来的还是上一档那份（实机：浅色→深色，整页白卡）。
+        // 先让 Resources 丢掉缓存，再按新主题重新 inflate。
+        @Suppress("DEPRECATION")
+        resources.updateConfiguration(resources.configuration, resources.displayMetrics)
         window?.setBackgroundDrawable(ColorDrawable(grColor(R.attr.gr_bg)))
         binding = ActivitySetupBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -2025,7 +2138,7 @@ class SetupActivity : AppCompatActivity() {
             fun startCard() {
                 val next = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    setBackgroundResource(R.drawable.bg_grp)
+                    background = cardBackground()
                     clipToOutline = true
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
@@ -2078,6 +2191,16 @@ class SetupActivity : AppCompatActivity() {
                 val size = orig[v] ?: return@walk
                 // 品牌行自带 16/700，不参与这套改排（16sp 粗体会被当成旧读数压成 12）。
                 if (v.tag == TAG_TYPED) return@walk
+                // 头部动作那三行是 SwitchMaterial 自带的文字：它也是行名，
+                // 走同一套 16/700 + 左右 16 内距（之前是 13sp 常规、文字贴卡边）。
+                if (v is SwitchMaterial) {
+                    v.textSize = 16f
+                    v.setTypeface(v.typeface, Typeface.BOLD)
+                    v.setTextColor(grColor(R.attr.gr_text))
+                    v.setPadding(px(16), 0, px(16), 0)
+                    if (v.minimumHeight < px(56)) v.minimumHeight = px(56)
+                    return@walk
+                }
                 // 分段胶囊、色标、开关自带底色，按各自的形状走，不进这套字号。
                 if (v.background != null) return@walk
                 val bold = origBold[v] == true
@@ -2133,14 +2256,65 @@ class SetupActivity : AppCompatActivity() {
                         v.setTextColor(grColor(R.attr.gr_text))
                         v.setPadding(0, 0, 0, 0)
                     }
-                    // 分段胶囊 42dp / 13sp / 圆角 11（稿 `.seg .s`）。
-                    idName.startsWith("fishPreset") || idName.startsWith("fishFrame") -> {
+                    // 鱼眼预设：四段并排要装「角度 + 镜头名」，单行 13sp 放不下，
+                    // 给两行 52dp；画幅形态只有两段、单行够，仍按分段胶囊 42dp。
+                    idName.startsWith("fishPreset") -> {
+                        lp?.apply { height = px(52) }
+                        v.cornerRadius = px(11)
+                        v.textSize = 13f
+                        v.maxLines = 2
+                        v.setPadding(0, 0, 0, 0)
+                    }
+                    idName.startsWith("fishFrame") -> {
                         lp?.apply { height = px(42) }
                         v.cornerRadius = px(11)
                         v.textSize = 13f
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * 卡面：抬升面 + 1dp 边 + 16 圆角（稿 `.grp`）。
+     *
+     * **不用 `@drawable/bg_grp`**：那份 XML 靠 `?attr/gr_surface` 取色，而 Resources
+     * 对同一 resId 只解析一次——浅色下先画过一次卡，切到深色后 `setBackgroundResource`
+     * 拿回来的还是浅色那份（实机：浅色→深色，整页只剩两张白卡）。代码画就没有缓存，
+     * 每次换档都按当前主题重新取色。
+     */
+    private fun cardBackground(): GradientDrawable {
+        val d = resources.displayMetrics.density
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 16f * d
+            setColor(grColor(R.attr.gr_surface))
+            setStroke((1f * d).toInt().coerceAtLeast(1), grColor(R.attr.gr_border))
+        }
+    }
+
+    /**
+     * 鱼眼预设标签：角度一行，镜头名一行。
+     *
+     * 四个预设并排、每段只有 ~86dp 宽，13sp 单行写「220 VRCA」正好越界，
+     * 末字被 11dp 圆角裁掉（实机可见）。角度是主值（13/700），镜头名是提示（9.4sp、muted）。
+     */
+    private fun fisheyePresetLabel(preset: FisheyePreset): CharSequence {
+        val raw = preset.label.trim()
+        val deg = raw.takeWhile { it.isDigit() }.ifEmpty { preset.fovDeg.toString() }
+        val name = raw.dropWhile { it.isDigit() }.trim()
+        if (name.isEmpty()) return "$deg°"
+        val text = "$deg°\n$name"
+        val start = deg.length + 2
+        return SpannableString(text).apply {
+            setSpan(
+                RelativeSizeSpan(0.72f),
+                start, text.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            setSpan(
+                ForegroundColorSpan(grColor(R.attr.gr_muted)),
+                start, text.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
         }
     }
 
@@ -2343,7 +2517,7 @@ class SetupActivity : AppCompatActivity() {
         // 一类一卡：卡 = 抬升面 + 1dp 边 + 16 圆角（稿 `.grp`）。
         fun cardBox(): LinearLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.bg_grp)
+            background = cardBackground()
             clipToOutline = true
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -2710,6 +2884,7 @@ class SetupActivity : AppCompatActivity() {
      */
     private fun showSettings(startAt: Int = -1, reuse: AlertDialog? = null) {
         val view = DialogSettingsBinding.inflate(layoutInflater)
+        paintCards(view.root)
         // 2.7.0：整页。原来是一个居中弹窗，内容一多就得在小窗里滚三次，
         // 而设置本来就是「一屏一个分组」的事。
         // 走 pageDialog：窗口是非浮窗样式，满屏且没有投影，底边不会再露灰带。
@@ -2942,7 +3117,7 @@ class SetupActivity : AppCompatActivity() {
             presets.forEachIndexed { i, preset ->
                 if (i >= presetButtons.size) return@forEachIndexed
                 val button = presetButtons[i]
-                button.text = preset.label
+                button.text = fisheyePresetLabel(preset)
                 val active = now.fisheyeFovDeg == preset.fovDeg &&
                     now.fisheyeCirclePercent == preset.circlePercent &&
                     !now.fisheyeFullFrame
@@ -3330,8 +3505,10 @@ class SetupActivity : AppCompatActivity() {
         onChoose: (BrowseState) -> Unit
     ) {
         val view = DialogFolderBinding.inflate(layoutInflater)
+        paintCards(view.root)
         val dialog = pageDialog(view.root)
 
+        styleSecondary(view.folderCancel)
         mountPageHeader(view.root, getString(R.string.folder_title)) { dialog.dismiss() }
         var state = initial
 
@@ -3346,6 +3523,7 @@ class SetupActivity : AppCompatActivity() {
 
             if (state.folders.isEmpty()) {
                 val empty = ItemFolderBinding.inflate(layoutInflater, view.folderList, false)
+                paintCards(empty.root)
                 // V2.12：这行原来是写死的「这一层没有可再展开的文件夹」，
                 // 共享层为空时用户看不出是设备没共享、账号没权限，还是枚举没成功。
                 empty.folderName.text =
@@ -3355,6 +3533,7 @@ class SetupActivity : AppCompatActivity() {
             }
             state.folders.forEach { choice ->
                 val row = ItemFolderBinding.inflate(layoutInflater, view.folderList, false)
+                paintCards(row.root)
                 row.folderName.text = choice.name
                 row.folderDetail.text = choice.detail
                 row.root.setOnClickListener {
@@ -3395,8 +3574,10 @@ class SetupActivity : AppCompatActivity() {
 
     private fun showEditDialog(source: SourceEntity) {
         val view = DialogEditSourceBinding.inflate(layoutInflater)
+        paintCards(view.root)
         val dialog = pageDialog(view.root)
 
+        styleSecondary(view.editCancel)
         // 2.7.0 正式版：同加片库——顶栏挂页根，滚动时返回箭头不跟着走。
         (view.root as? ViewGroup)?.let { column ->
             mountPageHeader(column, source.displayName) { dialog.dismiss() }
@@ -3646,32 +3827,23 @@ class SetupActivity : AppCompatActivity() {
     private fun renderSources(sources: List<SourceEntity>) {
         currentSources = sources
         val totalVideos = mediaCounts.values.sum()
-        // 2026-12-03：副标题原来写死「先加一个片库」，有库之后同一屏里
-        // 既写「1 个片库 · 8 个视频」又写「先加一个片库」，第一行就自相矛盾。
-        binding.setupSub?.text = getString(
-            when {
-                sources.isEmpty() -> R.string.setup_sub
-                totalVideos == 0 -> R.string.setup_sub_empty_lib
-                else -> R.string.setup_sub_ready
-            }
-        )
-        // V2.45：标题行写真实的片库数与视频总数，不再用含糊的「N 个片源」。
-        binding.sourceCount.text = getString(
-            R.string.source_library_count, sources.size, totalVideos
-        )
+        // 2.7.1 片库头一行：左边「片库」+ 真实计数，右边「＋ 添加片库」。
+        // 空库时副行给下一步，有库时给计数——同一行不写两句结论。
+        binding.setupSub?.text = if (sources.isEmpty()) {
+            getString(R.string.setup_sub)
+        } else {
+            getString(R.string.source_library_count, sources.size, totalVideos)
+        }
+        styleSourcePill(sources.isEmpty())
         binding.sourceList.removeAllViews()
         // V2.46 / P0：文字恒为「进入 VR」——空库与否是页内的事，按钮不兼职报状态。
         binding.enterVrButton.text = getString(R.string.setup_enter)
 
-        val hasLocal = sources.any { it.type == SourceType.LOCAL.name }
-        binding.localChip.text = getString(
-            if (hasLocal) R.string.setup_local_added else R.string.setup_local_chip
-        )
-
         if (sources.isEmpty()) {
             val row = ItemSourceBinding.inflate(layoutInflater, binding.sourceList, false)
+            paintCards(row.root)
             row.sourceTitle.text = "尚无片库"
-            row.sourceSubtitle.text = "选择上方任一入口，无需填写"
+            row.sourceSubtitle.text = "点「＋ 添加片库」开始"
             row.sourceChip.text = "空"
             row.sourceChip.setTextColor(grColor(R.attr.gr_muted))
             row.sourceMore.visibility = View.GONE
@@ -3687,6 +3859,7 @@ class SetupActivity : AppCompatActivity() {
         val muted = grColor(R.attr.gr_muted)
         sources.forEach { source ->
             val row = ItemSourceBinding.inflate(layoutInflater, binding.sourceList, false)
+            paintCards(row.root)
             val count = mediaCounts[source.id] ?: 0
             val sourceType = runCatching { SourceType.valueOf(source.type) }
                 .getOrDefault(SourceType.LOCAL)
