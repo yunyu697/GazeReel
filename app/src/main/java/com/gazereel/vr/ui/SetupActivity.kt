@@ -1321,7 +1321,7 @@ class SetupActivity : AppCompatActivity() {
         }
 
         scan.servers.forEach { server ->
-            addRow(server.label, "媒体服务器 · 点一下直接加入") { addDlnaServer(server) }
+            addRow(server.label, "媒体服务器 · 直接加入") { addDlnaServer(server) }
         }
         scan.smbLabels().forEachIndexed { index, label ->
             val host = scan.smbHosts[index]
@@ -3389,7 +3389,7 @@ class SetupActivity : AppCompatActivity() {
             if (v.paddingLeft != bars[0] || v.paddingTop != bars[1] ||
                 v.paddingRight != bars[2] || v.paddingBottom != bars[3]
             ) {
-                v.setPadding(bars[0], bars[1], bars[2], bars[3])
+                v.post { v.setPadding(bars[0], bars[1], bars[2], bars[3]) }
             }
             insets
         }
@@ -3414,10 +3414,16 @@ class SetupActivity : AppCompatActivity() {
         val dialog = AlertDialog.Builder(this, ThemeStore.pageStyleOf(this)).setView(view).create()
         dialog.window?.setBackgroundDrawable(ColorDrawable(grColor(R.attr.gr_card)))
         val full = { pageWindow(dialog) }
-        if (view.layoutParams != null) {
-            view.layoutParams.width = WindowManager.LayoutParams.MATCH_PARENT
-            view.layoutParams.height = WindowManager.LayoutParams.MATCH_PARENT
-        }
+        // 2.7.1：根视图没有 layoutParams（inflate(xml, null) 就是这样）时也要补一份，
+        // 否则父层按 WRAP_CONTENT 量，整页弹层的内容高度塌成内容本身，
+        // 里面 ScrollView 的 weight 失效——局域网页的「重新扫描」就是这么飘在卡片下面的。
+        val lp = view.layoutParams ?: ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        lp.width = WindowManager.LayoutParams.MATCH_PARENT
+        lp.height = WindowManager.LayoutParams.MATCH_PARENT
+        view.layoutParams = lp
         dialog.setOnShowListener { full() }
         return dialog
     }

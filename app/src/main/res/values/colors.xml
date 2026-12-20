@@ -50,7 +50,7 @@
       中性（vision）在浅底没有可用的「白」，按稿走品牌青，不另造灰。
     -->
     <color name="theme_cyan_accent_light">#FF0E7490</color>
-    <color name="theme_amber_accent_light">#FF8A5A00</color>
+    <color name="theme_amber_accent_light">#FFAB5C00</color>
     <color name="theme_indigo_accent_light">#FF3D51C4</color>
     <!-- visionOS 26：控件层没有彩色笔，强调色就是白。紫/黄/青那三支是品牌色，
          不属于这套规范 —— 见 DESIGN-CONTRACT §11「配色：无彩优先」。 -->
