@@ -35,6 +35,7 @@
     <color name="switch_thumb_off_dark">#FFC6D4E4</color>
     <color name="switch_thumb_on_light">#FFFFFFFF</color>
     <color name="switch_thumb_off_light">#FFFFFFFF</color>
+    <color name="theme_neutral_accent_light">#FF101B28</color>
     <color name="theme_amber_accent">#FFFFD570</color>
     <color name="theme_indigo_accent">#FF8FA8FF</color>
     <!--

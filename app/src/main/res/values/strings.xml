@@ -94,6 +94,7 @@
     <string name="settings_title">设置</string>
     <string name="settings_lead">佩戴前设置 · VR 内仍可调整</string>
     <string name="settings_theme_title">强调色</string>
+    <string name="settings_theme_vision">中性</string>
     <string name="settings_theme_cyan">品牌青</string>
     <string name="settings_theme_amber">放映琥珀</string>
     <string name="settings_theme_indigo">靛蓝</string>

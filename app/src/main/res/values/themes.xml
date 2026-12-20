@@ -180,6 +180,19 @@
       只覆盖随强调色走的四组令牌（accent / icon_tile / icon_edge / chip_*），
       纸面令牌继承 Theme.GazeReel.Light，不重复抄一遍。
     -->
+    <!-- 中性：浅底没有可用的白，用深板岩当强调色（暗场那支白保留给 Theme.GazeReel.Vision） -->
+    <style name="Theme.GazeReel.Light.Neutral" parent="Theme.GazeReel.Light">
+        <item name="gr_accent">@color/theme_neutral_accent_light</item>
+        <item name="gr_icon_tile">#FFEDF0F4</item>
+        <item name="gr_icon_edge">#FFDBE1E8</item>
+        <item name="gr_chip_fill">#FFEDF0F4</item>
+        <item name="gr_chip_edge">#FFE1E6EC</item>
+
+        <item name="colorPrimary">@color/theme_neutral_accent_light</item>
+        <item name="colorAccent">@color/theme_neutral_accent_light</item>
+        <item name="colorSecondary">@color/theme_neutral_accent_light</item>
+        <item name="colorControlActivated">@color/theme_neutral_accent_light</item>
+    </style>
     <style name="Theme.GazeReel.Light.Cyan" parent="Theme.GazeReel.Light">
         <item name="gr_accent">@color/theme_cyan_accent_light</item>
         <item name="gr_icon_tile">#FFE3F0F3</item>

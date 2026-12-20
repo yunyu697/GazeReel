@@ -65,12 +65,12 @@ object ThemeStore {
     }
 
     fun labelOf(id: String): String = when (id) {
-        // 稿「外观」屏的四张卡：中性 / 品牌青 / 放映琥珀 / 靛蓝。
-        // 名字跟稿走，别在这里自创简称（「青」会让人以为是系统主题色）。
+        // VR 内的分组卡与选择卡只有 4 个字宽，这里给短名（青/琥珀/靛蓝）；
+        // 手机设置页的四张强调色卡用 strings 里的全名（品牌青 / 放映琥珀），见 themeLabel()。
         VISION -> "中性"
-        AMBER -> "放映琥珀"
+        AMBER -> "琥珀"
         INDIGO -> "靛蓝"
-        else -> "品牌青"
+        else -> "青"
     }
 
     fun styleOf(id: String): Int = when (id) {
@@ -98,19 +98,23 @@ object ThemeStore {
     fun phoneStyleOf(context: Context): Int =
         if (isSystemLight(context)) lightStyleOf(context) else styleOf(of(context))
 
-    /** 浅底的强调色版本：中性（vision）在浅底没有可用的「白」，跟品牌青同支。 */
+    /**
+     * 浅底的强调色版本。
+     * 中性在浅底不能沿用暗场那支白：白底上的白强调色等于没有强调色，
+     * 所以中性有自己的浅底版（深板岩 #101B28），四支在浅底下各自可辨。
+     */
     fun lightStyleOf(context: Context): Int = when (of(context)) {
         AMBER -> R.style.Theme_GazeReel_Light_Amber
         INDIGO -> R.style.Theme_GazeReel_Light_Indigo
         CYAN -> R.style.Theme_GazeReel_Light_Cyan
-        else -> R.style.Theme_GazeReel_Light
+        else -> R.style.Theme_GazeReel_Light_Neutral
     }
 
     /** 主题卡上的色块：取的是**当前明暗下**真实生效的那支强调色。 */
     fun accentColorOf(context: Context, id: String): Int {
         val light = isSystemLight(context)
         return when (id) {
-            VISION -> if (light) 0xFF0B7285.toInt() else 0xFFFFFFFF.toInt()
+            VISION -> if (light) 0xFF101B28.toInt() else 0xFFFFFFFF.toInt()
             AMBER -> if (light) 0xFF8A5A00.toInt() else 0xFFFFD570.toInt()
             INDIGO -> if (light) 0xFF3D51C4.toInt() else 0xFF8FA8FF.toInt()
             else -> if (light) 0xFF0E7490.toInt() else 0xFF67E8F9.toInt()

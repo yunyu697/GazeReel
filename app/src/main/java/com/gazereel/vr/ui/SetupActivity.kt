@@ -1758,6 +1758,16 @@ class SetupActivity : AppCompatActivity() {
      * 加一支强调色不用改布局。
      */
     private fun buildThemeCards(view: DialogSettingsBinding, dialog: AlertDialog) {
+        // 卡名走 strings：稿「外观」屏写的是全名（中性 / 品牌青 / 放映琥珀 / 靛蓝），
+        // VR 内那几枚窄卡仍用 ThemeStore.labelOf 的短名。
+        fun themeLabel(id: String): String = getString(
+            when (id) {
+                ThemeStore.CYAN -> R.string.settings_theme_cyan
+                ThemeStore.AMBER -> R.string.settings_theme_amber
+                ThemeStore.INDIGO -> R.string.settings_theme_indigo
+                else -> R.string.settings_theme_vision
+            }
+        )
         val density = resources.displayMetrics.density
         fun dp(value: Int): Int = (value * density).toInt()
         val cards = view.themeCards
@@ -1792,7 +1802,7 @@ class SetupActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
             })
             card.addView(TextView(this).apply {
-                text = ThemeStore.labelOf(id)
+                text = themeLabel(id)
                 textSize = 15f
                 setTextColor(grColor(R.attr.gr_text))
                 layoutParams = LinearLayout.LayoutParams(
@@ -1820,7 +1830,7 @@ class SetupActivity : AppCompatActivity() {
             card.setOnClickListener {
                 if (ThemeStore.of(this) == id) return@setOnClickListener
                 ThemeStore.set(this, id)
-                RunLog.append("ui", "强调色 → ${ThemeStore.labelOf(id)}")
+                RunLog.append("ui", "强调色 → ${themeLabel(id)}")
                 // 颜色靠 attr 在 inflate 时解析，必须重建；重建后停在**外观**页，
                 // 不是跳回目录页（上一版就是在这里把用户甩回第一页的）。
                 reopenSettingsAfterRecreate = true

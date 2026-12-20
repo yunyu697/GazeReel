@@ -133,17 +133,26 @@ ok("resolveAttribute" in store, "grColor 未走主题解析")
 # 设置对话框控件
 dialog = text(DIALOG)
 for view_id in [
-    "themeCyan", "themeAmber", "themeIndigo",
     "gestureShake", "gestureNod", "gestureConfirm",
     "brightnessMinus", "brightnessPlus", "volumeMinus", "volumePlus",
     "playSubtitles", "playAutoNext", "playAutoFade", "playCursor",
     "playWakeZone", "playLockView",
 ]:
     ok(f'@+id/{view_id}"' in dialog, f"dialog_settings 缺 {view_id}")
+
+# 强调色卡 2.7.0-rc4 起由代码按 ThemeStore.ids 生成：布局只留容器，
+# 不再钉三个 themeCyan/Amber/Indigo 的 id（钉 id 会把「几支强调色」写死在判据里）。
+ok('@+id/themeCards"' in dialog, "dialog_settings 缺 themeCards 容器")
+ok("themeCyan" not in dialog and "themeAmber" not in dialog,
+   "dialog_settings 还留着旧的三选一固定 id")
+ok("buildThemeCards" in setup, "SetupActivity 没有按主题表生成强调色卡")
+ok("ThemeStore.ids.forEach" in setup, "强调色卡没有按 ThemeStore.ids 遍历（会漏掉中性）")
+for tid in ["VISION", "CYAN", "AMBER", "INDIGO"]:
+    ok(f"val {tid}" in store, f"ThemeStore.ids 缺 {tid}")
 for s in [
-    "settings_theme_title", "settings_theme_cyan", "settings_theme_amber",
-    "settings_theme_indigo", "settings_gesture_shake", "settings_gesture_nod",
-    "settings_gesture_confirm", "settings_play_title",
+    "settings_theme_title", "settings_theme_vision", "settings_theme_cyan",
+    "settings_theme_amber", "settings_theme_indigo", "settings_gesture_shake",
+    "settings_gesture_nod", "settings_gesture_confirm", "settings_play_title",
 ]:
     ok(f'name="{s}"' in text(STRINGS), f"strings.xml 缺 {s}")
 
