@@ -204,6 +204,7 @@
       用户不需要知道 PackageInstaller 是什么，只需要知道现在该点哪。
     -->
     <string name="setup_update_title">更新</string>
+    <string name="setup_update_check_row">检查更新</string>
     <string name="setup_update_chip_idle">检查</string>
     <string name="setup_update_chip_checking">检查中</string>
     <string name="setup_update_chip_available">下载</string>
@@ -211,9 +212,9 @@
     <string name="setup_update_chip_installing">安装</string>
     <string name="setup_update_chip_latest">最新</string>
     <string name="setup_update_chip_error">失败</string>
-    <string name="setup_update_detail_idle">%1$s · %2$s · 长按切换更新设置</string>
-    <string name="setup_update_detail_custom_source">%1$s · 自定义源 · 长按改回内置源</string>
-    <string name="setup_update_detail_no_source">未设置更新源 · 长按填写地址</string>
+    <string name="setup_update_detail_idle">%1$s · %2$s</string>
+    <string name="setup_update_detail_custom_source">%1$s · 自定义源</string>
+    <string name="setup_update_detail_no_source">未设置更新源</string>
     <string name="setup_update_detail_checking">正在读更新源…</string>
     <string name="setup_update_detail_available">%1$s（%2$s）· 可更新</string>
     <string name="setup_update_detail_downloading">下载中 %1$s / %2$s</string>
@@ -253,7 +254,11 @@
     <string name="settings_page_ui">界面与操作</string>
     <string name="settings_page_gesture">头部动作</string>
     <string name="settings_page_play">播放与显示</string>
-    <string name="settings_page_about">关于与更新</string>
+    <string name="settings_page_update">更新</string>
+    <string name="settings_page_about">关于</string>
+    <string name="settings_about_intro">把手机放进 Cardboard，就是一块私人银幕。片库放本机，或连局域网里的共享目录，戴上就能看；播放器本身不收集任何数据。</string>
+    <string name="settings_about_home">项目主页</string>
+    <string name="settings_about_home_value">yunyu697/GazeReel</string>
     <string name="setup_update_bad_source">地址要以 http:// 或 https:// 开头</string>
     <string name="setup_update_need_permission">系统还没允许 GazeReel 安装应用，请在「安装未知应用」里打开</string>
     <string name="update_channel_name">应用更新</string>

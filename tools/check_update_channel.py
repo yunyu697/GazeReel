@@ -242,20 +242,23 @@ ck("两个接收器都是 exported=false",
 ck("MY_PACKAGE_REPLACED 过滤器存在",
    'android.intent.action.MY_PACKAGE_REPLACED' in ANDROID_MANIFEST)
 
-# 2.7.0：更新入口从首屏整行搬进「设置 › 关于与更新」。首屏只该有「片库 + 进入 VR」，
-# 更新是维护动作，占着首屏一整行等于把「看片」的入口往下压。判据跟着入口一起搬：
-# 首屏这些 id 必须**不在**，设置页那一条必须是活的行。
+# 2.7.0：更新入口从首屏整行搬进设置。首屏只该有「片库 + 进入 VR」，更新是维护动作，
+# 占着首屏一整行等于把「看片」的入口往下压。
+# 2.7.1-alpha5：「关于与更新」拆成两页——更新自己一页，关于只留品牌/版本/简介/主页。
+# 判据跟着入口一起搬：首屏这些 id 必须**不在**，更新页第一行必须是活的行。
 for name, layout in (("竖屏", LAYOUT), ("横屏", LAYOUT_LAND)):
     for view in ("updateRow", "updateDetail", "updateChip"):
         ck(f"{name}首屏不再有 {view}", f'@+id/{view}' not in layout)
 
 setup = live(txt["setup"])
-ck("设置 › 关于与更新 有一条「检查更新」行",
-   "row(getString(R.string.setup_update_title), updateChipText)" in setup)
+ck("设置 › 更新 是独立一页，第一行是「检查更新」",
+   "row(getString(R.string.setup_update_check_row), updateChipText)" in setup and
+   '<string name="settings_page_update">更新</string>' in STRINGS and
+   '<string name="settings_page_about">关于</string>' in STRINGS)
 ck("整行可点（检查 → 下载 → 安装同一条线）",
    "onUpdateTap()" in setup)
-ck("长按改更新源（地址属于维护动作）",
-   "setOnLongClickListener" in setup and "promptUpdateSource()" in setup)
+ck("点「检查更新」不再关窗回首页（页内就地刷新 chip 与说明）",
+   "settingsUpdateChip" in setup and "dialog.dismiss()\n        onUpdateTap()" not in setup)
 ck("装之前先看「安装未知应用」授权",
    "canRequestPackageInstalls()" in setup and "ACTION_MANAGE_UNKNOWN_APP_SOURCES" in setup)
 ck("联网与下载都在 IO 线程", setup.count("Dispatchers.IO") >= 2)
@@ -291,8 +294,11 @@ ck("换通道/换地址必须清 ETag（旧地址的缓存头会把新清单 304
    "remove(KEY_ETAG)" in source3)
 ck("点更新不再弹输入框",
    re.search(r"private fun onUpdateTap\(\)\s*\{[^}]*promptUpdateSource", setup3) is None)
-ck("长按仍能改源（高级逃生口保留）",
-   "setOnLongClickListener" in setup3 and "promptUpdateSource()" in setup3)
+ck("更新源不再藏进长按（整块摊在更新页里）",
+   "promptUpdateSource" not in setup3 and
+   all(k in setup3 for k in ("setup_update_channel_test",
+                             "setup_update_mirror_label",
+                             "setup_update_source_hint")))
 # 2.7.0-rc7：通道四段选收成两档。alpha/beta/rc 在清单里指向同一版，
 # 四个标签对用户没有可决策的差别，只剩「测试版 / 正式版」。
 CHANNEL_DIALOG = (ROOT / "app/src/main/res/layout/dialog_update_source.xml").read_text(encoding="utf-8")
@@ -309,17 +315,16 @@ ck("三条预发布线归为测试版，测试版落到 rc 滚动清单",
 ck("界面显示的是版本线分组，不是清单通道名",
    "UpdateSources.groupOf(" in setup3 and
    "UpdateSources.channelOfGroup(id)" in setup3)
-ck("更新源是整页，不是方角弹层（与其他子页同一套页壳）",
-   "pageDialog(form.root)" in setup3 and
-   "mountPageHeader(" in setup3 and
-   "ScrollView" in CHANNEL_DIALOG)
+ck("更新页挂在设置壳里（不再另起一整页去做更新源）",
+   "pageBoxes[SETTINGS_PAGE_UPDATE]" in setup3 and
+   "private const val SETTINGS_PAGE_UPDATE = 5" in setup3)
 ck("整页顶栏只有一份实现（四个子页共用，不再各拼一行小字）",
    (ROOT / "app/src/main/res/layout/view_page_nav.xml").is_file() and
    setup3.count("mountPageHeader(") >= 5 and
    "addPageBack" not in setup3)
-ck("保存这类动作在顶栏右侧，不做通栏按钮",
-   'action = getString(R.string.setup_update_source_save)' in setup3 and
-   "updateSourceSave" not in CHANNEL_DIALOG)
+ck("保存 / 恢复内置源是并排胶囊，不做通栏按钮",
+   'pill(getString(R.string.setup_update_source_save), true)' in setup3 and
+   'pill(getString(R.string.setup_update_source_clear), false)' in setup3)
 ck("页底色取页面表面色（与状态栏同色，不另画一张卡片）",
    "android:background=\"?attr/gr_card\"" in CHANNEL_DIALOG and
    not (ROOT / "app/src/main/res/drawable/bg_dialog_card.xml").exists())

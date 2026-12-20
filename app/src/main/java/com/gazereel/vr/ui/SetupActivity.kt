@@ -24,6 +24,7 @@ import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.EditText
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -128,6 +129,8 @@ class SetupActivity : AppCompatActivity() {
          */
         /** 外观在 `buildSettingsNav` 的 groups 里排第一。 */
         private const val SETTINGS_PAGE_APPEARANCE = 0
+    private const val SETTINGS_PAGE_UPDATE = 5
+    private const val SETTINGS_PAGE_ABOUT = 6
     }
 
     private enum class Status { IDLE, BUSY, OK, ERR }
@@ -158,6 +161,7 @@ class SetupActivity : AppCompatActivity() {
 
     /** 设置›关于里那行更新状态；设置关掉后置空，避免往已经拆掉的视图里写。 */
     private var settingsUpdateDetail: TextView? = null
+    private var settingsUpdateChip: TextView? = null
 
     /**
      * 2.4.0-alpha3：待安装的那份包。**真相在 prefs 里**（见 `restorePending`），
@@ -749,6 +753,9 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun renderUpdate() {
+        // 更新页现在留在原地刷新：状态行右侧的 chip 与下面那行说明一起变，
+        // 不再靠「关掉再进来」把新状态带出来。
+        settingsUpdateChip?.text = updateChipText
         // 2.7.0 正式版：首屏那一行已撤掉，状态只在 设置 › 关于与更新 里显示一份，
         // 不做「弹窗里是新的、设置里还是上次」的两套。
         settingsUpdateDetail?.text = updateDetailText
@@ -764,218 +771,6 @@ class SetupActivity : AppCompatActivity() {
         } else {
             getString(R.string.setup_update_detail_custom_source, currentVersion())
         }
-
-    /**
-     * 2.7.0：更新对话框 = 通道 + 镜像 + 逃生地址。
-     *
-     * 顺序是按「多久动一次」排的：通道定了基本不换；镜像只在某个连不上时才手动钉；
-     * 地址是维护动作，放最后。
-     */
-    private fun promptUpdateSource() {
-        val form = DialogUpdateSourceBinding.inflate(layoutInflater)
-        paintCards(form.root)
-        // 2.7.0-rc7：这一页从「方角弹层」改为整页——与「添加」「选文件夹」同一套页壳。
-        // 弹层贴在暗幕上四角都是直的，和主界面的圆角卡片、整页子项是两套语汇；
-        // 稿里也早就写明「对话框全部改为整页」，只剩删除确认留在弹层。
-        // 整页的尺寸由窗口自己给：inflate 没带父容器，root 的 layoutParams 是空的，
-        // pageDialog 也就不去改它——结果窗口按内容高度收起，底部动作条停在半屏。
-        form.root.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.MATCH_PARENT
-        )
-        val dialog = pageDialog(form.root)
-        // 保存放顶栏右侧（与设置页的「完成」同位置、同字号），不做底部通栏按钮。
-        var commitSource: () -> Unit = {}
-        mountPageHeader(
-            form.root,
-            getString(R.string.setup_update_source_title),
-            action = getString(R.string.setup_update_source_save),
-            onAction = { commitSource() }
-        ) { dialog.dismiss() }
-        // 输入框里放的是「手填的覆盖地址」，不是生效地址：
-        // 生效地址默认是所选通道的清单，把它填进来会让人以为要自己维护这一串。
-        form.updateSourceInput.setText(updateSource.overrideUrl)
-        form.updateSourceInput.setSelection(form.updateSourceInput.text.length)
-
-        var recheck = false
-        val density = resources.displayMetrics.density
-        fun px(value: Int): Int = (value * density).toInt()
-
-        // 「自动」不是一条镜像，它没有自己的延迟：显示的是当前排第一的那条能到多快。
-        fun bestReading(): String {
-            if (updateSource.latencies.isEmpty()) return getString(R.string.setup_update_mirror_unmeasured)
-            val fastest = updateSource.mirrorOrder().firstOrNull()
-                ?: return getString(R.string.setup_update_mirror_unmeasured)
-            val ms = updateSource.latencies[fastest.id] ?: UpdateSources.LATENCY_FAIL
-            return if (ms > 0L) getString(R.string.setup_update_mirror_ms, ms) else {
-                getString(R.string.setup_update_mirror_all_fail)
-            }
-        }
-
-        fun latencyText(id: String): String {
-            if (id == UpdateSources.MIRROR_AUTO) return bestReading()
-            val ms = updateSource.latencies[id] ?: return getString(R.string.setup_update_mirror_unmeasured)
-            if (ms <= 0L) return getString(R.string.setup_update_mirror_fail)
-            return getString(R.string.setup_update_mirror_ms, ms)
-        }
-
-        // 两档：测试版 / 正式版。chip 的 id 是「版本线分组」，不是清单通道名——
-        // 通道名（alpha/beta/rc/release）只活在版本名和清单里，界面上不再出现。
-        val chipIds = listOf(
-            UpdateSources.GROUP_TEST to form.updateChannelTest,
-            UpdateSources.GROUP_STABLE to form.updateChannelStable
-        )
-
-        fun paintChannels() {
-            val active = UpdateSources.groupOf(
-                updateSource.channelOrDefault(UpdateGate.channelOf(currentVersion()))
-            )
-            chipIds.forEach { (id, chip) ->
-                val on = id == active
-                chip.backgroundTintList = ColorStateList.valueOf(
-                    grColor(if (on) R.attr.gr_accent else R.attr.gr_chip_fill)
-                )
-                chip.setTextColor(grColor(if (on) R.attr.gr_deep else R.attr.gr_muted))
-            }
-        }
-
-        fun paintMirrorValue() {
-            val chosen = updateSource.mirrorId
-            val readings = updateSource.latencies
-            val label = if (chosen == UpdateSources.MIRROR_AUTO) {
-                getString(R.string.setup_update_mirror_auto)
-            } else {
-                UpdateSources.mirrorById(chosen)?.label
-                    ?: getString(R.string.setup_update_mirror_auto)
-            }
-            val fastest = updateSource.mirrorOrder().firstOrNull()
-            val suffix = when {
-                readings.isEmpty() -> null
-                fastest == null -> null
-                (readings[fastest.id] ?: UpdateSources.LATENCY_FAIL) > 0L ->
-                    latencyText(fastest.id)
-                else -> getString(R.string.setup_update_mirror_all_fail)
-            }
-            form.updateMirrorValue.text = if (suffix == null) label else "$label · $suffix"
-            val at = updateSource.latenciesMeasuredAt
-            form.updateSpeedAt.text = if (at <= 0L) "" else {
-                getString(R.string.setup_update_speed_at, clockLabel(at))
-            }
-        }
-
-        fun paintMirrorList() {
-            val list = form.updateMirrorList
-            list.removeAllViews()
-            fun addRow(id: String, label: String) {
-                val selected = updateSource.mirrorId == id
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = android.view.Gravity.CENTER_VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        px(42)
-                    )
-                    setPadding(px(12), 0, px(12), 0)
-                    isClickable = true
-                    isFocusable = true
-                    // 选中行用一块浅底标出来，比在右侧加对勾更不占宽度。
-                    if (selected) setBackgroundColor(grColor(R.attr.gr_field))
-                    setOnClickListener {
-                        updateSource.mirrorId = id
-                        paintMirrorValue()
-                        paintMirrorList()
-                    }
-                }
-                row.addView(TextView(this).apply {
-                    text = label
-                    textSize = 13f
-                    setTextColor(grColor(if (selected) R.attr.gr_text else R.attr.gr_muted))
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                })
-                row.addView(TextView(this).apply {
-                    text = latencyText(id)
-                    textSize = 12f
-                    setTextColor(grColor(if (selected) R.attr.gr_accent else R.attr.gr_muted))
-                })
-                list.addView(row)
-            }
-            addRow(UpdateSources.MIRROR_AUTO, getString(R.string.setup_update_mirror_auto))
-            UpdateSources.MIRRORS.forEach { addRow(it.id, it.label) }
-            if (updateSource.overrideUrl.isNotEmpty()) {
-                addRow(UpdateSources.MIRROR_CUSTOM, getString(R.string.setup_update_mirror_custom))
-            }
-        }
-
-        chipIds.forEach { (id, chip) ->
-            chip.setOnClickListener {
-                val channel = UpdateSources.channelOfGroup(id)
-                if (updateSource.selectedChannel != channel) {
-                    updateSource.selectedChannel = channel
-                    offeredUpdate = null
-                    updatePercent = -1
-                    recheck = true
-                    setUpdate(UpdateState.IDLE, idleUpdateDetail())
-                }
-                paintChannels()
-            }
-        }
-
-        form.updateMirrorRow.setOnClickListener {
-            val opening = form.updateMirrorList.visibility != View.VISIBLE
-            form.updateMirrorList.visibility = if (opening) View.VISIBLE else View.GONE
-            form.updateMirrorChevron.text = if (opening) "▴" else "▾"
-            if (opening) paintMirrorList()
-        }
-
-        form.updateSpeed.setOnClickListener {
-            form.updateSpeed.text = getString(R.string.setup_update_speed_running)
-            form.updateSpeed.isEnabled = false
-            lifecycleScope.launch {
-                withContext(Dispatchers.IO) { UpdateMirrors.measure(this@SetupActivity, updateSource) }
-                form.updateSpeed.text = getString(R.string.setup_update_speed_again)
-                form.updateSpeed.isEnabled = true
-                paintMirrorValue()
-                paintMirrorList()
-            }
-        }
-
-        form.updateSourceClear.setOnClickListener {
-            updateSource.manifestUrl = ""
-            offeredUpdate = null
-            updatePercent = -1
-            setUpdate(UpdateState.IDLE, idleUpdateDetail())
-            dialog.dismiss()
-            checkUpdate()
-        }
-
-        commitSource = commit@{
-            val text = form.updateSourceInput.text.toString().trim()
-            val schemeOk = text.isEmpty() || text.startsWith("http://") || text.startsWith("https://")
-            if (!schemeOk) {
-                form.updateSourceInput.error = getString(R.string.setup_update_bad_source)
-                return@commit
-            }
-            updateSource.manifestUrl = text
-            offeredUpdate = null
-            updatePercent = -1
-            dialog.dismiss()
-            if (text.isNotEmpty()) RunLog.append("update", "更新源 → $text")
-            setUpdate(UpdateState.IDLE, idleUpdateDetail())
-            checkUpdate()
-        }
-
-        paintChannels()
-        paintMirrorValue()
-        dialog.setOnDismissListener {
-            // 换通道只在关窗后查一次：留在窗里查，结果会被这一层挡住，
-            // 用户看不到行上到底变成了什么。
-            if (recheck) {
-                recheck = false
-                checkUpdate()
-            }
-        }
-        dialog.show()
-    }
 
     private fun currentVersion(): String = runCatching {
         packageManager.getPackageInfo(packageName, 0).versionName
@@ -2436,6 +2231,7 @@ class SetupActivity : AppCompatActivity() {
             R.string.settings_page_ui to findTitle(R.string.settings_align_title),
             R.string.settings_page_gesture to findTitle(R.string.settings_gesture_title),
             R.string.settings_page_play to findTitle(R.string.settings_play_title),
+            R.string.settings_page_update to null,
             R.string.settings_page_about to null
         )
 
@@ -2712,54 +2508,6 @@ class SetupActivity : AppCompatActivity() {
         appearancePage.addView(lookRow, 0)
         appearancePage.addView(lookTitle, 0)
 
-        // ── 关于与更新：一张卡（稿 Q）────────────────────────────────
-        // 运行日志是**唯一**入口：首屏与顶栏那两个都已经撤掉，它是诊断，不是日常动作。
-        val about = pageBoxes.last()
-        about.removeAllViews()
-        about.setPadding(0, 0, 0, px(24))
-        val aboutCard = cardBox()
-        about.addView(aboutCard)
-        // 卡首行是「品牌 + 版本」，版本作副标题——它和更新状态是同一件事的两面。
-        aboutCard.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(px(16), px(14), px(16), px(14))
-            addView(TextView(this@SetupActivity).apply {
-                text = "GazeReel 凝影"
-                textSize = 16f
-                setTypeface(typeface, Typeface.BOLD)
-                setTextColor(grColor(R.attr.gr_text))
-                tag = TAG_TYPED
-            })
-            addView(TextView(this@SetupActivity).apply {
-                text = "版本 · ${currentVersion()}"
-                textSize = 12f
-                setTextColor(grColor(R.attr.gr_muted))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = px(3) }
-            })
-        })
-        aboutCard.addView(dividerLine())
-        aboutCard.addView(
-            row(getString(R.string.setup_update_title), updateChipText) {
-                dialog.dismiss()
-                onUpdateTap()
-            }.apply { setOnLongClickListener { dialog.dismiss(); promptUpdateSource(); true } }
-        )
-        val updateDetail = TextView(this).apply {
-            text = updateDetailText
-            textSize = 12f
-            setTextColor(grColor(R.attr.gr_muted))
-            setPadding(px(16), 0, px(16), px(14))
-        }
-        settingsUpdateDetail = updateDetail
-        aboutCard.addView(updateDetail)
-        aboutCard.addView(dividerLine())
-        aboutCard.addView(row(getString(R.string.cd_log)) {
-            startActivity(Intent(this, LogActivity::class.java))
-        })
-
         val indexBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -2805,7 +2553,7 @@ class SetupActivity : AppCompatActivity() {
         // 目录页（稿 K）分两张卡：前五组是「改画面/改操作」，后两组是「关于与诊断」。
         // 行序按**用的人怎么找**排，不按 XML 文档顺序：外观 / 画面与环境 / 头部动作 /
         // 播放与显示 / 界面与操作。分桶仍走文档顺序，只在这里置换显示顺序。
-        val pageOrder = listOf(0, 1, 3, 4, 2, 5).filter { it < groups.size }
+        val pageOrder = listOf(0, 1, 3, 4, 2, 5, 6).filter { it < groups.size }
         val repo = SettingsRepository(this)
         val now = repo.current
         // 每行右侧直接给当前值（稿 K）：用户不用点进去才知道现在是哪一档。
@@ -2815,6 +2563,7 @@ class SetupActivity : AppCompatActivity() {
             R.string.settings_page_gesture -> "${listOf(now.shakePage, now.nodPlay, now.nodConfirmFormat).count { it }} 项"
             R.string.settings_page_play -> "音量 ${now.volume}%"
             R.string.settings_page_ui -> "${now.uiScalePercent}%"
+            R.string.settings_page_update -> updateChipText
             else -> currentVersion()
         }
         indexBox.setPadding(0, 0, 0, px(24))
@@ -2837,6 +2586,387 @@ class SetupActivity : AppCompatActivity() {
 
         // 六个子页的容器与排印在这里一次收口，装配之前跑。
         styleSettingsPages(pageBoxes, groups.map { getString(it.first) })
+
+        // ── 更新页：状态 + 版本线 + 镜像 + 地址 ───────────────────────────
+        // 原来「更新」是「关于与更新」卡里的一行：点一下先关窗回首页，而首页的更新
+        // 入口在 2.7.0 就撤了，等于点了没反应；更新源还藏在长按里。
+        // 现在独立成页——状态行在顶，版本线 / 镜像 / 地址摊在下面，结果就地刷新。
+        // 这一页在 styleSettingsPages 之后才装配：那一步会把子页里的零散控件
+        // 重新按「一类一卡」分装，这里每一块已经是画好的卡，不需要再被拆一次。
+        val updatePage = pageBoxes[SETTINGS_PAGE_UPDATE]
+        updatePage.removeAllViews()
+        updatePage.setPadding(0, 0, 0, px(24))
+
+        fun sectionLabel(text: String): TextView = TextView(this).apply {
+            this.text = text
+            textSize = 12f
+            setTextColor(grColor(R.attr.gr_muted))
+            setPadding(px(2), px(16), px(2), 0)
+        }
+
+        fun mutedNote(text: String, top: Int = 10, bottom: Int = 14): TextView = TextView(this).apply {
+            this.text = text
+            textSize = 11f
+            setTextColor(grColor(R.attr.gr_muted))
+            setPadding(px(16), px(top), px(16), px(bottom))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        // 状态卡：一行「更新 | 状态 chip」，下面是这一次的结果说明。
+        val statusCard = cardBox()
+        updatePage.addView(statusCard)
+        val checkRow = row(getString(R.string.setup_update_check_row), updateChipText) { onUpdateTap() }
+        settingsUpdateChip = checkRow.getChildAt(1) as? TextView
+        statusCard.addView(checkRow)
+        val updateDetail = TextView(this).apply {
+            text = updateDetailText
+            textSize = 12f
+            setTextColor(grColor(R.attr.gr_muted))
+            setPadding(px(16), 0, px(16), px(14))
+        }
+        settingsUpdateDetail = updateDetail
+        statusCard.addView(updateDetail)
+
+        // 版本线：两档，选中的那档立刻按新清单查一次（页面不关）。
+        updatePage.addView(sectionLabel(getString(R.string.setup_update_channel_label)))
+        val channelCard = cardBox()
+        updatePage.addView(channelCard)
+        val channelRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(px(16), px(12), px(16), px(12))
+        }
+        channelCard.addView(channelRow)
+        fun channelChip(text: String): TextView = TextView(this).apply {
+            this.text = text
+            textSize = 13f
+            gravity = android.view.Gravity.CENTER
+            setPadding(px(18), px(9), px(18), px(9))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = px(8) }
+            isClickable = true
+            isFocusable = true
+        }
+        val testChip = channelChip(getString(R.string.setup_update_channel_test))
+        val stableChip = channelChip(getString(R.string.setup_update_channel_stable))
+        channelRow.addView(testChip)
+        channelRow.addView(stableChip)
+        channelCard.addView(mutedNote(getString(R.string.setup_update_source_lead), top = 0))
+
+        val chipIds = listOf(
+            UpdateSources.GROUP_TEST to testChip,
+            UpdateSources.GROUP_STABLE to stableChip
+        )
+
+        fun paintChannels() {
+            val active = UpdateSources.groupOf(
+                updateSource.channelOrDefault(UpdateGate.channelOf(currentVersion()))
+            )
+            chipIds.forEach { (id, chip) ->
+                val on = id == active
+                // 选中档底是强调色：字必须按对比度取黑/白，不能跟着主题 deep 走，
+                // 浅色档的深琥珀底上再压一层深字就是一团糊。
+                chip.setTextColor(if (on) onAccentColor() else grColor(R.attr.gr_text))
+                chip.background = GradientDrawable().apply {
+                    cornerRadius = px(18).toFloat()
+                    if (on) {
+                        setColor(grColor(R.attr.gr_accent))
+                    } else {
+                        setColor(grColor(R.attr.gr_surface))
+                        setStroke(px(1).coerceAtLeast(1), grColor(R.attr.gr_border))
+                    }
+                }
+            }
+        }
+
+        // 镜像卡：一行读数（自动 / 某条镜像）+ 展开列表 + 重新测速。
+        val mirrorCard = cardBox()
+        updatePage.addView(mirrorCard)
+
+        // 「自动」不是一条镜像，它没有自己的延迟：显示的是当前排第一的那条能到多快。
+        fun bestReading(): String {
+            if (updateSource.latencies.isEmpty()) return getString(R.string.setup_update_mirror_unmeasured)
+            val fastest = updateSource.mirrorOrder().firstOrNull()
+                ?: return getString(R.string.setup_update_mirror_unmeasured)
+            val ms = updateSource.latencies[fastest.id] ?: UpdateSources.LATENCY_FAIL
+            return if (ms > 0L) getString(R.string.setup_update_mirror_ms, ms) else {
+                getString(R.string.setup_update_mirror_all_fail)
+            }
+        }
+
+        fun latencyText(id: String): String {
+            if (id == UpdateSources.MIRROR_AUTO) return bestReading()
+            val ms = updateSource.latencies[id] ?: return getString(R.string.setup_update_mirror_unmeasured)
+            if (ms <= 0L) return getString(R.string.setup_update_mirror_fail)
+            return getString(R.string.setup_update_mirror_ms, ms)
+        }
+
+        fun mirrorLabel(): String {
+            val chosen = updateSource.mirrorId
+            val label = if (chosen == UpdateSources.MIRROR_AUTO) {
+                getString(R.string.setup_update_mirror_auto)
+            } else {
+                UpdateSources.mirrorById(chosen)?.label ?: getString(R.string.setup_update_mirror_auto)
+            }
+            val readings = updateSource.latencies
+            val fastest = updateSource.mirrorOrder().firstOrNull()
+            val suffix = when {
+                readings.isEmpty() -> null
+                fastest == null -> null
+                (readings[fastest.id] ?: UpdateSources.LATENCY_FAIL) > 0L -> latencyText(fastest.id)
+                else -> getString(R.string.setup_update_mirror_all_fail)
+            }
+            return if (suffix == null) label else "$label · $suffix"
+        }
+
+        var toggleMirror: () -> Unit = {}
+        val mirrorRow = row(getString(R.string.setup_update_mirror_label), mirrorLabel()) { toggleMirror() }
+        // row() 的行尾是 ›，这一行是展开/收起，换成上下箭头更贴动作。
+        (mirrorRow.getChildAt(2) as? TextView)?.text = "▾"
+        mirrorCard.addView(mirrorRow)
+        val mirrorList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        mirrorCard.addView(mirrorList)
+        val speedRow = row(getString(R.string.setup_update_speed_again), "")
+        (speedRow.getChildAt(0) as? TextView)?.setTextColor(grColor(R.attr.gr_accent))
+
+        fun paintMirrorValue() {
+            (mirrorRow.getChildAt(1) as? TextView)?.text = mirrorLabel()
+            val at = updateSource.latenciesMeasuredAt
+            (speedRow.getChildAt(1) as? TextView)?.text = if (at <= 0L) "" else {
+                getString(R.string.setup_update_speed_at, clockLabel(at))
+            }
+        }
+
+        fun paintMirrorList() {
+            mirrorList.removeAllViews()
+            fun addRow(id: String, label: String) {
+                val selected = updateSource.mirrorId == id
+                val line = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        px(44)
+                    )
+                    setPadding(px(16), 0, px(16), 0)
+                    isClickable = true
+                    isFocusable = true
+                    // 选中行用一块浅底标出来，比在右侧加对勾更不占宽度。
+                    if (selected) setBackgroundColor(grColor(R.attr.gr_field))
+                    setOnClickListener {
+                        updateSource.mirrorId = id
+                        paintMirrorValue()
+                        paintMirrorList()
+                    }
+                }
+                line.addView(TextView(this).apply {
+                    text = label
+                    textSize = 13f
+                    setTextColor(grColor(if (selected) R.attr.gr_text else R.attr.gr_muted))
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                line.addView(TextView(this).apply {
+                    text = latencyText(id)
+                    textSize = 12f
+                    setTextColor(grColor(if (selected) R.attr.gr_accent else R.attr.gr_muted))
+                })
+                mirrorList.addView(line)
+            }
+            addRow(UpdateSources.MIRROR_AUTO, getString(R.string.setup_update_mirror_auto))
+            UpdateSources.MIRRORS.forEach { addRow(it.id, it.label) }
+            if (updateSource.overrideUrl.isNotEmpty()) {
+                addRow(UpdateSources.MIRROR_CUSTOM, getString(R.string.setup_update_mirror_custom))
+            }
+        }
+
+        mirrorCard.addView(dividerLine())
+        mirrorCard.addView(speedRow)
+        paintMirrorValue()
+
+        toggleMirror = {
+            val opening = mirrorList.visibility != View.VISIBLE
+            mirrorList.visibility = if (opening) View.VISIBLE else View.GONE
+            (mirrorRow.getChildAt(2) as? TextView)?.text = if (opening) "▴" else "▾"
+            if (opening) paintMirrorList()
+        }
+
+        speedRow.setOnClickListener {
+            val label = speedRow.getChildAt(0) as? TextView
+            label?.text = getString(R.string.setup_update_speed_running)
+            speedRow.isEnabled = false
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) { UpdateMirrors.measure(this@SetupActivity, updateSource) }
+                label?.text = getString(R.string.setup_update_speed_again)
+                speedRow.isEnabled = true
+                paintMirrorValue()
+                paintMirrorList()
+            }
+        }
+
+        // 地址卡：输入框 + 「保存」「恢复内置源」两个胶囊（主行动在左）。
+        updatePage.addView(sectionLabel(getString(R.string.setup_update_source_title)))
+        val sourceCard = cardBox()
+        updatePage.addView(sourceCard)
+        val sourceBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(16), px(12), px(16), px(14))
+        }
+        sourceCard.addView(sourceBox)
+        val sourceInput = EditText(this).apply {
+            hint = getString(R.string.setup_update_source_hint)
+            textSize = 13f
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_URI
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            setTextColor(grColor(R.attr.gr_text))
+            setHintTextColor(grColor(R.attr.gr_muted))
+            setPadding(px(12), 0, px(12), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                px(48)
+            )
+            background = GradientDrawable().apply {
+                cornerRadius = px(12).toFloat()
+                setColor(grColor(R.attr.gr_field))
+                setStroke(px(1).coerceAtLeast(1), grColor(R.attr.gr_border))
+            }
+            setText(updateSource.overrideUrl)
+            setSelection(text.length)
+        }
+        sourceBox.addView(sourceInput)
+        val sourceActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = px(10) }
+        }
+        fun pill(text: String, primary: Boolean): TextView = TextView(this).apply {
+            this.text = text
+            textSize = 13f
+            gravity = android.view.Gravity.CENTER
+            setPadding(px(20), 0, px(20), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                px(44)
+            ).apply { marginEnd = px(10) }
+            setTextColor(if (primary) onAccentColor() else grColor(R.attr.gr_text))
+            background = GradientDrawable().apply {
+                cornerRadius = px(22).toFloat()
+                if (primary) {
+                    setColor(grColor(R.attr.gr_accent))
+                } else {
+                    setColor(grColor(R.attr.gr_chip_fill))
+                    setStroke(px(1).coerceAtLeast(1), grColor(R.attr.gr_chip_edge))
+                }
+            }
+            isClickable = true
+            isFocusable = true
+        }
+        val saveSource = pill(getString(R.string.setup_update_source_save), true)
+        val clearSource = pill(getString(R.string.setup_update_source_clear), false)
+        sourceActions.addView(saveSource)
+        sourceActions.addView(clearSource)
+        sourceBox.addView(sourceActions)
+
+        fun commitSource() {
+            val text = sourceInput.text.toString().trim()
+            val schemeOk = text.isEmpty() || text.startsWith("http://") || text.startsWith("https://")
+            if (!schemeOk) {
+                sourceInput.error = getString(R.string.setup_update_bad_source)
+                return
+            }
+            updateSource.manifestUrl = text
+            offeredUpdate = null
+            updatePercent = -1
+            if (text.isNotEmpty()) RunLog.append("update", "更新源 → $text")
+            setUpdate(UpdateState.IDLE, idleUpdateDetail())
+            checkUpdate()
+        }
+
+        chipIds.forEach { (id, chip) ->
+            chip.setOnClickListener {
+                val channel = UpdateSources.channelOfGroup(id)
+                if (updateSource.selectedChannel != channel) {
+                    updateSource.selectedChannel = channel
+                    offeredUpdate = null
+                    updatePercent = -1
+                    setUpdate(UpdateState.IDLE, idleUpdateDetail())
+                    checkUpdate()
+                }
+                paintChannels()
+            }
+        }
+        saveSource.setOnClickListener { commitSource() }
+        sourceInput.setOnEditorActionListener { _, _, _ -> commitSource(); true }
+        clearSource.setOnClickListener {
+            updateSource.manifestUrl = ""
+            sourceInput.setText("")
+            offeredUpdate = null
+            updatePercent = -1
+            setUpdate(UpdateState.IDLE, idleUpdateDetail())
+            checkUpdate()
+        }
+        paintChannels()
+
+        // ── 关于页：品牌 + 版本 + 简介 + 项目主页 ─────────────────────────
+        // 运行日志不在这里：目录页已经有一行，两处入口就是重复。
+        val aboutPage = pageBoxes[SETTINGS_PAGE_ABOUT]
+        aboutPage.removeAllViews()
+        aboutPage.setPadding(0, 0, 0, px(24))
+        val aboutCard = cardBox()
+        aboutPage.addView(aboutCard)
+        aboutCard.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(16), px(14), px(16), px(14))
+            addView(TextView(this@SetupActivity).apply {
+                text = "GazeReel 凝影"
+                textSize = 16f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(grColor(R.attr.gr_text))
+                tag = TAG_TYPED
+            })
+            addView(TextView(this@SetupActivity).apply {
+                text = "版本 · ${currentVersion()}"
+                textSize = 12f
+                setTextColor(grColor(R.attr.gr_muted))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = px(3) }
+            })
+        })
+        aboutCard.addView(dividerLine())
+        aboutCard.addView(TextView(this).apply {
+            text = getString(R.string.settings_about_intro)
+            textSize = 13f
+            setTextColor(grColor(R.attr.gr_text))
+            setLineSpacing(px(5).toFloat(), 1f)
+            setPadding(px(16), px(14), px(16), px(14))
+        })
+        aboutCard.addView(dividerLine())
+        aboutCard.addView(
+            row(
+                getString(R.string.settings_about_home),
+                getString(R.string.settings_about_home_value)
+            ) {
+                runCatching {
+                    startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/yunyu697/GazeReel"))
+                    )
+                }
+            }
+        )
 
         if (landscape) {
             // 左栏：常驻分组列表（208dp）；右栏：选中那组的控件，自己滚。
@@ -2971,6 +3101,7 @@ class SetupActivity : AppCompatActivity() {
         if (startAt >= 0) nav.open(startAt)
         dialog.setOnDismissListener {
             settingsUpdateDetail = null
+        settingsUpdateChip = null
             if (settingsDialog === dialog) settingsDialog = null
         }
         dialog.setOnKeyListener { _, keyCode, event ->
