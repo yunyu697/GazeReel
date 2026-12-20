@@ -75,6 +75,9 @@ object UpdateGate {
      */
     private val CHANNEL_RANK = mapOf("alpha" to 0, "beta" to 1, "rc" to 2, "release" to 3)
 
+    /** 通道正式程度：alpha 0 < beta 1 < rc 2 < release 3。给渠道解析用。 */
+    fun channelRank(channel: String): Int = CHANNEL_RANK[channel] ?: 0
+
     /**
      * 检查阶段：远端清单值不值得下。
      *

@@ -66,6 +66,12 @@ class UpdateClient(context: Context) {
      * 套在一起用会得到一个自信但错误的「已是最新」。
      */
     fun check(): CheckOutcome {
+        // 2.7.2：先把通道定下来，再算清单地址。
+        // 原来先取 `source.manifestUrl`（那时 channel 还是默认的 release），
+        // 到下面 `local()` 才把通道改成 alpha——地址已经按 release 算完，
+        // 装 alpha 却拿回正式版清单，被 UpdateGate 判成 downgrade，
+        // 用户看到的就是「根本检查不到更新」。
+        val settled = local()
         val order = source.mirrorOrder()
         val primary = source.manifestUrl
         var usedFallback = false
@@ -85,18 +91,27 @@ class UpdateClient(context: Context) {
             attempt = tryManifest(UpdateSources.DEFAULT_MANIFEST_URL, order)
         }
 
-        if (attempt.fresh) return CheckOutcome.UpToDate
+        if (attempt.fresh) {
+            RunLog.append(app, "update", "清单未变（304）· $primary")
+            return CheckOutcome.UpToDate
+        }
         val manifest = attempt.manifest
             ?: return CheckOutcome.Failed(attempt.reason, attempt.detail)
+        // 诊断用：说清这一次查的是哪条清单、拿到哪个版本。
+        // 之前「检查不到更新」折腾半天，就是因为日志里没有这两样。
+        RunLog.append(app, "update", "清单 ${manifest.versionName} · ${manifest.channel} · $primary")
 
-        val base = local()
+        val base = settled
         val probe = if (usedFallback) {
             base.copy(channel = UpdateGate.channelOf(base.versionName))
         } else {
             base
         }
         return when (val verdict = UpdateGate.offer(probe, manifest)) {
-            is UpdateGate.Verdict.UpToDate -> CheckOutcome.UpToDate
+            is UpdateGate.Verdict.UpToDate -> {
+                RunLog.append(app, "update", "已是最新 · 本机 ${base.versionName} ≥ 清单 ${manifest.versionName}")
+                CheckOutcome.UpToDate
+            }
             is UpdateGate.Verdict.Offer -> CheckOutcome.Available(verdict.manifest)
             is UpdateGate.Verdict.Refused -> {
                 RunLog.append(app, "update", "拒绝 ${manifest.versionName} · ${verdict.reason}")

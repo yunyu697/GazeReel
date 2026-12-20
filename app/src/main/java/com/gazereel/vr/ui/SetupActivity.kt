@@ -3441,6 +3441,7 @@ class SetupActivity : AppCompatActivity() {
                 page == "picker" -> showAddPicker()
                 page == "lan" -> showLanPicker(LanScan())
                 page == "manual" -> showAddSourceDialog()
+                page == "update" -> checkUpdate()
                 page.startsWith("settings") -> {
                     val index = page.substringAfter(':', "-1").toIntOrNull() ?: -1
                     showSettings(index)
