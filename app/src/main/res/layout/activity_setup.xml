@@ -88,7 +88,7 @@
             android:text="@string/setup_enter"
             android:textSize="14sp"
             android:textStyle="bold"
-            android:textColor="?attr/gr_deep"
+            android:tag="onaccent"
             app:cornerRadius="13dp"
             app:backgroundTint="?attr/gr_accent" />
     </LinearLayout>

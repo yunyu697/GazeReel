@@ -1556,9 +1556,29 @@ class SetupActivity : AppCompatActivity() {
      * 同时：带 ripple foreground 的圆角容器一律 `clipToOutline = true`，
      * 否则按下高亮是直角矩形，从圆角边上溢出来。
      */
+    /**
+     * 强调色做底的时候，字该黑还是该白，按底色亮度算，不按档位写死。
+     * 浅色档的强调色会被压暗，同一个 `gr_deep` 就不再够对比（实测约 3:1）。
+     */
+    private fun onAccentColor(): Int {
+        val c = grColor(R.attr.gr_accent)
+        val r = (c shr 16 and 0xFF) / 255.0
+        val g = (c shr 8 and 0xFF) / 255.0
+        val b = (c and 0xFF) / 255.0
+        fun lin(v: Double) = if (v <= 0.03928) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4)
+        val l = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+        // 白字对亮底的对比 = 1.05 / (L + 0.05)；深字(#0B1422, L≈0.008)对亮底 ≈ (L+0.05)/0.058
+        val withWhite = 1.05 / (l + 0.05)
+        val withDark = (l + 0.05) / 0.058
+        return if (withWhite >= withDark) 0xFFFFFFFF.toInt() else grColor(R.attr.gr_deep)
+    }
+
     private fun paintCards(root: View) {
         val tag = root.tag as? String
-        if (tag != null) {
+        if (tag == "onaccent") {
+            (root as? TextView)?.setTextColor(onAccentColor())
+        }
+        if (tag != null && tag != "onaccent") {
             val spec = when (tag) {
                 "c16" -> CardSpec(16, R.attr.gr_card, R.attr.gr_border, 16, 16)
                 "c16g" -> CardSpec(16, R.attr.gr_card, 0, 16, 16)
@@ -1616,7 +1636,7 @@ class SetupActivity : AppCompatActivity() {
         shape.cornerRadius = pill.height / 2f
         if (empty) {
             shape.setColor(grColor(R.attr.gr_accent))
-            pill.setTextColor(grColor(R.attr.gr_deep))
+            pill.setTextColor(onAccentColor())
         } else {
             shape.setColor(0x00000000)
             shape.setStroke((1.2f * resources.displayMetrics.density).toInt(), grColor(R.attr.gr_accent))
