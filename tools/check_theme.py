@@ -111,7 +111,8 @@ ok(
     setup.index("ThemeStore.apply(this)") < setup.index("setContentView(binding.root)"),
     "SetupActivity 主题晚于 setContentView",
 )
-ok("recreate()" in setup, "SetupActivity 换主题后没有重建")
+# rc6：换主题不再重建 Activity（窗口不拆，只换内容）。
+ok("recreate()" not in setup, "SetupActivity 又在重建 Activity 换主题")
 ok("ThemeStore.apply(this)" in text(LOG), "LogActivity 未套主题")
 ok("recreate()" not in text(LOG), "LogActivity 不应自己重建")
 
@@ -145,13 +146,24 @@ for view_id in [
 ok('@+id/themeCards"' in dialog, "dialog_settings 缺 themeCards 容器")
 ok("themeCyan" not in dialog and "themeAmber" not in dialog,
    "dialog_settings 还留着旧的三选一固定 id")
-ok("buildThemeCards" in setup, "SetupActivity 没有按主题表生成强调色卡")
-ok("ThemeStore.ids.forEach" in setup, "强调色卡没有按 ThemeStore.ids 遍历（会漏掉中性）")
+ok("buildThemeSwatches" in setup, "SetupActivity 没有按主题表生成强调色标")
+ok("ThemeStore.ids.forEach" in setup, "强调色标没有按 ThemeStore.ids 遍历（会漏掉中性）")
+# 明暗三选（跟随系统 / 浅色 / 深色）：上一版把「手动切明暗」写成了只读一行，
+# 于是判据也要认三档，否则这类回退不会被拦住。
+for key in ["LOOK_SYSTEM", "phoneLooks", "ofPhoneLook", "setPhoneLook"]:
+    ok(key in store, f"ThemeStore 缺手机端明暗档 {key}")
+ok("ThemeStore.phoneLooks.forEach" in setup, "外观页没有按三档渲染明暗")
+ok("swapTheme" in setup, "换主题没有走统一出口（会闪）")
+# rc6：换主题不再拆窗口。判据是「窗口活着、只换内容」，回退到 recreate 必须变成红。
+ok("reuse.setContentView" in setup, "换主题仍在拆设置窗口（必然闪一帧底页）")
+ok("recreate()" not in setup, "换主题还在重建 Activity（会闪且泄漏 DecorView）")
+ok("showSettings(page, reuse = dialog)" in setup, "换主题没有把同一窗口的内容换掉")
 for tid in ["VISION", "CYAN", "AMBER", "INDIGO"]:
     ok(f"val {tid}" in store, f"ThemeStore.ids 缺 {tid}")
 for s in [
     "settings_theme_title", "settings_theme_vision", "settings_theme_cyan",
     "settings_theme_amber", "settings_theme_indigo", "settings_gesture_shake",
+    "settings_look", "settings_look_system", "settings_look_light", "settings_look_dark",
     "settings_gesture_nod", "settings_gesture_confirm", "settings_play_title",
 ]:
     ok(f'name="{s}"' in text(STRINGS), f"strings.xml 缺 {s}")

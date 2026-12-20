@@ -102,7 +102,10 @@
          这一行把「切换强调色不改明暗」写在页面上，免得用户以为没生效。 -->
     <string name="settings_look">明暗</string>
     <string name="settings_look_system">跟随系统</string>
-    <string name="settings_theme_note">只换强调色，布局与字号不变；明暗跟随系统。</string>
+    <string name="settings_look_light">浅色</string>
+    <string name="settings_look_dark">深色</string>
+    <string name="settings_look_note">跟随系统时随系统深浅色切换；选择浅色或深色即固定，不再跟随。</string>
+    <string name="settings_theme_note">只换强调色，布局与字号不变。</string>
     <string name="settings_gesture_title">头部动作</string>
     <string name="settings_gesture_shake">摇头翻页</string>
     <string name="settings_gesture_nod">头部动作 · 播放/暂停</string>

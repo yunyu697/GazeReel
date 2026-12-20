@@ -108,25 +108,12 @@ class SetupActivity : AppCompatActivity() {
         const val EXTRA_INSTALL_NOW = "install_now"
 
         /**
-         * 2026-12-03：换主题必须 `recreate()`（颜色靠 attr 在 inflate 时解析），
-         * 但 recreate 会连设置页一起关掉，界面上写着「切换后这一页会立即重绘」，
-         * 用户看到的却是整页消失。这个标记让 Activity 重建后把设置页原样开回来，
-         * 于是「重绘」是真的：页面闪一下，还在原地，颜色已新。
+         * 打开中的设置弹层。
          *
-         * 用进程内的静态字段而不是 savedInstanceState：recreate() 不传 bundle，
-         * 而这里只需要活过这一次重建，进程被杀就不该再弹设置页。
+         * 2.7.0-rc6 起换主题**不再重建 Activity**：颜色是 `?attr` 在 inflate 时解析的，
+         * 重建必然走「窗口销毁 → 新窗口首帧」，中间那一帧只剩底页，用户看到就是闪一下。
+         * 现在的做法是就地 `setTheme` + 重新 inflate 本页 + 重开弹层，全程同一个窗口。
          */
-        @Volatile
-        private var reopenSettingsAfterRecreate = false
-
-        /**
-         * 2.7.0-rc4：重建后回到**哪一页**。
-         * 换强调色是从「外观」页发起的，回来还该停在外观页；上一版无条件开回目录，
-         * 用户看到的是「点了一下主题，页面跳回设置第一页」。
-         */
-        @Volatile
-        private var reopenSettingsPage = -1
-
         /** 外观在 `buildSettingsNav` 的 groups 里排第一。 */
         private const val SETTINGS_PAGE_APPEARANCE = 0
     }
@@ -140,6 +127,8 @@ class SetupActivity : AppCompatActivity() {
     private enum class UpdateState { IDLE, CHECKING, AVAILABLE, DOWNLOADING, READY, INSTALLING, LATEST, ERROR }
 
     private lateinit var binding: ActivitySetupBinding
+    /** 当前打开的设置弹层：换主题时就地重开，不重建 Activity。 */
+    private var settingsDialog: AlertDialog? = null
     private val pool = SmbSessionPool()
     private lateinit var credentials: CredentialStore
     private lateinit var indexer: MediaIndexer
@@ -223,9 +212,14 @@ class SetupActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // V2.5：主题必须在 inflate 之前套上；换主题走 recreate()，整页重画。
+        // V2.5：主题必须在 inflate 之前套上。rc6 起换主题不再重建 Activity：改走 swapTheme 就地换内容。
         ThemeStore.apply(this)
         super.onCreate(savedInstanceState)
+        // 换主题要重建 Activity；窗口底色先铺成本主题的纸色，
+        // 否则重建那一帧会露出系统默认白，观感就是「闪一下」。
+        window.setBackgroundDrawable(
+            android.graphics.drawable.ColorDrawable(grColor(R.attr.gr_bg))
+        )
         binding = ActivitySetupBinding.inflate(layoutInflater)
         setContentView(binding.root)
         applySystemBarInsets(binding.root)
@@ -273,15 +267,6 @@ class SetupActivity : AppCompatActivity() {
         restorePending()
         if (intent?.getBooleanExtra(EXTRA_INSTALL_NOW, false) == true) {
             pending?.let { lifecycleScope.launch { installApk(it) } }
-        }
-        // 2026-12-03：刚因为换主题重建过，把设置页开回来（见 companion 里的说明）。
-        // 用 post 而不是直接调：要等这一帧的布局量完，对话框才能按新主题的
-        // 尺寸与颜色落位，否则会先闪一下旧尺寸再跳。
-        if (reopenSettingsAfterRecreate) {
-            reopenSettingsAfterRecreate = false
-            val page = reopenSettingsPage
-            reopenSettingsPage = -1
-            binding.root.post { showSettings(page) }
         }
     }
 
@@ -1780,91 +1765,138 @@ class SetupActivity : AppCompatActivity() {
      * 于是卡片区永远是空的；点任何东西都不会换主题。卡是按 `ThemeStore.ids` 生成的，
      * 加一支强调色不用改布局。
      */
-    private fun buildThemeCards(view: DialogSettingsBinding, dialog: AlertDialog) {
-        // 卡名走 strings：稿「外观」屏写的是全名（中性 / 品牌青 / 放映琥珀 / 靛蓝），
-        // VR 内那几枚窄卡仍用 ThemeStore.labelOf 的短名。
-        fun themeLabel(id: String): String = getString(
-            when (id) {
-                ThemeStore.CYAN -> R.string.settings_theme_cyan
-                ThemeStore.AMBER -> R.string.settings_theme_amber
-                ThemeStore.INDIGO -> R.string.settings_theme_indigo
-                else -> R.string.settings_theme_vision
-            }
-        )
+    /**
+     * 2.7.0-rc6：强调色改成**一行色标**。
+     *
+     * 上一版是四行卡片（64dp × 4），一屏里四行只为选一支笔，占掉大半屏；
+     * 色标一行就能看全四支，选中态靠**环 + 勾**表达，不依赖颜色深浅。
+     * 名字放在圆点下面（11sp）：色标本身是色相，名字只作确认。
+     */
+    private fun buildThemeSwatches(view: DialogSettingsBinding, dialog: AlertDialog) {
+        val labelOf = { id: String ->
+            getString(
+                when (id) {
+                    ThemeStore.CYAN -> R.string.settings_theme_cyan
+                    ThemeStore.AMBER -> R.string.settings_theme_amber
+                    ThemeStore.INDIGO -> R.string.settings_theme_indigo
+                    else -> R.string.settings_theme_vision
+                }
+            )
+        }
         val density = resources.displayMetrics.density
         fun dp(value: Int): Int = (value * density).toInt()
-        val cards = view.themeCards
-        cards.removeAllViews()
+        val row = view.themeCards
+        row.removeAllViews()
+        row.orientation = LinearLayout.HORIZONTAL
         val current = ThemeStore.of(this)
 
-        ThemeStore.ids.forEachIndexed { index, id ->
+        ThemeStore.ids.forEach { id ->
             val on = id == current
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                minimumHeight = dp(64)
-                setPadding(dp(14), dp(14), dp(14), dp(14))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = if (index == 0) 0 else dp(10) }
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(16).toFloat()
-                    setColor(grColor(if (on) R.attr.gr_card else R.attr.gr_surface))
-                    setStroke(dp(1), grColor(if (on) R.attr.gr_accent else R.attr.gr_border))
-                }
-                isClickable = true
-                isFocusable = true
-            }
-            // 色块：取的是当前明暗下真实生效的那支（浅底强调色比暗场同色相要深）
-            card.addView(View(this).apply {
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(9).toFloat()
-                    setColor(ThemeStore.accentColorOf(this@SetupActivity, id))
-                }
-                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
-            })
-            card.addView(TextView(this).apply {
-                text = themeLabel(id)
-                textSize = 15f
-                setTextColor(grColor(R.attr.gr_text))
+            val swatch = ThemeStore.accentColorOf(this, id)
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = android.view.Gravity.CENTER_HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
                     0,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     1f
-                ).apply { marginStart = dp(14) }
-            })
-            card.addView(TextView(this).apply {
-                text = if (on) "✓" else ""
-                textSize = 12f
-                gravity = android.view.Gravity.CENTER
-                setTextColor(grColor(R.attr.gr_deep))
+                )
+                isClickable = true
+                isFocusable = true
+                setPadding(0, dp(4), 0, dp(4))
+            }
+            // 环：选中 2dp 强调色，未选 1dp 描边。环本身不填色，色块才是颜色。
+            val ring = android.widget.FrameLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    if (on) {
-                        setColor(grColor(R.attr.gr_accent))
-                    } else {
-                        setColor(Color.TRANSPARENT)
-                        setStroke(dp(1).coerceAtLeast(1), grColor(R.attr.gr_border))
-                    }
+                    setColor(Color.TRANSPARENT)
+                    setStroke(
+                        dp(if (on) 2 else 1).coerceAtLeast(1),
+                        grColor(if (on) R.attr.gr_accent else R.attr.gr_border)
+                    )
                 }
-                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+            }
+            ring.addView(View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(swatch)
+                }
+                layoutParams = android.widget.FrameLayout.LayoutParams(
+                    dp(38),
+                    dp(38),
+                    android.view.Gravity.CENTER
+                )
             })
-            card.setOnClickListener {
+            if (on) {
+                // 勾压在色块上：亮色块（暗场的中性白、浅底的琥珀）用深色勾，其余用白勾。
+                ring.addView(TextView(this).apply {
+                    text = "✓"
+                    textSize = 15f
+                    gravity = android.view.Gravity.CENTER
+                    setTextColor(if (isLightColor(swatch)) 0xFF101B28.toInt() else Color.WHITE)
+                    layoutParams = android.widget.FrameLayout.LayoutParams(
+                        dp(38),
+                        dp(38),
+                        android.view.Gravity.CENTER
+                    )
+                })
+            }
+            cell.addView(ring)
+            cell.addView(TextView(this).apply {
+                text = labelOf(id)
+                textSize = 11f
+                setTextColor(grColor(if (on) R.attr.gr_accent else R.attr.gr_muted))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(6) }
+            })
+            cell.setOnClickListener {
                 if (ThemeStore.of(this) == id) return@setOnClickListener
                 ThemeStore.set(this, id)
-                RunLog.append("ui", "强调色 → ${themeLabel(id)}")
-                // 颜色靠 attr 在 inflate 时解析，必须重建；重建后停在**外观**页，
-                // 不是跳回目录页（上一版就是在这里把用户甩回第一页的）。
-                reopenSettingsAfterRecreate = true
-                reopenSettingsPage = SETTINGS_PAGE_APPEARANCE
-                dialog.dismiss()
-                recreate()
+                RunLog.append("ui", "强调色 → ${labelOf(id)}")
+                swapTheme(SETTINGS_PAGE_APPEARANCE)
             }
-            cards.addView(card)
+            row.addView(cell)
         }
     }
 
+    /** 相对亮度：决定压在上面的勾用白还是用深色。 */
+    private fun isLightColor(color: Int): Boolean {
+        val r = ((color shr 16) and 0xFF) / 255f
+        val g = ((color shr 8) and 0xFF) / 255f
+        val b = (color and 0xFF) / 255f
+        return 0.299f * r + 0.587f * g + 0.114f * b > 0.62f
+    }
+
+    /**
+     * 换主题的统一出口：窗口不销毁，只换内容。
+     *
+     * 颜色是 `?attr` 在 inflate 时解析的，所以换主题必须重新 inflate；但从 rc3 到 rc5
+     * 一直用 `recreate` 重建，实测 tap 之后有 7–9 帧（≈230–300ms）屏幕上只剩底页，
+     * 中间还夹着 `WindowLeaked`（弹层 DecorView 没被收走）。根因不在「重建慢」，而在
+     * 「弹层是一个独立窗口，重建一定先把它拆了」。
+     *
+     * 这一版不再拆窗：`setTheme` 之后重新 inflate 本页内容（在后面，用户看不见），
+     * 再把**同一个**设置窗口的内容换成新主题的稿面。窗口自始至终存在，
+     * 屏幕上任何一帧都有内容。
+     */
+    private fun swapTheme(page: Int) {
+        val dialog = settingsDialog
+        // 外观的颜色都从这里重新解析。
+        ThemeStore.apply(this)
+        window?.setBackgroundDrawable(ColorDrawable(grColor(R.attr.gr_bg)))
+        binding = ActivitySetupBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+        applySystemBarInsets(binding.root)
+        bindViews()
+        // 重新 bind 之后这些内容不会自己回来：按最后一份状态重画。
+        lastStatus?.let { applyStatus(it) }
+        renderSources(currentSources)
+        setUpdate(updateState, updateDetailText)
+        if (dialog != null) showSettings(page, reuse = dialog)
+    }
     /**
      * 2.7.0-rc4：设置导航。
      *
@@ -2071,29 +2103,78 @@ class SetupActivity : AppCompatActivity() {
             }
         }
 
-        // ── 外观页第一行：明暗，只读 ────────────────────────────────
-        // 手机端明暗跟随系统，这里不设开关。写这一行是为了让「换了强调色、
-        // 明暗没变」是页面上的事实，而不是看起来像没生效。
+        // ── 外观页第一组：明暗，三选 ────────────────────────────────
+        // 「跟随系统」是默认值，不是唯一形态：手动选浅色 / 深色即固定。
+        // 上一版只写了一行只读的「明暗 · 跟随系统」，等于把手动开关删掉了。
+        val lookTitle = TextView(this).apply {
+            text = getString(R.string.settings_look)
+            textSize = 12f
+            setTextColor(grColor(R.attr.gr_muted))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = px(14) }
+        }
         val lookRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                px(56)
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = px(10) }
+        }
+        val currentLook = ThemeStore.ofPhoneLook(this)
+        ThemeStore.phoneLooks.forEachIndexed { index, look ->
+            val on = look == currentLook
+            lookRow.addView(TextView(this).apply {
+                text = getString(
+                    when (look) {
+                        ThemeStore.LIGHT -> R.string.settings_look_light
+                        ThemeStore.DARK -> R.string.settings_look_dark
+                        else -> R.string.settings_look_system
+                    }
+                )
+                textSize = 13f
+                gravity = android.view.Gravity.CENTER
+                setPadding(px(18), px(9), px(18), px(9))
+                setTextColor(grColor(if (on) R.attr.gr_deep else R.attr.gr_text))
+                background = GradientDrawable().apply {
+                    cornerRadius = px(18).toFloat()
+                    if (on) {
+                        setColor(grColor(R.attr.gr_accent))
+                    } else {
+                        setColor(grColor(R.attr.gr_surface))
+                        setStroke(px(1).coerceAtLeast(1), grColor(R.attr.gr_border))
+                    }
+                }
+                isClickable = true
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = if (index == ThemeStore.phoneLooks.lastIndex) 0 else px(8) }
+                setOnClickListener {
+                    if (ThemeStore.ofPhoneLook(this@SetupActivity) == look) return@setOnClickListener
+                    ThemeStore.setPhoneLook(this@SetupActivity, look)
+                    RunLog.append("ui", "明暗 → $text")
+                    swapTheme(SETTINGS_PAGE_APPEARANCE)
+                }
+            })
+        }
+        val lookNote = TextView(this).apply {
+            text = getString(R.string.settings_look_note)
+            textSize = 11f
+            setTextColor(grColor(R.attr.gr_muted))
+            setPadding(0, px(6), 0, 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
-        lookRow.addView(TextView(this).apply {
-            text = getString(R.string.settings_look)
-            textSize = 14f
-            setTextColor(grColor(R.attr.gr_text))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        lookRow.addView(TextView(this).apply {
-            text = getString(R.string.settings_look_system)
-            textSize = 13f
-            setTextColor(grColor(R.attr.gr_muted))
-        })
-        pageBoxes[SETTINGS_PAGE_APPEARANCE].addView(lookRow, 0)
+        val appearancePage = pageBoxes[SETTINGS_PAGE_APPEARANCE]
+        appearancePage.addView(lookNote, 0)
+        appearancePage.addView(lookRow, 0)
+        appearancePage.addView(lookTitle, 0)
 
         // ── 关于与更新：版本、运行日志、更新状态 ────────────────────
         // 运行日志是**唯一**入口：顶栏那个已经撤掉，它是诊断，不是日常动作。
@@ -2287,22 +2368,33 @@ class SetupActivity : AppCompatActivity() {
      * @param startAt 直接落到第几组（换强调色重建后回到「外观」，不回目录）。
      *                负数表示按默认走：竖屏开目录页，横屏开第一组。
      */
-    private fun showSettings(startAt: Int = -1) {
+    private fun showSettings(startAt: Int = -1, reuse: AlertDialog? = null) {
         val view = DialogSettingsBinding.inflate(layoutInflater)
         // 2.7.0：整页。原来是一个居中弹窗，内容一多就得在小窗里滚三次，
         // 而设置本来就是「一屏一个分组」的事。
         // 走 pageDialog：窗口是非浮窗样式，满屏且没有投影，底边不会再露灰带。
-        val dialog = pageDialog(view.root)
-        // 2.7.0：整页。原来是一个居中弹窗，内容一多就得在小窗里滚三次，
-        // 而设置本来就是「一屏一个分组」的事。
-        // AlertDialog 的 onStart 会按 windowMinWidth 再套一次尺寸，
-        // 所以真正生效点在 onShow 之后：这里再定一次，内容才会铺满整屏。
-        dialog.setOnShowListener { pageWindow(dialog) }
+        val dialog = reuse ?: pageDialog(view.root)
+        settingsDialog = dialog
+        if (reuse != null) {
+            // 换主题走这条路：**窗口不销毁**，只把内容换掉。
+            // 上一版是 dismiss + recreate，屏幕上会出现 7–9 帧「只剩底页」的画面；
+            // 弹层窗口自己活着，就不存在那一帧。
+            reuse.window?.setBackgroundDrawable(ColorDrawable(grColor(R.attr.gr_card)))
+            reuse.setContentView(view.root)
+            pageWindow(reuse)
+        } else {
+            // AlertDialog 的 onStart 会按 windowMinWidth 再套一次尺寸，
+            // 所以真正生效点在 onShow 之后：这里再定一次，内容才会铺满整屏。
+            dialog.setOnShowListener { pageWindow(dialog) }
+        }
         // 强调色卡片必须在分页之前建好：`buildSettingsNav` 是按「已有子 View」分桶的。
-        buildThemeCards(view, dialog)
+        buildThemeSwatches(view, dialog)
         val nav = buildSettingsNav(view, dialog)
         if (startAt >= 0) nav.open(startAt)
-        dialog.setOnDismissListener { settingsUpdateDetail = null }
+        dialog.setOnDismissListener {
+            settingsUpdateDetail = null
+            if (settingsDialog === dialog) settingsDialog = null
+        }
         dialog.setOnKeyListener { _, keyCode, event ->
             keyCode == android.view.KeyEvent.KEYCODE_BACK &&
                 event.action == android.view.KeyEvent.ACTION_UP &&
@@ -2678,13 +2770,15 @@ class SetupActivity : AppCompatActivity() {
             { v -> repo.update { it.copy(lockView = v) } }, "锁定视角")
 
         render()
-        dialog.show()
-        // 窗口尺寸要在 show 之后再定一次：SetupDialog 主题自带最小宽度，
-        // 提前设会被 show 覆盖回去，结果就是一整页内容缩在一个居中小窗里。
-        dialog.window?.setLayout(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT
-        )
+        if (reuse == null) {
+            dialog.show()
+            // 窗口尺寸要在 show 之后再定一次：SetupDialog 主题自带最小宽度，
+            // 提前设会被 show 覆盖回去，结果就是一整页内容缩在一个居中小窗里。
+            dialog.window?.setLayout(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT
+            )
+        }
     }
 
     /**
@@ -2890,6 +2984,7 @@ class SetupActivity : AppCompatActivity() {
     ) {
         val view = DialogFolderBinding.inflate(layoutInflater)
         val dialog = pageDialog(view.root)
+
         addPageBack(view.root, getString(R.string.folder_title)) { dialog.dismiss() }
         var state = initial
 
@@ -2954,6 +3049,7 @@ class SetupActivity : AppCompatActivity() {
     private fun showEditDialog(source: SourceEntity) {
         val view = DialogEditSourceBinding.inflate(layoutInflater)
         val dialog = pageDialog(view.root)
+
         (view.root.getChildAt(0) as? ViewGroup)?.let { column ->
             addPageBack(column, source.displayName) { dialog.dismiss() }
         }

@@ -173,7 +173,17 @@
   .theme.on .ck{border-color:var(--accent);background:var(--accent);position:relative}
   .theme.on .ck::after{content:"";position:absolute;left:6px;top:4px;width:5px;height:9px;
     border-right:2px solid var(--deep);border-bottom:2px solid var(--deep);transform:rotate(42deg)}
-  /* 日志 */
+/* rc6：强调色改一行可点击色标——52 环 + 38 色块 + 11sp 名 */
+.swtrow{display:flex;align-items:flex-start;margin-top:8px}
+.swt{flex:1;display:flex;flex-direction:column;align-items:center;gap:9px}
+.swt .ring{width:52px;height:52px;border-radius:50%;border:1px solid var(--brd);
+  display:flex;align-items:center;justify-content:center}
+.swt.on .ring{border:2px solid var(--accent)}
+.swt .disc{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:15px;font-weight:700;color:#101B28}
+.swt .disc.tk{color:#FFFFFF}
+.swt .nm{font-size:11px;color:var(--muted)}
+.swt.on .nm{color:var(--accent);font-weight:700}  /* 日志 */
   .mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:11px;line-height:18px;color:#9FB4CB}
   .logbox{background:var(--logbg);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-top:12px}
   .logbox .hd{font-size:11.5px;color:#6F849D;letter-spacing:.08em;margin-bottom:8px}
@@ -232,7 +242,7 @@
 <section class="sec" data-sec="0">
   <div class="dhead">
     <h1>GazeReel 手机端 · 全页面设计稿</h1>
-    <div class="meta">基线 2.6.1 · 画布 412 × 915 dp（横屏 915 × 412）· 28 屏 · 明暗跟随系统，强调色四选 · 2026-12-20</div>
+    <div class="meta">基线 2.6.1 · 画布 412 × 915 dp（横屏 915 × 412）· 28 屏 · 明暗三档（默认跟随系统）· 强调色四选一行色标 · 2026-12-20</div>
   </div>
 
   <div class="cols">
@@ -244,7 +254,7 @@
         <li><b>一个动作一个入口。</b>添加片库只有一个「＋」，设置只有一个齿轮。</li>
         <li><b>层级只用明度。</b>底色 / 卡面 / 浮起 三级，不再靠内边框叠层次。</li>
         <li><b>触控 48 起，主按钮 56。</b>行高、命中区、间距全部落在 4 的倍数上。</li>
-        <li><b>明暗跟随系统。</b>浅色与深色两套令牌同构，界面不设明暗开关，只切强调色。</li>
+        <li><b>明暗三档。</b>默认跟随系统；浅色 / 深色为固定档。两套令牌同构，强调色四选，布局字号不跟着变。</li>
       </ol>
     </div>
     <div class="blk">
@@ -704,36 +714,29 @@
     </div>
 
     <!-- L -->
-    <div class="cell">
+    <div class="cell" id="scr-L">
       <div class="scr">
         <div class="sb"><span>9:41</span><span class="r"><span class="sig"></span><span class="bat"></span></span></div>
         <div class="nav"><div class="back"></div><div class="ttl">外观</div></div>
         <div class="hr"></div>
         <div class="body pad">
-          <div class="grp" style="margin-top:6px">
-            <div class="r"><div class="k">明暗</div><div class="v">跟随系统</div></div>
+          <div class="lab" style="margin-top:10px">明暗</div>
+          <div class="seg" style="margin-top:2px">
+            <div class="s on">跟随系统</div><div class="s">浅色</div><div class="s">深色</div>
           </div>
-          <div class="theme" style="margin-top:14px">
-            <div class="sw3" style="background:#FFFFFF"></div>
-            <div class="n">中性</div><div class="ck"></div>
+          <div class="sub" style="margin-top:10px">跟随系统时随系统深浅色切换；选择浅色或深色即固定，不再跟随。</div>
+          <div class="lab">强调色</div>
+          <div class="swtrow">
+            <div class="swt"><div class="ring"><div class="disc" style="background:#101B28"></div></div><div class="nm">中性</div></div>
+            <div class="swt on"><div class="ring"><div class="disc tk" style="background:#67E8F9">✓</div></div><div class="nm">品牌青</div></div>
+            <div class="swt"><div class="ring"><div class="disc" style="background:#FFD570"></div></div><div class="nm">放映琥珀</div></div>
+            <div class="swt"><div class="ring"><div class="disc tk" style="background:#8FA8FF"></div></div><div class="nm">靛蓝</div></div>
           </div>
-          <div class="theme on">
-            <div class="sw3" style="background:#67E8F9"></div>
-            <div class="n">品牌青</div><div class="ck"></div>
-          </div>
-          <div class="theme">
-            <div class="sw3" style="background:#FFD570"></div>
-            <div class="n">放映琥珀</div><div class="ck"></div>
-          </div>
-          <div class="theme">
-            <div class="sw3" style="background:#8FA8FF"></div>
-            <div class="n">靛蓝</div><div class="ck"></div>
-          </div>
+          <div class="sub" style="margin-top:12px">只换强调色，布局与字号不变。</div>
         </div>
-      </div>
       <div class="cap"><div class="n"><em>L</em>外观</div>
-        <ul><li>明暗<b>跟随系统</b>，界面不设开关；这里只切强调色，布局字号不跟着变。</li>
-        <li>选中态同时用描边 + 勾，不靠颜色单独区分。</li></ul></div>
+        <ul><li>明暗三档：<b>跟随系统</b>为默认，浅色 / 深色是固定档；三枚 chip 一行排开，选中 = 强调色底。</li>
+        <li>强调色是一行可点击色标（52 环 + 38 色块 + 11sp 名），选中态同时用描边 + 勾，不靠颜色单独区分。</li></ul></div>
     </div>
 
   </div>
@@ -774,9 +777,9 @@
         <div class="hr"></div>
         <div class="body pad">
           <div class="grp" style="margin-top:6px">
-            <div class="r" style="min-height:64px"><div><div class="k">摇头翻页</div></div><div class="sw"></div></div>
-            <div class="r" style="min-height:64px"><div><div class="k">点头播放 / 暂停</div></div><div class="sw"></div></div>
-            <div class="r" style="min-height:64px"><div><div class="k">点头确认建议格式</div></div><div class="sw"></div></div>
+            <div class="r" style="min-height:64px"><div><div class="k">摇头翻页</div></div><div class="swt"></div></div>
+            <div class="r" style="min-height:64px"><div><div class="k">点头播放 / 暂停</div></div><div class="swt"></div></div>
+            <div class="r" style="min-height:64px"><div><div class="k">点头确认建议格式</div></div><div class="swt"></div></div>
           </div>
         </div>
       </div>
@@ -799,11 +802,11 @@
               <div class="sl"><i style="width:40%"></i><b style="left:40%"></b></div></div>
           </div>
           <div class="grp">
-            <div class="r"><div class="k">字幕</div><div class="sw"></div></div>
-            <div class="r"><div class="k">自动连播</div><div class="sw"></div></div>
-            <div class="r"><div class="k">控制台自动淡出</div><div class="sw"></div></div>
-            <div class="r"><div class="k">虚拟光标</div><div class="sw"></div></div>
-            <div class="r"><div class="k">上沿热区</div><div class="sw"></div></div>
+            <div class="r"><div class="k">字幕</div><div class="swt"></div></div>
+            <div class="r"><div class="k">自动连播</div><div class="swt"></div></div>
+            <div class="r"><div class="k">控制台自动淡出</div><div class="swt"></div></div>
+            <div class="r"><div class="k">虚拟光标</div><div class="swt"></div></div>
+            <div class="r"><div class="k">上沿热区</div><div class="swt"></div></div>
             <div class="r"><div class="k">锁定视角</div><div class="sw off"></div></div>
           </div>
         </div>
@@ -1007,12 +1010,15 @@
             <div class="lr">关于与更新</div>
           </div>
           <div class="setr">
-            <div class="r" style="min-height:48px;border-top:0"><div class="k">明暗</div><div class="v">跟随系统</div></div>
+            <div class="lab" style="margin-top:0">明暗</div>
+            <div class="seg" style="margin-top:0"><div class="s on">跟随系统</div><div class="s">浅色</div><div class="s">深色</div></div>
             <div class="lab">强调色</div>
-            <div class="theme"><div class="sw3" style="background:#FFFFFF"></div><div class="n">中性</div><div class="ck"></div></div>
-            <div class="theme on"><div class="sw3" style="background:#67E8F9"></div><div class="n">品牌青</div><div class="ck"></div></div>
-            <div class="theme"><div class="sw3" style="background:#FFD570"></div><div class="n">放映琥珀</div><div class="ck"></div></div>
-            <div class="theme"><div class="sw3" style="background:#8FA8FF"></div><div class="n">靛蓝</div><div class="ck"></div></div>
+            <div class="swtrow">
+              <div class="swt"><div class="ring"><div class="disc" style="background:#101B28"></div></div><div class="nm">中性</div></div>
+              <div class="swt on"><div class="ring"><div class="disc tk" style="background:#67E8F9">✓</div></div><div class="nm">品牌青</div></div>
+              <div class="swt"><div class="ring"><div class="disc" style="background:#FFD570"></div></div><div class="nm">放映琥珀</div></div>
+              <div class="swt"><div class="ring"><div class="disc tk" style="background:#8FA8FF"></div></div><div class="nm">靛蓝</div></div>
+            </div>
           </div>
         </div>
       </div>

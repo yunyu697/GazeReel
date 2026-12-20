@@ -80,18 +80,50 @@ object ThemeStore {
         else -> R.style.Theme_GazeReel
     }
 
+    // ── 手机端明暗：默认跟随系统，可手动固定 ────────────────────────────
     /**
-     * 2.7.0：手机端明暗**跟随系统**（用户定的是「跟随」，不是再来一个开关）。
+     * 明暗是三选：跟随系统（默认）/ 浅色 / 深色。
      *
-     * 只影响戴镜前的这套界面：VR 内的明暗是 `ThemeStore.looks` 的「夜 / 日」，
-     * 由 `VrTheme` 自己读，**不看系统的深浅色** —— 戴着头显时系统怎么切都不该改画面。
+     * 默认跟随系统——系统切深色，界面跟着深；但「跟随」是**默认值**，不是唯一形态：
+     * 手动选浅色或深色即固定，不再看系统。所以这里单独存 `phone_look`，
+     * 与 VR 内的 `look` 分开：戴着头显时系统怎么切都不该改画面（VR 内只手动切）。
+     */
+    const val LOOK_SYSTEM = "system"
+    val phoneLooks: List<String> = listOf(LOOK_SYSTEM, LIGHT, DARK)
+    private const val KEY_PHONE_LOOK = "phone_look"
+
+    fun ofPhoneLook(context: Context): String {
+        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_PHONE_LOOK, LOOK_SYSTEM)
+        return if (saved in phoneLooks) saved!! else LOOK_SYSTEM
+    }
+
+    fun setPhoneLook(context: Context, id: String) {
+        val safe = if (id in phoneLooks) id else LOOK_SYSTEM
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_PHONE_LOOK, safe).apply()
+    }
+
+    fun labelOfPhoneLook(context: Context): Int = when (ofPhoneLook(context)) {
+        LIGHT -> R.string.settings_look_light
+        DARK -> R.string.settings_look_dark
+        else -> R.string.settings_look_system
+    }
+
+    /**
+     * 当前这套手机界面是不是浅色。
      *
-     * 系统没表过态（UI_MODE_NIGHT_UNDEFINED，多数手机第一次开机就是这样）按浅色算：
+     * 手动档直接给答案；跟随档看系统 —— 系统没表过态
+     * （UI_MODE_NIGHT_UNDEFINED，多数手机第一次开机就是这样）按浅色算：
      * 跟随的语义是「跟系统走」，系统没说要暗，就不该把它当成暗。
      */
-    fun isSystemLight(context: Context): Boolean {
-        val mode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        return mode != Configuration.UI_MODE_NIGHT_YES
+    fun isSystemLight(context: Context): Boolean = when (ofPhoneLook(context)) {
+        LIGHT -> true
+        DARK -> false
+        else -> {
+            val mode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            mode != Configuration.UI_MODE_NIGHT_YES
+        }
     }
 
     /** 浅色只有一套「纸」，但笔（强调色）仍然分四支——见 themes.xml 的 Light.*。 */
