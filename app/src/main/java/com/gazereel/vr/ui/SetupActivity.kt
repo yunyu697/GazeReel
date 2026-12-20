@@ -1031,28 +1031,29 @@ class SetupActivity : AppCompatActivity() {
             java?.let { appendLine("--- Java 异常记录 ---"); append(it) }
         }.trim()
         val head = if (native != null) {
-            "native 崩溃 · 点详情看 tombstone"
+            "native 崩溃 · 详情含 tombstone"
         } else {
-            CrashLog.headline(java) ?: "原因没记下来"
+            CrashLog.headline(java) ?: "未记录原因"
         }
         val showDetail: () -> Unit = {
-            AlertDialog.Builder(this, ThemeStore.dialogStyleOf(this))
-                .setTitle("上次进入 VR 的失败记录")
-                .setMessage(detail.take(8000))
-                .setNegativeButton("知道了", null)
-                .setNeutralButton("清空记录") { _, _ ->
-                    CrashLog.clear(this)
-                    CrashLog.clearBootMarker(this)
-                    renderStatus(
-                        Status.IDLE,
-                        "选择上方任一入口，无需填写",
-                        "手机里的视频，或者同一 Wi-Fi 下的设备。",
-                        "未添加"
-                    )
-                }
-                .show()
+            showThemed(
+                AlertDialog.Builder(this, ThemeStore.dialogStyleOf(this))
+                    .setTitle("上次进入 VR 的失败记录")
+                    .setMessage(detail.take(8000))
+                    .setNegativeButton("关闭", null)
+                    .setNeutralButton("清空记录") { _, _ ->
+                        CrashLog.clear(this)
+                        CrashLog.clearBootMarker(this)
+                        renderStatus(
+                            Status.IDLE,
+                            "选择上方任一入口，无需填写",
+                            "手机里的视频，或者同一 Wi-Fi 下的设备。",
+                            "未添加"
+                        )
+                    }
+            )
         }
-        renderStatus(Status.ERR, "上次进 VR 没成功", head, "看详情", showDetail)
+        renderStatus(Status.ERR, "上次进入 VR 失败", head, "查看详情", showDetail)
     }
 
     // ------------------------------------------------------------ 权限
@@ -1106,19 +1107,40 @@ class SetupActivity : AppCompatActivity() {
             mediaPermission.launch(mediaPermissionNames())
             return
         }
-        AlertDialog.Builder(this, ThemeStore.dialogStyleOf(this))
-            .setTitle(R.string.setup_permission_title)
-            .setMessage(
-                getString(
-                    if (goToSettings) R.string.setup_permission_settings
-                    else R.string.setup_permission_rationale
+        showThemed(
+            AlertDialog.Builder(this, ThemeStore.dialogStyleOf(this))
+                .setTitle(R.string.setup_permission_title)
+                .setMessage(
+                    getString(
+                        if (goToSettings) R.string.setup_permission_settings
+                        else R.string.setup_permission_rationale
+                    )
                 )
-            )
-            .setNegativeButton(R.string.setup_permission_later, null)
-            .setPositiveButton(R.string.setup_permission_action) { _, _ ->
-                if (goToSettings) openAppSettings() else mediaPermission.launch(mediaPermissionNames())
-            }
-            .show()
+                .setNegativeButton(R.string.setup_permission_later, null)
+                .setPositiveButton(R.string.setup_permission_action) { _, _ ->
+                    if (goToSettings) openAppSettings()
+                    else mediaPermission.launch(mediaPermissionNames())
+                }
+        )
+    }
+
+    /**
+     * 文本弹层统一出法。
+     * Material 的弹层主题不继承本主题的 `colorPrimary`，按钮默认是品牌外的紫色
+     * （「不用 / 继续」「删除」都是紫字）；这里在显示后按当前强调色重新染，
+     * 否定的次要按钮用 muted，避免一眼看到第五种颜色。
+     */
+    private fun showThemed(builder: AlertDialog.Builder): AlertDialog {
+        val dialog = builder.create()
+        dialog.setOnShowListener {
+            val accent = grColor(R.attr.gr_accent)
+            val muted = grColor(R.attr.gr_muted)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(accent)
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(muted)
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(muted)
+        }
+        dialog.show()
+        return dialog
     }
 
     /** V2.46 / P0：戴镜前问通知权限，只问一次，拒绝也不再反复打扰。 */
@@ -1130,14 +1152,15 @@ class SetupActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("gazereel", MODE_PRIVATE)
         if (prefs.getBoolean(KEY_NOTIF_ASKED, false)) return
         prefs.edit().putBoolean(KEY_NOTIF_ASKED, true).apply()
-        AlertDialog.Builder(this, ThemeStore.dialogStyleOf(this))
-            .setTitle(R.string.setup_notify_title)
-            .setMessage(R.string.setup_notify_rationale)
-            .setNegativeButton(R.string.setup_notify_later, null)
-            .setPositiveButton(R.string.setup_notify_ok) { _, _ ->
-                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-            .show()
+        showThemed(
+            AlertDialog.Builder(this, ThemeStore.dialogStyleOf(this))
+                .setTitle(R.string.setup_notify_title)
+                .setMessage(R.string.setup_notify_rationale)
+                .setNegativeButton(R.string.setup_notify_later, null)
+                .setPositiveButton(R.string.setup_notify_ok) { _, _ ->
+                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+        )
     }
 
     private fun openAppSettings() {
@@ -3120,12 +3143,13 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun confirmDelete(source: SourceEntity) {
-        AlertDialog.Builder(this, ThemeStore.dialogStyleOf(this))
-            .setTitle("删除「${source.displayName}」？")
-            .setMessage("只从本机移除这个片库和它的索引、断点记录；设备里的视频文件不会被动到。")
-            .setNegativeButton(R.string.folder_cancel, null)
-            .setPositiveButton(R.string.setup_delete) { _, _ -> performDelete(source) }
-            .show()
+        showThemed(
+            AlertDialog.Builder(this, ThemeStore.dialogStyleOf(this))
+                .setTitle("删除「${source.displayName}」？")
+                .setMessage("只从本机移除这个片库和它的索引、断点记录；设备里的视频文件不会被动到。")
+                .setNegativeButton(R.string.folder_cancel, null)
+                .setPositiveButton(R.string.setup_delete) { _, _ -> performDelete(source) }
+        )
     }
 
     private fun performDelete(source: SourceEntity) {

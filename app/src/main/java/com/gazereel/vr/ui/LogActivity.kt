@@ -141,12 +141,19 @@ class LogActivity : AppCompatActivity() {
             setPadding(dp(8), dp(8), dp(8), dp(8))
             addView(image)
         }
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        val dialog = androidx.appcompat.app.AlertDialog
+            .Builder(this, ThemeStore.dialogStyleOf(this))
             .setTitle(R.string.log_snapshot)
             .setMessage(R.string.log_snapshot_hint)
             .setView(scroll)
             .setPositiveButton(R.string.log_back, null)
-            .show()
+            .create()
+        // Material 弹层默认给紫按钮，和四支强调色都不合；显示后按当前强调色染。
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+                ?.setTextColor(grColor(R.attr.gr_accent))
+        }
+        dialog.show()
     }
 
     private fun copyToClipboard() {

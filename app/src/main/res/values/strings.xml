@@ -42,16 +42,16 @@
     <string name="setup_add_source">＋ 添加片库</string>
     <!-- V2.18：在这台设备上再选一个文件夹，不用重新填 IP 和账号。 -->
     <string name="setup_add_folder">＋ 文件夹</string>
-    <string name="setup_permission_title">需要读取视频的权限</string>
-    <string name="setup_permission_detail">不给权限就看不到手机里的视频。点这条提示重新授权。</string>
+    <string name="setup_permission_title">视频读取权限</string>
+    <string name="setup_permission_detail">未授权时无法读取手机视频；点击本行重新授权。</string>
     <string name="setup_permission_action">去授权</string>
     <string name="setup_permission_later">稍后</string>
     <string name="setup_permission_rationale">读取手机视频需要此权限，仅访问视频文件，不上传、不改动。允许后选择「手机里的视频」即可加入片库；不授权也可使用同一 Wi-Fi 下的设备。</string>
     <string name="setup_permission_settings">之前选了「不再询问」，系统不会再弹授权框。请到应用详情页 →「权限」→「照片和视频」手动打开，回来会自动继续。</string>
-    <string name="setup_notify_title">允许播放通知？</string>
-    <string name="setup_notify_rationale">进 VR 后播放器会在后台运行，通知栏用来显示播放状态、避免系统把串流掐断。手机放进纸盒之后就没法再点授权框了，所以现在先问一次。拒绝也能正常看片。</string>
-    <string name="setup_notify_ok">继续</string>
-    <string name="setup_notify_later">不用</string>
+    <string name="setup_notify_title">播放通知权限</string>
+    <string name="setup_notify_rationale">VR 内播放时应用在后台运行，通知栏显示播放状态并避免系统回收后台串流。授权需在手机模式下完成；拒绝不影响播放。</string>
+    <string name="setup_notify_ok">授权</string>
+    <string name="setup_notify_later">暂不</string>
     <string name="setup_local_empty">这台手机上未发现视频。使用相机拍摄，或从其它设备传输后，选择「手机里的视频」重新扫描。</string>
     <string name="setup_lan_none">当前 Wi-Fi 下未发现设备。确认 NAS / 电脑已开启共享，或使用「＋ 添加片库」手动填写地址。</string>
     <string name="setup_lan_pick">选一台设备</string>
