@@ -135,6 +135,17 @@ for f in tools/run-format-check.sh tools/run-pose-check.sh; do
         FAILED=1
     fi
 done
+# 更新链路的纯函数回归（通道解析 / 清单地址 / 判定闸门）。
+# 2026-12-20 加：更新链路三次翻车全部出在「通道」这一处判断上，而上面那些
+# check_*.py 只看清单文件自身合法，一条都拦不住顺序错。这里是真跑 Kotlin。
+printf '  %-34s ' ":app:testDebugUnitTest"
+if bash tools/gradlew-direct.sh --no-daemon :app:testDebugUnitTest > /tmp/release-unit.log 2>&1; then
+    echo "PASS ($(grep -cE '^UpdateResolveTest|^GazeRepeatTest|^SubtitleDecodeTest' /tmp/release-unit.log || true) 类)"
+else
+    echo "FAIL"
+    grep -E "^e: |FAILED|tests completed" /tmp/release-unit.log | tail -20
+    FAILED=1
+fi
 printf '  %-34s ' "preview_ui_pages.py"
 if python tools/preview_ui_pages.py > /tmp/release-check.log 2>&1; then
     echo "PASS"

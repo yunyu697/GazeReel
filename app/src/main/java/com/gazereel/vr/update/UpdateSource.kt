@@ -37,18 +37,14 @@ class UpdateSource(context: Context) {
             prefs.edit().putString(KEY_CHANNEL, value.trim()).remove(KEY_ETAG).apply()
         }
 
-    /** 真正生效的通道：选过就用选的，没选过看装的是哪个版本。 */
-    fun channelOrDefault(installed: String): String {
-        val chosen = selectedChannel.takeIf { it in UpdateSources.CHANNELS } ?: return installed
-        // 2.7.2：选定通道不得比已安装版本更「正式」。
-        // 装的是 alpha，却按 release 去查清单，拿回来的是更老的正式版，
-        // 会被 UpdateGate 判成 downgrade——用户看到的就是「根本检查不到更新」。
-        return if (UpdateGate.channelRank(chosen) > UpdateGate.channelRank(installed)) {
-            installed
-        } else {
-            chosen
-        }
-    }
+    /**
+     * 真正生效的通道：选过就用选的，没选过看装的是哪个版本；选定通道不得比安装版本更正式。
+     *
+     * 判断本身搬到了 [UpdateResolve.channelOfChannel]——纯函数，单测钉住。
+     * 之前这条规则写在这里，改一次顺序就翻一次车，而发版门禁看不见。
+     */
+    fun channelOrDefault(installed: String): String =
+        UpdateResolve.channelOfChannel(installed, selectedChannel)
 
     /**
      * 实际要请求的清单地址：手填优先，其次所选通道的滚动清单。
