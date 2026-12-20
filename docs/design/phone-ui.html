@@ -389,15 +389,16 @@
         <span><b>N</b>头部动作</span>
         <span><b>O</b>播放与显示</span>
         <span><b>P</b>界面与操作</span>
-        <span><b>Q</b>关于与更新</span>
+        <span><b>Q</b>更新</span>
+        <span><b>Q2</b>关于</span>
         <span><b>R</b>运行日志</span>
         <span><b>S</b>权限说明</span>
         <span><b>T</b>横屏首屏</span>
         <span><b>U</b>局域网 · 未发现</span>
-        <span><b>V</b>关于 · 有更新</span>
-        <span><b>W</b>关于 · 下载中</span>
-        <span><b>X</b>更新源</span>
-        <span><b>AA</b>更新源 · 镜像</span>
+        <span><b>V</b>更新 · 有新版</span>
+        <span><b>W</b>更新 · 下载中</span>
+        <span><b>X</b>更新 · 镜像展开</span>
+        <span><b>AA</b>更新 · 自定义地址</span>
         <span><b>Y</b>首屏 · 片库为空</span>
         <span><b>Z</b>画面 · 鱼眼档</span>
       </div>
@@ -723,7 +724,8 @@
             <div class="r"><div class="k">界面与操作</div><div class="v">100%</div><div class="chev"></div></div>
           </div>
           <div class="grp">
-            <div class="r"><div class="k">关于与更新</div><div class="v">2.6.1</div><div class="chev"></div></div>
+            <div class="r"><div class="k">更新</div><div class="v">检查</div><div class="chev"></div></div>
+            <div class="r"><div class="k">关于</div><div class="v">2.6.1</div><div class="chev"></div></div>
             <div class="r"><div class="k">运行日志</div><div class="v">诊断</div><div class="chev"></div></div>
           </div>
         </div>
@@ -870,22 +872,55 @@
     <div class="cell">
       <div class="scr">
         <div class="sb"><span>9:41</span><span class="r"><span class="sig"></span><span class="bat"></span></span></div>
-        <div class="nav"><div class="back"></div><div class="ttl">关于与更新</div></div>
+        <div class="nav"><div class="back"></div><div class="ttl">更新</div></div>
         <div class="hr"></div>
         <div class="body pad">
           <div class="grp" style="margin-top:12px">
-            <div class="r" style="min-height:70px"><div><div class="k">GazeReel 凝影</div><div class="k2">2.6.1 · 正式版</div></div>
-              <div class="chip">检查更新</div></div>
-            <div class="r"><div class="k">更新通道</div><div class="v">正式版</div><div class="chev"></div></div>
-            <div class="r"><div class="k">更新源</div><div class="v">自动 · 78 ms</div><div class="chev"></div></div>
-            <div class="r"><div class="k">运行日志</div><div class="chev"></div></div>
-            <div class="r"><div class="k">开源许可</div><div class="chev"></div></div>
+            <div class="r" style="min-height:70px"><div><div class="k">检查更新</div><div class="k2">2.7.1 · 测试版</div></div>
+              <div class="chip">检查</div></div>
+          </div>
+          <div class="lab">版本线</div>
+          <div class="grp">
+            <div class="r segr"><div class="seg" style="margin-top:0"><div class="s on">测试版</div><div class="s">正式版</div></div></div>
+            <div class="note" style="padding-top:2px">版本线只分两档：测试版比正式版更早拿到新版本。</div>
+          </div>
+          <div class="grp">
+            <div class="r"><div class="k">镜像</div><div class="v">自动 · 1286 ms</div><div class="chev">▾</div></div>
+            <div class="note" style="padding:2px 12px 10px">镜像按测速排序，也可固定一条。</div>
+            <div class="r"><div class="k">上次测速</div><div class="v">12-20 16:36</div></div>
+            <div class="r"><div class="k">重新测速</div><div class="chev"></div></div>
+          </div>
+          <div class="lab">更新源</div>
+          <div class="grp">
+            <div style="padding:10px 12px 0"><div class="field" style="color:var(--muted2)">自定义清单地址（选填）</div></div>
+            <div style="display:flex;gap:10px;padding:10px 12px 12px 12px">
+              <div class="chip">保存</div><div class="chip ghost">恢复内置源</div>
+            </div>
           </div>
         </div>
       </div>
-      <div class="cap"><div class="n"><em>Q</em>关于与更新</div>
-        <ul><li>检查 / 下载 / 安装仍是<b>同一条线</b>：胶囊文字随状态变，位置不变。</li>
-        <li>通道（正式版 / 测试版）与更新源都收在这里，首页不再出现「更新」整行。</li></ul></div>
+      <div class="cap"><div class="n"><em>Q</em>更新</div>
+        <ul><li>更新单独一页：<b>检查 / 版本线 / 镜像 / 更新源</b>四块从上到下，点「检查」就在本页刷新读数，不关窗、不回首页。</li>
+        <li>版本线、镜像、地址以前藏在长按里，现在全部摊开；镜像卡里三行同一语法：镜像 / 上次测速 / 重新测速，不塞胶囊带。</li>
+        <li>「关于」只回答这是什么，与更新互不占用。</li></ul></div>
+    </div>
+
+    <!-- Q2 -->
+    <div class="cell">
+      <div class="scr">
+        <div class="sb"><span>9:41</span><span class="r"><span class="sig"></span><span class="bat"></span></span></div>
+        <div class="nav"><div class="back"></div><div class="ttl">关于</div></div>
+        <div class="hr"></div>
+        <div class="body pad">
+          <div class="grp" style="margin-top:12px">
+            <div class="r"><div><div class="k">GazeReel 凝影</div><div class="k2">版本 · 2.7.1</div></div></div>
+            <div class="note" style="padding:0 0 12px">把手机放进 Cardboard，就是一块私人银幕。片库放本机，或连局域网里的共享目录，戴上就能看；播放器本身不收集任何数据。</div>
+            <div class="r"><div class="k">项目主页</div><div class="v">yunyu697/GazeReel</div><div class="chev"></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap"><div class="n"><em>Q2</em>关于</div>
+        <ul><li>三件事：叫什么、哪个版本、去哪看源码。运行日志只留在设置目录那一行，不在关于页重复。</li></ul></div>
     </div>
 
   </div>
@@ -1082,7 +1117,8 @@
             <div class="lr">界面与操作</div>
             <div class="lr">头部动作</div>
             <div class="lr">播放与显示</div>
-            <div class="lr">关于与更新</div>
+            <div class="lr">更新</div>
+            <div class="lr">关于</div>
           </div>
           <div class="setr">
             <div class="grp" style="margin-top:8px">
@@ -1141,23 +1177,24 @@
     <div class="cell">
       <div class="scr">
         <div class="sb"><span>9:41</span><span class="r"><span class="sig"></span><span class="bat"></span></span></div>
-        <div class="nav"><div class="back"></div><div class="ttl">关于与更新</div></div>
+        <div class="nav"><div class="back"></div><div class="ttl">更新</div></div>
         <div class="hr"></div>
         <div class="body pad">
           <div class="grp" style="margin-top:12px">
-            <div class="r" style="min-height:74px"><div><div class="k">GazeReel 凝影</div><div class="k2">2.6.1 → 2.6.2</div></div>
+            <div class="r" style="min-height:74px"><div><div class="k">检查更新</div><div class="k2">2.6.1 → 2.6.2 · 33.4 MB</div></div>
               <div class="chip">下载</div></div>
-            <div class="r"><div class="k">大小</div><div class="v">33.4 MB</div></div>
-            <div class="r"><div class="k">通道</div><div class="v">正式版</div></div>
+          </div>
+          <div class="lab">版本线</div>
+          <div class="grp">
+            <div class="r segr"><div class="seg" style="margin-top:0"><div class="s on">正式版</div><div class="s">测试版</div></div></div>
           </div>
           <div class="grp">
-            <div class="r"><div class="k">更新源</div><div class="v">自动 · 78 ms</div><div class="chev"></div></div>
-            <div class="r"><div class="k">运行日志</div><div class="chev"></div></div>
+            <div class="r"><div class="k">镜像</div><div class="v">自动 · 78 ms</div><div class="chev">▾</div></div>
           </div>
         </div>
       </div>
-      <div class="cap"><div class="n"><em>V</em>关于 · 有更新</div>
-        <ul><li>同一行从「检查更新」变「下载」，<b>位置和尺寸不变</b>，用户不必重新找按钮。</li>
+      <div class="cap"><div class="n"><em>V</em>更新 · 有新版</div>
+        <ul><li>同一行从「检查」变「下载」，<b>位置和尺寸不变</b>，用户不必重新找按钮。</li>
         <li>新版本号写成 2.6.1 → 2.6.2，升级关系一眼可见。</li></ul></div>
     </div>
 
@@ -1165,11 +1202,11 @@
     <div class="cell">
       <div class="scr">
         <div class="sb"><span>9:41</span><span class="r"><span class="sig"></span><span class="bat"></span></span></div>
-        <div class="nav"><div class="back"></div><div class="ttl">关于与更新</div></div>
+        <div class="nav"><div class="back"></div><div class="ttl">更新</div></div>
         <div class="hr"></div>
         <div class="body pad">
           <div class="grp" style="margin-top:12px">
-            <div class="r" style="min-height:74px"><div><div class="k">GazeReel 凝影</div><div class="k2">正在下载 2.6.2</div></div>
+            <div class="r" style="min-height:74px"><div><div class="k">正在下载 2.6.2</div><div class="k2">测试版 · 33.4 MB</div></div>
               <div class="chip ghost">暂停</div></div>
             <div class="r" style="min-height:64px;display:block">
               <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);padding-top:6px">
@@ -1179,12 +1216,11 @@
             </div>
           </div>
           <div class="grp">
-            <div class="r"><div class="k">更新源</div><div class="v">自动 · 78 ms</div><div class="chev"></div></div>
-            <div class="r"><div class="k">运行日志</div><div class="chev"></div></div>
+            <div class="r"><div class="k">镜像</div><div class="v">自动 · 78 ms</div><div class="chev">▾</div></div>
           </div>
         </div>
       </div>
-      <div class="cap"><div class="n"><em>W</em>关于 · 下载中</div>
+      <div class="cap"><div class="n"><em>W</em>更新 · 下载中</div>
         <ul><li>进度条长在原来那行里，<b>不弹新窗口</b>；可暂停、可离开此页继续后台下载。</li>
         <li>下载量用真实字节，不用「正在下载中…」这类无信息文案。</li></ul></div>
     </div>
@@ -1193,7 +1229,7 @@
     <div class="cell" id="scr-X">
       <div class="scr">
         <div class="sb"><span>9:41</span><span class="r"><span class="sig"></span><span class="bat"></span></span></div>
-        <div class="nav"><div class="back"></div><div class="ttl">更新源</div><div class="act">保存</div></div>
+        <div class="nav"><div class="back"></div><div class="ttl">更新</div></div>
         <div class="hr"></div>
         <div class="body pad">
           <div class="seg"><div class="s on">正式版</div><div class="s">测试版</div></div>
@@ -1205,17 +1241,17 @@
         </div>
 
       </div>
-      <div class="cap"><div class="n"><em>X</em>更新源</div>
-        <ul><li>通道两档：<b>正式版 / 测试版</b>，选哪档就查哪档，不再靠改 manifest 试。</li>
-        <li>「保存」在顶栏右侧，与设置页「完成」同位置同字号；底部不再摆通栏按钮。</li>
-        <li>镜像收成一行下拉，默认<b>自动选最快</b>；上次检查那一行给出时间、版本与当前通道。</li></ul></div>
+      <div class="cap"><div class="n"><em>X</em>更新 · 镜像展开</div>
+        <ul><li>版本线两档：<b>测试版 / 正式版</b>，选哪档就查哪档，不再靠改 manifest 试。</li>
+        <li>「保存 / 恢复内置源」是页内并排胶囊，不在顶栏再放一个动作。</li>
+        <li>镜像收成一行下拉，默认<b>自动选最快</b>；展开后每条给出延迟，可固定一条。</li></ul></div>
     </div>
 
     <!-- AA -->
     <div class="cell">
       <div class="scr">
         <div class="sb"><span>9:41</span><span class="r"><span class="sig"></span><span class="bat"></span></span></div>
-        <div class="nav"><div class="back"></div><div class="ttl">更新源</div><div class="act">保存</div></div>
+        <div class="nav"><div class="back"></div><div class="ttl">更新</div></div>
         <div class="hr"></div>
         <div class="body pad">
           <div class="seg"><div class="s on">正式版</div><div class="s">测试版</div></div>
@@ -1231,7 +1267,7 @@
           <div class="field" style="color:var(--muted2)">今天 08:40 · 2.6.2 · 正式版</div>
         </div>
       </div>
-      <div class="cap"><div class="n"><em>AA</em>更新源 · 镜像展开</div>
+      <div class="cap"><div class="n"><em>AA</em>更新 · 自定义地址</div>
         <ul><li>下拉在<b>原位展开</b>，不弹浮层：五条选项都是同一类值，展开即可比。</li>
         <li>「自动（最快）」置顶并标已选，用户不必懂镜像也能用默认那条。</li></ul></div>
     </div>

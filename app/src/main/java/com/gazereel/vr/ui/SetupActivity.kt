@@ -2728,6 +2728,8 @@ class SetupActivity : AppCompatActivity() {
             this.text = text
             textSize = 13f
             gravity = android.view.Gravity.CENTER
+            // 文案会变（"重新测速" ↔ "测速中…"），宽度不能跟着变，否则点一下按钮自己跳宽。
+            minWidth = px(96)
             setPadding(px(20), 0, px(20), 0)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -2751,32 +2753,27 @@ class SetupActivity : AppCompatActivity() {
         // row() 的行尾是 ›，这一行是展开/收起，换成上下箭头更贴动作。
         (mirrorRow.getChildAt(2) as? TextView)?.text = "▾"
         mirrorCard.addView(mirrorRow)
+        mirrorCard.addView(mutedNote(getString(R.string.setup_update_mirror_lead), top = 6, bottom = 8))
         val mirrorList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }
         mirrorCard.addView(mirrorList)
-        // 「重新测速」是一件动作，不是一行读数：给成右对齐的灰胶囊，形状与「保存/恢复内置源」一致，
-        // 免得读起来像第二张小标题。
-        val speedHost = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL
-            setPadding(px(16), px(0), px(16), px(12))
-        }
-        val speedAt = TextView(this).apply {
-            textSize = 12f
-            setTextColor(grColor(R.attr.gr_muted))
-            setPadding(0, 0, px(10), 0)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val speedPill = pill(getString(R.string.setup_update_speed_again), false)
-        speedHost.addView(speedAt)
-        speedHost.addView(speedPill)
+        // 测速拆成两行：一行读数、一行动作。胶囊那种"半个标题 + 半颗按钮"的带子
+        // 在这张卡里既贴分隔线又和上面的行对不齐，所以不留自造容器。
+        val speedRow = row(
+            getString(R.string.setup_update_speed_title),
+            getString(R.string.setup_update_speed_never)
+        )
+        var onSpeedTap: () -> Unit = {}
+        val remeasureRow = row(getString(R.string.setup_update_speed_again), "") { onSpeedTap() }
 
         fun paintMirrorValue() {
             (mirrorRow.getChildAt(1) as? TextView)?.text = mirrorLabel()
             val at = updateSource.latenciesMeasuredAt
-            speedAt.text = if (at <= 0L) "" else {
+            (speedRow.getChildAt(1) as? TextView)?.text = if (at <= 0L) {
+                getString(R.string.setup_update_speed_never)
+            } else {
                 getString(R.string.setup_update_speed_at, clockLabel(at))
             }
         }
@@ -2824,7 +2821,9 @@ class SetupActivity : AppCompatActivity() {
         }
 
         mirrorCard.addView(dividerLine())
-        mirrorCard.addView(speedHost)
+        mirrorCard.addView(speedRow)
+        mirrorCard.addView(dividerLine())
+        mirrorCard.addView(remeasureRow)
         paintMirrorValue()
 
         toggleMirror = {
@@ -2834,15 +2833,17 @@ class SetupActivity : AppCompatActivity() {
             if (opening) paintMirrorList()
         }
 
-        speedPill.setOnClickListener {
-            speedPill.text = getString(R.string.setup_update_speed_running)
-            speedPill.isEnabled = false
-            lifecycleScope.launch {
-                withContext(Dispatchers.IO) { UpdateMirrors.measure(this@SetupActivity, updateSource) }
-                speedPill.text = getString(R.string.setup_update_speed_again)
-                speedPill.isEnabled = true
-                paintMirrorValue()
-                paintMirrorList()
+        onSpeedTap = {
+            if (remeasureRow.isEnabled) {
+                remeasureRow.isEnabled = false
+                (speedRow.getChildAt(1) as? TextView)?.text =
+                    getString(R.string.setup_update_speed_running)
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) { UpdateMirrors.measure(this@SetupActivity, updateSource) }
+                    remeasureRow.isEnabled = true
+                    paintMirrorValue()
+                    paintMirrorList()
+                }
             }
         }
 
@@ -2852,7 +2853,7 @@ class SetupActivity : AppCompatActivity() {
         updatePage.addView(sourceCard)
         val sourceBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(16), px(12), px(16), px(14))
+            setPadding(px(16), px(12), px(16), px(12))
         }
         sourceCard.addView(sourceBox)
         val sourceInput = EditText(this).apply {

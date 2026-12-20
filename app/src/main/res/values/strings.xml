@@ -229,7 +229,8 @@
     <string name="setup_update_detail_error">%1$s · 检查失败</string>
     <string name="setup_update_detail_updated">已更新到 %1$s · 点这里再查一次</string>
     <string name="setup_update_source_title">更新源</string>
-    <string name="setup_update_source_lead">版本线只分两档：测试版比正式版更早拿到新版本。镜像按测速排序，也可固定一条。地址留空即用所选版本线。</string>
+    <string name="setup_update_source_lead">版本线只分两档：测试版比正式版更早拿到新版本。</string>
+    <string name="setup_update_mirror_lead">镜像按测速排序，也可固定一条。</string>
     <string name="setup_update_channel_label">版本线</string>
     <string name="setup_update_channel_stable">正式版</string>
     <string name="setup_update_channel_test">测试版</string>
@@ -242,7 +243,9 @@
     <string name="setup_update_mirror_all_fail">均不可达</string>
     <string name="setup_update_speed_again">重新测速</string>
     <string name="setup_update_speed_running">测速中…</string>
-    <string name="setup_update_speed_at">测于 %1$s</string>
+    <string name="setup_update_speed_title">上次测速</string>
+    <string name="setup_update_speed_never">尚未测速</string>
+    <string name="setup_update_speed_at">%1$s</string>
     <string name="setup_update_detail_channel">%1$s 通道</string>
     <string name="setup_update_source_hint">自定义清单地址（选填）</string>
     <string name="setup_update_source_save">保存</string>
