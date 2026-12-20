@@ -335,9 +335,11 @@ ck("说明句只讲后果：2D 页写「按等效横张角算 · 40° 起每档 
    # 旧判据钉的是「70° 是上限」那句 —— 70° 现在只是四档里最高的一档，不再是「上限」，
    # 那句随产品口径一起下线。这里改钉现役的后果句（换档会发生什么），原理句仍不许回来。
    "按等效横张角算 · 40° 起每档 +10°" in _layer_code and
-   "曲面会把 2D 画面拉弯 · 平面片源建议关掉" in _layer_code)
+   # 2026-12-20：判据只钉「后果说得出来」，措辞归 check_copy.py 的禁用词表管。
+   # 原来钉整句（含「建议关掉」）会让文案一改就红，是把判据写成了文案的副本。
+   "曲面会弯曲 2D 画面" in _layer_code)
 ck("曲面的后果仍明说（拉弯 2D 平面片，不是再锁环境）",
-   "曲面会把 2D 画面拉弯" in _layer_code and "环境不可改" not in _layer_code)
+   "曲面会弯曲 2D 画面" in _layer_code and "环境不可改" not in _layer_code)
 ck("单击延迟这句后果仍在（否则 0.3s 会被当成卡顿）", "单击延迟 0.3 秒生效" in _layer_code)
 
 # ── 七、计算：内容缩放的越界幅度 ────────────────────────────────────────
@@ -853,7 +855,7 @@ ck("「瞳距 · 边看边调」回到稿面单格（id=openIpd 一行既是入�
 ck("曲面与背景彻底解耦（曲面只谈画面拉弯，不再说厅没了）",
    # alpha15 四档背景都能配曲面（都是全景），旧文案「曲面档自带暗场 / 没有影厅」已成假话。
    "曲面档自带暗场" not in _layer_code and
-   "曲面会把 2D 画面拉弯 · 平面片源建议关掉" in _layer_code)
+   "曲面会弯曲 2D 画面" in _layer_code)
 ck("取证通道 spatial:<0|1> 走与卡片相同的 toggle 路径",
    '"spatial"' in txt["activity"] and "debugSetSpatial(" in txt["activity"] and
    "fun debugSetSpatial(" in txt["coordinator"])
@@ -961,14 +963,14 @@ ck("片长未知的片子不进具体长度档，但命中数旁必须写出来�
    ' · 另 $unknown 部片长未知' in _lay18 and
    "lengthIndex == 0 -> true" in _st18 and "ms <= 0L -> false" in _st18)
 ck("空态只留结论 + 一个出口，标题都让出准星横带（从 300 / 330 起）",
-   # 2.5.5-alpha10 起空态删掉灰色说明行、只留结论 + 唯一出口，水平中心在内容区 770；
-   # 2.7.0 筛空文案从「这个筛选里没有片子」改成「没有符合条件的内容」。
-   'centerTextD("片库是空的", 300f' in _lay18 and
-   'centerTextD("这里还没有影片", 330f' in _lay18 and
-   'centerTextD("没有符合条件的内容", 330f' in _lay18 and
+   # 2.5.5-alpha10 起空态删掉灰色说明行、只留结论 + 唯一出口，水平中心在内容区 770。
+   # 2026-12-20：这里只钉版式（300 一处 / 330 两处），文案交给 check_copy.py ——
+   # 原来钉死三句原文，文案按唯一说法表改一次这里就红一次，判据成了文案的副本。
+   len(re.findall(r'centerTextD\("[^"]+", 300f', _lay18)) == 1 and
+   len(re.findall(r'centerTextD\("[^"]+", 330f', _lay18)) == 2 and
    "换一档，或者清除筛选回到全部" not in _lay18)
 ck("筛空时给一句实话 + 唯一出口（不画空格子）",
-   '"没有符合条件的内容"' in _lay18 and
+   '"无匹配内容"' in _lay18 and
    "if (!state.showingStacks && state.visibleItems.isEmpty())" in _lay18 and
    'label = "清除筛选"' in _lay18 and
    "VrAction.ResetLibraryView" in _lay18)

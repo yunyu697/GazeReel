@@ -1125,7 +1125,7 @@ class SetupActivity : AppCompatActivity() {
             when {
                 count < 0 -> renderStatus(
                     Status.ERR,
-                    "没能读取手机里的视频",
+                    "无法读取手机中的视频",
                     "片库已保存。使用该行的「重新扫描」重试；运行日志包含具体原因。",
                     "需重新扫描"
                 )
@@ -1273,7 +1273,7 @@ class SetupActivity : AppCompatActivity() {
             // 这里只让他补这一个看得见的名字，分隔符由程序补。
             renderStatus(
                 Status.ERR,
-                "「${host.label}」没能进到共享列表",
+                "「${host.label}」未能进入共享列表",
                 "要么它要账号密码，要么它不允许程序枚举共享（Windows 常见）。" +
                     "补充账号后重试；仍无法连接时，地址写作「${host.address}/共享名」" +
                     "——共享名在设备的管理界面里能看到。",

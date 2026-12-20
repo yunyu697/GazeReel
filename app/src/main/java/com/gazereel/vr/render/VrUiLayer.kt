@@ -2750,7 +2750,7 @@ class VrUiLayer(
         }
 
         if (!state.showingStacks && state.visibleItems.isEmpty()) {
-            centerTextD("没有符合条件的内容", 330f, LIB_FS_TITLE, C_TEXT, x = libCx)
+            centerTextD("无匹配内容", 330f, LIB_FS_TITLE, C_TEXT, x = libCx)
             button(
                 id = "clearFilterEmpty",
                 label = "清除筛选",
