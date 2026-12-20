@@ -1292,9 +1292,51 @@ class SetupActivity : AppCompatActivity() {
             labels += label
             actions += { openSmbHost(host) }
         }
-        showChoicePage(getString(R.string.setup_lan_pick), labels) { which -> actions[which]() }
+        showLanPicker(scan)
     }
 
+    /**
+     * 局域网设备页：一卡一类、行印 16/700 + 12 副行，与「添加片库」同一套设计语言。
+     * 原来走通用选择页（一列纯文字 + 一句标题），同一台设备在两处的信息量不一致。
+     */
+    private fun showLanPicker(scan: LanScan) {
+        val root = layoutInflater.inflate(R.layout.dialog_lan_devices, null)
+        paintCards(root)
+        val dialog = pageDialog(root)
+        (root as? ViewGroup)?.let { column ->
+            mountPageHeader(column, getString(R.string.setup_lan_title)) { dialog.dismiss() }
+        }
+        val list = root.findViewById<LinearLayout>(R.id.lanList)
+
+        fun addRow(title: String, sub: String, onTap: () -> Unit) {
+            val row = layoutInflater.inflate(R.layout.item_lan_row, list, false)
+            paintCards(row)
+            row.findViewById<TextView>(R.id.lanRowTitle).text = title
+            row.findViewById<TextView>(R.id.lanRowSub).text = sub
+            row.setOnClickListener {
+                dialog.dismiss()
+                onTap()
+            }
+            list.addView(row)
+        }
+
+        scan.servers.forEach { server ->
+            addRow(server.label, "媒体服务器 · 点一下直接加入") { addDlnaServer(server) }
+        }
+        scan.smbLabels().forEachIndexed { index, label ->
+            val host = scan.smbHosts[index]
+            addRow(label, "选中共享文件夹，需要账号") { openSmbHost(host) }
+        }
+        if (scan.servers.isEmpty() && scan.smbHosts.isEmpty()) {
+            addRow("当前 Wi-Fi 下未发现设备", "设备需开启媒体共享或 SMB 共享", {})
+        }
+
+        root.findViewById<View>(R.id.lanRescan).setOnClickListener {
+            dialog.dismiss()
+            discoverLan()
+        }
+        dialog.show()
+    }
     private fun addDlnaServer(server: DlnaScanner.Server) {
         setBusy(true, "正在加入「${server.label}」…")
         lifecycleScope.launch {

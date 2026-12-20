@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  局域网设备：一卡一类、行印在同一页里列出（媒体服务器 / 共享文件夹）。
+  原来走通用选择页（一列纯文字），同一台设备在这儿和在别处的信息量不一致。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/lanList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="8dp"
+            android:orientation="vertical" />
+    </ScrollView>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:paddingTop="8dp"
+        android:paddingBottom="16dp">
+
+        <TextView
+            android:id="@+id/lanRescan"
+            android:layout_width="wrap_content"
+            android:layout_height="56dp"
+            android:minWidth="104dp"
+            android:paddingStart="28dp"
+            android:paddingEnd="28dp"
+            android:gravity="center"
+            android:text="@string/setup_rescan"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="?attr/gr_accent"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackgroundBorderless" />
+    </LinearLayout>
+</LinearLayout>
