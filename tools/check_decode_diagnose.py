@@ -103,11 +103,18 @@ def static_checks() -> bool:
         ok &= good
 
     print()
-    print("五、卡片容得下三行")
+    print("五、卡片容得下全文（四层式：眉标 / 标题 / 正文 2 行 / 提示 3 行）")
+    # 2.7.0：解码错误卡与「无法播放」卡收成同一张 drawFatalCard（730 宽），
+    # 长文案从「正文三行」改成「正文 2 行 + 提示 3 行」：提示是要照做的那句，
+    # 它比背景描述更值得行数；卡高与按钮行由实际行数推，不截字。
     ui = {
-        "wrapText 放到 3 行": re.search(r"wrapText\(it, small, UiGrid\.spanW\(3\) - 72f, 3\)", UI) is not None,
-        "三行时按钮下移": "else -> 342f" in UI,
-        "行高 24px": "282f + i * 24f" in UI,
+        "正文 2 行 + 提示 3 行": "wrapText(it, small, limit, 2)" in UI and
+                                "wrapText(hint, small, limit, 3)" in UI,
+        "卡高与按钮行跟行数走": "val actsTop = hintTop + hintLines.size * FATAL_H_LH + FATAL_ACT_T" in UI and
+                              "val cardH = actsTop + FATAL_BTN_H + FATAL_BOT" in UI and
+                              "bodyTop + bodyLines.size * FATAL_B_LH + FATAL_H_GAP" in UI,
+        "行高 28 / 24（稿 .body line-height:28、.hint line-height:24）":
+            "private val FATAL_B_LH = 28f" in UI and "private val FATAL_H_LH = 24f" in UI,
     }
     for name, good in ui.items():
         print(f"  {name:38s} {OK if good else BAD}")

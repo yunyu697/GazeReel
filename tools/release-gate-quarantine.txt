@@ -26,13 +26,9 @@
 #    审计工具：python tools/gate_health.py（release.sh 发版前会先跑一次 --audit）。
 #
 
-check_buffer_and_decode.py 【真缺陷】期望缓冲提示整块落在画布内；现状判 FAIL「会被画布裁掉」，提示条压到了画面边缘。到期 2.8.0 前修实现
-check_decode_diagnose.py 【判据过期】期望诊断卡里 wrapText 三行内、三行时按钮下移、行高 24px；现状文案加长后三行判 FAIL。到期 2.8.0 按现文案重定基线
-check_format_and_view.py 【判据过期】期望能找到 heading("无法播放")；现状该标题已改名，脚本 ValueError 直接崩。到期 2.8.0 按现文案改选择器
-check_library_unsupported.py 【真缺陷】期望 AppDatabase 到 version 4 且 MIGRATION_3_4 已注册、体内只 ADD COLUMN；现状两条都 FAIL，需核实迁移是否真缺。到期 2.8.0 前修实现
-check_navigation.py 【判据过期】期望能按 RectF 解析出 resumeBig 矩形；现状该控件已改形（续播卡重排），找不到矩形。到期 2.8.0 按现布局重写解析
-check_peek_parity.py 【判据过期】期望瞳距面板宽 628 / 高 132 / 圆角 26 与稿 .ipd 一致；现状稿已改成两行布局，数值未回填判据。到期 2.8.0 按新稿重定基线
-check_structure.py 【判据过期】期望 VrUiLayer.kt 引用的符号都存在于项目内；现状扫到 com.gazereel.vr.ui.CABINETS_PER_PAGE，该常量已迁走。到期 2.8.0 修扫描器的符号来源
-check_ui_grid.py 【判据过期】期望浮层不铺整窗不透明底、label 尺寸不写字面量；现状浮层改用 0xFF08090B 不透明底、字号仍有字面量（6738/6739 行）。到期 2.8.0 按现约定重定基线
-check_visionos_tokens.py 【判据过期】期望浮层底全走 sceneVeil、标签字号走 VrTheme.LABEL（kit 19）；现状 7 处直绘 + 标签字号未接档。到期 2.8.0 接档或重定基线
 #
+#
+# 7. 2026-12-20 结清九条（2.7.0-rc2）：九条逐条判定完，结论=九条全是「判据过期」+ 两处真实现缺陷
+#    （缓冲提示被判出画布实为判据写死 1024×512；浮条 veil 写死字面量绕过热调）。
+#    改法：过期判据按现实现重定基线、真缺陷改代码，复跑全部 exit 0，九条一起删，名单再次清空。
+#    以后新增豁免必须写日期与到期版本，到期由 gate_health.py --audit 拦发版。

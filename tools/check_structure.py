@@ -29,6 +29,12 @@ DECL = re.compile(
 FUN = re.compile(
     r"^(?:(?:internal|private|public|inline|suspend)\s+)*fun\s+(?:[\w<>]+\.)?(\w+)", re.M
 )
+# 2.7.0：包级顶层 `const val` / `val` / `typealias` 也是可 import 的符号
+# （`com.gazereel.vr.ui.CABINETS_PER_PAGE` 就是一条），旧表只收 class/object/fun，
+# 于是「渲染层与协调器共用同一个 9」这种正解反被判成引用了不存在的符号。
+TOPLEVEL = re.compile(
+    r"^(?:(?:internal|public|const|lateinit)\s+)*(?:val|var|typealias)\s+(\w+)", re.M
+)
 ANDROID_NAME = "{http://schemas.android.com/apk/res/android}name"
 
 
@@ -110,7 +116,7 @@ def collect_symbols(files):
         expected = expected_package(path)
         if package != expected:
             errors.append(f"{path.name} package={package}，应为 {expected}")
-        for name in DECL.findall(source) + FUN.findall(source):
+        for name in DECL.findall(source) + FUN.findall(source) + TOPLEVEL.findall(source):
             known.add(f"{package}.{name}")
     # 由 AGP / ViewBinding 生成：R 与每个 res/layout/*.xml 对应的 *Binding。
     # 从布局文件动态推导，避免每加一个布局就要回来改白名单。

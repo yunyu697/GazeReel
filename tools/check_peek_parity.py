@@ -143,22 +143,25 @@ def main():
        "LUM_BTN_X" in src and "VOL_BTN_X" in src and
        "pillLeft = anchorX - pillW / 2f" in src)
 
-    # 瞳距面板：稿 `.ipd{left:326;top:560;width:628;height:132;border-radius:26}`。
-    # alpha19 前用的是 620×88 R44（沿 .posbar 的「同料」），与稿不同尺寸；这里按稿重定基线，
-    # 作用仍是回归锁：防以后被顺手改回旧的 620×88。
-    print("\n瞳距面板（按稿 .ipd：628×132 r26）")
+    # 瞳距面板：稿 `.ipd{left:326;top:560;width:628;height:144;border-radius:26}`。
+    # 2.7.0：面板从 132 长到 144（第二行放四个步进键 + 完成圆键），
+    # 「粗调 / 细调」不再是一枚要点的文字切档 —— 粗细由键形表达（« » 双箭头 = 粗，< > 单箭头 = 细），
+    # 用户判「低频操作、试一下就知道，别再加一步切档」。判据按现状重定，作用仍是回归锁。
+    print("\n瞳距面板（按稿 .ipd：628×144 r26，两行式）")
     ipd_start = src.find("private fun drawIpdCapsule(")
     ipd_body = src[ipd_start: src.find("private fun ipdKey(", ipd_start)]
     ipd_checks = [
-        ("面板宽 628（稿 .ipd width）", "RectF(0f, 0f, 628f, 132f)" in ipd_body, "pillW = if (isIpd) 628f" in src),
-        ("面板高 132（稿 .ipd height）", "RectF(0f, 0f, 628f, 132f)" in ipd_body, "pillH = if (isIpd) 132f" in src),
-        ("圆角 26（稿 .ipd border-radius）", "628f, 132f), 26f" in ipd_body, True),
-        ("标题「瞳」在 x=27.45 / y=34.6（稿 .ipd h3 left 28 top 14）",
-         'label("瞳", 27.45f, 34.6f,VrType.BODY' in ipd_body, True),
-        ("四个调节键都在（adjIpdDec / Inc / Step / Done）",
-         all(f'"adjIpd{n}"' in ipd_body for n in ("Dec", "Inc", "Step", "Done")), True),
-        ("步长文案「粗调 2.0 mm / 细调 0.5 mm」还在",
-         'if (feedback.coarse) "粗调 2.0 mm" else "细调 0.5 mm"' in ipd_body, True),
+        ("面板 628×144（稿 .ipd width/height）", "RectF(0f, 0f, 628f, 144f)" in ipd_body, "pillW = if (isIpd) 628f" in src and "pillH = if (isIpd) 144f" in src),
+        ("圆角 26（稿 .ipd border-radius）", "628f, 144f), 26f" in ipd_body, True),
+        ("标题「瞳」「距」分字摆位（左 28 / 51.65，基线 40，字重 600；letterSpacing 在这条链上不生效）",
+         'label("瞳", 28f, 40.0f, VrType.TITLE' in ipd_body and
+         'label("距", 51.65f, 40.0f, VrType.TITLE' in ipd_body, True),
+        ("两行式：四个步进键 + 一枚完成圆键（adjIpdKey0..3 / adjIpdDone）",
+         'for ((i, k) in keys.withIndex())' in ipd_body and '"adjIpdKey$i"' in ipd_body
+         and '"adjIpdDone"' in ipd_body, True),
+        ("粗细由键形表达（« » 粗 / < > 细），不再有切档文字",
+         'val fine = booleanArrayOf(false, true, true, false)' in ipd_body
+         and "粗调 2.0 mm" not in ipd_body and "细调 0.5 mm" not in ipd_body, True),
     ]
     for name, a, b in ipd_checks:
         ck(name, bool(a and b))

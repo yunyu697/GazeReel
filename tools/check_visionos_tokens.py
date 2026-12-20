@@ -250,11 +250,20 @@ if BD_LIB.exists():
     # 2.5.2-alpha15：亮度/音量浮条按稿 .peek 改成 280×56 灰玻璃（rgba(128,128,128,.44)），
     # 那一处原先直接写字面量、绕过了这一层（热调对它无效）。现在它也是 sceneVeil(0x70808080)，
     # 判据从「按冷暖两档分组计数」改成「凡浮层底都进 sceneVeil」——数调用点、不数分组。
-    ok(layer_src.count("sceneVeil(") >= 9
-       and "veil = sceneVeil(0x70808080)" in layer_src
+    # 2.7.0：浮层从「九处各画一块玻璃」收成两条通道 —— 板走 overlayFrame/sheetFrame、
+    # 钮走 fltPill，场景提亮只剩「胶囊 / 播放浮条 / 拒绝卡 / 设置脊」这几类真正需要
+    # 分场景提亮的底。所以判据不再数 9 个调用点（那数的是旧实现的画法），改成两条：
+    # ① 通道还活着（有调用、内部仍下沉到 floatVeil）；② 不许有绕过它的裸 veil 字面量。
+    # 裸 veil 是这条判据唯一的真危险：热调与亮场景提亮对它全都不生效。
+    bare_veil = [ln.strip() for ln in layer_src.splitlines()
+                 if "veil = 0x" in ln and "//" not in ln.split("veil = 0x")[0]]
+    ok(layer_src.count("sceneVeil(") >= 4
        and "VrTheme.floatVeil(" in layer_src
        and "private fun sceneVeil(base: Int): Int {" in layer_src,
-       f"浮层底没有全部走 sceneVeil（实有 {layer_src.count('sceneVeil(')} 处调用）")
+       f"浮层底没有走 sceneVeil（实有 {layer_src.count('sceneVeil(')} 处调用）")
+    ok(len(bare_veil) == 1 and "0xEE181A20" in bare_veil[0],
+       "浮层里出现了绕过 sceneVeil 的裸 veil 字面量：" + "；".join(bare_veil[:3])
+       + "（唯一批准的是瞳距面板 0xEE181A20，稿给的是 .93 实底）")
     ok("PANEL_VEIL_LIT" in layer_src and "isLitScene()" in layer_src,
        "面板没有按场景分亮度（片库/设置需要自己发亮）")
     for dead in ("0xF5161A20", "0xF5181113", "0xF016161A", "0xF216161A",
@@ -404,14 +413,17 @@ ok('toolButton("tExit"' not in layer_b and '"退出整机"' not in layer_b,
 # 底栏/分段标签的字体规格必须来自 visionOS 26 kit，不许自己调（2026-12-05 · alpha3）。
 # kit 实测：Tab Bar [3:70967] → State=Idle [121:91558]，Label fs=19 / SF Pro Medium / ls=0。
 # 2.5.2-alpha15：控制台（稿 `.posbar`）是纯图标圆钮、栏下不挂文字，「495 基线」那条守的是
-# 已下线的 68 高标签条 —— 删掉，不再拿旧实现的字面量逼新实现。字号档本身要活着：
-# 19 这个值只能经 VrTheme.LABEL 消费（分段控件已改用它），不许再出现裸 19f。
+# 已下线的 68 高标签条 —— 删掉，不再拿旧实现的字面量逼新实现。
+# 2.7.0：字号档从「kit 的 19 走 VrTheme.LABEL」整体并到 VrType 六档（12/16/20/24/32/60）。
+# 两套档并存才是真问题：同一行字，一处按 kit 写 19、一处按角度口径写 20，肉眼同高却
+# 互相打架，改一处漏一处。kit 的 19pt 换算到 1024×576 画布是 1.67°，落在 SMALL(1.4°)
+# 与 BODY(1.76°) 之间，就近取 BODY。所以判据改守「只认 VrType 令牌」。
 ok('sans-serif-medium' in layer_b,
    "缺少 Medium 字重的 Paint——kit 的 tab 标签是 SF Pro Medium，不是 Regular")
-ok("textSize = VrTheme.LABEL" in layer_b,
-   "标签字号没有走 VrTheme.LABEL 档（kit 值 19）")
-ok("textSize = 19f" not in layer_b,
-   "还有裸写的 19f 字号没走 LABEL 档")
+ok("textSize = VrType." in layer_b,
+   "字号没有走 VrType 六档令牌（kit 的 19 已并入 BODY 20）")
+ok("textSize = 19f" not in layer_b and "textSize = VrTheme.LABEL" not in layer_b,
+   "还有裸写的 19f / 旧的 VrTheme.LABEL 字号没并到 VrType 档")
 ok("tracking = 0.4f" not in layer_b,
    "底栏标签又加回了 0.4 字距——kit 的 ls=0，加字距是自己发明的")
 ok("const val LABEL = 19f" in theme_src,

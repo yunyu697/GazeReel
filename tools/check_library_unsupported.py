@@ -72,11 +72,19 @@ print("── 三、不写库 / 不碰 Room 迁移 ──")
 # 注意 `.fallbackToDestructiveMigration()` 仍在链上，它只在静默不匹配时兜底并打日志，
 # 所以判据不能简单禁掉这个字符串 —— 要禁的是「在 3→4 里动刀」。
 _mig4 = DB.split("MIGRATION_3_4 = object", 1)[1][:400] if "MIGRATION_3_4 = object" in DB else ""
-check("AppDatabase 升到 version 4（local_path 迁移）",
-      bool(re.search(r"version\s*=\s*4\b", DB)))
-check("MIGRATION_3_4 存在、已注册，且体内只 ADD COLUMN（不 drop / 不重建表）",
+# 2026-12-20：判据不再写死「version 4」。库已经到 5（加了 MIGRATION_4_5），
+# 写死版本号的结果是这条从 2.6.x 起一直红着，红的却是判据。现在读源码里的
+# version，再要求 1→N 每一级都有对应的 Migration：加版本不补迁移立刻红，
+# 补了迁移也不用再回来改这里。
+_db_ver_m = re.search(r"version\s*=\s*(\d+)", DB)
+_db_ver = int(_db_ver_m.group(1)) if _db_ver_m else 0
+_steps = {int(a): int(b) for a, b in re.findall(r"Migration\((\d+),\s*(\d+)\)", DB)}
+_steps_ok = _db_ver >= 4 and all(_steps.get(i) == i + 1 for i in range(1, _db_ver))
+check(f"AppDatabase 版本 {_db_ver}，迁移 1→{_db_ver} 逐级齐全",
+      _steps_ok)
+check("MIGRATION_3_4 仍注册、且体内只 ADD COLUMN（不 drop / 不重建表）",
       "ADD COLUMN local_path TEXT NOT NULL DEFAULT" in DB
-      and ".addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)" in DB
+      and re.search(r"addMigrations\([^)]*MIGRATION_3_4", DB) is not None
       and "DROP" not in _mig4 and "RENAME" not in _mig4)
 check("VrUiState 有 unsupportedKeys: Set<String>",
       "val unsupportedKeys: Set<String> = emptySet()" in STATE)

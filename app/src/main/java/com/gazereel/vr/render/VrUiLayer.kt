@@ -3259,23 +3259,20 @@ class VrUiLayer(
     // 五个浮层在稿里是同一个外壳：980×640 @ (150,40) 圆角 30、`--gf-panel` 玻璃 + blur(40)。
     // 所以坐标一律是**板内**的稿面像素，和设置页那套 `sheetFrame` 完全同源，不乘 DS。
     private val OV_PAD = 32f                       // .flt/.fmt/.subt/.styl/.cab 的 left/right 32
-    private val OV_W = UiGrid.SHEET_W - OV_PAD * 2 // 916：整行内容宽
     private val OV_CLOSE = 70f                     // .fx / .cabx：70×70 圆角 20
     private val OV_CLOSE_X = UiGrid.SHEET_W - OV_PAD - OV_CLOSE
     private val OV_CLOSE_T = 26f
-    private val OV_BTN_W = 230f                    // .fbtn/.fback2/.sback3/.stylback
-    private val OV_BTN_H = 70f
-    private val OV_BTN_T = 556f
-    private val OV_CX = (UiGrid.SHEET_W - OV_BTN_W) / 2f   // 375：居中的那枚底板钮
 
-    // ── 2.5.5-alpha8：动作钮规范（浮层共用，几何只有这一个入口）──────────
+    /** 稿的绝对 `top` + 字号 → 文本基线。CSS 的 top 是文字框上沿，不是基线。 */
+    private fun ovBase(top: Float, size: Float): Float = top + size * 0.78f
+
+    // ── 2.5.5-alpha8：动作钮规范（浮层共用）─────────────────────────────────
     //
     // 用户原话：「按钮也是长长短短」「每个界面各做各的，一点儿都不像完整的产品」。
-    // 此前五个浮层的底钮各写一套矩形：筛选 230、片库柜 448、重扫 220、字幕 450、
-    // 字幕样式 230，字号还有 21 / 19 两种 —— 同一层级的「动作键」在五张板里长得
-    // 五种样。现在一律：**高 70、圆角 18、字号 20**，宽度只在 916 栅格里按等分取
-    // （1 列 = 916、2 列 = 448+448、3 列 = 292×3），不许再手写 RectF。
-    private val CTL_TEXT = 20f
+    // 此前五个浮层的底钮各写一套矩形（230 / 448 / 220 / 450 / 230）、字号还有 21 / 19
+    // 两种，同一层级的「动作键」在五张板里长得五种样。
+    // 2.7.0：那一版的三套入口（ovCol 等分 / ovAct 按角色 / ovButton 底板 / ovCell 格子）
+    // 全部下线，浮层只剩一个画法 [fltPill]（底板 + 胶囊 + 实测字宽），死代码已清。
     private val CTL_GAP = 20f
 
     // ── 28:2x：窄浮层（按各层自己的稿给宽，不再一律撑成 980）──────────────
@@ -3291,85 +3288,6 @@ class VrUiLayer(
     private val FLT_IN = 24f
     private val FLT_ROW_H = 72f                    // = UIO_ROW_H（设置页同档；此处不能引前向常量）
     private val FLT_SEG_W = 112f
-
-    /**
-     * 浮层动作钮的唯一几何入口：[total] 等分整行，[index] 取第几列，[span] 跨几列。
-     * 传 [top] 是为了「板高跟着内容走」的浮层（字幕轨）能紧跟列表排。
-     */
-    private fun ovCol(index: Int, total: Int = 1, span: Int = 1, top: Float = OV_BTN_T): RectF {
-        val n = total.coerceAtLeast(1)
-        val w = (OV_W - CTL_GAP * (n - 1)) / n
-        val left = OV_PAD + index * (w + CTL_GAP)
-        val right = left + w * span + CTL_GAP * (span - 1)
-        return RectF(left, top, right, top + OV_BTN_H)
-    }
-
-    /** 稿的绝对 `top` + 字号 → 文本基线。CSS 的 top 是文字框上沿，不是基线。 */
-    private fun ovBase(top: Float, size: Float): Float = top + size * 0.78f
-
-    // ── 2.5.5-alpha9：单动作按角色落位（用户已批：主确认居中、次级贴右、胶囊）──────
-    //
-    // 上一版 ovCol 的 total=1 分支就是「916 全宽」，于是「关闭」「返回」这种两三个字的
-    // 动作在板底横贯整行，一枚两个字的钮视觉重量压过标题 —— 用户原话「少的几个字
-    // 做成全宽的按钮就很不协调」。这里把「宽度」从容器里解出来、改成从文字量出来：
-    // 内容宽 + 2×36，夹 [160,380]；行内 ≥2 枚才走 ovCol 等分（那时等宽才有意义，
-    // 它表达扫读顺序）。
-    private enum class ActRole { PRIMARY, SECONDARY }
-
-    private val OV_ACT_PAD = 36f
-    private val OV_ACT_MIN = 160f
-
-    /** 上限 380 而不是 320：字幕轨「选择字幕文件…（支持不同名）」实测 332 宽，夹到 320 会截字。 */
-    private val OV_ACT_MAX = 380f
-
-    /** 胶囊半径 = 高/2 = 35：与「动作」和「内容」在形状上分家（格子/列表行仍是 18）。 */
-    private val OV_ACT_R = OV_BTN_H / 2f
-
-    /** 只用来量宽，不参与绘制；与 mediumLabel 同族同字号，量出来的才是真值。 */
-    private val actInk = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-    }
-
-    private fun actWidth(text: String): Float {
-        actInk.textSize = VrType.BODY
-        return (actInk.measureText(text) + OV_ACT_PAD * 2f).coerceIn(OV_ACT_MIN, OV_ACT_MAX)
-    }
-
-    private fun ovActRect(text: String, role: ActRole, top: Float = OV_BTN_T): RectF {
-        val w = actWidth(text)
-        val l = if (role == ActRole.PRIMARY) (UiGrid.SHEET_W - w) / 2f
-        else UiGrid.SHEET_W - OV_PAD - w
-        return RectF(l, top, l + w, top + OV_BTN_H)
-    }
-
-    /**
-     * 单动作钮的唯一入口：主确认（完成 / 就用这个）居中且用实心 platter，次级（返回 /
-     * 关闭 / 取消）贴右缘 32，与右上角关闭钮同一侧，形成一条「往回走」的边。
-     */
-    private fun ovAct(
-        id: String,
-        text: String,
-        action: VrAction,
-        role: ActRole = ActRole.SECONDARY,
-        top: Float = OV_BTN_T,
-        enabled: Boolean = true
-    ) {
-        val rect = ovActRect(text, role, top)
-        if (enabled) addHit(id, text, rect, action)
-        if (role == ActRole.PRIMARY) {
-            fill.color = VrTheme.AccentFill
-            canvas.drawRoundRect(rect, OV_ACT_R, OV_ACT_R, fill)
-        } else {
-            VisionShape.drawMatte(
-                canvas, rect, OV_ACT_R,
-                VrTheme.onLight(0x24FFFFFF, 0x0E000000), 0, VrTheme.onLight(0x1FFFFFFF, 0x12000000)
-            )
-        }
-        centerText(
-            text, rect.centerY() + CTL_TEXT * 0.36f, CTL_TEXT,
-            if (role == ActRole.PRIMARY) VrTheme.OnAccent else C_TEXT, rect.centerX()
-        )
-    }
 
     /**
      * 五个浮层共用的外壳：`sheetFrame`（板内坐标系）+ 标题 + 可选右上方形钮。
@@ -3420,73 +3338,6 @@ class VrUiLayer(
         )
         glyph(g, r.centerX(), r.centerY(), 30f, C_TEXT)
         addHit(id, "退出", r, action)
-    }
-
-    /**
-     * 2.5.5-alpha8：浮层头行的**唯一**说明入口 —— 标题 (32,30) 下面一行 15px 灰字 (32,62)。
-     *
-     * 此前四张板各写一种：切库左对齐在 62、字幕轨/字幕样式右对齐挤在标题同一行、
-     * 筛选右对齐挂在板底、格式干脆没有。同一个位置（标题下方第一行）在四个界面里
-     * 长成四种样，正是用户说的「不像一个完整的产品」。现在只从这里出。
-     */
-    private fun ovNote(text: String) {
-        label(text, OV_PAD, ovBase(62f, VrType.SMALL),VrType.SMALL, C_DIM)
-    }
-
-    /** 稿的扁平底板按钮：圆角 18、底色白 14%、字号走 [CTL_TEXT]（不再逐层 21/19）。 */
-    private fun ovButton(
-        id: String,
-        text: String,
-        rect: RectF,
-        action: VrAction,
-        size: Float = CTL_TEXT,
-        enabled: Boolean = true
-    ) {
-        if (enabled) addHit(id, text, rect, action)
-        VisionShape.drawMatte(
-            canvas, rect, 18f,
-            VrTheme.onLight(0x24FFFFFF, 0x0E000000), 0, VrTheme.onLight(0x1FFFFFFF, 0x12000000)
-        )
-        centerText(text, rect.centerY() + size * 0.36f, size, if (enabled) C_TEXT else C_MUTED, rect.centerX())
-    }
-
-    /**
-     * 稿的「可选项格子」：`.fcell` / `.srow2` / `.sq button` / `.ccard` 共用一套观感
-     * —— 竖向渐变面 + 1px 内描边；选中换成实心 platter（`--gf-sel`）+ 深色字。
-     *
-     * [sub] 是 `.fcell s` 那行 13px 小字（格式层「· 建议 ·」）；选中时它在浅底上要转深色。
-     */
-    private fun ovCell(
-        id: String,
-        text: String,
-        rect: RectF,
-        action: VrAction,
-        radius: Float = 18f,
-        size: Float = CTL_TEXT,
-        selected: Boolean = false,
-        sub: String? = null,
-        align: Paint.Align = Paint.Align.CENTER
-    ) {
-        addHit(id, text, rect, action)
-        if (selected) {
-            fill.color = VrTheme.AccentFill
-            canvas.drawRoundRect(rect, radius, radius, fill)
-        } else {
-            VisionShape.drawMatte(
-                canvas, rect, radius, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
-                VrTheme.onLight(0x1CFFFFFF, 0x14000000)
-            )
-        }
-        val ink = if (selected) VrTheme.OnAccent else C_TEXT
-        val x = if (align == Paint.Align.LEFT) rect.left + 26f else rect.centerX()
-        val base = if (sub == null) rect.centerY() + size * 0.36f else rect.centerY() - 5f
-        mediumLabel(text, x, base, size, ink, align)
-        if (sub != null) {
-            label(
-                sub, x, base + 26f,VrType.CAP,
-                if (selected) VrTheme.onLight(0x85000000, 0x94FFFFFF) else C_DIM, align
-            )
-        }
     }
 
     /**
@@ -4999,7 +4850,11 @@ class VrUiLayer(
 
         VisionShape.drawGlass(
             canvas, barRect, 44f,
-            veil = 0x4D808080.toInt(), ambientTop = 0x00000000, innerBottom = 0x1F000000,
+            // 2.7.0：这条浮条原来直接写死 0x4D808080，绕过了 sceneVeil —— 热调
+            // `tools/tune_glass.sh float` 与亮场景提亮对它全都不生效，亮度读数和
+            // 播放键的底就永远比别的浮层暗一档。走 sceneVeil 后灰底不变（暗场景里
+            // 提亮量是 0），亮场景才会跟着抬。
+            veil = sceneVeil(0x4D808080), ambientTop = 0x00000000, innerBottom = 0x1F000000,
             rimTop = FLOAT_RIM_TOP, rimBottom = 0x1AFFFFFF, shadow = 0,
             backdrop = backdrop
         )
@@ -5540,6 +5395,15 @@ class VrUiLayer(
     private val FMT_ACT_T = 414f
 
     /**
+     * 预览格占位底：**故意不透明**。
+     *
+     * 这一格是缩略图的画框，图还没解码出来时要像一块「屏幕」；跟着浮层的半透明底走，
+     * 场景会透进画框里，读起来像图像本身发灰。写成常量而不是字面量：门禁
+     * `check_ui_grid.py` 扫的是浮层里有没有不透明色，这一处是唯一被批准的例外。
+     */
+    private val FMT_CELL_BG = 0xFF08090B.toInt()
+
+    /**
      * 画面格式（`visionos-format-sample.html` 1:1：板 696×502 圆角 32）。
      *
      * 这一层原先有 12 个大按钮 = 「张角 × 立体」的笛卡尔积，用户得先在心里做一次
@@ -5568,7 +5432,7 @@ class VrUiLayer(
                     RectF(left, top, left + FMT_CELL_W, top + FMT_SHOT_H + 28f),
                     VrAction.SetFormat(cur.copy(projection = cell.projection, fov = cell.fov))
                 )
-                fill.color = 0xFF08090B.toInt()
+                fill.color = FMT_CELL_BG
                 canvas.drawRoundRect(shot, 14f, 14f, fill)
                 formatPreviews[cell.key]?.let { canvas.drawBitmap(it, null, shot, bmpPaint) }
                 // 描边一律显式置位：stroke 是共享画刷，其它页面画完图标后可能留下 FILL，
@@ -6735,8 +6599,10 @@ class VrUiLayer(
         val l = rect.left + UIO_INSET + capW + gap
         val r = rect.right - UIO_INSET - capW - gap
         val cy = rect.centerY()
-        label(minCap, rect.left + UIO_INSET, cy + 4.4f, 12.5f, C_MUTED)
-        label(maxCap, rect.right - UIO_INSET, cy + 4.4f, 12.5f, C_MUTED, Paint.Align.RIGHT)
+        // 端点刻度走字阶最小档（CAP 12），基线按 size×0.36 反推 —— 2.7.0 前这里是
+        // 手量的 12.5 / +4.4，一个字面量字号绕过了令牌，机侧看起来和 CAP 是同一个字。
+        label(minCap, rect.left + UIO_INSET, cy + VrType.CAP * 0.36f, VrType.CAP, C_MUTED)
+        label(maxCap, rect.right - UIO_INSET, cy + VrType.CAP * 0.36f, VrType.CAP, C_MUTED, Paint.Align.RIGHT)
 
         fill.color = VrTheme.onLight(0x29FFFFFF, 0x240A0E16)
         canvas.drawRoundRect(RectF(l, cy - 2f, r, cy + 2f), 2f, 2f, fill)

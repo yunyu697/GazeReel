@@ -113,15 +113,21 @@ ok('"resumePlay"' in layer, "右栏卡的 id 不再是 resumePlay（门禁按这
 # 这条是实拍抓到的（alpha8），不是设计洁癖：alpha5 把按钮放在正中时，
 # `adb` 一进片库 2.2 秒就被自动 resumePlayback 顶回去。
 rb = re.search(
-    r'id = "resumeBig"[\s\S]{0,400}?RectF\(\s*([\d.]+)f?\s*,\s*([\d.]+)f?\s*,\s*([\d.]+)f?\s*,\s*([\d.]+)f?\s*\)',
+    r'id = "resumeBig"[\s\S]{0,400}?RectF\(([^)]*)\)',
     strip_comments(layer),
 )
 ok(rb is not None, "找不到 resumeBig 的矩形（门禁按 RectF 解析）")
 if rb:
-    l, t, r, b = (float(x) for x in rb.groups())
-    cx, cy = 1024.0 / 2, 512.0 / 2
-    ok(not (l <= cx <= r and t <= cy <= b),
-       f"「回到播放」大按钮压住了准星原点（{cx:.0f},{cy:.0f}）：进片库 1.2 秒会被自动弹回播放")
+    # 2.7.0：矩形改成以内容区中心 libCx 推导（libCx - 72f …），纯数字正则再也读不到。
+    # 这里按源码里的两个常量代入求值：libCx = 770（内容区 296..1244 的中心）。
+    _args = [a.strip().replace("f", "") for a in rb.group(1).split(",")]
+    _env = {"libCx": 770.0, "libCy": 288.0}
+    try:
+        l, t, r, b = (float(eval(a, {"__builtins__": {}}, _env)) for a in _args)
+    except Exception:
+        l = t = r = b = float("nan")
+    ok(not (l <= 1024.0 / 2 <= r and t <= 288.0 <= b),
+       f"「回到播放」大按钮压住了准星原点（512,288）：进片库 1.2 秒会被自动弹回播放（实测 {l},{t},{r},{b}）")
 
 # --- 3. 播放页：可见的「片库」键 ------------------------------------------
 # 2.5.2-alpha9：播放控制台换成稿的浮条（`.posw`），键名从 toolButton("tLib")

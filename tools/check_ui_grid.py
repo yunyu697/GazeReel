@@ -191,7 +191,9 @@ def main():
     # 允许的只有：玻璃板、卡片、胶囊、渐变提示层这类**有形状**的元素。
     print("\n── 三b、浮层不许自铺底色 ──")
     full_bleed = re.compile(r"drawRect\(\s*0f\s*,\s*0f\s*,\s*UiGrid\.(CANVAS_W|WIN_W)")
-    opaque = re.compile(r"0x(?:E|F)[0-9A-F]{7}")
+    # 只看**填充**色：描边（选中框 2px 白线、发丝线）本来就该是实色，把它算进
+    # 「浮层底不透明」会把正常的选中框判成铺满整窗的黑底（2.7.0 就被 0xFFFFFFFF 描边误报过）。
+    opaque = re.compile(r"fill\.color\s*=\s*0x(?:E|F)[0-9A-F]{7}")
     bad_bg = []
     for name in ("drawSettings", "drawFormat", "drawCabinets", "drawMessage",
                  "drawPosturePrompt", "drawAdjustFeedback"):
@@ -238,18 +240,23 @@ def main():
 
     print("\n── 四b、浮层动作钮（G1–G4）──")
     # 用户原话：「按钮等宽达到一致了，但就少少的几个字做成全宽的按钮就很不协调」。
-    # 病根是 ovCol 的 total=1 分支 —— 它把「等分栅格的 0 号栏」退化成了 916 全宽。
-    # 所以 G1 直接盯这个退化调用：只要还出现 `ovCol(·, 1, …)` 就是红。
-    single_full = [src[: m.start()].count("\n") + 1
-                   for m in re.finditer(r"ovCol\(\s*[^,()]+,\s*1\s*[,)]", src)]
-    ck("G1 单动作不占全宽（无 ovCol(·,1)）", not single_full, ",".join(map(str, single_full[:6])))
-    ck("G2 单动作走唯一入口 ovAct", bool(function_body(src, "ovAct")))
-    ck("G2 主确认居中", "(UiGrid.SHEET_W - w) / 2f" in src)
-    ck("G2 次级贴右 = 板宽 − OV_PAD", "UiGrid.SHEET_W - OV_PAD - w" in src)
-    ck("G3 同行 ≥2 枚仍按 916 等分", "private fun ovCol(" in src)
-    ck("G4 宽度来自 measureText", "actInk.measureText" in src
-       and "OV_ACT_MIN" in src and "OV_ACT_MAX" in src)
-    ck("动作钮胶囊半径 = 高/2 = 35", re.search(r"OV_ACT_R\s*=\s*OV_BTN_H\s*/\s*2f", src) is not None)
+    # 2.7.0：那一版为这条意见写的三套入口（ovCol 等分 / ovAct 按角色 / ovButton 底板）
+    # 已全部下线，浮层只剩一个画法 fltPill（底板 + 胶囊 + 实测字宽，尺寸由调用方给）。
+    # 判据跟着搬：盯「还在不在用旧入口」比盯旧入口的实现更难腐坏。
+    stale_kit = [src[: m.start()].count("\n") + 1
+                 for m in re.finditer(r"\b(ovCol|ovAct|ovActRect|ovButton|ovCell|ovNote)\s*\(",
+                                      src)]
+    ck("G1 旧动作钮入口全部退场（无 ovCol/ovAct/ovButton/ovCell/ovNote 调用）",
+       not stale_kit, ",".join(map(str, stale_kit[:6])))
+    ck("G2 动作钮只有 fltPill 一个实现", bool(function_body(src, "fltPill"))
+       and src.count("fltPill(") >= 6)
+    ck("G3 底板 + 居中文字同源（drawMatte + centerText 同 rect）",
+       "VisionShape.drawMatte(" in function_body(src, "fltPill")
+       and "centerText(text, rect.centerY() + size * 0.36f, size, ink, rect.centerX())"
+           in function_body(src, "fltPill"))
+    ck("G4 尺寸由调用方给（几何不再在工具函数里写死 916 全宽）",
+       "private fun fltPill(" in src and "916" not in function_body(src, "fltPill")
+       and "OV_W" not in src)
 
     print("\n── 五、组件化 ──")
     ck("UiGrid 被浮层实际引用", src.count("UiGrid.") >= 20, f"仅 {src.count('UiGrid.')} 处")

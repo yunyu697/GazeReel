@@ -189,8 +189,17 @@ def main() -> int:
           f"{'OK' if clear else 'FAIL 字幕会被压住'}")
     ok &= clear
 
-    inside = 0 <= pill[0] < pill[2] <= 1024 and 0 <= pill[1] < pill[3] <= 512
-    print(f"整块在画布内  {'OK' if inside else 'FAIL 会被画布裁掉'}")
+    # 画布尺寸从源码读，别写死：这里原先硬编码 1024×512，而画布 2.5.x 就长到
+    # 1024×576 了，于是 470..521 这条本来完整的提示被判「会被画布裁掉」——
+    # 红的是判据，不是提示。
+    dim_w = re.search(r"const val W = (\d+)", ui)
+    dim_h = re.search(r"const val H = (\d+)", ui)
+    if not (dim_w and dim_h):
+        print("FAIL 读不到画布尺寸（VrUiLayer 里没有 const val W / H）")
+        return 1
+    cv_w, cv_h = int(dim_w.group(1)), int(dim_h.group(1))
+    inside = 0 <= pill[0] < pill[2] <= cv_w and 0 <= pill[1] < pill[3] <= cv_h
+    print(f"整块在画布内（{cv_w}×{cv_h}）  {'OK' if inside else 'FAIL 会被画布裁掉'}")
     ok &= inside
 
     no_target = "targets +=" not in hint and "GazeTarget(" not in hint

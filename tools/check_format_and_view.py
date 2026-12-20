@@ -69,8 +69,8 @@ ck("QUICK_CHOICES 含 220/270 各 Mono 与 SBS",
    all(x in f for x in (
        "StereoLayout.MONO, FieldOfView.FOV_220", "StereoLayout.SBS, FieldOfView.FOV_220",
        "StereoLayout.MONO, FieldOfView.FOV_270", "StereoLayout.SBS, FieldOfView.FOV_270")))
-ck("格式按钮用 shortLabel（4 列放不下完整 label）",
-   '"fmt$i", format.shortLabel' in txt["layer"])
+ck("格式按钮标签直接用 cell.label（格子够宽，不再走 shortLabel）",
+   '"fmt$i", cell.label' in txt["layer"])
 ck("识别器含 is220 / is270 与数字边界正则",
    all(x in d for x in ("val is220", "val is270", "HAS_220", "HAS_270")))
 ck("fovHint 里 220/270 排在 180 之前",
@@ -94,14 +94,18 @@ ck("VrRenderer 重建判定纳入 fov、张角与幕面",
    "lastScreenCurved != screenCurved" in rend)
 ck("几何日志带跨度、张角与幕面",
    "幕张角 ${screenSpanDeg}°" in rend and '(if (screenCurved) "曲面" else "平面")' in rend)
-ck("格式页 4 列 × 3 行、走栅格且不压按钮",
-   # 2.5.2-alpha15：格式页改成 980×640 覆盖层（稿 `.fmt`），格栅 (32,175) 217 + 列缝 16、
-   # 行高 120 + 行缝 6。旧判据钉的是已下线的 UiGrid.H_FMT / centered(2,…) 版面。
-   "val col = i % 4" in txt["layer"] and
-   "val row = i / 4" in txt["layer"] and
-   "col * (217f + 16f)" in txt["layer"] and
-   "175f + row * (120f + 6f)" not in txt["layer"] and
-   "140f + row * (120f + 6f)" in txt["layer"])
+ck("格式页 3 列 × 2 行、格子带预览图且不压按钮",
+   # 2.7.0：格式页从「4 列文字按钮」改成「3 列 × 2 行、每格一张预览缩略图 + 标签」
+   # （FMT_CELLS 六格 = 六种张角，key 与 FormatPreview 缓存键一致）。
+   "FMT_CELLS.forEachIndexed" in txt["layer"] and
+   "val col = i % 3" in txt["layer"] and
+   "val row = i / 3" in txt["layer"] and
+   "col * (FMT_CELL_W + FMT_GAP)" in txt["layer"] and
+   "row * (FMT_SHOT_H + 28f + FMT_GAP)" in txt["layer"] and
+   "formatPreviews[cell.key]?.let" in txt["layer"] and
+   "private val FMT_ACT_T = 414f" in txt["layer"] and
+   # 格底 86 + 84 + 28 = 198，第二行 198+100=298 起，立体行 342 起，不叠。
+   "private val FMT_STEREO_T = 342f" in txt["layer"])
 
 # ── 二、静态：银幕档位（alpha10 换成等效横张角）不会重现「立在地上」──
 # 2.5.2-alpha15：这一段原来守的是「程序化房间 + 墙裙把幕顶高」的旧几何（SceneRoom.kt
@@ -592,10 +596,14 @@ ck("手选格式会撤掉拒绝卡（决定权在用户）",
    "已撤掉拒绝卡" in coord and "uiState.refusal != null" in coord)
 ck("拒绝卡是独占层（清空下层凝视目标）",
    "private fun drawRefusal(refusal: Refusal)" in txt["layer"] and
-   txt["layer"].index("targets.clear()", txt["layer"].index("private fun drawRefusal")) <
-   txt["layer"].index('heading("无法播放"'))
+   'eyebrow = "无法播放"' in txt["layer"] and
+   # 2.7.0：拒绝卡与「播放失败」卡收成同一张 drawFatalCard，独占清扫挪进了这张卡内部。
+   txt["layer"].index("targets.clear()", txt["layer"].index("private fun drawFatalCard")) <
+   txt["layer"].index("val limit = FATAL_W"))
 ck("拒绝卡有两个真实出口",
-   'button("refusalOk"' in txt["layer"] and 'button("refusalBack"' in txt["layer"] and
+   'primaryId = "refusalOk"' in txt["layer"] and 'backId = "refusalBack"' in txt["layer"] and
+   "button(primaryId, primaryLabel" in txt["layer"] and
+   'button(backId, "返回片库"' in txt["layer"] and
    "object DismissRefusal" in act)
 ck("拒绝卡压住短提示层（不同时出现两张卡）",
    "if (activeRefusal(state) != null) return" in txt["layer"])
@@ -909,13 +917,14 @@ ck("检索层是档位不是文字输入（层里没有 EditText / 输入法调�
    "private fun drawFilter(" in _lay18 and
    "EditText" not in _lay18 and "InputMethodManager" not in _lay18 and
    "showSoftInput" not in _lay18)
-ck("三组档位一行一组：时间 / 长度 / 排序，各读一套档位文案",
-   # 1 定义 + 3 调用；2.5.5-alpha8 起组名从 105 起（头行让出标题 + 说明行），
-   # 行距仍是 117 = 组名 17 + 轨道 70 + 上下留白。
-   _lay18.count("filterRow(") == 4 and
-   '"时间", 105f, LibraryFilter.TIME_LABELS' in _lay18 and
-   '"长度", 222f, LibraryFilter.LENGTH_LABELS' in _lay18 and
-   '"排序", 339f, VrSettings.SORT_LABELS' in _lay18)
+ck("两行档位收在同一个分组容器里：时间 / 长度，排序退出本层",
+   # 2.7.0：筛选层按稿 `visionos-filter-sample.html` 重做（640×428）——「时间 / 长度」
+   # 收进同一个分组容器的两行，「排序」作为落盘的视图偏好搬到片库左栏菜单，不再并列。
+   _lay18.count("filterSegRow(") == 3 and
+   '"时间", LibraryFilter.TIME_LABELS' in _lay18 and
+   '"长度", LibraryFilter.LENGTH_LABELS' in _lay18 and
+   'val groupTop = 108f' in _lay18 and
+   "uiopsBoxOf(RectF(FLT_PAD, groupTop, FLT_W - FLT_PAD, groupTop + FLT_ROW_H * 2f))" in _lay18)
 ck("左栏四行（切换片库/全部片源/设置/退出）：行高 56、步距 59，落点由 first=206 推出",
    # 稿 `.rail{margin:auto 0}` 在 `.sh`(92) 与 `.foot`(628) 之间，实测落点 y=206：
    # 4 × 56 + 3 × 3 = 233 → 206..439。2.5.4-alpha1 把「筛选」搬到头行芯片，左栏回到 4 项。
@@ -951,15 +960,17 @@ ck("片长未知的片子不进具体长度档，但命中数旁必须写出来�
    "unknownLengthCount(" in _st18 and
    ' · 另 $unknown 部片长未知' in _lay18 and
    "lengthIndex == 0 -> true" in _st18 and "ms <= 0L -> false" in _st18)
-ck("空态只留两句、都让出准星横带（准星落在画布 y≈263，两句都从 300 起）",
-   # 980×640 板把空态整体下移：标题 300、副句 340，正好落在准星横带下方，
-   # 中间那圈圆环不再压字。旧判据钉的 190/180 属于上一版 2 列版面。
-   'centerTextD("这个筛选里没有片子", 300f' in _lay18 and
+ck("空态只留结论 + 一个出口，标题都让出准星横带（从 300 / 330 起）",
+   # 2.5.5-alpha10 起空态删掉灰色说明行、只留结论 + 唯一出口，水平中心在内容区 770；
+   # 2.7.0 筛空文案从「这个筛选里没有片子」改成「没有符合条件的内容」。
    'centerTextD("片库是空的", 300f' in _lay18 and
+   'centerTextD("这里还没有影片", 330f' in _lay18 and
+   'centerTextD("没有符合条件的内容", 330f' in _lay18 and
    "换一档，或者清除筛选回到全部" not in _lay18)
 ck("筛空时给一句实话 + 唯一出口（不画空格子）",
-   '"这个筛选里没有片子"' in _lay18 and
+   '"没有符合条件的内容"' in _lay18 and
    "if (!state.showingStacks && state.visibleItems.isEmpty())" in _lay18 and
+   'label = "清除筛选"' in _lay18 and
    "VrAction.ResetLibraryView" in _lay18)
 ck("封面按 Jellyfin 约定找：索引走 MediaStore（File 只是兜底），电影目录才认目录级 poster",
    'MediaStore.Images.Media.EXTERNAL_CONTENT_URI' in _pos18 and
@@ -1028,20 +1039,26 @@ import json as _json
 _tok19 = _json.loads((ROOT / "design/visionos/tokens.json").read_text(encoding="utf-8"))
 _fr19 = _tok19.get("examples", {}).get("frames", [])
 _seg19 = _tok19.get("controls", {}).get("segmented", {})
-_fi19 = _lay18.find("private fun filterRow(")
+_fi19 = _lay18.find("private fun filterSegRow(")
 _next19 = _lay18.find("private fun ", _fi19 + 10) if _fi19 >= 0 else -1
 _body19 = _lay18[_fi19: _next19] if 0 <= _fi19 < _next19 else ""
+_seg19i = _lay18.find("private fun uiopsSegs(")
+_segend19 = _lay18.find("private fun ", _seg19i + 10) if _seg19i >= 0 else -1
+_segbody19 = _lay18[_seg19i: _segend19] if 0 <= _seg19i < _segend19 else ""
 
-ck("分档控件是一个容器：filterRow 不再逐档调用 button()（那是按钮行，不是分段控件）",
-   _fi19 >= 0 and re.search(r'button\(\s*"', _body19) is None and
-   "canvas.drawRoundRect(box, trackR, trackR, fill)" in _body19 and
-   "canvas.drawRoundRect(seg, segR, segR, fill)" in _body19)
-ck("容器与段几何同源：段宽由容器宽减内距与缝推出，选中段披 AccentFill + 深字",
-   # 稿 `.fseg`：轨道整高 70（不再是 UiGrid.H_ROW 68）、内距与缝 7.5。
-   "val segH = box.height() - pad * 2f" in _body19 and
-   "val segW = (box.width() - pad * 2f - gap * (count - 1)) / count" in _body19 and
-   "val pad = 7.5f" in _body19 and "val gap = 7.5f" in _body19 and
-   "VrTheme.AccentFill" in _body19 and "VrTheme.OnAccent" in _body19)
+ck("分档控件是一个容器：两行段组都走同一个 uiopsSegs（不是逐档 button() 的按钮行）",
+   # 2.7.0：filterRow 下线，筛选两行改用设置页同一个分段控件 uiopsSegs。
+   _fi19 >= 0 and "uiopsSegs(" in _body19 and
+   re.search(r'button\(\s*"', _body19) is None and
+   _seg19i >= 0 and "canvas.drawRoundRect(pill, 20f, 20f, fill)" in _segbody19)
+ck("容器与段几何同源：段宽由容器宽减内距与缝推出，选中段披白底 + 深字",
+   # 稿 `.segs`：段组紧跟标签右排（startX = 行内距 + 标签实测宽 + 16），段宽 112、缝 8；
+   # 设置页那种靠右排布走 startX = null 的默认推导（rect.right - 内距 - 总宽）。
+   ", startX = row.left + FLT_IN + keyW + 16f" in _body19 and
+   "private val FLT_SEG_W = 112f" in _lay18 and
+   "var x = startX ?: (rect.right - UIO_INSET - total)" in _segbody19 and
+   "val total = segW * items.size + gap * (items.size - 1)" in _segbody19 and
+   "sChip.color = if (on) 0xFF14161A.toInt()" in _segbody19)
 ck("tokens.json 的 examples 必须列满 12 帧（只登记宽度不算读过 examples）",
    len(_fr19) == 12 and "Sidebar and Table" in _fr19 and "Home View" in _fr19 and
    _tok19.get("examples", {}).get("ratios", {}).get("sidebarOfWidth") == 0.25)
@@ -1142,19 +1159,19 @@ ck("SMB 死连接只换失败的那一条，新连接不许被并发关掉",
    "private fun recoverShare(" in txt["smb"] and
    "current !== failed" in txt["smb"] and
    "evictShare(ref, credentials)" not in _fn(txt["smb"], "withShare"))
-# 2.5.5-alpha6：切换片库浮层的说明行曾整句压在「重扫片库」按钮矩形内（右对齐到同一右缘）。
-ck("切换片库说明行在标题下方左对齐，不落按钮带",
-   '"凝视一个柜子就切过去 · 每柜的片子不混在一起",' in _fn(_lay18, "drawCabinets") and
-   "OV_PAD, ovBase(62f, VrType.SMALL)" in _fn(_lay18, "drawCabinets") and
-   "VrType.SMALL, C_DIM" in _fn(_lay18, "drawCabinets") and
-   # 旧写法右对齐到按钮同一右缘、基线 580（落在 556..626 的按钮带内），不许回来。
-   "ovBase(580f, 15f)" not in _fn(_lay18, "drawCabinets"))
+# 2.7.0：切换片库改成「3 列柜卡栅格 + 页码」，说明行按「做 UI 不是写文章」整条删掉，
+# 板里只剩页码（与标题同一水平线）、柜卡、底钮。判据从「说明行位置」改成「不许再长回说明行」。
+ck("切换片库：无说明行（只留页码），页码居板宽正中与标题同一线",
+   "ovNote(" not in _fn(_lay18, "drawCabinets") and
+   "ovBase(580f, 15f)" not in _fn(_lay18, "drawCabinets") and
+   'label(\n                "${page + 1} / $pages", CAB_W / 2f, 53f' in _fn(_lay18, "drawCabinets"))
 
 # ── 七、2.5.5-alpha8：视图档落盘 + 浮层只有一套动作钮/头行 ──────────────────
 # 这一节钉的是「同一件界面里各写各的」这一类：五张浮层的动作钮曾各写一套矩形
 # （448 / 450 / 230 / 220 / 916），字号 21 与 19 两档，底行 top 有 536 / 548 / 556
-# 三个值；四张板的说明行一个左、一个右、一个居中、一个没有。汇总到两处入口：
-# `ovCol` 只出几何、`ovNote` 只出头行说明。
+# 三个值；四张板的说明行一个左、一个右、一个居中、一个没有。
+# 2.7.0：两条入口换人 —— 动作钮统一走 `fltPill`（胶囊 + 底板），头行说明行整条下线
+# （用户判「做 UI 不是写文章」），旧的 `ovCol` / `ovNote` / `ovButton` / `ovCell` 已无调用点。
 _st8 = txt["state"]
 _co8 = txt["coordinator"]
 _set8 = txt["repo"]
@@ -1179,30 +1196,33 @@ ck("取证通道走生产路径（debug 切档也落盘，否则持久化 bug �
        _co8.find("fun debugSetLibraryView("):
        _co8.find("fun debugOpenCabinets(")
    ])
-ck("浮层动作钮只有一个几何入口 ovCol，五张板里不再手写 RectF 底钮",
-   "private fun ovCol(" in _lay18 and
-   _lay18.count("ovCol(") >= 8 and
+ck("浮层动作钮只有一个几何入口 fltPill，各板里不再手写 RectF 底钮",
+   # 2.7.0：动作钮从 ovCol/ovAct/ovButton 三套收成 fltPill 一套（底板 + 胶囊 + 实测字宽）。
+   "private fun fltPill(" in _lay18 and
+   _lay18.count("fltPill(") >= 6 and
    "RectF(OV_PAD, OV_BTN_T, OV_PAD + 448f" not in _lay18 and
    "RectF(UiGrid.SHEET_W - OV_PAD - 220f" not in _lay18 and
    "RectF(498f, actTop, 498f + 450f" not in _lay18 and
    "RectF(OV_CX, OV_BTN_T, OV_CX + OV_BTN_W" not in _lay18)
-ck("浮层字号只有 CTL_TEXT 一档（ovButton / ovCell 默认值都指向它）",
-   "size: Float = CTL_TEXT" in _fn(_lay18, "ovButton") and
-   "size: Float = CTL_TEXT" in _fn(_lay18, "ovCell") and
-   "radius = 20f, size = 19f" not in _lay18)
-ck("浮层头行说明只有 ovNote 一个入口（左齐 32、标题下 62）",
-   "private fun ovNote(" in _lay18 and
-   "ovBase(62f, VrType.SMALL)" in _fn(_lay18, "ovNote") and
-   "VrType.SMALL, C_DIM" in _fn(_lay18, "ovNote") and
-   _lay18.count("ovNote(") >= 4 and
+ck("浮层字号只有一档令牌（动作 28 / 正文 VrType.BODY），不再有 19/21 两套字面量",
+   "radius = 20f, size = 19f" not in _lay18 and
+   "size = 21f" not in _lay18)
+ck("浮层头行不再有说明行（标题下 62 那条灰字入口已删）",
+   # 2.7.0：说明行整体下线，`ovNote()` 连定义一起删掉。
+   "ovBase(62f" not in _lay18 and "ovNote(" not in _lay18 and
    # 旧写法：右对齐挤在标题同一行（40）或挂在板底。
    "UiGrid.SHEET_W - OV_PAD, ovBase(40f, 15f)" not in _lay18)
 ck("切换片库板高跟内容走（不再钉死 640 留下 180 的空白）",
-   "val sheetH = btnTop + OV_BTN_H + 32f" in _fn(_lay18, "drawCabinets") and
-   "h = sheetH" in _fn(_lay18, "drawCabinets"))
-ck("柜卡选中与全应用同一套（AccentFill + OnAccent + 正在看角标）",
-   "fill.color = VrTheme.AccentFill" in _fn(_lay18, "cabinetCard") and
-   '"正在看"' in _fn(_lay18, "cabinetCard") and
+   # 2.7.0：3 列柜卡栅格按行数推板高，一行时不留空白。
+   "val rows = ((cabinets.size + 2) / 3).coerceAtLeast(1)" in _fn(_lay18, "drawCabinets") and
+   "val gridH = rows * CAB_CELL_H + (rows - 1) * CAB_GAP" in _fn(_lay18, "drawCabinets") and
+   "val cabH = actTop + 56f + CAB_PAD" in _fn(_lay18, "drawCabinets") and
+   "h = cabH" in _fn(_lay18, "drawCabinets"))
+ck("柜卡选中与全应用同一套（白胶囊底 + 深字，选中即「正在这柜」）",
+   # 2.7.0：选中态统一成 0xFFF5F5F7 实底 + 0xFF14161A 深字（与 uiopsSegs 同一套），
+   # 「正在看」角标随之下线 —— 切库即「在这一柜」，选中态本身就是答案。
+   "fill.color = 0xFFF5F5F7.toInt()" in _fn(_lay18, "cabinetCard") and
+   "val ink = if (selected) 0xFF14161A.toInt() else C_TEXT" in _fn(_lay18, "cabinetCard") and
    "0x30FFFFFF, 0xFFFFFFFF" not in _fn(_lay18, "cabinetCard"))
 ck("海报墙说明带只有一个实现 wallCaption（片名 −32 / 副行 −12）",
    "private fun wallCaption(" in _lay18 and
@@ -1213,8 +1233,12 @@ ck("海报墙说明带只有一个实现 wallCaption（片名 −32 / 副行 −
 ck("开关的「开」跟主题强调色走，不再钉 iOS 蓝",
    "VrTheme.AccentFill else VrTheme.onLight(0xFF3A3A40" in _fn(_lay18, "setSwitch") and
    "SWITCH_ON" not in _lay18)
-ck("设置页不再有半宽行留一个豁口（影厅占满整行）",
-   'setRow(0, 3, span = 2)' in _fn(_lay18, "settingsScreenPage"))
+ck("设置页左栏三页、跨栏行只留主题一项（不再有半宽行留豁口）",
+   # 2.7.0：左栏从四页（设置/画面/界面/按键）收成三页（字幕与播放 / 画面与环境 / 界面与操作），
+   # 主题这类「短控件」占满整行；其余行一律单栏，不许留半宽豁口。
+   'val labels = arrayOf("字幕与播放", "画面与环境", "界面与操作")' in _lay18 and
+   "val theme = setRow(0, 3, span = 2)" in _lay18 and
+   "setRow(0, 3, span = 2)" in _fn(_lay18, "settingsGesturePage"))
 
 # ── 汇总 ────────────────────────────────────────────────────────────────
 print("\n── 判定 ──")
