@@ -167,7 +167,7 @@
                 android:text="@string/settings_step_minus"
                 android:textSize="16sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
@@ -184,7 +184,7 @@
                 android:text="@string/settings_step_plus"
                 android:textSize="16sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
@@ -229,7 +229,7 @@
                 android:text="@string/settings_step_minus"
                 android:textSize="16sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
@@ -246,7 +246,7 @@
                 android:text="@string/settings_step_plus"
                 android:textSize="16sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
@@ -291,7 +291,7 @@
                 android:text="@string/settings_step_minus"
                 android:textSize="16sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
@@ -308,7 +308,7 @@
                 android:text="@string/settings_step_plus"
                 android:textSize="16sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
@@ -353,7 +353,7 @@
                 android:text="@string/settings_step_minus"
                 android:textSize="16sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
@@ -370,7 +370,7 @@
                 android:text="@string/settings_step_plus"
                 android:textSize="16sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
@@ -407,7 +407,7 @@
                 android:text="@string/settings_fish_frame_circle"
                 android:textSize="11sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
@@ -426,7 +426,7 @@
                 android:text="@string/settings_fish_frame_full"
                 android:textSize="11sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
@@ -466,7 +466,7 @@
                 android:paddingEnd="2dp"
                 android:textSize="11sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp"
                 tools:text="180 通用" />
@@ -485,7 +485,7 @@
                 android:paddingEnd="2dp"
                 android:textSize="11sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp"
                 tools:text="190 RF" />
@@ -504,7 +504,7 @@
                 android:paddingEnd="2dp"
                 android:textSize="11sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp"
                 tools:text="200 MKX" />
@@ -523,7 +523,7 @@
                 android:paddingEnd="2dp"
                 android:textSize="11sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp"
                 tools:text="220 VRCA" />
@@ -588,7 +588,7 @@
                 android:text="@string/settings_align_minus"
                 android:textSize="13sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="12dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
@@ -602,7 +602,7 @@
                 android:text="@string/settings_align_plus"
                 android:textSize="13sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="12dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
@@ -702,7 +702,7 @@
                 android:text="@string/settings_ipd_minus"
                 android:textSize="13sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="12dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
@@ -716,7 +716,7 @@
                 android:text="@string/settings_ipd_plus"
                 android:textSize="13sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="12dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
@@ -788,7 +788,7 @@
                 android:text="@string/settings_ui_scale_minus"
                 android:textSize="13sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="12dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
@@ -802,7 +802,7 @@
                 android:text="@string/settings_ui_scale_plus"
                 android:textSize="13sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="12dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
@@ -866,7 +866,7 @@
                 android:text="@string/settings_seek_step_minus"
                 android:textSize="13sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="12dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
@@ -880,7 +880,7 @@
                 android:text="@string/settings_seek_step_plus"
                 android:textSize="13sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="12dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
@@ -1007,7 +1007,7 @@
                 android:text="@string/settings_step_minus"
                 android:textSize="13sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
@@ -1021,7 +1021,7 @@
                 android:text="@string/settings_step_plus"
                 android:textSize="13sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>
@@ -1068,7 +1068,7 @@
                 android:text="@string/settings_step_minus"
                 android:textSize="13sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
 
@@ -1082,7 +1082,7 @@
                 android:text="@string/settings_step_plus"
                 android:textSize="13sp"
                 android:textColor="?attr/gr_text"
-                app:cornerRadius="10dp"
+                app:cornerRadius="24dp"
                 app:strokeColor="?attr/gr_border"
                 app:strokeWidth="1dp" />
         </LinearLayout>

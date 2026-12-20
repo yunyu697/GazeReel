@@ -89,7 +89,7 @@
             android:textSize="14sp"
             android:textStyle="bold"
             android:tag="onaccent"
-            app:cornerRadius="13dp"
+            app:cornerRadius="24dp"
             app:backgroundTint="?attr/gr_accent" />
     </LinearLayout>
 

@@ -42,6 +42,9 @@ DEFAULT_SRC = os.path.join(
 fails = []
 oks = []
 
+# 2.7.1-alpha9：按钮只剩胶囊一族（坑：`pill` 之外的 `chip` 也算胶囊，判据不能只认一个名字）。
+CAP = re.compile(r"(?:pill|chip)\(")
+
 
 def ck(name, ok, where=""):
     if ok:
@@ -101,14 +104,14 @@ def main():
         top, bottom = int(m.group(2)), int(m.group(4))
         window = text[m.start(): m.start() + 1200]
         prev = text[max(0, m.start() - 600): m.start()]
-        if "pill(" in window or "pill(" in prev:
+        if CAP.search(window) or CAP.search(prev):
             if top != bottom:
                 bad.append("第 %d 行 → 上 %d / 下 %d" % (line_of(text, m.start()), top, bottom))
     ck("R2 含胶囊的容器上下留白相等", not bad, "; ".join(bad[:3]))
 
     # ── R3 胶囊不得贴分隔线 ──────────────────────────────────────────
     bad = []
-    for m in re.finditer(r"pill\(", text):
+    for m in CAP.finditer(text):
         ln = line_of(text, m.start())
         head = text[:m.start()].split("\n")[-14:]
         if any("dividerLine()" in x for x in head):
@@ -116,9 +119,11 @@ def main():
     ck("R3 胶囊与分隔线不同处一带", not bad, "; ".join(bad[:3]))
 
     # ── R4 胶囊宽度不由文案决定 ──────────────────────────────────────
-    m = re.search(r"fun pill\(text: String, primary: Boolean\): TextView = TextView\(this\)\.apply \{", text)
-    body = ""
-    if m:
+    # 2.7.1-alpha9：按钮形状只剩胶囊一族，`pill` 与 `chip` 都算；每个定义都要有 minWidth。
+    bad = []
+    found = 0
+    for m in re.finditer(r"fun (?:pill|chip)\(", text):
+        found += 1
         depth = 1
         i = m.end()
         while i < len(text) and depth:
@@ -127,13 +132,15 @@ def main():
             elif text[i] == "}":
                 depth -= 1
             i += 1
-        body = text[m.end():i]
-    ck("R4 胶囊定义里有 minWidth（不随文案跳宽）", "minWidth" in body)
+        if "minWidth" not in text[m.end():i]:
+            bad.append("第 %d 行" % line_of(text, m.start()))
+    ck("R4 胶囊定义里有 minWidth（不随文案跳宽）", found > 0 and not bad, "; ".join(bad[:3]))
 
     # ── R5 胶囊挂在一张有标题的卡里 ──────────────────────────────────
     bad = []
-    for m in re.finditer(r"pill\(", text):
-        if "fun pill(" in text[max(0, m.start() - 12): m.start() + 9]:
+    for m in CAP.finditer(text):
+        if "fun pill(" in text[max(0, m.start() - 12): m.start() + 9] or \
+                "fun chip(" in text[max(0, m.start() - 12): m.start() + 9]:
             continue                                 # 定义本身不算消费点
         head = text[max(0, m.start() - 6000): m.start()]
         head = "\n".join(head.split("\n")[-60:])

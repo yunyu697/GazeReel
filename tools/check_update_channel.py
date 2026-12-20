@@ -251,8 +251,9 @@ for name, layout in (("竖屏", LAYOUT), ("横屏", LAYOUT_LAND)):
         ck(f"{name}首屏不再有 {view}", f'@+id/{view}' not in layout)
 
 setup = live(txt["setup"])
-ck("设置 › 更新 是独立一页，第一行是「检查更新」",
-   "row(getString(R.string.setup_update_check_row), updateChipText)" in setup and
+ck("设置 › 更新 是独立一页，第一行是「检查更新」（右端 chip）",
+   "val checkChip = chip(updateChipText)" in setup and
+   "checkRow.addView(checkChip)" in setup and
    '<string name="settings_page_update">更新</string>' in STRINGS and
    '<string name="settings_page_about">关于</string>' in STRINGS)
 ck("整行可点（检查 → 下载 → 安装同一条线）",
@@ -323,8 +324,8 @@ ck("整页顶栏只有一份实现（四个子页共用，不再各拼一行小�
    setup3.count("mountPageHeader(") >= 5 and
    "addPageBack" not in setup3)
 ck("保存 / 恢复内置源是并排胶囊，不做通栏按钮",
-   'pill(getString(R.string.setup_update_source_save), true)' in setup3 and
-   'pill(getString(R.string.setup_update_source_clear), false)' in setup3)
+   'chip(getString(R.string.setup_update_source_save)' in setup3 and
+   'chip(getString(R.string.setup_update_source_clear), ghost = true)' in setup3)
 ck("页底色取页面表面色（与状态栏同色，不另画一张卡片）",
    "android:background=\"?attr/gr_card\"" in CHANNEL_DIALOG and
    not (ROOT / "app/src/main/res/drawable/bg_dialog_card.xml").exists())

@@ -2107,7 +2107,7 @@ class SetupActivity : AppCompatActivity() {
                         v.minHeight = 0
                         v.minimumHeight = 0
                         lp?.apply { width = px(30); height = px(30); marginStart = px(6) }
-                        v.cornerRadius = px(15)
+                        v.cornerRadius = px(30) / 2
                         v.strokeWidth = 0
                         v.backgroundTintList = ColorStateList.valueOf(grColor(R.attr.gr_field))
                         v.textSize = 15f
@@ -2118,14 +2118,14 @@ class SetupActivity : AppCompatActivity() {
                     // 给两行 52dp；画幅形态只有两段、单行够，仍按分段胶囊 42dp。
                     idName.startsWith("fishPreset") -> {
                         lp?.apply { height = px(52) }
-                        v.cornerRadius = px(11)
+                        v.cornerRadius = px(52) / 2
                         v.textSize = 13f
                         v.maxLines = 2
                         v.setPadding(0, 0, 0, 0)
                     }
                     idName.startsWith("fishFrame") -> {
                         lp?.apply { height = px(42) }
-                        v.cornerRadius = px(11)
+                        v.cornerRadius = px(42) / 2
                         v.textSize = 13f
                     }
                 }
@@ -2615,11 +2615,52 @@ class SetupActivity : AppCompatActivity() {
             )
         }
 
+        // 稿 rc9「文字按钮只有一种形状——胶囊」：半径永远由自身高度推出来。
+        // 圆角矩形只留给输入框 / 卡片 / 导航行，不再拿来当按钮。
+        // minWidth 固定：检查 / 下载 / 暂停 换文案时按钮不换尺寸（稿 V）。
+        fun chip(
+            text: String,
+            ghost: Boolean = false,
+            onClick: (() -> Unit)? = null
+        ): TextView = TextView(this).apply {
+            this.text = text
+            textSize = 12f
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = android.view.Gravity.CENTER
+            minWidth = px(64)
+            setPadding(px(11), 0, px(11), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                px(28)
+            ).apply { marginStart = px(10) }
+            val accent = grColor(R.attr.gr_accent)
+            setTextColor(if (ghost) grColor(R.attr.gr_muted) else accent)
+            background = GradientDrawable().apply {
+                cornerRadius = px(28) / 2f
+                if (ghost) {
+                    setColor(0x148FA3BC)
+                    setStroke(px(1).coerceAtLeast(1), 0x338FA3BC)
+                } else {
+                    setColor((accent and 0x00FFFFFF) or (0x1A shl 24))
+                    setStroke(px(1).coerceAtLeast(1), (accent and 0x00FFFFFF) or (0x3D shl 24))
+                }
+            }
+            isClickable = true
+            isFocusable = true
+            if (onClick != null) setOnClickListener { onClick() }
+        }
+
         // 状态卡：一行「更新 | 状态 chip」，下面是这一次的结果说明。
         val statusCard = cardBox()
         updatePage.addView(statusCard)
-        val checkRow = row(getString(R.string.setup_update_check_row), updateChipText) { onUpdateTap() }
-        settingsUpdateChip = checkRow.getChildAt(1) as? TextView
+        // 稿 Q / V / W：这一行的动作是右端一颗胶囊 chip（检查 → 下载 → 暂停），
+        // 不是行尾文字 + ›；换文案不换位置、不换尺寸。
+        val checkRow = row(getString(R.string.setup_update_check_row))
+        val checkChip = chip(updateChipText) { onUpdateTap() }
+        checkRow.isClickable = true
+        checkRow.setOnClickListener { onUpdateTap() }
+        checkRow.addView(checkChip)
+        settingsUpdateChip = checkChip
         statusCard.addView(checkRow)
         val updateDetail = TextView(this).apply {
             text = updateDetailText
@@ -2640,15 +2681,14 @@ class SetupActivity : AppCompatActivity() {
             setPadding(px(16), px(12), px(16), px(12))
         }
         channelCard.addView(channelRow)
+        // 稿 Q：版本线是**等宽两段**（各占一半、42dp、胶囊），选中那档用强调色
+        // 13% 淡底 + 45% 描边 + 强调色字；不是两颗随文案伸缩的小胶囊。
         fun channelChip(text: String): TextView = TextView(this).apply {
             this.text = text
             textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
             gravity = android.view.Gravity.CENTER
-            setPadding(px(18), px(9), px(18), px(9))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = px(8) }
+            layoutParams = LinearLayout.LayoutParams(0, px(42), 1f).apply { marginEnd = px(4) }
             isClickable = true
             isFocusable = true
         }
@@ -2667,19 +2707,19 @@ class SetupActivity : AppCompatActivity() {
             val active = UpdateSources.groupOf(
                 updateSource.channelOrDefault(UpdateGate.channelOf(currentVersion()))
             )
+            val accent = grColor(R.attr.gr_accent)
+            val onFill = (accent and 0x00FFFFFF) or (0x21 shl 24)   // 稿 --a13
+            val onEdge = (accent and 0x00FFFFFF) or (0x73 shl 24)   // 稿 --a45
             chipIds.forEach { (id, chip) ->
                 val on = id == active
-                // 选中档底是强调色：字必须按对比度取黑/白，不能跟着主题 deep 走，
-                // 浅色档的深琥珀底上再压一层深字就是一团糊。
-                chip.setTextColor(if (on) onAccentColor() else grColor(R.attr.gr_text))
+                chip.setTextColor(if (on) accent else grColor(R.attr.gr_text))
                 chip.background = GradientDrawable().apply {
-                    cornerRadius = px(18).toFloat()
-                    if (on) {
-                        setColor(grColor(R.attr.gr_accent))
-                    } else {
-                        setColor(grColor(R.attr.gr_surface))
-                        setStroke(px(1).coerceAtLeast(1), grColor(R.attr.gr_border))
-                    }
+                    cornerRadius = px(42) / 2f
+                    setColor(if (on) onFill else grColor(R.attr.gr_surface))
+                    setStroke(
+                        px(1).coerceAtLeast(1),
+                        if (on) onEdge else grColor(R.attr.gr_border)
+                    )
                 }
             }
         }
@@ -2724,30 +2764,6 @@ class SetupActivity : AppCompatActivity() {
             return if (suffix == null) label else "$label · $suffix"
         }
 
-        fun pill(text: String, primary: Boolean): TextView = TextView(this).apply {
-            this.text = text
-            textSize = 13f
-            gravity = android.view.Gravity.CENTER
-            // 文案会变（"重新测速" ↔ "测速中…"），宽度不能跟着变，否则点一下按钮自己跳宽。
-            minWidth = px(96)
-            setPadding(px(20), 0, px(20), 0)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                px(44)
-            ).apply { marginEnd = px(10) }
-            setTextColor(if (primary) onAccentColor() else grColor(R.attr.gr_text))
-            background = GradientDrawable().apply {
-                cornerRadius = px(22).toFloat()
-                if (primary) {
-                    setColor(grColor(R.attr.gr_accent))
-                } else {
-                    setColor(grColor(R.attr.gr_chip_fill))
-                    setStroke(px(1).coerceAtLeast(1), grColor(R.attr.gr_chip_edge))
-                }
-            }
-            isClickable = true
-            isFocusable = true
-        }
         var toggleMirror: () -> Unit = {}
         val mirrorRow = row(getString(R.string.setup_update_mirror_label), mirrorLabel()) { toggleMirror() }
         // row() 的行尾是 ›，这一行是展开/收起，换成上下箭头更贴动作。
@@ -2887,8 +2903,9 @@ class SetupActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = px(10) }
         }
-        val saveSource = pill(getString(R.string.setup_update_source_save), true)
-        val clearSource = pill(getString(R.string.setup_update_source_clear), false)
+        // 稿 Q：更新源下面两颗是**小胶囊 chip**（12sp / 28dp），不是 44dp 大实心按钮。
+        val saveSource = chip(getString(R.string.setup_update_source_save))
+        val clearSource = chip(getString(R.string.setup_update_source_clear), ghost = true)
         sourceActions.addView(saveSource)
         sourceActions.addView(clearSource)
         sourceBox.addView(sourceActions)
