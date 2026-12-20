@@ -225,7 +225,7 @@ class SetupActivity : AppCompatActivity() {
 
         renderStatus(
             Status.IDLE,
-            "点一个就行，不用填东西",
+            "选择上方任一入口，无需填写",
             "手机里的视频，或者同一 Wi-Fi 下的设备。",
             "未添加"
         )
@@ -930,7 +930,7 @@ class SetupActivity : AppCompatActivity() {
     private fun reasonText(reason: String): String = when (reason) {
         Reasons.NO_SOURCE -> "还没设置更新源"
         Reasons.HTTP_STATUS -> "更新源返回了错误"
-        Reasons.NETWORK -> "连不上更新源"
+        Reasons.NETWORK -> "更新源连接失败"
         Reasons.BAD_JSON -> "清单格式不对"
         Reasons.BAD_URL -> "清单里的下载地址不对"
         Reasons.BAD_SHA256 -> "清单里的摘要不合法"
@@ -983,7 +983,7 @@ class SetupActivity : AppCompatActivity() {
                     CrashLog.clearBootMarker(this)
                     renderStatus(
                         Status.IDLE,
-                        "点一个就行，不用填东西",
+                        "选择上方任一入口，无需填写",
                         "手机里的视频，或者同一 Wi-Fi 下的设备。",
                         "未添加"
                     )
@@ -1126,19 +1126,19 @@ class SetupActivity : AppCompatActivity() {
                 count < 0 -> renderStatus(
                     Status.ERR,
                     "没能读取手机里的视频",
-                    "片库已保存。点这一行的「重扫」再试一次；运行日志里有具体原因。",
-                    "需重扫"
+                    "片库已保存。使用该行的「重新扫描」重试；运行日志包含具体原因。",
+                    "需重新扫描"
                 )
                 count == 0 -> renderStatus(
                     Status.OK,
-                    "这台手机上还没有视频",
+                    "这台手机上未发现视频",
                     getString(R.string.setup_local_empty),
                     "0 个"
                 )
                 else -> renderStatus(
                     Status.OK,
                     "已加入手机里的视频 · $count 个",
-                    "进 VR 就能看到；以后拍了新视频，点这一行的「重扫」就行。",
+                    "进入 VR 即可查看；新增视频后使用该行的「重新扫描」。",
                     "已就绪"
                 )
             }
@@ -1165,13 +1165,13 @@ class SetupActivity : AppCompatActivity() {
                     scan.responders > 0 -> renderStatus(
                         Status.ERR,
                         "这个 Wi-Fi 下有 ${scan.responders} 台设备，但都没开共享",
-                        "它们回了广播却没开媒体服务器，445 端口也没开。点「＋ 加片库」选 SMB，" +
-                            "地址只填 IP 就行，连上之后会列出共享让你点选。",
+                        "已响应广播但未启用媒体服务器，445 端口未开放。使用「＋ 添加片库」选择 SMB，" +
+                            "地址仅需 IP，连接后将列出共享供选择。",
                         "0 台可用"
                     )
                     else -> renderStatus(
                         Status.ERR,
-                        "这个 Wi-Fi 下没找到设备",
+                        "当前 Wi-Fi 下未发现设备",
                         getString(R.string.setup_lan_none),
                         "0 台"
                     )
@@ -1193,9 +1193,9 @@ class SetupActivity : AppCompatActivity() {
     /** 找到的组合不同，下一步也不同，别用一句话糊过去。 */
     private fun detailFor(scan: LanScan): String = when {
         scan.servers.isNotEmpty() && scan.smbHosts.isNotEmpty() ->
-            "媒体服务器点一下直接进；共享设备会问你要账号，选好文件夹就存下了。"
+            "媒体服务器直接进入；共享设备需要账号，选择文件夹后保存。"
         scan.smbHosts.isNotEmpty() ->
-            "它们只开了共享文件夹，没有开媒体服务器。点一台，选好文件夹就加上了。"
+            "仅开放共享文件夹，未启用媒体服务器。选择设备并选中文件夹后添加。"
         else -> "点一台就能加入，不用填 IP。"
     }
 
@@ -1275,7 +1275,7 @@ class SetupActivity : AppCompatActivity() {
                 Status.ERR,
                 "「${host.label}」没能进到共享列表",
                 "要么它要账号密码，要么它不允许程序枚举共享（Windows 常见）。" +
-                    "补上账号试一次；还不行就把地址写成「${host.address}/共享名」" +
+                    "补充账号后重试；仍无法连接时，地址写作「${host.address}/共享名」" +
                     "——共享名在设备的管理界面里能看到。",
                 "待补信息"
             )
@@ -1370,7 +1370,7 @@ class SetupActivity : AppCompatActivity() {
         renderStatus(
             Status.OK,
             "先选一个入口",
-            "点上面两张卡任意一张就行，都不用填地址。",
+            "选择上方任意一张卡片，无需填写地址。",
             "待选择"
         )
         listOf(binding.localCard, binding.lanCard).forEachIndexed { index, card ->
@@ -1587,7 +1587,7 @@ class SetupActivity : AppCompatActivity() {
                     val refreshed = duplicate.copy(displayName = state.displayName)
                     if (refreshed != duplicate) database.sourceDao().update(refreshed)
                     val count = runCatching { indexer.scan(refreshed) }.getOrElse { error ->
-                        RunLog.append("scan", "重扫失败 · ${refreshed.address} · ${error.message}")
+                        RunLog.append("scan", "重新扫描失败 · ${refreshed.address} · ${error.message}")
                         -1
                     }
                     return@withContext count to false
@@ -1627,7 +1627,7 @@ class SetupActivity : AppCompatActivity() {
             setBusy(false)
             val (result, isNew) = outcome
             val prefix = if (isNew) "已添加「${state.displayName}」"
-            else "「${state.displayName}」已经在片库里，已为它重扫"
+            else "「${state.displayName}」已在片库中，已执行重新扫描"
             renderScanResult(result, prefix)
         }
     }
@@ -1640,13 +1640,13 @@ class SetupActivity : AppCompatActivity() {
                 Status.ERR,
                 "$prefix，但扫描没成功",
                 "片库已保存。点右上角「运行日志」能看到具体原因；" +
-                    "常见原因是设备刚才断开了，点这一行的「重扫」再试一次。",
-                "需重扫"
+                    "常见原因为设备刚断开，使用该行的「重新扫描」重试。",
+                "需重新扫描"
             )
             count == 0 -> renderStatus(
                 Status.OK,
-                "$prefix · 这个片库里还没有视频",
-                "确认设备在线、文件夹里确实有视频；也可以点这一行的「重扫」再试一次。",
+                "$prefix · 该片库未发现影片",
+                "确认设备在线且文件夹包含视频；也可使用该行的「重新扫描」重试。",
                 "0 个"
             )
             else -> renderStatus(
@@ -2799,16 +2799,16 @@ class SetupActivity : AppCompatActivity() {
     private fun rescan(source: SourceEntity) {
         setBusy(true, "正在重新扫描「${source.displayName}」…")
         // V2.29：用户显式点「重扫」= 强制刷新共享列表 / 目录缓存，重新枚举一次。
-        RunLog.append("smb", "重扫 · ${source.address} · 强制刷新缓存")
+        RunLog.append("smb", "重新扫描 · ${source.address} · 强制刷新缓存")
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching { indexer.scan(source, forceRefresh = true) }.getOrElse { error ->
-                    RunLog.append("scan", "重扫失败 · ${source.address} · ${error.message}")
+                    RunLog.append("scan", "重新扫描失败 · ${source.address} · ${error.message}")
                     -1
                 }
             }
             setBusy(false)
-            renderScanResult(result, "「${source.displayName}」已重扫")
+            renderScanResult(result, "「${source.displayName}」已重新扫描")
         }
     }
 
@@ -2838,7 +2838,7 @@ class SetupActivity : AppCompatActivity() {
             renderStatus(
                 Status.OK,
                 "已删除「${source.displayName}」",
-                "设备里的文件没动；想加回来再点一次入口就行。",
+                "设备内的文件未改动；重新添加时再次选择入口。",
                 "已移除"
             )
         }
@@ -2895,8 +2895,8 @@ class SetupActivity : AppCompatActivity() {
 
         if (sources.isEmpty()) {
             val row = ItemSourceBinding.inflate(layoutInflater, binding.sourceList, false)
-            row.sourceTitle.text = "还没有片库"
-            row.sourceSubtitle.text = "点上面任意一个入口就行，不用填东西"
+            row.sourceTitle.text = "尚无片库"
+            row.sourceSubtitle.text = "选择上方任一入口，无需填写"
             row.sourceChip.text = "空"
             row.sourceChip.setTextColor(grColor(R.attr.gr_muted))
             row.sourceMore.visibility = View.GONE

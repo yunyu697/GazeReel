@@ -13,6 +13,8 @@
      （把禁用词删空 = 关掉门禁，所以空表也算红）
   2) 上屏字面量不含禁用词。范围是**会显示出来的那些**：
      - Kotlin 只扫 `render/` 与 `ui/` 两个包（文案住在这儿），注释不算、日志格式串豁免
+     - 资源字符串扫 `res/values*/strings.xml`（`getString()` 拿到的也是上屏文案；
+       2026-12-20 之前没人扫过这里，手机上「重扫」「点一下加入」都住在这儿）
      - 设计稿只扫 UI 元素里的文本（`class` 命中 UI_COPY_CLASSES、h2/h3/h4、title），
        正文说明段落不算 —— 说明段是给人读的文档，不是上屏文案
   3) 比对前先剔掉 `allowed` 里的已批准写法，否则「添加片库」会被「加片库」误伤
@@ -31,6 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RULES = ROOT / "docs" / "design" / "copy-rules.md"
 KT_PACKAGES = ("render", "ui")
 KT_ROOT = ROOT / "app" / "src" / "main" / "java" / "com" / "gazereel" / "vr"
+RES_ROOT = ROOT / "app" / "src" / "main" / "res"
 DRAFT_ROOT = ROOT / "docs" / "design"
 
 CJK = re.compile(r"[\u4e00-\u9fff]")
@@ -174,6 +177,16 @@ def html_copy_texts(src):
     return out
 
 
+def xml_strings(src):
+    """`<string name="x">文案</string>` 的正文：[(行号, 文本)]。"""
+    out = []
+    for m in re.finditer(r"<string\b[^>]*>(.*?)</string>", src, re.S):
+        text = m.group(1).strip()
+        if text and CJK.search(text):
+            out.append((src.count("\n", 0, m.start(1)) + 1, text))
+    return out
+
+
 def strip_allowed(text, allowed):
     for a in allowed:
         text = text.replace(a, "")
@@ -221,14 +234,19 @@ def main(argv):
         ]
         scan(lits, banned, allowed, path.relative_to(ROOT).as_posix(), hits, counter)
 
+    res_files = sorted(RES_ROOT.glob("values*/strings.xml"))
+    for path in res_files:
+        src = path.read_text(encoding="utf-8", errors="replace")
+        scan(xml_strings(src), banned, allowed, path.relative_to(ROOT).as_posix(), hits, counter)
+
     drafts = sorted(DRAFT_ROOT.glob("*.html"))
     for path in drafts:
         src = path.read_text(encoding="utf-8", errors="replace")
         scan(html_copy_texts(src), banned, allowed, path.relative_to(ROOT).as_posix(), hits, counter)
 
     if verbose:
-        print(f"扫描基数：Kotlin {len(kt_files)} 个文件 / 稿 {len(drafts)} 份，"
-              f"含中文的 UI 文案共 {counter[0]} 条")
+        print(f"扫描基数：Kotlin {len(kt_files)} 个文件 / 资源 {len(res_files)} 个 strings.xml / "
+              f"稿 {len(drafts)} 份，含中文的 UI 文案共 {counter[0]} 条")
 
     print()
     if not hits:

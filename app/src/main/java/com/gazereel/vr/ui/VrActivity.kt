@@ -1035,7 +1035,7 @@ class VrActivity : AppCompatActivity() {
             .getOrNull()
         val tag = ClipRequest.describe(pendingItem, clip)
         if (hit == null) {
-            RunLog.append(this, "verify", "未命中 · $tag（片库没有这部片：先加片库、等索引完成再重试）")
+            RunLog.append(this, "verify", "未命中 · $tag（片库无此影片：先添加片库、索引完成后再试）")
             coordinator.showMessage("片库里没有《$clip》")
         } else {
             RunLog.append(this, "verify", "命中 · $tag → $hit")

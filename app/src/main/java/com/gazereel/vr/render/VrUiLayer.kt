@@ -2718,12 +2718,12 @@ class VrUiLayer(
         if (state.items.isEmpty()) {
             val cur = state.currentItem()
             if (cur != null) {
-                centerTextD("片库是空的", 300f, LIB_FS_TITLE, C_TEXT, x = libCx)
+                centerTextD("片库为空", 300f, LIB_FS_TITLE, C_TEXT, x = libCx)
                 small.textSize = LIB_FS_ROW
                 centerTextD("正在播放：" + ellipsize(cur.title, 560f, small), 340f, LIB_FS_ROW, C_MUTED, x = libCx)
                 button(
                     id = "resumeBig",
-                    label = "回到播放",
+                    label = "返回播放",
                     rect = RectF(libCx - 72f, 400f, libCx + 72f, 456f),
                     action = VrAction.ResumePlayback,
                     highlighted = true,
@@ -2732,10 +2732,10 @@ class VrUiLayer(
                     ink = VrType.BODY
                 )
             } else {
-                centerTextD("这里还没有影片", 330f, LIB_FS_TITLE, C_TEXT, x = libCx)
+                centerTextD("未发现影片", 330f, LIB_FS_TITLE, C_TEXT, x = libCx)
                 button(
                     id = "rescanEmpty",
-                    label = "重扫片库",
+                    label = "重新扫描",
                     rect = RectF(libCx - 72f, 372f, libCx + 72f, 424f),
                     action = VrAction.RescanLibrary,
                     highlighted = true,
@@ -4042,12 +4042,12 @@ class VrUiLayer(
         // 434 一行（在动 / 已稳定 / 在限定的时间里摆好），三行里两行在说「你该干什么」。
         // 现在固定一句指令 + 一行实时状态；状态也是删掉世界参照之后，唯一能证明
         // 「系统在看着你」的东西，所以它必须留。
-        centerText("转头到想要的朝向，然后别动", 405f,VrType.BODY, C_TEXT)
+        centerText("转头到想要的朝向，保持静止", 405f,VrType.BODY, C_TEXT)
         val stateLine = when {
-            warn -> "还在动"
+            warn -> "转动中"
             cd.steady -> "方向已稳定"
             cd.movedDeg > 0 -> "已转 ${cd.movedDeg}°"
-            else -> "还没动"
+            else -> "未转动"
         }
         centerText(
             stateLine, 439f,VrType.SMALL,
@@ -4190,7 +4190,7 @@ class VrUiLayer(
             // 戴着头显的人第一反应是找「回去」，不是找电源。
             overlayFrame("切换片库", CAB_TITLE_TOP, h = 316f, w = CAB_W, r = CAB_R) {
                 centerText(
-                    "还没有片源 · 请回到戴镜前配置添加共享",
+                    "尚无片源 · 回到戴镜前添加共享",
                     ovBase(150f, VrType.BODY),VrType.BODY, C_MUTED, CAB_W / 2f
                 )
                 small.textSize = VrType.BODY
@@ -4228,14 +4228,14 @@ class VrUiLayer(
                 forward = true, enabled = page < pages - 1, delta = 1)
 
             // 底钮：稿 `.acts{top:446;gap:16}` + `.btn{padding:0 34;height:56;radius:28}`，
-            // 整组居中。左「重扫片库」右「返回片库」—— 与片库左栏 5 格取消重扫入口后
+            // 整组居中。左「重新扫描」右「返回片库」—— 与片库左栏 5 格取消重扫入口后
             // 新拷进来的片子仍然找得到重扫这条路（DT-933 那一轮留的入口）。
             small.textSize = VrType.BODY
-            val w1 = small.measureText("重扫片库") + 68f
+            val w1 = small.measureText("重新扫描") + 68f
             val w2 = small.measureText("返回片库") + 68f
             var bx = (CAB_W - (w1 + CAB_GAP + w2)) / 2f
             fltPill(RectF(bx, actTop, bx + w1, actTop + 56f),
-                "重扫片库", VrAction.RescanLibrary, "rescanCabinets", 28f, VrType.BODY, C_TEXT)
+                "重新扫描", VrAction.RescanLibrary, "rescanCabinets", 28f, VrType.BODY, C_TEXT)
             bx += w1 + CAB_GAP
             fltPill(RectF(bx, actTop, bx + w2, actTop + 56f),
                 "返回片库", VrAction.CloseCabinets, "closeCabinets", 28f, VrType.BODY, C_TEXT)
@@ -4600,7 +4600,7 @@ class VrUiLayer(
         text.textAlign = Paint.Align.LEFT
         val titleW = text.measureText("播放结束")
         text.typeface = typeMedium
-        val btnW = text.measureText("重看") + btnPadX * 2f
+        val btnW = text.measureText("重播") + btnPadX * 2f
         text.typeface = null
 
         val w = padL + titleW + gap + btnW + padR
@@ -4627,7 +4627,7 @@ class VrUiLayer(
         val btnX = l + padL + titleW + gap
         val btnY = pillTop + (pillH - btnH) / 2f
         button(
-            "tailReplay", "重看",
+            "tailReplay", "重播",
             RectF(btnX, btnY, btnX + btnW, btnY + btnH),
             VrAction.Replay, highlighted = true, ink = VrType.SMALL, glow = false
         )
@@ -6012,9 +6012,9 @@ class VrUiLayer(
         }
         sheetNote(
             when {
-                widthApplies && s.screenCurved -> "曲面会把 2D 画面拉弯 · 平面片源建议关掉"
+                widthApplies && s.screenCurved -> "曲面会弯曲 2D 画面 · 平面片源无需曲面"
                 widthApplies -> "按等效横张角算 · 40° 起每档 +10°"
-                fishActive && !s.fisheyeFullFrame -> "圆外不采样 · 画面有黑边就把画面圆调小"
+                fishActive && !s.fisheyeFullFrame -> "圆外不采样 · 画面圆大于画幅时出现黑边"
                 else -> "全景档没有银幕边界 · 这里的缩放只改画面占比"
             },
             sheetTop(lastRow) + UiGrid.SROW_H + 20f
@@ -7997,10 +7997,10 @@ class VrUiLayer(
 
         // 20:2x：「本机解不了」角标。**左上角**，与右上角「续 mm:ss」分列两端。
         // 卡片只有 157px 宽：右上胶囊约 60px（从 left+89 起），左上 3 字约 56px
-        // （到 left+64 止），中间留 25px，两者不会叠。文案压成 3 个字是宽度约束。
+        // （到 left+64 止），中间留 25px，两者不会叠。文案压成 3 个字是宽度约束 —— 所以用「不支持」而不是「无法解码」。
         // 只在「平台明确说不支持」时出现；编码未知 / 探测失败一律不标。
         if (unsupported) {
-            val tag = "解不了"
+            val tag = "不支持"
             small.textSize = VrType.SMALL
             val tw = small.measureText(tag) + 14f
             fill.color = 0xE62A2A2F.toInt()

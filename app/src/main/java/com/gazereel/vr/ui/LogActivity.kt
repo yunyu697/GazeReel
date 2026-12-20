@@ -101,7 +101,7 @@ class LogActivity : AppCompatActivity() {
             appendLine(RunLog.deviceHeader())
             appendLine("— 性能（最近 4 条 · 每 5 秒一条：fps / 帧均 / 重绘代价 / 准星帧数）—")
             if (perf.isEmpty()) {
-                appendLine("（还没有性能记录。进一次 VR 播一段再回来看）")
+                appendLine("（暂无性能记录。进入 VR 播放一段后返回查看）")
             } else {
                 perf.takeLast(4).forEach { appendLine(it) }
             }
@@ -110,11 +110,11 @@ class LogActivity : AppCompatActivity() {
             append(PoseTrace.summary())
             appendLine()
             appendLine("— 上次崩溃 —")
-            appendLine(crash?.takeIf { it.isNotBlank() } ?: "（没有记录）")
+            appendLine(crash?.takeIf { it.isNotBlank() } ?: "（无记录）")
             appendLine()
             appendLine("— 运行日志（新 → 旧顺序倒着看更省事）—")
             val tail = rest.joinToString("\n").trim()
-            append(if (tail.isNotEmpty()) tail else "（还没有记录。进一次 VR 再回来看）")
+            append(if (tail.isNotEmpty()) tail else "（暂无记录。进入 VR 后返回查看）")
         }
     }
 

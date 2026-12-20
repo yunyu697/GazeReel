@@ -219,26 +219,26 @@ class VrCoordinator(
      */
     private fun rescanLibraryNow() {
         if (rescanInFlight) {
-            showNote("正在重扫片库…")
+            showNote("正在重新扫描片库…")
             return
         }
         val run = rescanLibrary
         if (run == null) {
-            RunLog.append("scan", "重扫入口未接（无索引器）")
-            showNote("这台设备不支持重扫")
+            RunLog.append("scan", "重新扫描入口未接入（无索引器）")
+            showNote("这台设备不支持重新扫描")
             return
         }
         rescanInFlight = true
-        showNote("正在重扫片库…")
-        RunLog.append("scan", "VR 内重扫 · 开始")
+        showNote("正在重新扫描片库…")
+        RunLog.append("scan", "VR 内重新扫描 · 开始")
         scope.launch {
             val total = runCatching { run() }.getOrElse { error ->
-                RunLog.append("scan", "VR 内重扫失败 · " + (error.message ?: error.javaClass.simpleName))
+                RunLog.append("scan", "VR 内重新扫描失败 · " + (error.message ?: error.javaClass.simpleName))
                 -1
             }
             rescanInFlight = false
-            showNote(if (total < 0) "重扫失败 · 看日志" else "重扫完成 · 库内 $total 部")
-            RunLog.append("scan", "VR 内重扫 · 结束 · 库内 $total 部")
+            showNote(if (total < 0) "重新扫描失败 · 见日志" else "重新扫描完成 · 库内 $total 部")
+            RunLog.append("scan", "VR 内重新扫描 · 结束 · 库内 $total 部")
         }
     }
 
@@ -1121,7 +1121,7 @@ class VrCoordinator(
             }
             if (bad.isNotEmpty()) {
                 uiState = uiState.copy(unsupportedKeys = uiState.unsupportedKeys + bad)
-                RunLog.append("codec", "片库标记 ${bad.size} 部：本机解不了")
+                RunLog.append("codec", "片库标记 ${bad.size} 部：本机不支持")
             }
         }
     }
@@ -1405,7 +1405,7 @@ class VrCoordinator(
             VrAction.Retry -> retryCurrent()
             // 19:3x：片尾「重看」—— 只 seek(0) + 播，不重开片源（见 VrAction.Replay 的说明）。
             VrAction.Replay -> {
-                RunLog.append("ui", "片尾重看 · 回到 0 并起播")
+                RunLog.append("ui", "片尾重播 · 回到 0 并起播")
                 player.replay()
             }
             VrAction.ShowConsole -> uiState = uiState.copy(
@@ -1963,7 +1963,7 @@ class VrCoordinator(
         // 而播放器其实一直开着那一部，只是被 pause 了（DT-267）。
         val cur = state.currentItem()
         if (cur == null) {
-            showMessage("还没有在放的片子")
+            showMessage("当前无播放中的影片")
             return
         }
         uiState = state.copy(
