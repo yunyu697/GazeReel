@@ -49,6 +49,17 @@ python tools/parity/gate_phone.py refresh   # 重出九屏 + 重算三份锁（�
 钩子真身在 `.git/hooks/pre-commit`（不进版本库），源文件是 `tools/hooks/pre-commit`，
 换机器后跑 `powershell -File tools/hooks/install.ps1` 装上。
 
+## 九屏数值对账（`draft_spec.py` + `check_phone_spec.py`）
+
+稿侧数值不再靠像素猜：`draft_spec.py` 用 CDP 连 headless Chrome，`getBoundingClientRect()`
+量出每个 cell 的 nav / 卡 / 行 / 底栏，写进 `docs/design/phone-spec.json`（26 个 cell 全量）。
+`check_phone_spec.py` 拿它与机侧 dump 比：每卡高度、卡间距、卡片内距、nav 高、底栏按钮宽。
+
+三条口径（不加这三条就会有九屏集体假红）：
+- 稿 `.cell` 自带 1px 外框：内距减 1、卡高减 2；
+- 稿卡宽 370（cell 410 宽）、机内容 411.43，卡宽容差按 2dp；
+- 内容驱动的卡不参与竖向比对（运行日志的「性能 / 全部日志」两框：条数不同高度就不同）。
+
 ## 九屏结构对账（`check_phone_structure.py`，已进 pre-commit）
 
 比三条两侧模型同构的项：**卡数、卡 x/宽、nav 高**。行数与行高**不比**——稿的 `.r`
