@@ -1,48 +1,147 @@
-import subprocess,re,time,os,io
-ADB=r"C:\Users\Tyler Zhang\AppData\Local\Android\Sdk\platform-tools\adb.exe"
-def sh(*a): return subprocess.run([ADB,"-s","emulator-5554",*a],capture_output=True,text=True,encoding="utf-8",errors="replace").stdout
+# -*- coding: utf-8 -*-
+"""手机九屏机侧采集：装包 → 逐页点进 → 截图 + 存 uiautomator 树。
+
+2026-12-21 修「静默空转」：
+  原来冷启动只 sleep 9s 就去找「设置」按钮，找不到就整轮空转，八个页全打 MISS，
+  但脚本照样 exit 0，refresh 于是把**上一轮的旧图**哈希写进 phone-pairs.json——
+  门禁看着全绿，证据其实是旧的。这套流程要的就是「拿不出图就不许绿」，所以：
+    · 冷启动轮询等首页（最多 45s），不再靠固定 sleep；
+    · 每页点进去后校验页标题真的在树上，采集成功才算数；
+    · 任何一页没采到 → 退出码 1，refresh 据此拒绝写 pairs。
+"""
+import glob
+import io
+import os
+import re
+import subprocess
+import sys
+import time
+
+ADB = r"C:\Users\Tyler Zhang\AppData\Local\Android\Sdk\platform-tools\adb.exe"
+RUN = ["-s", "emulator-5554"]
+
+
+def sh(*a):
+    return subprocess.run([ADB, *RUN, *a], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace").stdout
+
+
 def dump():
-    sh("shell","uiautomator","dump","/sdcard/w.xml"); return sh("shell","cat","/sdcard/w.xml")
+    sh("shell", "uiautomator", "dump", "/sdcard/w.xml")
+    return sh("shell", "cat", "/sdcard/w.xml")
+
+
 def nodes(x):
-    out=[]
-    for m in re.finditer(r'<node[^>]*>',x):
-        t=m.group(0); b=re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',t)
-        if not b: continue
-        v=[int(i) for i in b.groups()]
-        tx=re.search(r'text="([^"]*)"',t); ds=re.search(r'content-desc="([^"]*)"',t)
-        out.append({"t":(tx.group(1) if tx else ""),"d":(ds.group(1) if ds else ""),"c":((v[0]+v[2])//2,(v[1]+v[3])//2)})
+    out = []
+    for m in re.finditer(r"<node[^>]*>", x):
+        t = m.group(0)
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', t)
+        if not b:
+            continue
+        v = [int(i) for i in b.groups()]
+        tx = re.search(r'text="([^"]*)"', t)
+        ds = re.search(r'content-desc="([^"]*)"', t)
+        out.append({"t": (tx.group(1) if tx else ""), "d": (ds.group(1) if ds else ""),
+                    "c": ((v[0] + v[2]) // 2, (v[1] + v[3]) // 2)})
     return out
-def tn(n,w=1.5): sh("shell","input","tap",str(n["c"][0]),str(n["c"][1])); time.sleep(w)
-PAGES=[("外观","ap"),("画面与环境","env"),("头部动作","head"),("播放与显示","show"),
-       ("界面与操作","uiop"),("更新","upd"),("关于","about"),("运行日志","log")]
-def to_dir():
-    for _ in range(6):
-        ns=nodes(dump())
-        if any(n["t"]=="设置" for n in ns): return True
-        b=[n for n in ns if n["d"]=="返回"]
-        if b: tn(b[0],1.3); continue
-        time.sleep(1.2)
+
+
+def tn(n, w=1.5):
+    sh("shell", "input", "tap", str(n["c"][0]), str(n["c"][1]))
+    time.sleep(w)
+
+
+PAGES = [("外观", "ap"), ("画面与环境", "env"), ("头部动作", "head"), ("播放与显示", "show"),
+         ("界面与操作", "uiop"), ("更新", "upd"), ("关于", "about"), ("运行日志", "log")]
+
+
+def wait_home(limit=45):
+    """冷启动到首页：桌面「设置」按钮是 content-desc，出现即可点。"""
+    t0 = time.time()
+    while time.time() - t0 < limit:
+        ns = nodes(dump())
+        g = [n for n in ns if n["d"] == "设置"]
+        if g:
+            return g[0]
+        time.sleep(2.0)
+    return None
+
+
+def to_dir(limit=8):
+    """回到设置左侧目录页（标题行是 text=设置）。"""
+    for _ in range(limit):
+        ns = nodes(dump())
+        if any(n["t"] == "设置" for n in ns):
+            return True
+        g = [n for n in ns if n["d"] == "设置"]          # 首页的齿轮
+        if g:
+            tn(g[0], 2.0)
+            continue
+        b = [n for n in ns if n["d"] == "返回"]
+        if b:
+            tn(b[0], 1.6)
+            continue
+        time.sleep(1.5)
     return False
+
+
 def cap(tag):
-    for _ in range(3):
-        sh("shell","input","swipe","540","700","540","1600","160"); time.sleep(0.5)
+    for _ in range(3):                                  # 页内滚到顶，九屏都按「页头态」对稿
+        sh("shell", "input", "swipe", "540", "700", "540", "1600", "160")
+        time.sleep(0.5)
     time.sleep(0.8)
-    xml=dump(); io.open(r"output\shots\s_%s.xml"%tag,"w",encoding="utf-8").write(xml)
-    open(r"output\shots\s_%s.png"%tag,"wb").write(subprocess.run([ADB,"-s","emulator-5554","exec-out","screencap","-p"],capture_output=True).stdout)
-    t=[n["t"] for n in nodes(xml) if n["t"]][:1]
-    print(tag,os.path.getsize(r"output\shots\s_%s.png"%tag),t)
-print(sh("install","-r","-d",max(__import__("glob").glob(r"app\build\outputs\apk\debug\*.apk"),key=__import__("os").path.getmtime))[-30:])
-sh("shell","am","force-stop","com.gazereel.vr")
-sh("shell","am","start","-n","com.gazereel.vr/com.gazereel.vr.ui.SetupActivity"); time.sleep(9)
-ns=nodes(dump())
-g=[n for n in ns if n["d"]=="设置"]
-if g: tn(g[0],1.6)
-cap("dir")
-for title,tag in PAGES:
-    to_dir()
-    ns=nodes(dump())
-    hit=[n for n in ns if n["t"]==title]
-    if not hit: print("MISS",title); continue
-    tn(hit[0],2.0)
-    cap(tag)
-print("done")
+    xml = dump()
+    path = os.path.join("output", "shots", "s_%s.xml" % tag)
+    io.open(path, "w", encoding="utf-8").write(xml)
+    png = os.path.join("output", "shots", "s_%s.png" % tag)
+    with open(png, "wb") as f:
+        f.write(subprocess.run([ADB, *RUN, "exec-out", "screencap", "-p"],
+                               capture_output=True).stdout)
+    texts = [n["t"] for n in nodes(xml) if n["t"]]
+    print(tag, os.path.getsize(png), texts[:2])
+    return texts
+
+
+apks = glob.glob(os.path.join("app", "build", "outputs", "apk", "debug", "*.apk"))
+if not apks:
+    print("红：没有 debug apk，先构建")
+    sys.exit(1)
+apk = max(apks, key=os.path.getmtime)
+print(sh("install", "-r", "-d", apk)[-30:])
+sh("shell", "am", "force-stop", "com.gazereel.vr")
+sh("shell", "am", "start", "-n", "com.gazereel.vr/com.gazereel.vr.ui.SetupActivity")
+
+g = wait_home()
+if g is None:
+    print("红：45s 内没等到首页（设置按钮）")
+    sys.exit(1)
+tn(g, 2.0)
+if not to_dir():
+    print("红：进不到设置目录页")
+    sys.exit(1)
+
+miss = []
+if not any(t == "设置" for t in cap("dir")):
+    miss.append("dir")
+
+for title, tag in PAGES:
+    if not to_dir():
+        print("MISS(目录)", title)
+        miss.append(tag)
+        continue
+    ns = nodes(dump())
+    hit = [n for n in ns if n["t"] == title]
+    if not hit:
+        print("MISS(入口)", title)
+        miss.append(tag)
+        continue
+    tn(hit[0], 2.2)
+    texts = cap(tag)
+    if title not in texts[:4]:
+        print("MISS(页标题不是 %s，实到 %s)" % (title, texts[:3]))
+        miss.append(tag)
+
+if miss:
+    print("红：这些页没采到 → %s" % ", ".join(miss))
+    sys.exit(1)
+print("done 9/9")

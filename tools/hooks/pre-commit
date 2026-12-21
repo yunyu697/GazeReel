@@ -28,15 +28,19 @@ if proc.returncode != 0:
 phone_gate = os.path.join(root, "tools", "parity", "gate_phone.py")
 if os.path.exists(phone_gate) and os.path.isdir(os.path.join(root, "output", "shots")):
     pg = subprocess.run([sys.executable, phone_gate, "check"], cwd=root)
+    struct_gate = os.path.join(root, "tools", "parity", "check_phone_structure.py")
+    sg = subprocess.run([sys.executable, struct_gate], cwd=root) if os.path.exists(struct_gate) else None
+    # 2026-12-21：这里原来只打印红字、不返回非零，等于「报了红照样能提交」——
+    # alpha12 那次就是红着提交过去的。三把锁任何一把红都必须挡住提交。
     if pg.returncode != 0:
         print("\n[pre-commit] 手机九屏门禁红，提交被拒。")
         print("  界面代码或文案动过了，但没有重出九屏对照与成对证据。")
         print("  做法：python tools/parity/gate_phone.py refresh")
-    struct_gate = os.path.join(root, "tools", "parity", "check_phone_structure.py")
-    if os.path.exists(struct_gate):
-        sg = subprocess.run([sys.executable, struct_gate], cwd=root)
-        if sg.returncode != 0:
-            print("\n[pre-commit] 九屏结构对账红（卡数 / 卡几何 / nav），提交被拒。")
+    if sg is not None and sg.returncode != 0:
+        print("\n[pre-commit] 九屏结构对账红（卡数 / 卡几何 / nav），提交被拒。")
+        print("  做法：先按红项改代码，再 python tools/parity/gate_phone.py refresh")
+    if pg.returncode != 0 or (sg is not None and sg.returncode != 0):
+        sys.exit(1)
 
     # ── 控件级对账（圆钮 / 轨高）──────────────────────────────────────────────
     # 盒子对账全绿也挡不住「圆钮被父容器裁掉一半」：2026-12-21 亮度/音量滑块的圆钮

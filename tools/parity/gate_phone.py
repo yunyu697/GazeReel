@@ -85,8 +85,13 @@ def cmd_refresh(no_device=False):
 
     if not no_device:
         print("重出九屏（机侧采集 + 稿侧渲染）…")
-        subprocess.run([sys.executable, os.path.join(REPO, "tools", "parity",
-                                                     "capture_phone_screens.py")], cwd=REPO)
+        cp = subprocess.run([sys.executable, os.path.join(REPO, "tools", "parity",
+                                                          "capture_phone_screens.py")], cwd=REPO)
+        # 采不到图就不许写 pairs：否则会把上一轮的旧图哈希当成新证据，
+        # 门禁全绿而证据是旧的（2026-12-21 第一次 refresh 就是这么空转的）。
+        if cp.returncode != 0:
+            print("红：机侧采集没采满九屏，pairs 不更新。先让模拟器停在设置目录页再跑。")
+            return 1
         anchors = [("dir", "<!-- K -->", "<!-- L -->"), ("ap", "<!-- L -->", "<!-- M -->"),
                    ("env", "<!-- M -->", "<!-- N -->"), ("head", "<!-- N -->", "<!-- O -->"),
                    ("show", "<!-- O -->", "<!-- P -->"), ("uiop", "<!-- P -->", "<!-- Q -->"),
