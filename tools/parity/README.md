@@ -31,7 +31,25 @@ python tools/parity/check_phone_parity.py output\shots\s_log.xml
 4. **容器 ≠ 文字盒**：量「框高 / 框间距」必须取容器节点（`LinearLayout`），拿标题文字节点的 bounds 会漏掉 padding——2026-12-21 就吃过这个假红（报了一个 +12dp、一个 +47dp 的假差异）。
 5. **取整口径统一 `toInt()` 截断**，与 `SetupActivity.dp()` 一致；混用四舍五入会让同一张卡在页与页之间横向错 1px。
 
+## 交付门禁（`gate_phone.py`，已进 pre-commit）
+
+三把锁，任何一把松了就拒绝提交：
+
+| 锁 | 文件 | 拦什么 |
+|---|---|---|
+| 文案锁 | `docs/design/phone-copy.lock`（241 条） | 改字/加字/删字；改 lock 才算一次有意识的决定 |
+| 界面码指纹 | `docs/design/phone-pairs.json#code_fp` | 动了 `SetupActivity/LogActivity/VrType/strings.xml` 却没重出九屏 |
+| 成对证据 | `phone-pairs.json#screens[*]`（九屏各两张 sha256） | 图被换过、或代码变了图没重出 |
+
+```powershell
+python tools/parity/gate_phone.py check     # 提交前（钩子已自动调）
+python tools/parity/gate_phone.py refresh   # 重出九屏 + 重算三份锁（需模拟器）
+```
+
+钩子真身在 `.git/hooks/pre-commit`（不进版本库），源文件是 `tools/hooks/pre-commit`，
+换机器后跑 `powershell -File tools/hooks/install.ps1` 装上。
+
 ## 已知缺口（下一步）
 
-- 目前只有 R 一屏写成了 16 项对账；其余八屏还只有骨架量测（`measure_phone_skeleton.py`），没写逐项 spec。
-- 三个回归机制尚未接进门禁：`screen-blocks.json` + 分块指纹、`copy-locks.txt` + 文案锁、交付前自动重出九屏对照。
+- 逐屏数值 spec 目前只有 R 一屏（`check_phone_parity.py` 里 16 项）。门禁现在保证「改了就重出图」，
+  但还不校验「重出的图对不对」——八屏的逐项 spec 与据此的重定标是下一块工作。

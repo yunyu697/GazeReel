@@ -22,4 +22,15 @@ if proc.returncode != 0:
     print("\n[pre-commit] UI 门禁红，提交被拒。")
     print("  门禁拦的是两类复发：贴边细线绕过 surface()、页面自己写舞台变换。")
     print("  改法见 tools/check_ui_edges.py 顶部说明。")
+# ── 手机九屏交付门禁（文案锁 / 界面码指纹 / 成对证据）────────────────────────
+# 比 UI 边饰门禁更底层：它不管你改得对不对，只保证「改了就一定重出九屏对照」。
+# 没有 output/shots（新克隆）时自动跳过——那时也没有可比的基线。
+phone_gate = os.path.join(root, "tools", "parity", "gate_phone.py")
+if os.path.exists(phone_gate) and os.path.isdir(os.path.join(root, "output", "shots")):
+    pg = subprocess.run([sys.executable, phone_gate, "check"], cwd=root)
+    if pg.returncode != 0:
+        print("\n[pre-commit] 手机九屏门禁红，提交被拒。")
+        print("  界面代码或文案动过了，但没有重出九屏对照与成对证据。")
+        print("  做法：python tools/parity/gate_phone.py refresh")
+
 sys.exit(proc.returncode)
