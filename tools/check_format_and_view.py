@@ -1090,7 +1090,11 @@ _lift5 = _fn(_lay18, "gazeLift")
 ck("音量/亮度浮条的钮认视线点（不是已落的值）", "gazeLocal = gazeLocalX()" in _peek5
    and 'activeGazeTargetId == "adjTrack"' in _peek5 and "val knobX = knobAt" in _peek5)
 ck("设置页每一行轨道的钮同一口径（一处改覆盖整类）",
-   "val gazeX = gazeLocalX()" in _slider5 and 'activeGazeTargetId == "trk_"' in _slider5 and
+   # 2026-12-21：钮的位置不再由「悬停即搬钮」决定，改由 trackGaze 三态算出的落点
+   # （`fillTo`）决定；这一行管着设置页全部轨道，仍然是改一处覆盖整类。
+   'val id = if (key != null) "trk_$key" else null' in _slider5 and
+   "activeGazeTargetId == id" in _slider5 and
+   "val fillTo = gaze.first" in _slider5 and
    "canvas.drawCircle(fillTo, cy, 8f, knobShadow)" in _slider5)
 # 2.5.5-alpha6：**换算不许再有第二份**。
 # 老判据放过了 `gazeCursor?.x?.div(UiGrid.DS)` —— 那是假的逆变换：真实链路是
@@ -1109,7 +1113,9 @@ ck("定位线是轨道上的小竖线（gazeTick），不是准星上的十字",
    "private fun gazeTick(" in _lay18 and
    "cursorLine.strokeWidth = 2f * k" in _fn(_lay18, "gazeTick") and
    "canvas.drawLine(x, cy - half, x, cy + half, cursorLine)" in _fn(_lay18, "gazeTick") and
-   "gazeTick(gazeX, cy, 8f)" in _slider5 and
+   # 2026-12-21：竖线只在「悬停/充能」两态出现（trackGaze 的第二个返回值），
+   # 不再是 `gazeAtSeek` 那种顺手画一条；调用点仍是设置页轨道这一处。
+   "gaze.second?.let { gazeTick(it, cy, 8f) }" in _slider5 and
    "cursorLine" not in _cur5)
 # 2.5.5-alpha6：线的颜色必须与钮**反相**（钮暗档白 / 亮档墨），否则白压白、墨压墨，
 # 两档都是零对比 —— 这正是「加了线也看不出来」。
@@ -1123,10 +1129,12 @@ ck("定位线是双色刻痕（外圈浅 + 内芯深），四类底至少一半�
 # 整根线缩在钮与环之间，看上去就是没画。
 ck("四条轨道的定位线按「钮半径 + 2.5 画布像素」定长",
    "gazeTick(knobAt, track.centerY(), 10f)" in _peek5 and
-   "gazeTick(adjGazeX, knobCy, knobR)" in _fn(_lay18, "drawIpdCapsule") and
+   # 2026-12-21：瞳距轨的竖线位置来自 trackGaze 的返回值（`adjTickX`），
+   # 与滑块同一次计算算出，不再各算一遍。
+   "adjTickX?.let { gazeTick(it, knobCy, knobR) }" in _fn(_lay18, "drawIpdCapsule") and
    "canvas.drawRoundRect(RectF(mkX - 2f, mkTop, mkX + 2f, mkTop + mkH), 1f, 1f, fill)" in _fn(_lay18, "drawConsole") and
    "gazeTick(gazeAtSeek" not in _fn(_lay18, "drawConsole") and
-   "gazeTick(gazeX, cy, 8f)" in _slider5 and
+   "gaze.second?.let { gazeTick(it, cy, 8f) }" in _slider5 and
    "val half = knobRadius + 2.5f * k" in _fn(_lay18, "gazeTick"))
 ck("集合卡必须画出封面拼块（否则「海报完全无法识别」）",
    "val covers = stack.items.filter { it.posterPath.isNotBlank() }.take(4)" in _stack5 and

@@ -17,6 +17,9 @@
        [待批准]  码先有、稿后补（或相反），必须登记进台账「待批准」小节
      无标记 → 红
   5) 「待批准」小节非空 → 红（未裁决不许发版）
+6) 例外：`## 已裁决（用户已确认方向）` 里登记的提交放行（打 `[已裁决]`，不沉默通过）。
+   登记行的日期与理由必须都非空——改写历史补标记等于伪造时间线，但也不能因此把
+   已发包、用户已按它继续工作的稿子判成违规。
   6) `[稿→码]` 提交里若只动了稿、没动 `app/`，打印警告（说明写的是稿→码，实际只有稿）
 
 用法：
@@ -59,11 +62,20 @@ def load_ledger():
         ln for ln in pending_block.splitlines()
         if ln.strip() and not ln.strip().startswith(("暂无", "<!--", "|"))
     ]
+    # 已裁决：历史提交漏了方向标记、但用户事后确认过方向。改写历史去补标记等于伪造
+    # 时间线，所以登记在这里。每条必须有日期 + 为什么算「方向可接受」，空着不算数。
+    decided_block = re.search(r"## 已裁决（用户已确认方向）\s*(.*?)(?=\n## |\Z)", text, re.S)
+    decided = {}
+    for ln in (decided_block.group(1) if decided_block else "").splitlines():
+        m2 = re.match(r"^\|\s*`([0-9a-f]{7,40})`\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|", ln.strip())
+        if m2 and m2.group(2) and m2.group(3) and not m2.group(3).startswith("为什么"):
+            decided[m2.group(1)] = m2.group(3)
     return {
         "text": text,
         "guard_since": m.group(1),
         "rows": {name: status for name, status in rows},
         "pending": pending_items,
+        "decided": decided,
     }, None
 
 
@@ -132,6 +144,10 @@ def main(argv):
             for ln in git("show", "--name-only", "--pretty=format:", c["sha"]).stdout.splitlines()
         )
         if not has_forward and not has_pending:
+            if c["sha"] in ledger["decided"]:
+                print(f"  [已裁决] {c['sha']} {c['subject'][:60]}")
+                print(f"         台账：{ledger['decided'][c['sha']][:80]}")
+                continue
             print(f"  [FAIL] {c['sha']} 无方向标记：{c['subject'][:60]}")
             print(f"         改的稿：{'、'.join(Path(f).name for f in c['files'])}")
             ok = False
