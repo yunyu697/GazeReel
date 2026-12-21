@@ -27,8 +27,17 @@ def sh(*a):
 
 
 def dump():
-    sh("shell", "uiautomator", "dump", "/sdcard/w.xml")
-    return sh("shell", "cat", "/sdcard/w.xml")
+    # 2026-12-21：uiautomator 偶发 "ERROR: null root node returned"，此时 /sdcard/w.xml
+    # 还是**上一页**的旧树 —— 旧脚本照读，于是把上一页的标题当成这一页采下来（about 采成
+    # 「外观」）。先删文件、失败就重试，取不到就返回空树，让上层判 MISS。
+    for _ in range(3):
+        sh("shell", "rm", "-f", "/sdcard/w.xml")
+        sh("shell", "uiautomator", "dump", "/sdcard/w.xml")
+        x = sh("shell", "cat", "/sdcard/w.xml")
+        if "<hierarchy" in x:
+            return x
+        time.sleep(1.2)
+    return ""
 
 
 def nodes(x):

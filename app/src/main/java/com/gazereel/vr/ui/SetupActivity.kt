@@ -1944,7 +1944,8 @@ class SetupActivity : AppCompatActivity() {
                 )
                 isClickable = true
                 isFocusable = true
-                setPadding(0, dp(4), 0, dp(4))
+                // 稿 `.swt` 自己没有上下内距：那 14/6 属于 `.swtr` 行（见 dialog_settings.xml）。
+                setPadding(0, 0, 0, 0)
             }
             // 环：选中 2dp 强调色，未选 1dp 描边。环本身不填色，色块才是颜色。
             val ring = android.widget.FrameLayout(this).apply {
@@ -1991,7 +1992,7 @@ class SetupActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(6) }
+                ).apply { topMargin = dp(9) }
             })
             cell.setOnClickListener {
                 if (ThemeStore.of(this) == id) return@setOnClickListener
@@ -2061,10 +2062,37 @@ class SetupActivity : AppCompatActivity() {
      * 这里按 CSS 口径反算附加行距：extra = 目标行高 − 字体行高，倍率固定 1。
      */
     private fun TextView.applyCssLineHeight(dp: Float) {
-        val fm = paint.fontMetrics
-        val fontLine = fm.descent - fm.ascent + fm.leading
-        setLineSpacing(dp * resources.displayMetrics.density - fontLine, 1f)
+        // 2026-12-21：稿的 line-height 是「行盒 = fontSize × 倍率」，与行数无关。
+        // Android 的 setLineSpacing 是「在字身之上额外加」，首行盒与后续行还不一样高，
+        // 一个 extra 补不平 1/2/3/4 行（about −1.6、uiop −1.4、upd +1.8 的残差全出自这里）。
+        // 改用 LineHeightSpan：直接把每一行的 ascent/descent 撑到「目标行高」，
+        // 行数由谁决定都一样，N 行恒等于 N × 目标行高。
+        val linePx = Math.round(dp * resources.displayMetrics.density).toInt()
+        val src = text ?: return
         includeFontPadding = false
+        setLineSpacing(0f, 1f)
+        minimumHeight = 0
+        text = android.text.SpannableStringBuilder(src).apply {
+            setSpan(
+                CssLineHeightSpan(linePx), 0, length,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+    }
+
+    /** 把单行行盒钉成 [linePx]：字身高度不够就等分补到 ascent / descent 上。 */
+    private class CssLineHeightSpan(private val linePx: Int) :
+        android.text.style.LineHeightSpan {
+        override fun chooseHeight(
+            text: CharSequence, start: Int, end: Int, spanstartv: Int, v: Int,
+            fm: android.graphics.Paint.FontMetricsInt
+        ) {
+            val origin = fm.descent - fm.ascent
+            val extra = linePx - origin
+            if (extra <= 0) return
+            fm.ascent -= (extra + 1) / 2
+            fm.descent += extra / 2
+        }
     }
 
     private fun styleSettingsPages(pageBoxes: List<LinearLayout>, titles: List<String>) {
@@ -2123,11 +2151,32 @@ class SetupActivity : AppCompatActivity() {
                 // 瞳距卡（XML 里自带卡片背景的那块）本身是一张卡：不能当普通行塞进上一张卡，
                 // 否则它的上边距会被清零、还会被插一条 1dp 分隔线，两卡就糊成一条。
                 val ownCard = node.id == R.id.ipdCard
-                if (rows > 0 && !ownCard) card!!.addView(dividerLineFor())
+                // 线要不要占 1dp，取决于这一行在稿里是「定高」还是「被内容撑开」：
+                //   定高（`.r{min-height:56px}`，border-box）—— 那条 1px 边线算在 56/64 里，
+                //     线必须压在交界处，否则每行多 1.1（env +5.2、show 卡 2 −5.7 的镜像）；
+                //   被内容撑开（`.itm{padding:9px 16px 12px}`、滑轨行）—— 边线加在盒子外面，
+                //     线就得真占 1dp，否则整行矮 1.1（uiop 卡 1、show 卡 1 的滑轨行）。
+                val itmPage = pageTitle == getString(R.string.settings_page_ui)
+                var hasTrack = false
+                walk(node) { v ->
+                    if (v is android.widget.SeekBar || v is com.google.android.material.slider.Slider) {
+                        hasTrack = true
+                    }
+                }
+                if (rows > 0 && !ownCard) {
+                    card!!.addView(dividerLineFor(overlap = !(itmPage || hasTrack)))
+                }
                 // 稿里瞳距是**独立的第二张卡**（两个 `.grp` 之间 12px）：它必须挂在页盒上，
                 // 不能塞进上一张卡里当子节点，否则两卡间距只有 9、卡 1 的圆角还会压在它背后。
-                (node.layoutParams as? LinearLayout.LayoutParams)?.topMargin = if (ownCard) px(12) else 0
+                // 强调色那一行自带 `.swtrow{margin-top:8px}`，这里不能清零。
+                val keepTop = node.id == R.id.themeCards
+                (node.layoutParams as? LinearLayout.LayoutParams)?.topMargin =
+                    if (ownCard) px(12) else if (keepTop) px(8) else 0
                 if (node is LinearLayout) {
+                    // 强调色那一行不是 `.itm`：稿 `.swtr{padding:14px 16px 6px}`。
+                    if (node.id == R.id.themeCards) {
+                        node.setPadding(px(16), px(14), px(16), px(6))
+                    } else {
                     // 稿 `.itm{padding:9px 16px 12px}`：那 12px 下内距在说明**下面**。
                     // 行后紧跟说明时把下内距挪给说明，否则说明会被顶低 11px。
                     node.setPadding(px(16), px(9), px(16), if (noteAfter) 0 else px(12))
@@ -2138,8 +2187,22 @@ class SetupActivity : AppCompatActivity() {
                     // 说明接在后面时下内距归说明，即 9+46 = 55。minimumHeight 含 padding，所以直接给整高。
                     val want = px(if (noteAfter) 55 else 67)
                     if (node.minimumHeight < want) node.minimumHeight = want
+                    }
                 }
                 if (ownCard) {
+                    // 瞳距卡自带的那段说明走不到 addNote（它在 XML 里、整卡只当一行挂上来）：
+                    // 稿 `.itm .note{margin-top:7px;line-height:19px;padding:0 16px 14px}`，
+                    // 原来 XML 是 paddingTop 6 + lineSpacingExtra 3、没有下内距，
+                    // 实测 43.4（稿 52），整卡因此矮 8.6（alpha13 实测 −16.9 里的一块）。
+                    walk(node) { v ->
+                        if (v is TextView && v.text?.toString() == getString(R.string.settings_ipd_note)) {
+                            // 先把字号定到稿的 12px，行距才是按 12 量的。
+                            v.textSize = 12f
+                            v.setPadding(px(16), 0, px(16), px(14))
+                            v.applyCssLineHeight(19f)
+                            (v.layoutParams as? LinearLayout.LayoutParams)?.topMargin = px(7)
+                        }
+                    }
                     box.addView(node)
                     card = null
                     rows = 0
@@ -2148,16 +2211,30 @@ class SetupActivity : AppCompatActivity() {
                     rows++
                 }
             }
-            fun addNote(node: TextView, midCard: Boolean = false) {
+            fun addNote(
+                node: TextView,
+                midCard: Boolean = false,
+                insideItem: Boolean = false,
+                topDp: Int? = null
+            ) {
                 if (card == null) startCard()
-                // 稿里夹在两张行之间、还没收尾的那条说明，下面还有 12px 行内距 + 9px 下一行上内距；
-                // 收尾在卡底的说明只用 11px（卡底自己就有 12px）。差这 9px 会让后面的行整体上移。
-                // 稿 `.itm .note` 在 `.itm` 内、继承其 16px 左内距：说明与行名同左沿，
-                // 收尾留 `.itm` 下内距 12px。原来给 30px，说明比行名多缩进 14px。
-                node.setPadding(px(16), 0, px(16), px(12))
+                // 稿的说明有两种挂法，下内距不一样：
+                //   `.grp .note{padding:0 16px 14px}` —— 直接挂在卡上，收尾只留 14；
+                //   `.itm .note` 挂在 `界面与操作` 的条目里，条目自己还有 `padding-bottom:12`
+                //   —— 所以那一页的说明下面要 14 + 12 = 26。
+                // 夹在两行之间还没收尾的说明（midCard）改用 `.grp .note` 的 10（稿 Q 卡 3）。
+                // insideItem 必须**压过** midCard：稿 P 的说明夹在条目之间，但它的 12 下内距
+                // 属于条目、不属于「未收尾」，按 midCard 取 10 会少 16（alpha13 实测 −14.4）。
+                node.setPadding(
+                    px(16), 0, px(16),
+                    px(if (insideItem) 26 else if (midCard) 10 else 14)
+                )
                 // 稿 `.itm .note{line-height:19px}`：按 CSS 口径反算附加行距。
                 node.applyCssLineHeight(19f)
-                (node.layoutParams as? LinearLayout.LayoutParams)?.topMargin = px(7)
+                // 稿 `.grp .note{padding-top:2px}`、`.itm .note{margin-top:7px}`、
+                // 强调色那一段的说明紧贴 `.swtr` 的 6 下内距（无上间距）。
+                (node.layoutParams as? LinearLayout.LayoutParams)?.topMargin =
+                    px(topDp ?: if (insideItem) 7 else 2)
                 card!!.addView(node)
             }
             fun addSection(node: TextView) {
@@ -2192,9 +2269,40 @@ class SetupActivity : AppCompatActivity() {
                     bareView -> Unit
                     // 顶栏已经写着这一页的名字，页内不再重复一遍。
                     child is TextView && child.text?.toString() == pageTitle -> Unit
-                    child is TextView && size <= 11.6f -> addNote(child, midCard = index < kids.lastIndex)
+                    child is TextView && size <= 11.6f -> addNote(
+                        child,
+                        midCard = index < kids.lastIndex,
+                        // 稿里说明挂在 `.itm` 里的只有「界面与操作」这一页（P）：它的
+                        // 说明下面还有条目的 12px 下内距，收尾要 26 而不是 14。
+                        insideItem = pageTitle == getString(R.string.settings_page_ui),
+                        // 强调色卡：说明紧贴 `.swtr` 的 6 下内距，稿里没有上间距。
+                        topDp = if (kids.getOrNull(index - 1)?.id == R.id.themeCards) 0 else null
+                    )
                     child is TextView && size <= 12.6f -> addSection(child)
                     child is TextView && size <= 14.6f && bold -> addSection(child)
+                    // 多行并成一块的分组（env 卡 1 的 场景/银幕形状/张角/画面尺寸）：稿是
+                    // 四个 `.r`、每行自带 `border-top:1px`；机侧原来整块当一个子容器塞进
+                    // 卡里，四行之间一条线都没有、行高也不吃 −1 的边线（alpha13 实测 +1.8）。
+                    child is LinearLayout && child.id != R.id.ipdCard &&
+                        child.id != R.id.themeCards &&
+                        child.childCount >= 2 &&
+                        (0 until child.childCount).all { child.getChildAt(it) is LinearLayout } -> {
+                        val inner = (0 until child.childCount).map { child.getChildAt(it) }
+                        child.removeAllViews()
+                        // 这些是稿里的 `.r` 行（min-height 56/64），不是 `.itm` 条目：
+                        // 不能套 addRow 的 67 撑高，只让出边线那 1dp。
+                        inner.forEach { r ->
+                            if (card == null) startCard()
+                            if (rows > 0) {
+                                // `.r` 行：线压在交界处，行高 56/64 里已含它。
+                                card!!.addView(dividerLineFor(overlap = true))
+                            }
+                            (r.layoutParams as? LinearLayout.LayoutParams)?.topMargin = 0
+                            r.setPadding(px(16), 0, px(16), 0)
+                            card!!.addView(r)
+                            rows++
+                        }
+                    }
                     else -> addRow(child, noteAfter)
                 }
             }
@@ -2226,9 +2334,12 @@ class SetupActivity : AppCompatActivity() {
                     // 11sp 撑到 16.4（稿 15），所以单独走一档并关掉 includeFontPadding。
                     idName == "ipdMin" || idName == "ipdMax" -> {
                         // 字号按稿 11px 会只有 13 高（稿 15），所以仍用 12sp，
-                        // 只把字体自带的 includeFontPadding 去掉，行盒落到 14.6。
+                        // 只把字体自带的 includeFontPadding 去掉，行盒落到 14.6，
+                        // 再补 0.4dp 到稿的 15（alpha13 实测比稿矮 0.9，瞳距卡因此再矮一档）。
                         v.textSize = 12f
                         v.includeFontPadding = false
+                        if (v.minimumHeight < px(15)) v.minimumHeight = px(15)
+                        v.gravity = android.view.Gravity.CENTER_VERTICAL
                         v.setTextColor(grColor(R.attr.gr_muted))
                     }
                     // 值：稿 `.stp .val` / `.ir .v` 13px(≈12sp) 粗体正文色
@@ -2346,6 +2457,8 @@ class SetupActivity : AppCompatActivity() {
                     val child = holder.getChildAt(i)
                     val lp = child.layoutParams as? LinearLayout.LayoutParams ?: continue
                     if (child is android.widget.CompoundButton) {
+                        // 稿的行高是 border-box：`.r{min-height:56px;border-top:1px}` 的
+                        // 1px 边线算在行高里；这条线压在交界处不占高，所以行就是 64。
                         lp.height = px(64)
                         child.layoutParams = lp
                         continue
@@ -2452,13 +2565,19 @@ class SetupActivity : AppCompatActivity() {
         }
     }
 
-    private fun dividerLineFor(): View = View(this).apply {
+    private fun dividerLineFor(overlap: Boolean = false): View = View(this).apply {
         // 稿 `.itm + .itm{border-top:1px}`：1px CSS 在 412 宽基准上就是 1dp。
         // 原来写死 1（= 1 物理像素 = 0.38dp），2.625 密度下只剩一条 0.4dp 的暗线。
         // 稿的 1px 是按 412 宽画的：屏宽 1080 / 412 = 2.62 物理像素，四舍五入 3px。
         // 取整到 2px 只有 0.8dp，取到 3px 是 1.14dp —— 后者才是稿的那条线的实际粗细。
         val thick = kotlin.math.ceil(1f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        // 稿的行高是 border-box：
+        //   `.r{min-height:56px;border-top:1px}` —— 那条线算在**下一行**的 56 里，
+        //   所以它压在交界处、不占高（overlap=true）；
+        //   `.itm{padding:9px 16px 12px}` + `.itm+.itm{border-top:1px}` —— 条目 68 里
+        //   也含这条线，但条目的 9/12 内距是量好的整高，线单独占 1dp 才对得上。
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, thick)
+            .apply { if (overlap) topMargin = -thick }
         setBackgroundColor(grColor(R.attr.gr_border))
     }
 
@@ -2792,8 +2911,9 @@ class SetupActivity : AppCompatActivity() {
             setTextColor(grColor(R.attr.gr_muted))
             // 稿 `.grp .note{line-height:1.55}` = 18.6dp：按 CSS 口径反算，不再拿倍率乘字体行高。
             applyCssLineHeight(18.6f)
-            // 卡底另有一段 11.8 的空间（卡片容器自身留白），所以这里只补到「合计 14」。
-            setPadding(0, px(2), 0, px(2))
+            // 稿 `.note{padding:2px 16px 14px}`。卡底还压着容器自身的 11.8（px(12) 取整），
+            // 加上分段条 110px（42dp=110.25 被取整）少掉的 0.25，这里补到 3 才是稿的合计高。
+            setPadding(0, px(2), 0, px(3))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -2918,17 +3038,23 @@ class SetupActivity : AppCompatActivity() {
             this.text = text
             textSize = 12f
             setTextColor(grColor(R.attr.gr_muted))
-            setPadding(px(2), px(16), px(2), 0)
+            // 稿 Q：小标题到上一张卡底 42（= 11 上距 + 18.6 行盒 + 12 卡间距）。
+            // 原来上距 16、单行盒只有 16.9，两段间距都多 1.5~3（实测 +3.0 / +2.9）。
+            setPadding(px(2), px(11), px(2), 0)
+            applyCssLineHeight(18.6f)
         }
 
-        fun mutedNote(text: String, top: Int = 10, bottom: Int = 14): TextView = TextView(this).apply {
+        // 稿 `.grp .note{padding:0 16px 14px}`：上间距是 2、不是 10（alpha13 实测
+        // 更新页卡 2 的说明比稿矮 3.7 就出在这）。
+        fun mutedNote(text: String, top: Int = 2, bottom: Int = 14): TextView = TextView(this).apply {
             this.text = text
             // 稿 `.grp .note{font-size:12px;line-height:1.55}`：原来是 11sp 且没给行距，
             // 关于页那段说明比稿矮一档、行距又偏紧。
             textSize = 12f
             setTextColor(grColor(R.attr.gr_muted))
-            applyCssLineHeight(18.6f)
             setPadding(px(16), px(top), px(16), px(bottom))
+            // 行距要在内距之后设：单行说明的最小行盒 = 目标 + 内距。
+            applyCssLineHeight(18.6f)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -2973,23 +3099,48 @@ class SetupActivity : AppCompatActivity() {
         // 状态卡：一行「更新 | 状态 chip」，下面是这一次的结果说明。
         val statusCard = cardBox()
         updatePage.addView(statusCard)
-        // 稿 Q / V / W：这一行的动作是右端一颗胶囊 chip（检查 → 下载 → 暂停），
-        // 不是行尾文字 + ›；换文案不换位置、不换尺寸。
-        val checkRow = row(getString(R.string.setup_update_check_row))
-        val checkChip = chip(updateChipText) { onUpdateTap() }
-        checkRow.isClickable = true
-        checkRow.setOnClickListener { onUpdateTap() }
-        checkRow.addView(checkChip)
-        settingsUpdateChip = checkChip
-        statusCard.addView(checkRow)
+        // 稿 Q 卡 1 是**一行 70**：`<div class="r" style="min-height:70px">` 里左边一块
+        // 「k 检查更新 / k2 2.7.1 · 测试版」上下两行，右边一颗 chip。原来把版本线拆成卡里
+        // 第二段说明（56 + 30.9 = 86.9），比稿高 16.9；动态状态文案就写在这条 k2 上。
+        val checkRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            minimumHeight = px(70)
+            setPadding(px(16), 0, px(16), 0)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onUpdateTap() }
+        }
+        val titleBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        titleBox.addView(TextView(this).apply {
+            text = getString(R.string.setup_update_check_row)
+            tag = TAG_TYPED
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(grColor(R.attr.gr_text))
+            maxLines = 1
+        })
         val updateDetail = TextView(this).apply {
             text = updateDetailText
             textSize = 12f
             setTextColor(grColor(R.attr.gr_muted))
-            setPadding(px(16), 0, px(16), px(14))
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = px(2) }
         }
+        titleBox.addView(updateDetail)
         settingsUpdateDetail = updateDetail
-        statusCard.addView(updateDetail)
+        checkRow.addView(titleBox)
+        val checkChip = chip(updateChipText) { onUpdateTap() }
+        checkRow.addView(checkChip)
+        settingsUpdateChip = checkChip
+        statusCard.addView(checkRow)
 
         // 版本线：两档，选中的那档立刻按新清单查一次（页面不关）。
         updatePage.addView(sectionLabel(getString(R.string.setup_update_channel_label)))
@@ -3016,7 +3167,7 @@ class SetupActivity : AppCompatActivity() {
         val stableChip = channelChip(getString(R.string.setup_update_channel_stable))
         channelRow.addView(testChip)
         channelRow.addView(stableChip)
-        channelCard.addView(mutedNote(getString(R.string.setup_update_source_lead), top = 0))
+        channelCard.addView(mutedNote(getString(R.string.setup_update_source_lead)))
 
         val chipIds = listOf(
             UpdateSources.GROUP_TEST to testChip,
@@ -3089,7 +3240,8 @@ class SetupActivity : AppCompatActivity() {
         // row() 的行尾是 ›，这一行是展开/收起，换成上下箭头更贴动作。
         (mirrorRow.getChildAt(2) as? TextView)?.text = "▾"
         mirrorCard.addView(mirrorRow)
-        mirrorCard.addView(mutedNote(getString(R.string.setup_update_mirror_lead), top = 6, bottom = 8))
+        // 稿 Q 卡 3 的说明是 `.note{padding:2px 16px 10px}`：合计 12（实测机侧给 14，+1.8）。
+        mirrorCard.addView(mutedNote(getString(R.string.setup_update_mirror_lead), top = 2, bottom = 10))
         val mirrorList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -3307,8 +3459,10 @@ class SetupActivity : AppCompatActivity() {
             // 且说明上方**没有**分隔线（行与说明同属一张卡的连续内容）。
             textSize = 12f
             setTextColor(grColor(R.attr.gr_text))
+            // 稿 Q2 实测 pad 2/10（`.note` 后面还接着一行 `.r`，属未收尾）：机侧原来
+            // 只给 12 下内距、上边 0，两行说明比稿高 1.5（about 卡 1 alpha13 实测 +1.5）。
+            setPadding(px(0), px(2), px(0), px(10))
             applyCssLineHeight(18.6f)
-            setPadding(px(0), px(0), px(0), px(12))
         })
         aboutCard.addView(dividerLine())
         aboutCard.addView(

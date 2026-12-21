@@ -339,10 +339,13 @@ class LogActivity : AppCompatActivity() {
     /** 稿的 1px 线：密度 2.625 下按 ceil(density) 取整，避免 1px 画成 0.38dp 的虚边。 */
     private fun divider(): View = View(this).apply {
         setBackgroundColor(grColor(R.attr.gr_divider))
+        val thick = Math.ceil(resources.displayMetrics.density.toDouble()).toInt()
+        // 稿的行高是 border-box：`.r{min-height:56px;border-top:1px}` 的 1px 边线算在
+        // 56 里面。负上边距让线压在交界处，行高不再每道线长 1.1（log 卡 1 一直 +1.1）。
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            Math.ceil(resources.displayMetrics.density.toDouble()).toInt()
-        )
+            thick
+        ).apply { topMargin = -thick }
     }
 
     private fun ripple(content: GradientDrawable?): android.graphics.drawable.Drawable =
