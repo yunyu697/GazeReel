@@ -3841,7 +3841,7 @@ class SetupActivity : AppCompatActivity() {
             val thumbD = (21 * d).toInt()   // 圆钮直径（稿 .sw::after）
             // SwitchCompat 会把轨道 drawable 拉满控件宽度（钉 46 前实测被撑到 53.3dp），
             // 所以轨道用自绘：在 bounds 里居中画一张 46×27 的胶囊，多出来的地方透明。
-            fun pill(color: Int) = GradientDrawable().apply {
+            fun trackShape(color: Int) = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = trackH / 2f
                 setColor(color)
@@ -3852,8 +3852,8 @@ class SetupActivity : AppCompatActivity() {
             val on = intArrayOf(android.R.attr.state_checked)
             val off = intArrayOf()
             sw.trackDrawable = StateListDrawable().apply {
-                addState(on, pill(accent))
-                addState(off, pill(trackOff))
+                addState(on, trackShape(accent))
+                addState(off, trackShape(trackOff))
             }
             sw.thumbDrawable = StateListDrawable().apply {
                 addState(on, dot(thumbOn))

@@ -133,13 +133,17 @@ ok("resolveAttribute" in store, "grColor 未走主题解析")
 
 # 设置对话框控件
 dialog = text(DIALOG)
+# 2026-12-21：亮度/音量改连续档后「只留轨道、不配 ± 按钮」（稿 O，XML 里有同样一行注释），
+# 判据原来钉的 brightnessMinus/Plus、volumeMinus/Plus 已不存在，改为要求轨道 + 数值两个控件。
 for view_id in [
     "gestureShake", "gestureNod", "gestureConfirm",
-    "brightnessMinus", "brightnessPlus", "volumeMinus", "volumePlus",
+    "brightnessSlider", "brightnessValue", "volumeSlider", "volumeValue",
     "playSubtitles", "playAutoNext", "playAutoFade", "playCursor",
     "playWakeZone", "playLockView",
 ]:
     ok(f'@+id/{view_id}"' in dialog, f"dialog_settings 缺 {view_id}")
+ok("@+id/brightnessMinus" not in dialog and "@+id/volumeMinus" not in dialog,
+   "dialog_settings 又把 ± 按钮加回来了（稿 O：连续值只留轨道）")
 
 # 强调色卡 2.7.0-rc4 起由代码按 ThemeStore.ids 生成：布局只留容器，
 # 不再钉三个 themeCyan/Amber/Indigo 的 id（钉 id 会把「几支强调色」写死在判据里）。

@@ -25,6 +25,17 @@
      每个 `pill(` 消费点向上 60 行内必须出现 `sectionLabel(`——满页都是「小标题 + 卡」，
      没有标题的动作带等于凭空多出一种层级。
 
+2026-12-21 修两处误判（发版门禁在 alpha12 被这两类挡住，红的是判据不是包）
+--------------------------------------------------------------------------
+  ① 注释参与匹配。判据只该看装配代码，但源码里到处是「胶囊 chip」这类说明，
+     R2 于是把 `updatePage.setPadding(20,10,20,24)`（页级上下留白，与胶囊无关）
+     判成「含胶囊的容器上下不等」。现在扫描前先把 `//` 与 `/* */` 挖成空白
+     （保留换行，行号不变），判据只看代码。
+  ② 名字撞车。开关的轨道 drawable 也叫 `pill(color)`，R4/R5 把它当按钮胶囊，
+     于是「没有 minWidth / 不在有标题的卡里」。那份 drawable 已改名 `trackShape`；
+     R5 同时承认 `row(` —— 设置页的卡既有 `sectionLabel` 打的标题，也有
+     「标题 — 值 — 动作」的行标题，两者都是标题，不该只认前者。
+
 用法
   python tools/check_settings_rhythm.py
   python tools/check_settings_rhythm.py --src <另一份 SetupActivity.kt>   # 反证用
@@ -44,6 +55,8 @@ oks = []
 
 # 2.7.1-alpha9：按钮只剩胶囊一族（坑：`pill` 之外的 `chip` 也算胶囊，判据不能只认一个名字）。
 CAP = re.compile(r"(?:pill|chip)\(")
+# 「容器里真的加了胶囊」才算胶囊容器：addView(chip(...)) / addView(checkChip) 这类。
+CAP_ADD = re.compile(r"addView\(\s*(?:pill|chip)\s*\(|addView\(\s*\w*[Cc]hip\b")
 
 
 def ck(name, ok, where=""):
@@ -58,6 +71,51 @@ def ck(name, ok, where=""):
 def read(path):
     with open(path, "rb") as f:
         return f.read().decode("utf-8").replace("\r\n", "\n")
+
+
+def strip_comments(src):
+    """把注释挖成空白（保留换行，行号与列宽都不变）。
+
+    判据只该看装配代码：源码里「胶囊 chip」这类中文说明会被 CAP 匹配，
+    把无关的 setPadding 判成「含胶囊的容器」（alpha12 发版就是这么被挡的）。
+
+    必须按字符扫，不能用正则：字符串里的 `"https://…"` 会被 `//` 规则咬掉半截引号，
+    后面的括号配对全乱（R1 会误报）。
+    """
+    out = []
+    i, n = 0, len(src)
+    state = None            # None / 'line' / 'block' / 'str' / 'char'
+    while i < n:
+        c = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if state is None:
+            if c == "/" and nxt == "/":
+                state = "line"; out.append("  "); i += 2; continue
+            if c == "/" and nxt == "*":
+                state = "block"; out.append("  "); i += 2; continue
+            if c == '"':
+                state = "str"
+            elif c == "'":
+                state = "char"
+            out.append(c); i += 1; continue
+        if state == "line":
+            if c == "\n":
+                state = None; out.append(c)
+            else:
+                out.append(" ")
+            i += 1; continue
+        if state == "block":
+            if c == "*" and nxt == "/":
+                state = None; out.append("  "); i += 2; continue
+            out.append("\n" if c == "\n" else " "); i += 1; continue
+        # 字符串 / 字符字面量：原样保留，只处理转义与收尾
+        out.append(c)
+        if c == "\\" and i + 1 < n:
+            out.append(src[i + 1]); i += 2; continue
+        if (state == "str" and c == '"') or (state == "char" and c == "'"):
+            state = None
+        i += 1
+    return "".join(out)
 
 
 def arg_after(text, idx, call="addView("):
@@ -82,15 +140,16 @@ def main():
     src = DEFAULT_SRC
     if "--src" in sys.argv:
         src = sys.argv[sys.argv.index("--src") + 1]
-    text = read(src)
+    text = strip_comments(read(src))
 
     # ── R1 分隔线只夹在两行之间 ────────────────────────────────────────
     bad = []
     for m in re.finditer(r"addView\(dividerLine\(\)\)", text):
         arg, _ = arg_after(text, m.end())
+        arg = arg.lstrip()                          # `addView(` 后换行再写 `row(` 也是同一行
         ok = (
             arg.startswith("row(")
-            or re.match(r"^[A-Za-z_]\w*Row$", arg) is not None
+            or re.match(r"^[A-Za-z_]\w*Row\b", arg) is not None
             or arg.startswith("TextView(")          # 说明段落：连着两行标题的一段文字
             or arg.startswith("mutedNote(")
         ) and "LinearLayout(" not in arg
@@ -99,12 +158,15 @@ def main():
     ck("R1 分隔线两侧都是行（不接自造容器）", not bad, "; ".join(bad[:3]))
 
     # ── R2 含胶囊的容器上下留白相等 ───────────────────────────────────
+    # 「含」= 这个容器里 addView 了胶囊，不是「附近出现过 chip( 这个字」：
+    # 页级 setPadding（更新页 上 10 / 下 24，上顶导航、下留呼吸）旁边就是胶囊
+    # 工厂的定义，按字符窗口判会把它算成胶囊容器（alpha12 就是这么误红的）。
     bad = []
     for m in re.finditer(r"setPadding\(px\((\d+)\),\s*px\((\d+)\),\s*px\((\d+)\),\s*px\((\d+)\)\)", text):
         top, bottom = int(m.group(2)), int(m.group(4))
         window = text[m.start(): m.start() + 1200]
         prev = text[max(0, m.start() - 600): m.start()]
-        if CAP.search(window) or CAP.search(prev):
+        if CAP_ADD.search(window) or CAP_ADD.search(prev):
             if top != bottom:
                 bad.append("第 %d 行 → 上 %d / 下 %d" % (line_of(text, m.start()), top, bottom))
     ck("R2 含胶囊的容器上下留白相等", not bad, "; ".join(bad[:3]))
@@ -144,9 +206,11 @@ def main():
             continue                                 # 定义本身不算消费点
         head = text[max(0, m.start() - 6000): m.start()]
         head = "\n".join(head.split("\n")[-60:])
-        if "sectionLabel(" not in head:
+        # 标题有两种写法都算：`sectionLabel(...)` 打的小标题卡，和 `row(...)` 的
+        # 「标题 — 值 — 动作」行标题（更新页的状态卡就是后者，稿 Q/V/W）。
+        if "sectionLabel(" not in head and "row(" not in head:
             bad.append("第 %d 行" % line_of(text, m.start()))
-    ck("R5 胶囊所在卡有 sectionLabel 标题", not bad, "; ".join(bad[:3]))
+    ck("R5 胶囊所在卡有标题（sectionLabel / 行标题）", not bad, "; ".join(bad[:3]))
 
     print("\n结果：%d 项 / %d 红" % (len(oks) + len(fails), len(fails)))
     return 0 if not fails else 1
