@@ -76,6 +76,24 @@ MEASURE = r"""
 """
 
 
+CONTROLS = r"""
+(() => {
+  const num = v => (v && v !== 'auto') ? parseFloat(v) : null;
+  const sw = document.querySelector('.sw');
+  const knob = sw ? getComputedStyle(sw, '::after') : null;
+  const slw = document.querySelector('.slw');
+  const slwb = document.querySelector('.slw b');
+  const r = sw ? sw.getBoundingClientRect() : null;
+  return {
+    sw: r ? {w: +r.width.toFixed(2), h: +r.height.toFixed(2)} : null,
+    knob: knob ? {size: num(knob.width), inset: num(knob.right), top: num(knob.top)} : null,
+    thumb: (slw && slwb) ? {track: num(getComputedStyle(slw).height),
+                            size: num(getComputedStyle(slwb).width)} : null
+  };
+})()
+"""
+
+
 def cdp(url):
     prof = tempfile.mkdtemp(prefix="gcdp_")
     proc = subprocess.Popen([CHROME, "--headless=new", "--disable-gpu", "--no-sandbox",
@@ -114,8 +132,9 @@ def cdp(url):
             time.sleep(0.2)
         time.sleep(0.5)
         res = send("Runtime.evaluate", {"expression": MEASURE, "returnByValue": True})
+        ctl = send("Runtime.evaluate", {"expression": CONTROLS, "returnByValue": True})
         ws.close()
-        return res["result"]["result"]["value"]
+        return res["result"]["result"]["value"], ctl["result"]["result"]["value"]
     finally:
         proc.terminate()
         try:
@@ -126,9 +145,9 @@ def cdp(url):
 
 
 def main():
-    cells = cdp(open(SRC, "rb").read() and "file:///" + SRC.replace("\\", "/"))
+    cells, controls = cdp("file:///" + SRC.replace("\\", "/"))
     io.open(OUT, "w", encoding="utf-8", newline="\n").write(
-        json.dumps({"source": "docs/design/phone-ui.html", "cells": cells},
+        json.dumps({"source": "docs/design/phone-ui.html", "controls": controls, "cells": cells},
                    ensure_ascii=False, indent=1))
     for c in cells:
         if c.get("skip"):

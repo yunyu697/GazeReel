@@ -38,4 +38,15 @@ if os.path.exists(phone_gate) and os.path.isdir(os.path.join(root, "output", "sh
         if sg.returncode != 0:
             print("\n[pre-commit] 九屏结构对账红（卡数 / 卡几何 / nav），提交被拒。")
 
+    # ── 控件级对账（圆钮 / 轨高）──────────────────────────────────────────────
+    # 盒子对账全绿也挡不住「圆钮被父容器裁掉一半」：2026-12-21 亮度/音量滑块的圆钮
+    # 只剩 11dp（稿 18），卡高一路绿。这一层直接从截图量控件像素，红就拒。
+    ctl_gate = os.path.join(root, "tools", "parity", "check_phone_controls.py")
+    if os.path.exists(ctl_gate) and os.path.isdir(os.path.join(root, "output", "shots")):
+        cg = subprocess.run([sys.executable, ctl_gate], cwd=root)
+        if cg.returncode != 0:
+            print("\n[pre-commit] 控件级对账红（圆钮尺寸 / 轨道粗细），提交被拒。")
+            print("  这是「盒子里有没有东西」那一层，卡高绿了也可能红。")
+            sys.exit(1)
+
 sys.exit(proc.returncode)

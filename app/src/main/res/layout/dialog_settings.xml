@@ -1232,6 +1232,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:clipToPadding="false"
             android:orientation="vertical">
 
             <LinearLayout
@@ -1264,11 +1265,11 @@
             <com.google.android.material.slider.Slider
                 android:id="@+id/brightnessSlider"
                 android:layout_width="match_parent"
-                android:layout_height="26dp"
+                android:layout_height="wrap_content"
                 android:layout_marginStart="-3dp"
                 android:layout_marginTop="-8dp"
                 android:layout_marginEnd="-3dp"
-                android:layout_marginBottom="-22dp"
+                android:layout_marginBottom="-18dp"
                 android:stepSize="1"
                 android:valueFrom="0"
                 android:valueTo="9"
@@ -1287,6 +1288,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:clipToPadding="false"
             android:orientation="vertical">
 
             <LinearLayout
@@ -1319,11 +1321,11 @@
             <com.google.android.material.slider.Slider
                 android:id="@+id/volumeSlider"
                 android:layout_width="match_parent"
-                android:layout_height="26dp"
+                android:layout_height="wrap_content"
                 android:layout_marginStart="-3dp"
                 android:layout_marginTop="-8dp"
                 android:layout_marginEnd="-3dp"
-                android:layout_marginBottom="-22dp"
+                android:layout_marginBottom="-18dp"
                 android:stepSize="1"
                 android:valueFrom="0"
                 android:valueTo="9"
@@ -1370,7 +1372,7 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="56dp"
+            android:layout_height="55dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -1395,7 +1397,7 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="56dp"
+            android:layout_height="55dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -1420,7 +1422,7 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="56dp"
+            android:layout_height="55dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -1445,7 +1447,7 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="56dp"
+            android:layout_height="55dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -1470,7 +1472,7 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="56dp"
+            android:layout_height="55dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 

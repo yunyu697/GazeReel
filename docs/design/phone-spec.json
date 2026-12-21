@@ -1,5 +1,20 @@
 {
  "source": "docs/design/phone-ui.html",
+ "controls": {
+  "sw": {
+   "w": 46,
+   "h": 27
+  },
+  "knob": {
+   "size": 21,
+   "inset": 22,
+   "top": 3
+  },
+  "thumb": {
+   "track": 4,
+   "size": 18
+  }
+ },
  "cells": [
   {
    "idx": 0,
