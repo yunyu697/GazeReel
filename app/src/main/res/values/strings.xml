@@ -229,6 +229,10 @@
     <string name="update_pending_text">已下载 %1$s，点这里安装</string>
     <string name="update_pending_text_saved">已下载 %1$s，点这里安装 · 安装包在 %2$s</string>
     <string name="setup_update_detail_latest">已是最新 · 上次检查 %1$s</string>
+    <!-- 切到的这条版本线自己的最新版比本机旧：既不是故障，也不能说「已是最新」。
+         这一行在状态卡里只有约 236dp 宽（右边还挂着一颗胶囊），超过就换成省略号，
+         所以只留「哪条线 + 线上最新 + 结论」，不放本机版本号（同一张卡上行已经写着）。 -->
+    <string name="setup_update_detail_line_older">%1$s %2$s · 本机较新</string>
     <string name="setup_update_detail_error">%1$s · 检查失败</string>
     <string name="setup_update_detail_updated">已更新到 %1$s · 点这里再查一次</string>
     <string name="setup_update_source_title">更新源</string>

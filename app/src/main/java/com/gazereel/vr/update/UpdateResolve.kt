@@ -10,6 +10,9 @@ package com.gazereel.vr.update
  * 2. `2.7.1-alpha2` 之前 rc 落进 else 被当成 release，rc 用户自报错通道；
  * 3. `2.7.1-alpha3` 之前「先算清单地址、后定通道」，地址按默认 release 算完才改成 alpha，
  *    装 alpha 拿回正式版清单，被 [UpdateGate] 判 downgrade，用户看到「根本检查不到更新」。
+ * 4. `2.7.1-alpha15` 之前「选定通道不得比安装版本更正式」，装 alpha 的人点「正式版」，
+ *    选择写进 prefs 又被下一次判定折回 alpha —— 界面据此把「测试版」画成选中，
+ *    那颗「正式版」变成一颗按不动的按钮，而且没有任何提示。
  *
  * 三次的共同点：判断题写在带副作用的方法里（读 prefs、拼 URL、发请求混在一起），
  * 改一次顺序就换一副面孔，而 release 门禁只看「清单文件本身合法」，一条都拦不住。
@@ -45,25 +48,30 @@ object UpdateResolve {
     /**
      * 真正生效的通道。
      *
-     * 规则两条，顺序不能换：
-     * 1. 没选过 / 选了不认识的值 → 跟安装版本（不要靠某次误触把通道钉死）；
-     * 2. 选定的通道**不得比已安装版本更正式** → 装 alpha 却按 release 查，
-     *    拿回来的是更老的正式版，条条被判 downgrade。
+     * 规则只有一条：**没选过 / 选了不认识的值 → 跟安装版本**。
+     * 选过就按选的查，两个方向都算（正式版用户进测试通道、测试版用户回正式版）。
      *
-     * 允许反方向（正式版用户自愿进测试通道），那是显式选择，不该拦。
+     * 2.7.1-alpha15 撤掉了原来的第二条「选定通道不得比安装版本更正式」：
+     * 它让更新页的「正式版」在装 alpha 的机器上**点了没反应**——选择写进了 prefs，
+     * 下一次判定又被这条规则折回 alpha，界面据此把「测试版」画成选中，
+     * 用户看到的就是一颗永远按不动的按钮。
+     *
+     * 那条规则当初要防的是「装 alpha 拿回正式版清单，条条被判 downgrade」。
+     * 但那个事故的真正原因是**先算清单地址、后定通道**（见本文件头第 3 条），
+     * 已在 [UpdateClient.check] 里改成先定通道再算地址；而「这条线上确实没有比我新的」
+     * 属于事实判断，交给 [UpdateGate] 用 versionCode 判，并由
+     * [CheckOutcome.Behind] 说清「这条线最新是哪一版」，不该在偏好层把用户的选择抹掉。
      */
     fun channel(installedVersionName: String, selected: String?): String {
         val installed = channelOf(installedVersionName)
         val chosen = selected?.trim().orEmpty()
-        if (!isChannel(chosen)) return installed
-        return if (rank(chosen) > rank(installed)) installed else chosen
+        return if (isChannel(chosen)) chosen else installed
     }
 
     /** 与 [channel] 同义，但入参已是通道（调用点手上只有通道时用）。 */
     fun channelOfChannel(installedChannel: String, selected: String?): String {
         val installed = if (isChannel(installedChannel)) installedChannel else "release"
         val chosen = selected?.trim().orEmpty()
-        if (!isChannel(chosen)) return installed
-        return if (rank(chosen) > rank(installed)) installed else chosen
+        return if (isChannel(chosen)) chosen else installed
     }
 }

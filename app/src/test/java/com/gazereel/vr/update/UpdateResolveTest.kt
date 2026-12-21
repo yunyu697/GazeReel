@@ -13,18 +13,22 @@ import org.junit.Test
  */
 class UpdateResolveTest {
 
-    // —— 事故三：装 alpha 却按 release 查清单，拿回旧正式版被判 downgrade ——
+    // —— 事故四（alpha15）：装 alpha 选「正式版」被折回 alpha，按钮点了没反应 ——
+    // 折回发生在偏好层，界面据此把「测试版」画成选中，用户看到一颗按不动的按钮。
+    // 现在两个方向都照选的查；「这条线最新比我旧」由 CheckOutcome.Behind 说清，不再折回选择。
 
     @Test
-    fun `装 alpha 时选定 release 不生效，仍按 alpha 查`() {
-        assertEquals("alpha", UpdateResolve.channel("2.7.1-alpha2", "release"))
-        assertEquals("alpha", UpdateResolve.channelOfChannel("alpha", "release"))
-        assertEquals("alpha", UpdateResolve.channelOfChannel("alpha", "rc"))
+    fun `装 alpha 时选定 release 照选的查`() {
+        assertEquals("release", UpdateResolve.channel("2.7.1-alpha2", "release"))
+        assertEquals("release", UpdateResolve.channelOfChannel("alpha", "release"))
+        assertEquals("release", UpdateResolve.channelOfChannel("rc", "release"))
+        assertEquals("beta", UpdateResolve.channelOfChannel("alpha", "beta"))
     }
 
     @Test
-    fun `装 rc 时选定 release 不生效，仍按 rc 查`() {
-        assertEquals("rc", UpdateResolve.channelOfChannel("rc", "release"))
+    fun `装 rc 时选定 release 照选的查`() {
+        assertEquals("release", UpdateResolve.channelOfChannel("rc", "release"))
+        assertEquals("release", UpdateResolve.channel("2.7.0-rc2", "release"))
     }
 
     @Test

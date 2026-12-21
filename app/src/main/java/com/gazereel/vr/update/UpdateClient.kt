@@ -19,6 +19,16 @@ sealed class CheckOutcome {
     data class Available(val manifest: UpdateManifest) : CheckOutcome()
 
     data class Failed(val reason: String, val detail: String) : CheckOutcome()
+
+    /**
+     * 2.7.1-alpha15：这条版本线**自己的最新版**就比本机旧。
+     *
+     * 与 [Failed] 分开，是因为它不是故障：用户把版本线切到「正式版」，
+     * 而正式版线上最新是 2.7.0、本机装的是 2.7.1-alpha14 —— 线是对的，
+     * 只是这条线上没有比他更新的东西。报「失败 · 远端版本比本机旧」等于骂用户，
+     * 报「已是最新」又是假话。所以单列一支，由界面说清「这条线最新是哪一版」。
+     */
+    data class Behind(val lineVersion: String) : CheckOutcome()
 }
 
 /**
@@ -114,8 +124,24 @@ class UpdateClient(context: Context) {
             }
             is UpdateGate.Verdict.Offer -> CheckOutcome.Available(verdict.manifest)
             is UpdateGate.Verdict.Refused -> {
-                RunLog.append(app, "update", "拒绝 ${manifest.versionName} · ${verdict.reason}")
-                CheckOutcome.Failed(verdict.reason, "${manifest.versionName} 被拒（${verdict.reason}）")
+                // 「这条线自己的最新版比我旧」不是故障（见 [CheckOutcome.Behind]）：
+                // 三个条件缺一不可——拒绝理由是降级、清单来自这条线自己的地址（不是 latest 兜底）、
+                // 而且用户用的是内置源（手填地址时「比本机旧」是他在自己那份清单上看到的事实，
+                // 不该被包装成「某条版本线较新」）。
+                //
+                // 不能拿「清单声明的通道 == 请求的通道」当判据：ch-rc 这份清单本身就是
+                // ch-release 的副本（仓库还没发过 rc），声明的通道写着 release，
+                // 按通道比会把「测试版线最新 2.7.0」误判成通道错配。
+                if (verdict.reason == Reasons.DOWNGRADE && !usedFallback && source.usingDefault) {
+                    RunLog.append(
+                        app, "update",
+                        "这条线最新 ${manifest.versionName} · 本机 ${base.versionName} 更新"
+                    )
+                    CheckOutcome.Behind(manifest.versionName)
+                } else {
+                    RunLog.append(app, "update", "拒绝 ${manifest.versionName} · ${verdict.reason}")
+                    CheckOutcome.Failed(verdict.reason, "${manifest.versionName} 被拒（${verdict.reason}）")
+                }
             }
         }
     }

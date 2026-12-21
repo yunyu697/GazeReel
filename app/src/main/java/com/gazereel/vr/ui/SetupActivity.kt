@@ -628,6 +628,22 @@ class SetupActivity : AppCompatActivity() {
                     )
                 }
 
+                // 这条版本线自己的最新版比本机旧（比如装 alpha 的人切到「正式版」）：
+                // 不是故障，也不说「已是最新」，直接报这条线停在哪一版。
+                is CheckOutcome.Behind -> {
+                    offeredUpdate = null
+                    setUpdate(
+                        UpdateState.LATEST,
+                        getString(
+                            R.string.setup_update_detail_line_older,
+                            UpdateSources.labelOf(
+                                updateSource.channelOrDefault(UpdateGate.channelOf(currentVersion()))
+                            ),
+                            outcome.lineVersion
+                        )
+                    )
+                }
+
                 is CheckOutcome.Failed -> {
                     offeredUpdate = null
                     RunLog.append("update", "检查失败 ${outcome.reason} · ${outcome.detail}")
