@@ -5,6 +5,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
@@ -12,7 +16,9 @@ import android.os.Bundle
 import android.provider.Settings
 import android.graphics.Typeface
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.style.ForegroundColorSpan
@@ -99,6 +105,55 @@ import kotlin.math.abs
  *
  * 已添加的片库可以改名、换账号、换文件夹、重扫、删除，不需要为了改一个目录重加一遍。
  */
+
+
+/** 稿 .sw 的轨道：固定 46×27 胶囊，画在 bounds 中央，多余宽度透明。 */
+private class SwitchPill(
+    private val color: Int,
+    private val widthPx: Int,
+    private val heightPx: Int
+) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+    override fun draw(canvas: Canvas) {
+        paint.color = color
+        val w = minOf(widthPx, bounds.width()).toFloat()
+        val h = minOf(heightPx, bounds.height()).toFloat()
+        val left = bounds.exactCenterX() - w / 2f
+        val top = bounds.exactCenterY() - h / 2f
+        canvas.drawRoundRect(left, top, left + w, top + h, h / 2f, h / 2f, paint)
+    }
+
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+    override fun setColorFilter(cf: ColorFilter?) { paint.colorFilter = cf }
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    override fun getIntrinsicWidth(): Int = widthPx
+    override fun getIntrinsicHeight(): Int = heightPx
+}
+
+/** 稿 .sw::after：27×27 的钮位里画 21 的实心圆，四周留 3dp——这样轨道 46×27 时
+ *  圆钮左右各内缩 3dp，正好是稿的 inset；直接给 21×21 会被 SwitchCompat 拉成 21×27 的椭圆。 */
+private class SwitchDot(
+    private val color: Int,
+    private val sizePx: Int,
+    private val padPx: Int
+) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+    override fun draw(canvas: Canvas) {
+        paint.color = color
+        val r = (minOf(bounds.width(), bounds.height()) - padPx * 2) / 2f
+        if (r <= 0f) return
+        canvas.drawCircle(bounds.exactCenterX(), bounds.exactCenterY(), r, paint)
+    }
+
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+    override fun setColorFilter(cf: ColorFilter?) { paint.colorFilter = cf }
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    override fun getIntrinsicWidth(): Int = sizePx
+    override fun getIntrinsicHeight(): Int = sizePx
+}
+
 class SetupActivity : AppCompatActivity() {
 
     companion object {
@@ -3763,31 +3818,53 @@ class SetupActivity : AppCompatActivity() {
         // 之前统一拿 gr_text 当开态滑块，日间是近黑，成了「黑药丸 + 一圈强调色」。
         fun tintSwitch(sw: SwitchMaterial) {
             val light = ThemeStore.isSystemLight(this)
+            val accent = grColor(R.attr.gr_accent)
+            val trackOff = ContextCompat.getColor(
+                this,
+                if (light) R.color.switch_track_off_light else R.color.switch_track_off_dark
+            )
+            val thumbOn = ContextCompat.getColor(
+                this,
+                if (light) R.color.switch_thumb_on_light else R.color.switch_thumb_on_dark
+            )
+            val thumbOff = ContextCompat.getColor(
+                this,
+                if (light) R.color.switch_thumb_off_light else R.color.switch_thumb_off_dark
+            )
+            // 稿 .sw 是「46×27 胶囊轨道 + 21×21 圆钮 + 3 内缩」，.sw.off 换 #33445C / #C6D4E4。
+            // Material 自带的 track/thumb 带边框、ripple、阴影，实测整块只有 30.9×21.3、
+            // 圆钮还被压成 19.8×21.3 的椭圆，跟稿不是同一个控件；所以整块换自绘 drawable，
+            // 尺寸直接照抄稿的像素值（数值来源：docs/design/phone-ui.html 的 .sw / .sw::after）。
+            val d = resources.displayMetrics.density
+            val trackW = (46 * d).toInt()
+            val trackH = (27 * d).toInt()
+            val thumbD = (21 * d).toInt()   // 圆钮直径（稿 .sw::after）
+            // SwitchCompat 会把轨道 drawable 拉满控件宽度（钉 46 前实测被撑到 53.3dp），
+            // 所以轨道用自绘：在 bounds 里居中画一张 46×27 的胶囊，多出来的地方透明。
+            fun pill(color: Int) = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = trackH / 2f
+                setColor(color)
+                setSize(trackW, trackH)
+            }
+            val dotSize = thumbD + (6 * d).toInt()
+            fun dot(color: Int) = SwitchDot(color, dotSize, (3 * d).toInt())
             val on = intArrayOf(android.R.attr.state_checked)
             val off = intArrayOf()
-            sw.trackTintList = ColorStateList(
-                arrayOf(on, off),
-                intArrayOf(
-                    grColor(R.attr.gr_accent),
-                    ContextCompat.getColor(
-                        this,
-                        if (light) R.color.switch_track_off_light else R.color.switch_track_off_dark
-                    )
-                )
-            )
-            sw.thumbTintList = ColorStateList(
-                arrayOf(on, off),
-                intArrayOf(
-                    ContextCompat.getColor(
-                        this,
-                        if (light) R.color.switch_thumb_on_light else R.color.switch_thumb_on_dark
-                    ),
-                    ContextCompat.getColor(
-                        this,
-                        if (light) R.color.switch_thumb_off_light else R.color.switch_thumb_off_dark
-                    )
-                )
-            )
+            sw.trackDrawable = StateListDrawable().apply {
+                addState(on, pill(accent))
+                addState(off, pill(trackOff))
+            }
+            sw.thumbDrawable = StateListDrawable().apply {
+                addState(on, dot(thumbOn))
+                addState(off, dot(thumbOff))
+            }
+            sw.stateListAnimator = null
+            // thumbOffset 默认 8dp，会把控件撑成 46+8=54（实测 53.3），
+            // 轨道被拉宽、圆钮贴不到该有的 3dp 内缩。置 0 后控件正好 46。
+            sw.switchMinWidth = trackW - (8 * d).toInt()
+            sw.switchPadding = 0
+            sw.thumbTextPadding = 0
         }
 
         fun bindSwitch(

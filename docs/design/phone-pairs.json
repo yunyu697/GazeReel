@@ -1,5 +1,5 @@
 {
-  "code_fp": "5268e3e147291c1996c5ec11b79dad6236b0f75b440b17316ce61b9afa628824",
+  "code_fp": "33fecde35b6de9f11816e4830752aa5ad3dc2810328f7fcfa34fa40aa7d283cc",
   "screens": {
     "dir": {
       "draft_sha256": "de68bea18cb7f72b60ad2fa110b1c835056e6609f1d6be35545c6f98805d952a",
@@ -19,7 +19,7 @@
     },
     "show": {
       "draft_sha256": "88ae1ade98660fa61151a21d93c0dda8bef6e8c9d1b47c10d2643b621964948f",
-      "device_sha256": "e9a3d303caf0be263eb0c3e176e8c23af609594771b591e5fb28929999a79c93"
+      "device_sha256": "f05d79c28c65c8faf89085c66e5c6848bf2d3edc1e51a8725b5e69da787386e4"
     },
     "uiop": {
       "draft_sha256": "b6b4cdc5a39ead169abaae9341b79812a4e99c8a866daccfe0aee249d04c159e",
