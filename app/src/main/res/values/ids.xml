@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 稿上「一类一卡」的换卡点：XML 里放一个 0 高度的 View 标这个 id，
+         styleSettingsPages 见到它就另起一张卡，自己不进任何行。 -->
+    <item name="cardBreak" type="id" />
+</resources>

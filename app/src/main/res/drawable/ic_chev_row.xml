@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 稿 `.chev{width:7px;height:7px;border-right/top:1.4px;transform:rotate(45deg)}`：
+     一个 7×7 的方框转 45° 后可见宽度约 8.5dp，所以这里按 9dp 画、留 8dp 间距，
+     行尾读数右沿才能和稿一样落在 359（392 - 16 - 9 - 8）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="9dp"
+    android:height="9dp"
+    android:viewportWidth="9"
+    android:viewportHeight="9"
+    android:tint="?attr/gr_muted">
+    <path
+        android:pathData="M2.4,1.0 L6.6,4.5 L2.4,8.0"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

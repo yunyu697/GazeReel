@@ -1,12 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  局域网设备：一卡一类、行印在同一页里列出（媒体服务器 / 共享文件夹）。
-  原来走通用选择页（一列纯文字），同一台设备在这儿和在别处的信息量不一致。
+  局域网设备（稿 F）：顶部一行扫描状态，中间一列设备卡，底部一枚「重新扫描」胶囊。
+  上一版底部是裸青字，和「添加片库」里其它页的按钮不是一套（实机 2.7.1-alpha9）。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/lanStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="2dp"
+        android:paddingBottom="6dp"
+        android:textSize="12sp"
+        android:textColor="?attr/gr_muted"
+        tools:text="已发现 2 台"
+        xmlns:tools="http://schemas.android.com/tools" />
 
     <ScrollView
         android:layout_width="match_parent"
@@ -38,20 +52,20 @@
         android:paddingTop="12dp"
         android:paddingBottom="16dp">
 
-        <TextView
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/lanRescan"
-            android:layout_width="wrap_content"
-            android:layout_height="56dp"
-            android:minWidth="104dp"
-            android:paddingStart="28dp"
-            android:paddingEnd="28dp"
-            android:gravity="center"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="200dp"
+            android:layout_height="52dp"
+            android:minWidth="0dp"
+            android:insetLeft="0dp"
+            android:insetRight="0dp"
             android:text="@string/setup_rescan"
-            android:textSize="16sp"
+            android:textSize="15sp"
             android:textStyle="bold"
-            android:textColor="?attr/gr_accent"
-            android:clickable="true"
-            android:focusable="true"
-            android:foreground="?attr/selectableItemBackgroundBorderless" />
+            android:textColor="?attr/gr_text"
+            app:cornerRadius="26dp"
+            app:strokeColor="?attr/gr_border"
+            app:strokeWidth="1dp" />
     </LinearLayout>
 </LinearLayout>

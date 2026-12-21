@@ -21,6 +21,8 @@
         <item name="gr_border">#FF22344D</item>
         <item name="gr_accent">#FF67E8F9</item>
         <item name="gr_surface">#FF16283F</item>
+        <item name="gr_step_fill">#FF1B3049</item>
+        <item name="gr_step_stroke">#FF2A425C</item>
         <item name="gr_icon_tile">#FF16334A</item>
         <item name="gr_icon_edge">#FF2B5C72</item>
         <item name="gr_chip_fill">#FF16384A</item>
@@ -55,6 +57,8 @@
         <item name="gr_border">#FF3A332A</item>
         <item name="gr_accent">#FFFFD570</item>
         <item name="gr_surface">#FF26221C</item>
+        <item name="gr_step_fill">#FF2A2219</item>
+        <item name="gr_step_stroke">#FF3D3225</item>
         <item name="gr_icon_tile">#FF30281F</item>
         <item name="gr_icon_edge">#FF6E5836</item>
         <item name="gr_chip_fill">#FF30281F</item>
@@ -80,6 +84,8 @@
         <item name="gr_border">#FF28324F</item>
         <item name="gr_accent">#FF8FA8FF</item>
         <item name="gr_surface">#FF18203A</item>
+        <item name="gr_step_fill">#FF222B4A</item>
+        <item name="gr_step_stroke">#FF33406B</item>
         <item name="gr_icon_tile">#FF1E2A4C</item>
         <item name="gr_icon_edge">#FF40598C</item>
         <item name="gr_chip_fill">#FF1E2A4C</item>
@@ -113,6 +119,8 @@
         <item name="gr_border">#FF2E2E33</item>
         <item name="gr_accent">#FFFFFFFF</item>
         <item name="gr_surface">#FF232327</item>
+        <item name="gr_step_fill">#FF2A2A2E</item>
+        <item name="gr_step_stroke">#FF3C3C42</item>
         <item name="gr_icon_tile">#FF26262B</item>
         <item name="gr_icon_edge">#FF47474E</item>
         <item name="gr_chip_fill">#FF26262B</item>
@@ -153,6 +161,8 @@
         <item name="gr_border">#FFD8E0E9</item>
         <item name="gr_accent">#FF0B7285</item>
         <item name="gr_surface">#FFFFFFFF</item>
+        <item name="gr_step_fill">#FFEAF0F6</item>
+        <item name="gr_step_stroke">#FFD8E0E9</item>
         <item name="gr_icon_tile">#FFE8F1F4</item>
         <item name="gr_icon_edge">#FFCFE0E6</item>
         <item name="gr_chip_fill">#FFE7F1F3</item>

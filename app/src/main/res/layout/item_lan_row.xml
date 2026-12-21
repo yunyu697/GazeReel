@@ -1,36 +1,63 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 局域网设备一行：行印 16/700 + 12 副行，和「添加片库」三行同一套。 -->
+<!--
+  局域网设备一行（稿 F）：左边行印 16/700 + 12 副行，右边一枚「连接」胶囊。
+  上一版整行只有一个竖排标题/副行、没有动作位，同一张卡在稿上和机上看起来
+  就是两个东西——右侧动作位是这一行的可点区域，整行点等于点它。
+-->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:minHeight="72dp"
-    android:layout_marginTop="10dp"
     android:paddingStart="14dp"
     android:paddingEnd="14dp"
     android:paddingTop="12dp"
     android:paddingBottom="12dp"
-    android:orientation="vertical"
-    android:tag="c16"
-    android:foreground="?attr/selectableItemBackground"
-    android:clickable="true"
-    android:focusable="true">
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:tag="c16">
 
-    <TextView
-        android:id="@+id/lanRowTitle"
-        android:layout_width="match_parent"
+    <LinearLayout
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:textSize="16sp"
-        android:textStyle="bold"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:textColor="?attr/gr_text" />
+        android:layout_weight="1"
+        android:orientation="vertical">
 
-    <TextView
-        android:id="@+id/lanRowSub"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:textSize="12sp"
-        android:maxLines="2"
-        android:textColor="?attr/gr_muted" />
+        <TextView
+            android:id="@+id/lanRowTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textColor="?attr/gr_text" />
+
+        <TextView
+            android:id="@+id/lanRowSub"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textSize="12sp"
+            android:maxLines="2"
+            android:textColor="?attr/gr_muted" />
+    </LinearLayout>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/lanRowConnect"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="wrap_content"
+        android:layout_height="38dp"
+        android:layout_marginStart="10dp"
+        android:minWidth="0dp"
+        android:insetLeft="0dp"
+        android:insetRight="0dp"
+        android:paddingStart="18dp"
+        android:paddingEnd="18dp"
+        android:text="@string/lan_row_connect"
+        android:textSize="13sp"
+        android:textColor="?attr/gr_accent"
+        app:cornerRadius="19dp"
+        app:strokeColor="?attr/gr_accent"
+        app:strokeWidth="1dp"
+        xmlns:app="http://schemas.android.com/apk/res-auto" />
 </LinearLayout>
