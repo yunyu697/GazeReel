@@ -735,12 +735,37 @@ class VrUiLayer(
     private var gazeDoneId: String? = null
     private var gazeDoneAt = 0L
     /**
-     * 进度条「已落值的那一格」在画布 x 上的位置（1024 空间）。
+     * 轨道控件的凝视三态（2026-12-21 用户定的口径）。
      *
-     * 稿 `GazeReel-界面.html:2217` 的 `cur`：落值后滑块定住，视线离开才回位。
-     * 不记这个值，落值当帧滑块就会弹回播放位置，看起来像「跳完又回去了」。
+     * 起因：滑块原来写成 `视线 x ?: 上次落点 ?: 当前值` —— 视线一进轨滑块就搬过去，
+     * 中途中断又靠残留的 `lastSeekX` 定住，进度条于是「停在半路不回当前进度」。
+     *
+     * 现在的顺序：
+     *   ① 悬停（p=0）：滑块**不动**，只在候选位置画一条竖线；
+     *      （无极轨道 = 准星 x；分档轨道 = 准星会落到的那一档）
+     *   ② 触发（p>0）：滑块立刻搬到竖线位置，环随 p 放大；
+     *   ③ 完成：滑块停在落点（`.lit` 放大 420ms）；
+     *   ④ 中断：滑块回原状态位置 —— 进度条的「原位」是当前播放进度，会自己往前走。
+     *
+     * 每个 id 各记一份，进度条 / 瞳距 / 设置页各轨道互不串味。
      */
-    private var lastSeekX: Float? = null
+    private val trackGazes = HashMap<String, TrackGazeLogic.State>()
+
+    /**
+     * 算轨道控件的「滑块 x / 竖线 x / 充能 p」三件套。
+     *
+     * 算术在 [TrackGazeLogic]（纯函数，JVM 单测直接断言四种状态）；这里只负责
+     * 按命中 id 取各自那份记忆。口径见 [TrackGazeLogic] 的类注释。
+     */
+    private fun trackGaze(
+        id: String, valueX: Float, hoverX: Float?, charge: Float, lit: Boolean
+    ): Triple<Float, Float?, Float> =
+        TrackGazeLogic.step(trackGazes.getOrPut(id) { TrackGazeLogic.State() },
+            valueX, hoverX, charge, lit)
+
+    /** 分档轨道吸附：把准星 x 落到最近一档（无极轨道 ticks ≤ 1，原样返回）。 */
+    private fun snapTrackX(x: Float, l: Float, r: Float, ticks: Int): Float =
+        TrackGazeLogic.snap(x, l, r, ticks)
     /** 上一帧的屏 + 浮层；用来在换屏那一刻清掉跨屏残留的「刚确认」状态。 */
     private var lastScreen: VrScreen? = null
     private var lastOverlay: VrOverlay? = null
@@ -1032,7 +1057,7 @@ class VrUiLayer(
         // 会命中另一块元素，光斑就落在与当前画面无关的地方（「空白处显示动效」）。
         if (lastScreen != state.screen || lastOverlay != state.overlay) {
             gazeDoneId = null
-            lastSeekX = null
+            trackGazes.clear()
             lastScreen = state.screen
             lastOverlay = state.overlay
         }
@@ -2349,19 +2374,29 @@ class VrUiLayer(
             canvas.drawRoundRect(RectF(track.left, track.top, track.left + filledW, track.bottom), 4f, 4f, fill)
         }
 
-        // 滑块：与进度条 `.posknob` 同一套动作 —— 视线进轨先**吸附**到视线点，
-        // 原地充能（scale 1→1.18、外环 9p），落值一顿 1.14 停 420ms，离开才回落到落值位置。
+        // 滑块：与进度条 `.posknob` 同一套动作 —— 视线进轨先**只画定位线**，
+        // 触发凝视才搬滑块并原地充能（scale 1→1.18、外环 9p），落值一顿 1.14 停 420ms，
+        // 中断回值位置。2026-12-21 改：瞳距是**分档**轨道（50.0–75.0 / 0.5 一步，共 51 档），
+        // 竖线要落在「准星会调到的那一档」上，不能跟着准星漂。
         val gazingAdj = activeGazeTargetId == "adjTrack"
-        val adjP = if (gazingAdj) gazeHoldProgress.coerceIn(0f, 1f) else 0f
         val litAdj = gazeDoneId == "adjTrack" && gazeFrameNow - gazeDoneAt < 420L
-        val adjGazeX =
-            if (gazingAdj) gazeLocalX()?.coerceIn(track.left, track.right) else null
-        // 滑块位置只认一处真源：视线点，否则值位置（**不记上次落点**，否则按 −/+ 滑块不动）
-        val knobX = adjGazeX ?: (track.left + track.width() * fraction)
+        val adjHover = if (gazingAdj) {
+            gazeLocalX()?.let {
+                snapTrackX(
+                    it.coerceIn(track.left, track.right), track.left, track.right,
+                    (VrSettings.IPD_MAX_HALF - VrSettings.IPD_MIN_HALF) /
+                        VrSettings.IPD_FINE_HALF + 1
+                )
+            }
+        } else null
+        val (knobX, adjTickX, adjP) = trackGaze(
+            "adjTrack", track.left + track.width() * fraction, adjHover,
+            if (gazingAdj) gazeHoldProgress else 0f, litAdj
+        )
         val knobScale = if (litAdj) 1.14f else 1f + adjP * 0.18f
         val knobR = 9f * knobScale                    // `.ipdknob` 18px
         val knobCy = track.centerY()
-        if (adjGazeX != null) gazeTick(adjGazeX, knobCy, knobR)
+        adjTickX?.let { gazeTick(it, knobCy, knobR) }
         // `0 0 0 calc(p*9px) rgba(255,255,255,.20)`：外扩环，滑块盖住圆心就是一圈
         if (adjP > 0f) {
             // 2.5.5-alpha6：蓄力环不能写死白色 —— 日间主题的白玻璃上等于没有
@@ -4752,12 +4787,18 @@ class VrUiLayer(
         // 视线离开才回到已播位置。短线 `.posmark b` 是 2×24 静置刻度，不缩放。
         val knobCy = progT + progH / 2f
         val gazingSeek = activeGazeTargetId == "seekBar"
-        val seekP = if (gazingSeek) gazeHoldProgress.coerceIn(0f, 1f) else 0f
         val litSeek = gazeDoneId == "seekBar" && gazeFrameNow - gazeDoneAt < 420L
-        val gazeAtSeek =
-            if (gazingSeek) gazeLocalX()?.coerceIn(progL, progR) else null
-        if (gazingSeek && gazeAtSeek != null) lastSeekX = gazeAtSeek
-        val knobX = gazeAtSeek ?: lastSeekX ?: (progL + (progR - progL) * played)
+        val hoverSeek = if (gazingSeek) gazeLocalX()?.coerceIn(progL, progR) else null
+        // 2026-12-21（用户报「滑块只剩一半 / 不回正确位置」）：滑块位置交 [trackGaze]。
+        // 悬停只画竖线、充能才搬滑块、中断回当前进度 —— 原来的
+        // `gazeX ?: lastSeekX ?: 进度` 在视线离开后由残留 x 定住，进度条于是不回位。
+        val (knobX, markSeekX, seekP) = trackGaze(
+            "seekBar",
+            progL + (progR - progL) * played,
+            hoverSeek,
+            if (gazingSeek) gazeHoldProgress else 0f,
+            litSeek
+        )
         // 2.5.5-alpha6：进度条**不另加线** —— 稿的 `.posmark`（2×24 竖线）本来就是这条
         // 「定位线」，再叠一根只会出现两根差几像素的线。看不见的原因是它的颜色：
         // 稿写的是 rgba(255,255,255,.62)，压在亮画面上等于隐形（用户报的正是这个）。
@@ -4778,10 +4819,9 @@ class VrUiLayer(
 
         // `.posmark`：视线压住轨时出现；短线 2×24 `rgba(255,255,255,.62)`，
         // 落值后 `.done` → 16 高、28% 白、top 8。线下挂目标时间（`.posdrop`）。
-        if (gazingSeek || litSeek) {
-            val mkX = gazeAtSeek ?: lastSeekX
-            if (mkX != null) {
-                val done = !gazingSeek
+        val mkX = markSeekX
+        if (mkX != null) {
+            val done = !gazingSeek
                 // 2.5.5-alpha6：白芯改成两段画 —— 先 4px 深色描边、再 2px 白芯。
                 // 稿只给了白线（rgba(255,255,255,.62)），压在亮画面上零对比；
                 // 描边让它在任何画面上都有边界，白芯保留稿的观感。
@@ -4803,11 +4843,9 @@ class VrUiLayer(
                 small.textAlign = Paint.Align.CENTER
                 canvas.drawText(text, drop.centerX(), drop.centerY() + 4f, small)
                 small.textAlign = Paint.Align.LEFT
-            }
         }
 
-        // 时间：`.postc` right 214 / top 462 / 15px / rgba(255,255,255,.80)。
-        // 15px 行高 1 → 基线落在 462 + 12 ≈ 474。稿把已播与总长合成一条
+        // 时间：`.postc` right 214 / top 462 / 15px / rgba(255,255,255,.80)。        // 15px 行高 1 → 基线落在 462 + 12 ≈ 474。稿把已播与总长合成一条
         // 「12:41 / 48:20」，不再是左右各一个时间码 —— 左边那个位置留给下面的「缓冲中」。
         label(
             "${formatTime(state.positionMs)} / ${formatTime(state.durationMs)}",
@@ -6353,16 +6391,29 @@ class VrUiLayer(
         fill.color = VrTheme.onLight(0x29FFFFFF, 0x240A0E16)
         canvas.drawRoundRect(RectF(l, cy - 3f, r, cy + 3f), 3f, 3f, fill)
         val w = (r - l) * fraction.coerceIn(0f, 1f)
-        // 2.5.5-alpha5：这一行的钮也认视线点。原来是「钮 = 值的 x」，准星压在同一行
-        // 的另一处时钮不动 —— 与音量浮条同一类错，一次改在这里就覆盖设置页全部轨道
-        //（银幕张角 / 播放倍速 / 凝视时长 / 界面大小 / 快退步长 / 倒计时 / 画面缩放 /
-        // 鱼眼两张）。落档仍由协调器按档位表吸附，钮只负责「我瞄的是这里」。
-        val gazeX = gazeLocalX()
-            ?.takeIf { key != null && activeGazeTargetId == "trk_" + key }
-            ?.coerceIn(l, r)
-        val fillTo = gazeX ?: (l + w)
+        // 2026-12-21：这一行原来写「视线一压轨道，钮就搬到视线点」（现场读到的
+        // `fillTo = gazeX ?: 值`）。用户报的是「滑块被搬走 / 中断后不回位」，
+        // 所以改走 [trackGaze] 三态：悬停只画竖线（分档吸附到最近一档），
+        // 充能才搬钮，完成停在落点，中断回值位置。
+        val id = if (key != null) "trk_$key" else null
+        val hovering = id != null && activeGazeTargetId == id
+        val hoverX = if (hovering) {
+            gazeLocalX()?.let { snapTrackX(it.coerceIn(l, r), l, r, ticks) }
+        } else null
+        val lit = id != null && gazeDoneId == id &&
+            gazeFrameNow - gazeDoneAt < GAZE_HOLD_MS + GAZE_FADE_MS
+        val gaze = if (id != null) {
+            trackGaze(id, l + w, hoverX, if (hovering) gazeHoldProgress else 0f, lit)
+        } else {
+            Triple(l + w, null, 0f)
+        }
+        val fillTo = gaze.first
         // 凝视定位线：与浮条/瞳距同一条（`gazeTick`），画在填充与钮之前。
-        if (gazeX != null) gazeTick(gazeX, cy, 8f)
+        gaze.second?.let { gazeTick(it, cy, 8f) }
+        if (gaze.third > 0f) {
+            fill.color = VrTheme.onLight(0x33FFFFFFL, 0x26000000L)
+            canvas.drawCircle(fillTo, cy, 8f + gaze.third * 7f, fill)
+        }
         if (fillTo - l > 0f) {
             fill.color = 0xFFFFFFFF.toInt()
             canvas.drawRoundRect(RectF(l, cy - 3f, fillTo, cy + 3f), 3f, 3f, fill)
@@ -6598,8 +6649,7 @@ class VrUiLayer(
         val gap = 10f
         val l = rect.left + UIO_INSET + capW + gap
         val r = rect.right - UIO_INSET - capW - gap
-        val cy = rect.centerY()
-        // 端点刻度走字阶最小档（CAP 12），基线按 size×0.36 反推 —— 2.7.0 前这里是
+        val cy = rect.centerY()        // 端点刻度走字阶最小档（CAP 12），基线按 size×0.36 反推 —— 2.7.0 前这里是
         // 手量的 12.5 / +4.4，一个字面量字号绕过了令牌，机侧看起来和 CAP 是同一个字。
         label(minCap, rect.left + UIO_INSET, cy + VrType.CAP * 0.36f, VrType.CAP, C_MUTED)
         label(maxCap, rect.right - UIO_INSET, cy + VrType.CAP * 0.36f, VrType.CAP, C_MUTED, Paint.Align.RIGHT)
@@ -6609,8 +6659,21 @@ class VrUiLayer(
         val gazeX = gazeLocalX()
             ?.takeIf { activeGazeTargetId == "trk_$key" }
             ?.coerceIn(l, r)
-        val fillTo = gazeX ?: (l + (r - l) * fraction.coerceIn(0f, 1f))
-        if (gazeX != null) gazeTick(gazeX, cy, 8f)
+        // 2026-12-21：同 [setSlider]，改走 [trackGaze] 三态 —— 悬停只画线
+        // （分档轨道吸附到最近一档），充能才搬钮，中断回值位置。
+        val hoverBar = gazeX?.let { snapTrackX(it, l, r, ticks) }
+        val litBar = gazeDoneId == "trk_$key" &&
+            gazeFrameNow - gazeDoneAt < GAZE_HOLD_MS + GAZE_FADE_MS
+        val (knobX, tickX, p) = trackGaze(
+            "trk_$key", l + (r - l) * fraction.coerceIn(0f, 1f), hoverBar,
+            if (gazeX != null) gazeHoldProgress else 0f, litBar
+        )
+        val fillTo = knobX
+        tickX?.let { gazeTick(it, cy, 8f) }
+        if (p > 0f) {
+            fill.color = VrTheme.onLight(0x33FFFFFFL, 0x26000000L)
+            canvas.drawCircle(fillTo, cy, 10f + p * 9f, fill)
+        }
         if (fillTo - l > 0f) {
             fill.color = 0xFFFFFFFF.toInt()
             canvas.drawRoundRect(RectF(l, cy - 2f, fillTo, cy + 2f), 2f, 2f, fill)
@@ -6669,8 +6732,19 @@ class VrUiLayer(
         val gazeX = gazeLocalX()
             ?.takeIf { activeGazeTargetId == "trk_$key" }
             ?.coerceIn(l, r)
-        val fillTo = gazeX ?: (l + (r - l) * fraction.coerceIn(0f, 1f))
-        if (gazeX != null) gazeTick(gazeX, cy, 8f)
+        // 2026-12-21：同 [setSlider]，改走 [trackGaze] 三态。
+        val litInline = gazeDoneId == "trk_$key" &&
+            gazeFrameNow - gazeDoneAt < GAZE_HOLD_MS + GAZE_FADE_MS
+        val (knobX, tickX, p) = trackGaze(
+            "trk_$key", l + (r - l) * fraction.coerceIn(0f, 1f), gazeX,
+            if (gazeX != null) gazeHoldProgress else 0f, litInline
+        )
+        val fillTo = knobX
+        tickX?.let { gazeTick(it, cy, 8f) }
+        if (p > 0f) {
+            fill.color = VrTheme.onLight(0x33FFFFFFL, 0x26000000L)
+            canvas.drawCircle(fillTo, cy, 10f + p * 9f, fill)
+        }
         if (fillTo - l > 0f) {
             fill.color = 0xFFFFFFFF.toInt()
             canvas.drawRoundRect(RectF(l, cy - 2f, fillTo, cy + 2f), 2f, 2f, fill)
