@@ -3,10 +3,19 @@ package com.gazereel.vr.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
+import android.widget.HorizontalScrollView
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -17,15 +26,21 @@ import com.gazereel.vr.data.CrashLog
 import com.gazereel.vr.data.RunLog
 
 /**
- * V2.7.4 测试版：一页能直接截图的运行日志。
+ * 稿 R「运行日志」。
  *
- * 用户不需要连电脑、不需要懂 adb——进 VR 出了问题，回到这一页截图发我，
- * 上面有时间、阶段、播放器状态和异常类型。三件事比任何描述都准：
- * 崩在哪一步、打开的是哪个文件、最后一帧之前发生了什么。
+ * 2.7.1-alpha11：整页按 `docs/design/phone-ui.html` 的 R 重排。之前是自写的一段
+ * 等宽文本 + 四个文字按钮全塞进顶栏，和稿不是一回事：
+ *
+ * - 顶栏就是全站 `.nav`（高 64、左右 20、标题 26px），右侧只留「清空」一个文字动作；
+ * - 正文三块：机型卡（两行）、性能框（`性能 · 最近 4 条`）、全部日志框；
+ * - 「复制 / 界面快照」下沉到 `.foot` 底栏，两枚等宽 56 高按钮（ghost + 主按钮）。
+ *
+ * 语义没变：日志本体仍是等宽、行尾不折行（横向可拖），整段仍可长按选中复制。
  */
 class LogActivity : AppCompatActivity() {
 
     private lateinit var body: TextView
+    private lateinit var perf: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // V2.5：日志页也跟着主题走，否则从琥珀主题点进日志会突然变青。
@@ -38,56 +53,76 @@ class LogActivity : AppCompatActivity() {
             fitsSystemWindows = true
         }
 
-        // ── 顶栏：返回 / 复制 / 清空 ──────────────────────────────────
-        // 稿 R 的顶栏就是全站那条 `.nav`：高 64、左起 20、标题 26px。
-        // 原来是 17sp + 上下 18/10 内距（实测标题盒 24.8，比稿矮一档半）。
+        // ── 顶栏（稿 `.nav{height:64px;padding:0 20px}`，标题 26px，右侧只有「清空」）
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(64)
-            setPadding(dp(20), 0, dp(12), 0)
+            setPadding(dp(20), 0, dp(20), 0)
         }
-        bar.addView(
-            TextView(this).apply {
-                text = getString(R.string.log_title)
-                textSize = 26f
-                setTypeface(typeface, Typeface.BOLD)
-                setTextColor(grColor(R.attr.gr_text))
-            },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        )
-        bar.addView(action(R.string.log_copy) { copyToClipboard() })
-        bar.addView(action(R.string.log_snapshot) { showSnapshot() })
-        bar.addView(action(R.string.log_clear) {
-            RunLog.clear(this)
-            CrashLog.clear(this)
-            refresh()
-        })
-        bar.addView(action(R.string.log_back) { finish() })
-        root.addView(bar)
-
-        root.addView(
-            TextView(this).apply {
-                text = getString(R.string.log_hint)
-                textSize = 11f
-                setPadding(dp(20), 0, dp(20), dp(10))
-                setTextColor(grColor(R.attr.gr_muted))
-            }
-        )
-
-        body = TextView(this).apply {
-            textSize = 11f
-            typeface = Typeface.MONOSPACE
+        bar.addView(ImageButton(this).apply {
+            setImageResource(R.drawable.ic_setup_back)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            contentDescription = getString(R.string.settings_back)
+            background = ripple(null)
+            setOnClickListener { finish() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        bar.addView(TextView(this).apply {
+            text = getString(R.string.log_title)
+            textSize = 26f
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(grColor(R.attr.gr_text))
-            setTextIsSelectable(true)
-            setPadding(dp(20), dp(4), dp(20), dp(40))
-            setLineSpacing(0f, 1.15f)
+        }, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = dp(10) })
+        bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        // 稿 `.nav .v.a{font-size:13px;color:accent}`，可点区仍给满 48。
+        bar.addView(TextView(this).apply {
+            text = getString(R.string.log_clear)
+            textSize = 13f
+            setTextColor(grColor(R.attr.gr_accent))
+            gravity = Gravity.CENTER
+            minHeight = dp(48)
+            minWidth = dp(48)
+            setPadding(dp(10), 0, dp(10), 0)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                RunLog.clear(this@LogActivity)
+                CrashLog.clear(this@LogActivity)
+                refresh()
+            }
+        })
+        root.addView(bar)
+        root.addView(divider())
+
+        // ── 正文：`.body.pad{padding:10px 20px 0}`
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(10), dp(20), 0)
         }
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            addView(body)
+        column.addView(deviceCard())
+        perf = monoTextView().apply {
+            text = "（暂无性能记录。进入 VR 播放一段后返回查看）"
         }
-        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        column.addView(logBox(getString(R.string.log_perf_hd), perf, grow = false))
+        body = monoTextView().apply { setTextIsSelectable(true) }
+        column.addView(logBox(getString(R.string.log_all_hd), body, grow = true))
+        root.addView(column, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+
+        // ── 底栏（稿 `.foot{padding:12px 20px 22px;border-top:1px solid var(--line)}`）
+        root.addView(divider())
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(20), dp(12), dp(20), dp(22))
+            addView(footButton(getString(R.string.log_copy), primary = false) { copyToClipboard() })
+            addView(footButton(getString(R.string.log_snapshot), primary = true) { showSnapshot() })
+        })
 
         setContentView(root)
         refresh()
@@ -97,18 +132,18 @@ class LogActivity : AppCompatActivity() {
         val run = RunLog.read(this)
         val crash = CrashLog.read(this)
         // 2.6.0-rc5：性能行原来混在几千行 [fmt] 探测里，要翻到底才看得到，等于没做。
-        // 现在把 [perf] 单独提到最前，完整日志里就不再重复贴一遍。
-        val perf = run.lineSequence().filter { it.contains("[perf]") }.toList()
+        // 现在把 [perf] 单独提到框里，完整日志里就不再重复贴一遍。
+        val perfLines = run.lineSequence().filter { it.contains("[perf]") }.toList()
         val rest = run.lineSequence().filterNot { it.contains("[perf]") }
+
+        // 稿 R 的性能框固定「最近 4 条」。
+        perf.text = if (perfLines.isEmpty()) {
+            "（暂无性能记录。进入 VR 播放一段后返回查看）"
+        } else {
+            perfLines.takeLast(4).joinToString("\n")
+        }
+
         body.text = buildString {
-            appendLine(RunLog.deviceHeader())
-            appendLine("— 性能（最近 4 条 · 每 5 秒一条：fps / 帧均 / 重绘代价 / 准星帧数）—")
-            if (perf.isEmpty()) {
-                appendLine("（暂无性能记录。进入 VR 播放一段后返回查看）")
-            } else {
-                perf.takeLast(4).forEach { appendLine(it) }
-            }
-            appendLine()
             appendLine("— 姿态诊断（V2.24 第 0 步 · 只读）—")
             append(PoseTrace.summary())
             appendLine()
@@ -124,7 +159,7 @@ class LogActivity : AppCompatActivity() {
     /**
      * V2.50 / 01：不戴眼镜看 VR 界面。
      *
-     * 用**真实的绘制代码**把五个屏画出来拼成一张长图。改版式之后点一下就能看到结果，
+     * 用**真实的绘制代码**把九个屏画出来拼成一张长图。改版式之后点一下就能看到结果，
      * 不用再「装机 → 戴镜 → 觉得不对 → 再猜」。同时写一份 PNG 到私有目录备查。
      */
     private fun showSnapshot() {
@@ -163,29 +198,186 @@ class LogActivity : AppCompatActivity() {
         val text = body.text?.toString().orEmpty()
         val manager = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         manager.setPrimaryClip(ClipData.newPlainText("GazeReel 运行日志", text))
-        body.text = text // 保持内容不变，只给一条反馈
         android.widget.Toast.makeText(this, R.string.log_copied, android.widget.Toast.LENGTH_SHORT).show()
     }
 
+    // ── 稿 R 的零件 ────────────────────────────────────────────────
+
+    /** 机型卡：`.grp{margin-top:4px}` + 两行 `.r{min-height:56px;padding:0 16px}`。 */
+    private fun deviceCard(): LinearLayout {
+        val model = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+        val android = "Android ${Build.VERSION.RELEASE}"
+        val abi = Build.SUPPORTED_ABIS.joinToString(", ")
+        val metrics = resources.displayMetrics
+        val res = "${metrics.widthPixels} × ${metrics.heightPixels}"
+
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(grColor(R.attr.gr_card))
+                setStroke(dp(1).coerceAtLeast(1), grColor(R.attr.gr_border))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+            addView(kvRow(model, android))
+            addView(divider())
+            addView(kvRow("$abi · $res", versionName()))
+        }
+    }
+
+    private fun kvRow(key: String, value: String): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(56)
+            setPadding(dp(16), 0, dp(16), 0)
+            addView(TextView(this@LogActivity).apply {
+                text = key
+                textSize = 16f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(grColor(R.attr.gr_text))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(TextView(this@LogActivity).apply {
+                text = value
+                textSize = 12f
+                setTextColor(grColor(R.attr.gr_muted))
+            }, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(10) })
+        }
+
     /**
-     * 2026-12-03 / F4：顶栏这四个动作原来只有 35dp 高（复制/清空/返回 53×35、
-     * 界面快照 79×35），低于 48dp 的可点下限，戴完纸盒回来手抖就点不中。
-     * 现在统一 48×48：左右 padding 收到 10dp（文字宽度不变多少），
-     * 上下不再靠 padding 撑，改用 minHeight + 居中。
+     * `.logbox{background:var(--logbg);border:1px solid var(--line);border-radius:14px;padding:12px 14px}`
+     *
+     * grow=true 的那只吃掉剩余高度（稿里写死 238px，那是 640 稿面；真机 914dp 高，
+     * 钉死会留一大片空白，改为撑满，里面自己滚）。
      */
-    private fun action(labelRes: Int, onClick: () -> Unit): TextView =
+    private fun logBox(title: String, content: TextView, grow: Boolean): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(grColor(R.attr.gr_field))
+                setStroke(dp(1).coerceAtLeast(1), grColor(R.attr.gr_border))
+            }
+            addView(TextView(this@LogActivity).apply {
+                text = title
+                textSize = 11.5f
+                letterSpacing = 0.08f
+                setTextColor(blend(grColor(R.attr.gr_muted), grColor(R.attr.gr_bg), 0.30f))
+            }, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) })
+
+            // 稿 `.ln{white-space:nowrap}`：行尾不折行，横向自己拖。
+            val hScroll = HorizontalScrollView(this@LogActivity).apply {
+                isFillViewport = false
+                addView(content)
+            }
+            if (grow) {
+                minimumHeight = dp(238)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+                ).apply { topMargin = dp(10) }
+                addView(ScrollView(this@LogActivity).apply { addView(hScroll) },
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+                    ))
+            } else {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(12) }
+                addView(hScroll)
+            }
+        }
+
+    /** 稿 `.mono{font-size:11px;line-height:18px}`。 */
+    private fun monoTextView(): TextView = TextView(this).apply {
+        textSize = 11f
+        typeface = Typeface.MONOSPACE
+        // `.mono` 比框题亮一档（#9FB4CB vs #6F849D），按主题两色插值，换琥珀/靛蓝也成立。
+        setTextColor(blend(grColor(R.attr.gr_muted), grColor(R.attr.gr_text), 0.30f))
+        setHorizontallyScrolling(true)
+        applyCssLineHeight(18f)
+    }
+
+    /** 底栏按钮：`.btn{height:56px;border-radius:14px}`，ghost 只描边。 */
+    private fun footButton(label: String, primary: Boolean, onClick: () -> Unit): TextView =
         TextView(this).apply {
-            text = getString(labelRes)
-            textSize = 13f
-            setTextColor(grColor(R.attr.gr_accent))
-            setPadding(dp(10), 0, dp(10), 0)
+            text = label
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
-            minWidth = dp(48)
-            minHeight = dp(48)
             isClickable = true
             isFocusable = true
+            setTextColor(grColor(if (primary) R.attr.gr_deep else R.attr.gr_text))
+            setPadding(dp(34), 0, dp(34), 0)
+            background = ripple(GradientDrawable().apply {
+                cornerRadius = dp(28).toFloat()
+                if (primary) {
+                    setColor(grColor(R.attr.gr_accent))
+                } else {
+                    setColor(Color.TRANSPARENT)
+                    setStroke(dp(1).coerceAtLeast(1), grColor(R.attr.gr_border))
+                }
+            })
+            // 按内容宽、居中排：`.foot{justify-content:center}` + `.foot .btn{flex:none}`。
+            minWidth = dp(104)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(56)
+            ).apply { marginStart = if (primary) dp(10) else 0 }
             setOnClickListener { onClick() }
         }
 
+    /** 稿的 1px 线：密度 2.625 下按 ceil(density) 取整，避免 1px 画成 0.38dp 的虚边。 */
+    private fun divider(): View = View(this).apply {
+        setBackgroundColor(grColor(R.attr.gr_divider))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            Math.ceil(resources.displayMetrics.density.toDouble()).toInt()
+        )
+    }
+
+    private fun ripple(content: GradientDrawable?): android.graphics.drawable.Drawable =
+        RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), content, null)
+
+    /**
+     * 按稿的 CSS 行高定行距：Android 的 `setLineSpacing(0, 倍率)` 乘的是字体自带行高，
+     * 稿的 `line-height` 乘的是 fontSize，两者不等价。
+     */
+    private fun TextView.applyCssLineHeight(dp: Float) {
+        val fm = paint.fontMetrics
+        setLineSpacing(dp * resources.displayMetrics.density - (fm.descent - fm.ascent + fm.leading), 1f)
+        includeFontPadding = false
+    }
+
+    private fun versionName(): String = runCatching {
+        packageManager.getPackageInfo(packageName, 0).versionName
+    }.getOrNull().orEmpty().ifEmpty { "?" }
+
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    /** 两色线性插值：t=0 取 a，t=1 取 b。 */
+    private fun blend(a: Int, b: Int, t: Float): Int = Color.rgb(
+        (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
+        (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
+        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt()
+    )
+
+    private fun grColor(attr: Int): Int {
+        val tv = TypedValue()
+        if (!theme.resolveAttribute(attr, tv, true)) return Color.WHITE
+        return if (tv.resourceId != 0) {
+            androidx.core.content.ContextCompat.getColor(this, tv.resourceId)
+        } else {
+            tv.data
+        }
+    }
 }

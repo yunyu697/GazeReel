@@ -87,6 +87,9 @@
     <string name="log_snapshot">界面快照</string>
     <string name="log_snapshot_hint">不戴眼镜看 VR 界面：这一张就是左右眼各看到的画布（1024×512 × 5 屏）。截图发出去即可。</string>
     <string name="log_copied">已复制</string>
+    <!-- 稿 R 的两个日志框标题 -->
+    <string name="log_perf_hd">性能 · 最近 4 条</string>
+    <string name="log_all_hd">全部日志</string>
     <string name="log_hint">VR 内的问题记录于此：崩溃位置、文件名与播放器报错，可直接截图。</string>
 
     <!-- V2.34 / B13 建立，alpha43 扩到四项：戴镜前定好的参数 -->
