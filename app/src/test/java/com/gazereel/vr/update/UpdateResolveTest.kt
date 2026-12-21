@@ -67,6 +67,17 @@ class UpdateResolveTest {
     }
 
     @Test
+    fun `测试版落到 ch-alpha（alpha 版只进这一条清单）`() {
+        assertEquals("alpha", UpdateSources.channelOfGroup(UpdateSources.GROUP_TEST))
+        assertEquals("release", UpdateSources.channelOfGroup(UpdateSources.GROUP_STABLE))
+        // 分组本身不变：alpha / beta / rc 都还在「测试版」里。
+        for (channel in listOf("alpha", "beta", "rc")) {
+            assertEquals(UpdateSources.GROUP_TEST, UpdateSources.groupOf(channel))
+        }
+        assertEquals(UpdateSources.GROUP_STABLE, UpdateSources.groupOf("release"))
+    }
+
+    @Test
     fun `镜像表里不许出现已知失效的前缀`() {
         val prefixes = UpdateSources.MIRRORS.map { it.prefix }.filter { it.isNotEmpty() }
         assertFalse("MIRRORS 里混进了 ghfast.top（2026-12-20 TLS 握手失败）", prefixes.any { it.contains("ghfast") })

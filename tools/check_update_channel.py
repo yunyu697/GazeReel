@@ -310,9 +310,9 @@ ck("通道界面只剩两档 chip（测试版 / 正式版）",
 ck("四通道 chip 的 id 已从界面撤掉（alpha/beta/rc 不再是可点项）",
    not any(f"updateChannel{suffix}" in CHANNEL_DIALOG
            for suffix in ("Release", "Rc", "Beta", "Alpha")))
-ck("三条预发布线归为测试版，测试版落到 rc 滚动清单",
+ck("三条预发布线归为测试版，测试版落到 ch-alpha 滚动清单",
    'val TEST_CHANNELS = listOf("alpha", "beta", "rc")' in source3 and
-   'if (group == GROUP_TEST) "rc" else "release"' in source3)
+   'if (group == GROUP_TEST) "alpha" else "release"' in source3)
 ck("界面显示的是版本线分组，不是清单通道名",
    "UpdateSources.groupOf(" in setup3 and
    "UpdateSources.channelOfGroup(id)" in setup3)

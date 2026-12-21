@@ -249,11 +249,19 @@ object UpdateSources {
         if (channel in TEST_CHANNELS) GROUP_TEST else GROUP_STABLE
 
     /**
-     * 测试版落到 rc 这条滚动清单：发版时 ch-alpha / ch-beta / ch-rc 三个 tag 写的是同一版，
-     * 取最靠后的那条，装 alpha 的人也能收到。
+     * 测试版落到 **ch-alpha** 这条滚动清单。
+     *
+     * 2.7.0-rc7 收成两档时写的是 `rc`，理由是「三条预发布线在发版时都指向同一份清单」。
+     * 这个前提在 2.7.1 就不成立了：`release.sh` 按阶梯只把 alpha 版写进 ch-alpha，
+     * ch-beta / ch-rc / ch-release 只在发 beta / rc / 正式版时才动。而界面上没有
+     * alpha 这一档，于是装 alpha 的人在应用内**永远**查不到下一版——日志里能直接看到
+     * 选「测试版」去请求 ch-rc/manifest.json（2.7.0），回来一句「本机较新」。
+     *
+     * 改成 alpha 后，「测试版」＝最新那档预发布，这正是这个档位的含义；
+     * ch-beta / ch-rc 仍然留着，服务还没升到 2.7.1 的老客户端。
      */
     fun channelOfGroup(group: String): String =
-        if (group == GROUP_TEST) "rc" else "release"
+        if (group == GROUP_TEST) "alpha" else "release"
 
     fun labelOf(channel: String): String = when (groupOf(channel)) {
         GROUP_TEST -> "测试版"
