@@ -107,28 +107,79 @@ import kotlin.math.abs
  */
 
 
-/** 稿 .sw 的轨道：固定 46×27 胶囊，画在 bounds 中央，多余宽度透明。 */
+/** 开关整块（轨道 + 圆钮）自绘。稿：`.sw{46×27}`、`.sw::after{21×21, inset 3}`、
+ *  `.sw.off{background:#33445C}` / `.sw.off::after{left:3px}`。
+ *
+ *  为什么不交给 SwitchCompat 自己摆：它把轨道 drawable 拉到控件宽（实测 53.3dp，
+ *  thumbOffset 又是 private 改不动），圆钮位置也随之偏。这里**忽略 bounds 宽度**，
+ *  永远右对齐画一张 46×27 的胶囊，圆钮按勾选态在 3dp 内缩位之间补间——
+ *  控件盒子还是多宽都无所谓，画出来的就是稿的像素值。 */
 private class SwitchPill(
-    private val color: Int,
-    private val widthPx: Int,
-    private val heightPx: Int
+    private val host: android.widget.CompoundButton,
+    private val trackOn: Int,
+    private val trackOff: Int,
+    private val knobOn: Int,
+    private val knobOff: Int,
+    private val d: Float
 ) : Drawable() {
+    private val trackW = (46 * d).toInt()
+    private val trackH = (27 * d).toInt()
+    private val knobD = (21 * d).toInt()
+    private val inset = (3 * d).toInt()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val rect = android.graphics.RectF()
+    private var t = if (host.isChecked) 1f else 0f
+    private var anim: android.animation.ValueAnimator? = null
+
+    override fun isStateful(): Boolean = true
+
+    override fun onStateChange(state: IntArray): Boolean {
+        val target = if (host.isChecked) 1f else 0f
+        if (target == t) return false
+        anim?.cancel()
+        anim = android.animation.ValueAnimator.ofFloat(t, target).apply {
+            duration = 140
+            addUpdateListener {
+                t = it.animatedValue as Float
+                invalidateSelf()
+            }
+            start()
+        }
+        return true
+    }
 
     override fun draw(canvas: Canvas) {
-        paint.color = color
-        val w = minOf(widthPx, bounds.width()).toFloat()
-        val h = minOf(heightPx, bounds.height()).toFloat()
-        val left = bounds.exactCenterX() - w / 2f
-        val top = bounds.exactCenterY() - h / 2f
-        canvas.drawRoundRect(left, top, left + w, top + h, h / 2f, h / 2f, paint)
+        if (bounds.width() <= 0) return
+        val right = bounds.right.toFloat()
+        val cy = bounds.exactCenterY()
+        rect.set(right - trackW, cy - trackH / 2f, right, cy + trackH / 2f)
+        paint.color = blend(trackOff, trackOn, t)
+        canvas.drawRoundRect(rect, trackH / 2f, trackH / 2f, paint)
+        paint.color = blend(knobOff, knobOn, t)
+        val travel = trackW - knobD - inset * 2
+        val cx = rect.left + inset + knobD / 2f + travel * t
+        canvas.drawCircle(cx, cy, knobD / 2f, paint)
+    }
+
+    private fun blend(a: Int, b: Int, f: Float): Int {
+        val ar = (a shr 16) and 0xFF
+        val ag = (a shr 8) and 0xFF
+        val ab = a and 0xFF
+        val aa = (a shr 24) and 0xFF
+        val br = (b shr 16) and 0xFF
+        val bg = (b shr 8) and 0xFF
+        val bb = b and 0xFF
+        val ba = (b shr 24) and 0xFF
+        fun mix(x: Int, y: Int) = (x + (y - x) * f).toInt()
+        return (mix(aa, ba) shl 24) or (mix(ar, br) shl 16) or
+            (mix(ag, bg) shl 8) or mix(ab, bb)
     }
 
     override fun setAlpha(alpha: Int) { paint.alpha = alpha }
     override fun setColorFilter(cf: ColorFilter?) { paint.colorFilter = cf }
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-    override fun getIntrinsicWidth(): Int = widthPx
-    override fun getIntrinsicHeight(): Int = heightPx
+    override fun getIntrinsicWidth(): Int = trackW
+    override fun getIntrinsicHeight(): Int = trackH
 }
 
 /** 稿 .sw::after：27×27 的钮位里画 21 的实心圆，四周留 3dp——这样轨道 46×27 时
@@ -3986,37 +4037,19 @@ class SetupActivity : AppCompatActivity() {
                 if (light) R.color.switch_thumb_off_light else R.color.switch_thumb_off_dark
             )
             // 稿 .sw 是「46×27 胶囊轨道 + 21×21 圆钮 + 3 内缩」，.sw.off 换 #33445C / #C6D4E4。
-            // Material 自带的 track/thumb 带边框、ripple、阴影，实测整块只有 30.9×21.3、
-            // 圆钮还被压成 19.8×21.3 的椭圆，跟稿不是同一个控件；所以整块换自绘 drawable，
-            // 尺寸直接照抄稿的像素值（数值来源：docs/design/phone-ui.html 的 .sw / .sw::after）。
+            // Material 自带的 track/thumb 带边框、ripple、阴影，整块只有 30.9×21.3、
+            // 圆钮还是 19.8×21.3 的椭圆；交给 SwitchCompat 摆位置，轨道又会被拉成控件宽
+            // （53.3dp，thumbOffset 是 private 改不动）。所以轨道 + 圆钮合成一块自绘：
+            // 忽略 bounds 宽度、右对齐画 46×27，圆钮按勾选态补间，像素值照抄稿的 .sw。
+            // 圆钮 drawable 只留一个透明占位，保证控件盒子/文字排版不变。
             val d = resources.displayMetrics.density
-            val trackW = (46 * d).toInt()
-            val trackH = (27 * d).toInt()
-            val thumbD = (21 * d).toInt()   // 圆钮直径（稿 .sw::after）
-            // SwitchCompat 会把轨道 drawable 拉满控件宽度（钉 46 前实测被撑到 53.3dp），
-            // 所以轨道用自绘：在 bounds 里居中画一张 46×27 的胶囊，多出来的地方透明。
-            fun trackShape(color: Int) = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = trackH / 2f
-                setColor(color)
-                setSize(trackW, trackH)
-            }
-            val dotSize = thumbD + (6 * d).toInt()
-            fun dot(color: Int) = SwitchDot(color, dotSize, (3 * d).toInt())
-            val on = intArrayOf(android.R.attr.state_checked)
-            val off = intArrayOf()
-            sw.trackDrawable = StateListDrawable().apply {
-                addState(on, trackShape(accent))
-                addState(off, trackShape(trackOff))
-            }
-            sw.thumbDrawable = StateListDrawable().apply {
-                addState(on, dot(thumbOn))
-                addState(off, dot(thumbOff))
+            val dotSize = (21 * d).toInt() + (6 * d).toInt()
+            sw.trackDrawable = SwitchPill(sw, accent, trackOff, thumbOn, thumbOff, d)
+            sw.thumbDrawable = GradientDrawable().apply {
+                setSize(dotSize, dotSize)
+                setColor(0)
             }
             sw.stateListAnimator = null
-            // thumbOffset 默认 8dp，会把控件撑成 46+8=54（实测 53.3），
-            // 轨道被拉宽、圆钮贴不到该有的 3dp 内缩。置 0 后控件正好 46。
-            sw.switchMinWidth = trackW - (8 * d).toInt()
             sw.switchPadding = 0
             sw.thumbTextPadding = 0
         }
