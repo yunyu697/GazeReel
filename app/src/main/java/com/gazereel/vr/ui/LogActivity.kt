@@ -39,15 +39,18 @@ class LogActivity : AppCompatActivity() {
         }
 
         // ── 顶栏：返回 / 复制 / 清空 ──────────────────────────────────
+        // 稿 R 的顶栏就是全站那条 `.nav`：高 64、左起 20、标题 26px。
+        // 原来是 17sp + 上下 18/10 内距（实测标题盒 24.8，比稿矮一档半）。
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(18), dp(12), dp(10))
+            minimumHeight = dp(64)
+            setPadding(dp(20), 0, dp(12), 0)
         }
         bar.addView(
             TextView(this).apply {
                 text = getString(R.string.log_title)
-                textSize = 17f
+                textSize = 26f
                 setTypeface(typeface, Typeface.BOLD)
                 setTextColor(grColor(R.attr.gr_text))
             },
