@@ -49,7 +49,15 @@ python tools/parity/gate_phone.py refresh   # 重出九屏 + 重算三份锁（�
 钩子真身在 `.git/hooks/pre-commit`（不进版本库），源文件是 `tools/hooks/pre-commit`，
 换机器后跑 `powershell -File tools/hooks/install.ps1` 装上。
 
+## 九屏结构对账（`check_phone_structure.py`，已进 pre-commit）
+
+比三条两侧模型同构的项：**卡数、卡 x/宽、nav 高**。行数与行高**不比**——稿的 `.r`
+和机侧 `LinearLayout` 在异构卡上不同构，强行比只会造假红（2026-12-21 连栽三次）。
+现状：九屏 0 红（卡 x 19.8 / 宽 371.8 / nav 64.0）。
+
 ## 已知缺口（下一步）
 
-- 逐屏数值 spec 目前只有 R 一屏（`check_phone_parity.py` 里 16 项）。门禁现在保证「改了就重出图」，
-  但还不校验「重出的图对不对」——八屏的逐项 spec 与据此的重定标是下一块工作。
+- 逐屏数值 spec 目前只有 R 一屏（`check_phone_parity.py` 里 16 项，0 红）。门禁保证「改了就重出图」，
+  结构对账保证「卡数/卡几何/nav 不漂」，但**每卡的具体高度**只有 R 有判据，其余八屏缺。
+- 现存残差（外观卡1 +0.4、关于 +1.5、画面与环境 +1.8、头部动作 +2.3）都是历史手调
+  padding/margin 补出来的，要靠逐屏 spec 才能定标，不能靠改取整口径搬家（试过，六屏同时变差）。
