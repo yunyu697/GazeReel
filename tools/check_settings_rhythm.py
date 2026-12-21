@@ -206,9 +206,13 @@ def main():
             continue                                 # 定义本身不算消费点
         head = text[max(0, m.start() - 6000): m.start()]
         head = "\n".join(head.split("\n")[-60:])
-        # 标题有两种写法都算：`sectionLabel(...)` 打的小标题卡，和 `row(...)` 的
-        # 「标题 — 值 — 动作」行标题（更新页的状态卡就是后者，稿 Q/V/W）。
-        if "sectionLabel(" not in head and "row(" not in head:
+        # 标题有三种写法都算：`sectionLabel(...)` 打的小标题卡、`row(...)` 的
+        # 「标题 — 值 — 动作」行标题（更新页的状态卡就是后者，稿 Q/V/W），以及
+        # 自造的两行行容器——它把行名 TextView 标成 `tag = TAG_TYPED`（「已在代码里
+        # 按稿排好的字：行名 / 读数 / 箭头」），更新页卡 1 的「检查更新 / 版本线 + chip」
+        # 就是这一型（稿 Q 卡 1 是 `<div class="r">` 两行，没有小节标题）。
+        if ("sectionLabel(" not in head and "row(" not in head
+                and "tag = TAG_TYPED" not in head):
             bad.append("第 %d 行" % line_of(text, m.start()))
     ck("R5 胶囊所在卡有标题（sectionLabel / 行标题）", not bad, "; ".join(bad[:3]))
 
