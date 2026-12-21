@@ -362,6 +362,15 @@ class LogActivity : AppCompatActivity() {
         packageManager.getPackageInfo(packageName, 0).versionName
     }.getOrNull().orEmpty().ifEmpty { "?" }
 
+    /**
+     * 与 SetupActivity 的取整口径保持一致（`toInt()` 截断）。
+     *
+     * 2.625 密度下 20dp=52.5px、12dp=31.5px，无论截断还是四舍五入都只能落在整像素，
+     * 单处必然差 0.2~0.4dp，这是「稿是矢量、机侧是整像素」的物理下限，不是残差。
+     * 两个口径对九屏的实测误差等价（截断 卡宽 +0.4 / 四舍五入 −0.4），但混用会让同一张卡
+     * 在日志页和设置页之间横向错 1px，所以这里跟着设置页走截断。
+     * 判据门槛见 output/shots/check_R.py：超过 0.5dp 才算红。
+     */
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     /** 两色线性插值：t=0 取 a，t=1 取 b。 */
