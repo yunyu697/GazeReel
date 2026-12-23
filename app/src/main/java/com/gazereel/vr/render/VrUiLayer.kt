@@ -3812,10 +3812,20 @@ class VrUiLayer(
                     canvas.drawRect(RectF(box.left, box.centerY() - 0.6f, box.right, box.centerY() + 0.6f), fill)
                 }
             }
-            // 名字与部数要压在封面上：下半张压一层 0 → 88% 的渐变，否则花色底上读不出字。
-            val scT = box.top + box.height() * 0.42f
+            // 2.7.2-alpha23：渐变改为**按文字实际落点给底**的三段式。
+            //
+            // 原来是一条从卡面 42% 处拉到底的 0 → 88% 渐变，而名字画在**卡心**
+            // （`baseY = box.centerY() - 4`）：文字正好站在渐变最淡的一段上。转储实测
+            // 纯白封面（test-2d-grid 的彩条）上名字区背景只有 #C4，白字对比 1.6:1，
+            // 第一张集合卡（目录名 `0`）整条名字消失。
+            // 现在名字落到卡面底部身份带（与墙卡 `.wc .t/.m` 同一处），渐变从底边
+            // −84 的 0 走到 −46 的 0xD0、底边 0xF0，名字区背景恒 ≥#2F。
+            val scT = max(box.top, box.bottom - 84f)
             scrimPaint.shader = LinearGradient(
-                0f, scT, 0f, box.bottom, 0x00000000, 0xE0000000.toInt(), Shader.TileMode.CLAMP
+                0f, scT, 0f, box.bottom,
+                intArrayOf(0x00000000, 0xD0000000.toInt(), 0xF0000000.toInt()),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
             )
             canvas.drawRect(RectF(box.left, scT, box.right, box.bottom), scrimPaint)
             scrimPaint.shader = null
@@ -3831,23 +3841,29 @@ class VrUiLayer(
         stroke.strokeWidth = 1.5f
         canvas.drawRoundRect(box, 12f, 12f, stroke)
 
-        strong.textSize = VrTheme.BODY
-        val lines = wrapTwoLines(stack.label, box.width() - 30f, 20f)
-        val baseY = box.centerY() - (lines.size - 1) * 12f - 4f
-        // 有封面时字压在渐变上，两档都必须是白字（亮档的深墨字压在照片上会糊掉）。
+        // 2.7.2-alpha23：名字与部数从**卡心**挪到卡面底部身份带，左对齐。
+        //
+        // 卡心版是「还没有封面拼块」那一版留下的（一块色板上居中写名字）；
+        // alpha5 把封面铺满卡面之后文字没跟着搬家，正好压在拼块的横缝上，
+        // 两行还各自居中换行，长名字会绕成三行压住缩略图。
+        // 现在同一语义同一处：名字 LIB_FS_ROW / 底边 −34 / 左 12，
+        // 部数 LIB_FS_BAD（稿 `.wc .m` 的 11px 档）/ 底边 −14，都单行 ellipsize。
         val nameColor = if (covers.isNotEmpty()) 0xFFFFFFFF.toInt() else C_TEXT
-        lines.forEachIndexed { index, line ->
-            strongLabel(
-                line, box.centerX() + 4f, baseY + index * 24f, 20f,
-                nameColor, Paint.Align.CENTER
-            )
-        }
-        small.textSize = VrType.SMALL
-        label(
-            ellipsize(stack.detail, box.width() - 30f, small),
-            box.centerX() + 4f, baseY + lines.size * 24f + 4f,VrType.SMALL,
-            if (covers.isNotEmpty()) 0xFFA9C6FF.toInt() else C_ACCENT, Paint.Align.CENTER
+        val metaColor = if (covers.isNotEmpty()) 0xB3FFFFFF.toInt() else C_ACCENT
+        strong.textSize = LIB_FS_ROW
+        strong.textAlign = Paint.Align.LEFT
+        strong.color = nameColor
+        canvas.drawText(
+            ellipsize(stack.label, box.width() - 24f, strong), box.left + 12f, box.bottom - 34f, strong
         )
+        strong.textAlign = Paint.Align.CENTER
+        small.textSize = LIB_FS_BAD
+        small.textAlign = Paint.Align.LEFT
+        small.color = metaColor
+        canvas.drawText(
+            ellipsize(stack.detail, box.width() - 24f, small), box.left + 12f, box.bottom - 14f, small
+        )
+        small.textAlign = Paint.Align.CENTER
         // 名字/部数在卡内已经够读，叠卡不再往卡外写第二行，免得和下一行撞。
     }
 
@@ -3967,9 +3983,16 @@ class VrUiLayer(
     }
 
     private fun wallCaption(box: RectF, title: String, meta: String?, radius: Float) {
+        // 2.7.2-alpha23：稿 `.wc .scr` 是 76px、0 → .56 的单段渐变；纯白/彩条封面上
+        // 名字那一行（字顶在底边 −43）只吃到 .24 的黑，白字对比掉到 1.6:1 —— 转储实测
+        // 「GazeScrape」「Movies」两块的名字都糊在彩条上。位置不动，只把渐变改成
+        // 0 → 0xC8（一半处）→ 0xE6（底边）三段，名字区背景恒 ≥ 62% 黑。
         val scT = box.bottom - 76f
         scrimPaint.shader = LinearGradient(
-            0f, scT, 0f, box.bottom, 0x00000000, 0x8C000000.toInt(), Shader.TileMode.CLAMP
+            0f, scT, 0f, box.bottom,
+            intArrayOf(0x00000000, 0xC8000000.toInt(), 0xE6000000.toInt()),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP
         )
         canvas.save()
         val clip = Path()

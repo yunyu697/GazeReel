@@ -1244,6 +1244,19 @@ ck("海报墙说明带只有一个实现 wallCaption（片名 −32 / 副行 −
    "wallCaption(" in _fn(_lay18, "wallStack") and
    "box.bottom - 14f" not in _fn(_lay18, "wallCard") and
    "box.bottom - 3f" not in _fn(_lay18, "wallStack"))
+ck("集合卡说明带落底（名 −34 / 部数 −14，不再画在卡心）",
+   # 2.7.2-alpha23：卡心版是「还没有封面拼块」那一版留下的，封面铺满卡面之后文字压在
+   # 拼块横缝上、还各自居中换行 —— 转储实测纯白封面上名字区背景 L=1.000，白字对比 1.0:1。
+   "box.bottom - 34f" in _fn(_lay18, "stackCard") and
+   "box.bottom - 14f" in _fn(_lay18, "stackCard") and
+   "box.centerY() - (lines.size - 1) * 12f - 4f" not in _fn(_lay18, "stackCard") and
+   "wrapTwoLines(" not in _fn(_lay18, "stackCard"))
+ck("两块说明带的渐变按文字落点给底（三段，亮封面上仍可读）",
+   # 单段 0 → 0x8C/0xE0 在纯白封面上把名字那行压到 1.6:1；三段后名字区背景恒 ≥0xC8。
+   "floatArrayOf(0f, 0.45f, 1f)" in _fn(_lay18, "stackCard") and
+   "0xD0000000" in _fn(_lay18, "stackCard") and
+   "floatArrayOf(0f, 0.5f, 1f)" in _fn(_lay18, "wallCaption") and
+   "0xC8000000" in _fn(_lay18, "wallCaption"))
 ck("开关的「开」跟主题强调色走，不再钉 iOS 蓝",
    "VrTheme.AccentFill else VrTheme.onLight(0xFF3A3A40" in _fn(_lay18, "setSwitch") and
    "SWITCH_ON" not in _lay18)
