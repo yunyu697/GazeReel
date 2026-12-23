@@ -51,6 +51,14 @@ object UpdateInstaller {
         emptyList()
     }
 
+    /** 本机当前的 versionCode；读不到就按 0（等于「无法判断回退」，不额外拦）。 */
+    fun installedVersionCode(context: Context): Long = try {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        PackageInfoCompat.getLongVersionCode(info)
+    } catch (error: Exception) {
+        0L
+    }
+
     /**
      * 装之前的三道核对。返回 null 表示可以交给系统，否则是拒绝原因。
      *
@@ -79,8 +87,34 @@ object UpdateInstaller {
         return null
     }
 
-    /** 建会话、写入、提交；返回 sessionId 便于日志对照回调。 */
-    fun install(context: Context, apk: File): Int {
+    /**
+     * 建会话、写入、提交；返回 sessionId 便于日志对照回调。
+     *
+     * 2.7.1 正式版：`versionCode` 传**要装的那一版**，先判这是不是一次回退。
+     *
+     * 回退（远端比本机旧）在公开 API 下装不了，这件事本轮实测确认过，不是猜的：
+     * - `PackageInstaller.SessionParams` 在 android-35 / android-36 的公开 stub 里
+     *   **没有** `setRequestDowngrade` 之类的方法（惰性降级只有系统签名或 shell 拿得到，
+     *   对应 `INSTALL_ALLOW_DOWNGRADE`，需要 `INSTALL_PACKAGES` 权限）；
+     * - 模拟器（SDK 35 / Android 15）上装 207010023 再装 207009000，
+     *   `pm install` 不带 -d 直接回 `INSTALL_FAILED_VERSION_DOWNGRADE:
+     *   Update version code 207009000 is older than current 207010023`。
+     *
+     * 所以这里主动拒绝并给出 `DOWNGRADE_UNSUPPORTED`：让用户在状态行里看到
+     * 「比本机旧、装不上、要回退得先卸载」，而不是点了安装、等半天、
+     * 收到系统一句「应用未安装」。**平台的墙不必替用户去撞一次。**
+     */
+    fun install(context: Context, apk: File, versionCode: Long): Int {
+        val installed = installedVersionCode(context)
+        if (versionCode < installed) {
+            RunLog.append(
+                context,
+                "update",
+                "拒绝回退安装 · 目标 $versionCode < 本机 $installed（公开 API 无降级能力）"
+            )
+            throw Refusal(Reasons.DOWNGRADE_UNSUPPORTED)
+        }
+
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(context.packageName)

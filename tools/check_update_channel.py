@@ -71,21 +71,24 @@ ck("闸门只比 versionCode，不拿 versionName 比大小",
    "versionCode" in gate and not re.search(r"versionName\s*[<>]", gate))
 
 order = [
-    ("channel", gate.find("remoteRank < localRank")),
+    ("分组", gate.find("groupOf(remote.channel) != groupOf(target)")),
     ("minSdk", gate.find("remote.minSdk > local.sdkInt")),
-    ("下界", gate.find("remote.versionCode < local.versionCode")),
     ("同版", gate.find("remote.versionCode == local.versionCode")),
     ("放行", gate.find("return Verdict.Offer(remote)")),
 ]
-ck("四条判定齐全（通道 / 最低系统 / 降级 / 同版）",
+ck("三条判定齐全（目标分组 / 最低系统 / 同版）",
    all(pos >= 0 for _, pos in order), str([(n, p) for n, p in order]))
-ck("先判通道再判版本（别给往回退的通道弹更新）",
-   order[0][1] < order[2][1])
-ck("先判 minSdk 再判版本（装不上的系统不该进入下载）",
-   order[1][1] < order[2][1])
-ck("先判降级再判同版，最后才放行",
-   order[2][1] < order[3][1] < order[4][1])
-ck("降级是拒绝，不是「无更新」", "Refused(Reasons.DOWNGRADE)" in gate)
+ck("先判分组再判系统（另一档的清单不该被判成可更新）",
+   0 <= order[0][1] < order[1][1])
+ck("同版判定在放行之前",
+   0 <= order[2][1] < order[3][1])
+# 2.7.1 正式版：用户要求「选测试版或正式版时检查该通道的最新版本，并能更新到它，
+# 无论当前版本是不是更高」。所以闸门里**不许再出现** versionCode 的大小比较——
+# 那是旧规则（只许升级）的残影；能不能装一个更旧的包由安装器与系统决定。
+ck("闸门不再按 versionCode 大小拦（无论更高更低都要报出来）",
+   not re.search(r"remote\.versionCode\s*[<>]", gate))
+ck("闸门不再有降级拒绝这条分支", "Reasons.DOWNGRADE\b" not in gate
+   and "Refused(Reasons.DOWNGRADE)" not in gate)
 ck("同版返回 UpToDate（重复点检查不该弹出下载）",
    "Verdict.UpToDate" in gate and "Refused(Reasons.SAME" not in gate)
 
@@ -96,10 +99,13 @@ ck("摘要比较忽略大小写（清单里大写十六进制不该被当成篡�
 
 reasons = dict(re.findall(r'const val (\w+) = "([a-z0-9-]+)"', gate))
 ck("拒绝原因表齐全（15 条）", len(reasons) == 15, f"{len(reasons)}: {sorted(reasons)}")
-for needed in ("BAD_JSON", "BAD_URL", "BAD_SHA256", "CHANNEL", "MIN_SDK", "DOWNGRADE",
+for needed in ("BAD_JSON", "BAD_URL", "BAD_SHA256", "CHANNEL", "MIN_SDK", "DOWNGRADE_UNSUPPORTED",
                "SIZE", "SHA256", "SIGNER", "ARCHIVE_VERSION", "ARCHIVE_UNREADABLE",
                "HTTP_STATUS", "NETWORK", "NO_SOURCE", "INSTALL"):
     ck(f"原因码 {needed} 存在", needed in reasons)
+ck("回退不可装的原因码说的是「系统装不了」，不是「远端比本机旧所以不给装」",
+   reasons.get("DOWNGRADE_UNSUPPORTED") == "downgrade-unsupported"
+   and "DOWNGRADE " not in gate and "Reasons.DOWNGRADE\b" not in gate)
 
 # ── 二、清单解析：缺字段不许给默认值 ──────────────────────────────────────
 for field in ("channel", "versionCode", "versionName", "sizeBytes", "sha256", "url", "minSdk"):
@@ -187,8 +193,10 @@ ck("待安装记录落 prefs（不是只放内存）",
    "updateSource.pending = record" in setup3)
 ck("冷启动恢复待安装（被杀 / 重启都能找回来）",
    setup3.count("restorePending()") >= 2 and "updateSource.pending" in setup3)
-ck("已装上（versionCode ≥ 记录）就作废记录并撤通知",
-   "installedVersionCode() >= saved.versionCode" in setup3 and
+# 2.7.1 正式版：允许回退之后「装上的版本只会更高」不再成立，
+# 用 ≥ 会把刚要装的那份更旧的包当成「已经装上了」直接销账 —— 必须按等号。
+ck("已装上（versionCode == 记录）就作废记录并撤通知",
+   "installedVersionCode() == saved.versionCode" in setup3 and
    "updateSource.clearPending()" in setup3 and "UpdateNotify.cancelPending" in setup3)
 ck("文件被清掉也作废（不装作有包可装）",
    "!file.isFile" in setup3 and "待安装的包不在了" in setup3)
@@ -221,6 +229,33 @@ ck("提交走 intentSender（能拿到结果回调）",
    "session.commit(statusIntent(context, sessionId).intentSender)" in installer)
 ck("会话建失败要 abandon（不留下悬挂会话）", "abandonSession(sessionId)" in installer)
 ck("S+ 的 PendingIntent 必须声明 FLAG_MUTABLE", "PendingIntent.FLAG_MUTABLE" in installer)
+
+# 2.7.1 正式版：回退（目标 versionCode 更低）在这里被拦下，而不是交给系统去撞墙。
+# 依据是本轮实测：android-35/36 的公开 stub 里没有 setRequestDowngrade，
+# 模拟器上不带 -d 装更低版本直接 INSTALL_FAILED_VERSION_DOWNGRADE。
+ck("安装器先判回退（更低的 versionCode 不建会话）",
+   "if (versionCode < installed)" in installer and
+   installer.find("if (versionCode < installed)") < installer.find("createSession(params)"))
+ck("回退拒绝用 downgrade-unsupported（说的是系统不给装，不是远端太旧）",
+   "Refusal(Reasons.DOWNGRADE_UNSUPPORTED)" in installer)
+ck("不假装有降级能力（没有 setRequestDowngrade / ALLOW_DOWNGRADE 这类调用）",
+   "setRequestDowngrade" not in installer and "ALLOW_DOWNGRADE" not in installer)
+ck("安装器拿到的是「要装的那一版」而不是只给个文件",
+   "UpdateInstaller.install(this@SetupActivity, apk, record.versionCode)" in setup_src)
+
+# 界面：检查照做、结果照报；更旧时给「装不上」而不是一颗点下去必然失败的按钮。
+ck("界面有「比本机旧」这一态，且不给下载按钮",
+   "UpdateState.OLDER" in setup_src and
+   "UpdateState.OLDER -> getString(R.string.setup_update_chip_idle)" in setup_src)
+ck("更旧时状态行说清装不上（不是「已是最新」也不是「失败」）",
+   "R.string.setup_update_detail_older" in setup_src and
+   '<string name="setup_update_detail_older">%1$s（%2$s）· 比本机旧，装不上</string>' in STRINGS)
+ck("旧状态机残留已收干净（Behind / line_older / chip_switch 都不在了）",
+   "Behind" not in client and "CheckOutcome.Behind" not in setup_src
+   and "setup_update_detail_line_older" not in STRINGS
+   and "setup_update_chip_switch" not in STRINGS)
+ck("回退不可装的说明直接告诉用户怎么办（先卸载 / 包在哪）",
+   "系统不允许覆盖安装更早的版本" in setup_src and "下载/GazeReel" in setup_src)
 
 status = live(txt["status"])
 ck("系统确认页由 EXTRA_INTENT 原样拉起", "Intent.EXTRA_INTENT" in status)
@@ -287,8 +322,10 @@ ck("每条通道各有一份滚动清单（latest 只能服务一条通道）",
    'val CHANNELS = listOf("alpha", "beta", "rc", "release")' in source3)
 ck("通道清单地址缺失时退回 latest（ch-* tag 还没发出来也不至于查不到）",
    "退回 latest" in client and "UpdateSources.DEFAULT_MANIFEST_URL" in client)
-ck("退回 latest 时按安装版本判通道（不拿「选了 alpha」去比 release 清单）",
-   "base.copy(channel = UpdateGate.channelOf(base.versionName))" in client)
+ck("退回 latest 仍按所选档位判分组（不按本机通道偷偷改写目标）",
+   "UpdateGate.offer(base, manifest, base.channel)" in client and
+   "base.copy(channel = UpdateGate.channelOf(base.versionName))" not in client)
+ck("latest 兜底在日志里留痕（清单不是这条线的，事后查得到）", "（latest 兜底）" in client)
 ck("通道由用户选择决定，没选过跟安装版本",
    "source.channelOrDefault(installed)" in client)
 ck("换通道/换地址必须清 ETag（旧地址的缓存头会把新清单 304 掉）",
@@ -399,19 +436,22 @@ ck("更新通道里没有旁路开关（skip / bypass / 强制放行）",
 # 这一段不是「再写一遍 Kotlin」，而是把规格独立实现一次，两边必须给同一个答案。
 SHA_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
-# 与 UpdateGate.CHANNEL_RANK 同一张表：跨通道只许往上，不许往回。
+# 与 UpdateGate.groupOf 同一张表：界面上只有「测试版（alpha/beta/rc）」与「正式版」两档。
 RANK = {"alpha": 0, "beta": 1, "rc": 2, "release": 3}
 
 
-def offer(local, remote):
-    """与 UpdateGate.offer 同一顺序、同一结论。"""
-    if RANK.get(remote["channel"], 0) < RANK.get(local["channel"], 0):
+def group(channel):
+    return "stable" if RANK.get(channel, 0) >= 3 else "test"
+
+
+def offer(local, remote, target=None):
+    """与 UpdateGate.offer 同一顺序、同一结论（2.7.1 正式版的新契约）。"""
+    target = target or local["channel"]
+    if group(remote["channel"]) != group(target):
         return "channel-mismatch"
     if remote["minSdk"] > local["sdkInt"]:
         return "min-sdk"
-    if remote["versionCode"] < local["versionCode"]:
-        return "downgrade"
-    if remote["versionCode"] == local["versionCode"]:
+    if remote["versionCode"] == local["versionCode"] and remote["channel"] == local["channel"]:
         return "up-to-date"
     return "offer"
 
@@ -436,28 +476,32 @@ def remote(**kw):
 
 
 ck("夹具：更高版本 → 可更新", offer(LOCAL, remote()) == "offer")
-ck("夹具：同版本 → 无更新", offer(LOCAL, remote(versionCode=204000001)) == "up-to-date")
-ck("夹具：更低版本 → 拒绝降级", offer(LOCAL, remote(versionCode=203000001)) == "downgrade")
-ck("夹具：版本名更大但 versionCode 更低 → 仍算降级",
-   offer(LOCAL, remote(versionCode=203999999, versionName="9.9.9-alpha1")) == "downgrade")
-# 2.6.0-rc2：通道从「必须完全相等」改成「只许往上」——
-# 否则每个预发布档都是孤岛，装 alpha 的人永远收不到 rc 与正式版。
-ck("夹具：alpha 收到 beta / rc / 正式版 → 都能升级",
+ck("夹具：同版本同通道 → 无更新", offer(LOCAL, remote(versionCode=204000001)) == "up-to-date")
+# 2.7.1 正式版：更低版本不再被闸门拒，它照样是可装候选（装不装得上由安装器判）。
+ck("夹具：更低版本 → 仍报出来（不再由闸门判降级）",
+   offer(LOCAL, remote(versionCode=203000001)) == "offer")
+ck("夹具：版本名更大但 versionCode 更低 → 照报",
+   offer(LOCAL, remote(versionCode=203999999, versionName="9.9.9-alpha1")) == "offer")
+# 分组只有两档：三条预发布线互切、以及正式版↔正式版都算同一档。
+ck("夹具：alpha 收到 beta / rc → 同一档，可装",
    offer(LOCAL, remote(channel="beta")) == "offer" and
-   offer(LOCAL, remote(channel="rc")) == "offer" and
-   offer(LOCAL, remote(channel="release")) == "offer")
+   offer(LOCAL, remote(channel="rc")) == "offer")
+ck("夹具：装 alpha 选正式版 → 可装（这是回退之外的主用例）",
+   offer(LOCAL, remote(channel="release"), target="release") == "offer")
 REL = {"versionCode": 206009000, "versionName": "2.6.0", "channel": "release", "sdkInt": 33}
-ck("夹具：正式版收到 alpha 清单 → 拒绝往回退",
-   offer(REL, remote(channel="alpha")) == "channel-mismatch")
+ck("夹具：正式版选「测试版」，线上最新更旧 → 也要报出来（检查照做）",
+   offer(REL, remote(channel="alpha", versionCode=206009001), target="alpha") == "offer")
+ck("夹具：latest 兜底拿到预发布，选定正式版 → 跨档拒绝",
+   offer(REL, remote(channel="alpha"), target="release") == "channel-mismatch")
 ck("夹具：rc 收到同通道更高版本 → 可升级",
    offer({"versionCode": 206006001, "versionName": "2.6.0-rc1", "channel": "rc", "sdkInt": 33},
          remote(channel="rc", versionCode=206006002)) == "offer")
-ck("夹具：rc 收到正式版 → 可升级",
+ck("夹具：rc 选正式版，正式版更高 → 可装",
    offer({"versionCode": 206006002, "versionName": "2.6.0-rc2", "channel": "rc", "sdkInt": 33},
-         remote(channel="release", versionCode=206009000)) == "offer")
+         remote(channel="release", versionCode=206009000), target="release") == "offer")
 ck("夹具：要求更高系统 → 拒绝", offer(LOCAL, remote(minSdk=34)) == "min-sdk")
-ck("夹具：往回退与 minSdk 同时不符时先报通道（顺序）",
-   offer(REL, remote(channel="alpha", minSdk=99)) == "channel-mismatch")
+ck("夹具：跨档与 minSdk 同时不符时先报跨档（顺序）",
+   offer(REL, remote(channel="alpha", minSdk=99), target="release") == "channel-mismatch")
 ck("夹具：字节数不符 → 拒绝", keep(remote(), 123, "a" * 64) == "size-mismatch")
 ck("夹具：摘要不符 → 拒绝", keep(remote(), 16_540_001, "b" * 64) == "sha256-mismatch")
 ck("夹具：全对 → 放行", keep(remote(), 16_540_001, "A" * 64) is None)

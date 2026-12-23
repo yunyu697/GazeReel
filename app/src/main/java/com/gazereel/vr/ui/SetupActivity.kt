@@ -246,7 +246,7 @@ class SetupActivity : AppCompatActivity() {
      * 2.4.0：更新条的状态机。一行控件走完四段，不在中途换按钮——
      * 用户不需要理解「先点到检查、再点到下载、再点到安装」，只需要点同一个地方。
      */
-    private enum class UpdateState { IDLE, CHECKING, AVAILABLE, DOWNLOADING, READY, INSTALLING, LATEST, ERROR }
+    private enum class UpdateState { IDLE, CHECKING, AVAILABLE, OLDER, DOWNLOADING, READY, INSTALLING, LATEST, ERROR }
 
     private lateinit var binding: ActivitySetupBinding
     /** 当前打开的设置弹层：换主题时就地重开，不重建 Activity。 */
@@ -616,10 +616,19 @@ class SetupActivity : AppCompatActivity() {
                             )
                         )
                     } else {
+                        // 2.7.1 正式版：同一份检查结果，本机比它旧就是「更新」，
+                        // 本机比它新就是「这条线最新版更早」。
+                        //
+                        // 后者**不给可点的下载按钮**：Android 公开 API 没有降级安装能力
+                        // （实测见 UpdateInstaller.install 的注释），点了只能装失败。
+                        // 与其摆一颗必然失败的按钮，不如把话说明白——检查照做、结果照报，
+                        // 装不上的原因写在状态行里。
+                        val back = outcome.manifest.versionCode < installedVersionCode()
                         setUpdate(
-                            UpdateState.AVAILABLE,
+                            if (back) UpdateState.OLDER else UpdateState.AVAILABLE,
                             getString(
-                                R.string.setup_update_detail_available,
+                                if (back) R.string.setup_update_detail_older
+                                else R.string.setup_update_detail_available,
                                 outcome.manifest.versionName,
                                 megabytes(outcome.manifest.sizeBytes)
                             )
@@ -632,22 +641,6 @@ class SetupActivity : AppCompatActivity() {
                     setUpdate(
                         UpdateState.LATEST,
                         getString(R.string.setup_update_detail_latest, clockLabel(updateSource.lastCheckedAt))
-                    )
-                }
-
-                // 这条版本线自己的最新版比本机旧（比如装 alpha 的人切到「正式版」）：
-                // 不是故障，也不说「已是最新」，直接报这条线停在哪一版。
-                is CheckOutcome.Behind -> {
-                    offeredUpdate = null
-                    setUpdate(
-                        UpdateState.LATEST,
-                        getString(
-                            R.string.setup_update_detail_line_older,
-                            UpdateSources.labelOf(
-                                updateSource.channelOrDefault(UpdateGate.channelOf(currentVersion()))
-                            ),
-                            outcome.lineVersion
-                        )
                     )
                 }
 
@@ -773,7 +766,9 @@ class SetupActivity : AppCompatActivity() {
             return
         }
         val session = try {
-            withContext(Dispatchers.IO) { UpdateInstaller.install(this@SetupActivity, apk) }
+            withContext(Dispatchers.IO) {
+                UpdateInstaller.install(this@SetupActivity, apk, record.versionCode)
+            }
         } catch (refusal: Refusal) {
             refuse(record.versionName, refusal.reason)
             return
@@ -801,7 +796,11 @@ class SetupActivity : AppCompatActivity() {
             return
         }
         val file = File(saved.file)
-        if (!file.isFile || installedVersionCode() >= saved.versionCode) {
+        // 2.7.1 正式版：这里原来写 ≥，因为「装上的版本只会更高」。
+        // 允许回退之后这句话就不成立了——待安装的包可能比本机旧，
+        // 用 ≥ 会把刚要装的那份降级包当成「已经装上了」直接删掉记录。
+        // 只有「装上的正好就是这一版」才算处理完。
+        if (!file.isFile || installedVersionCode() == saved.versionCode) {
             updateSource.clearPending()
             UpdateNotify.cancelPending(this)
             pending = null
@@ -873,6 +872,9 @@ class SetupActivity : AppCompatActivity() {
             UpdateState.IDLE -> getString(R.string.setup_update_chip_idle)
             UpdateState.CHECKING -> getString(R.string.setup_update_chip_checking)
             UpdateState.AVAILABLE -> getString(R.string.setup_update_chip_available)
+            // 「比本机旧、装不上」不是一个可执行的入口，胶囊回到「检查」：
+            // 点它有意义（别人可能刚发了更高版本），不会点出一颗必然失败的按钮。
+            UpdateState.OLDER -> getString(R.string.setup_update_chip_idle)
             UpdateState.READY -> getString(R.string.setup_update_chip_ready)
             UpdateState.DOWNLOADING -> getString(R.string.setup_update_chip_downloading)
             UpdateState.INSTALLING -> getString(R.string.setup_update_chip_installing)
@@ -925,7 +927,7 @@ class SetupActivity : AppCompatActivity() {
         Reasons.BAD_SHA256 -> "清单里的摘要不合法"
         Reasons.CHANNEL -> "这是另一个通道的版本"
         Reasons.MIN_SDK -> "这个版本要求更高的 Android"
-        Reasons.DOWNGRADE -> "远端版本比本机旧"
+        Reasons.DOWNGRADE_UNSUPPORTED -> "系统不允许覆盖安装更早的版本，要回退得先卸载；安装包已放进「下载/GazeReel」"
         Reasons.SIZE -> "包大小对不上"
         Reasons.SHA256 -> "包内容校验失败"
         Reasons.SIGNER -> "签名与当前安装不一致，覆盖不了"

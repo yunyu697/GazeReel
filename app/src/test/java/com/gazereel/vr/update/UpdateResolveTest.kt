@@ -15,7 +15,7 @@ class UpdateResolveTest {
 
     // —— 事故四（alpha15）：装 alpha 选「正式版」被折回 alpha，按钮点了没反应 ——
     // 折回发生在偏好层，界面据此把「测试版」画成选中，用户看到一颗按不动的按钮。
-    // 现在两个方向都照选的查；「这条线最新比我旧」由 CheckOutcome.Behind 说清，不再折回选择。
+    // 现在两个方向都照选的查，且选定档位上更旧的版本也放行（见下面的闸门用例）。
 
     @Test
     fun `装 alpha 时选定 release 照选的查`() {
@@ -84,7 +84,12 @@ class UpdateResolveTest {
         assertTrue("至少要有一条官方直连（prefix 为空）", UpdateSources.MIRRORS.any { it.prefix.isEmpty() })
     }
 
-    // —— 判定闸门：升级要认，降级要拒 ——
+    // —— 判定闸门（2.7.1 正式版的新契约）——
+    //
+    // 用户原话：「选择测试版或正式版时，应该检查这个通道的最新版本，并且能正常更新到这个版本，
+    // 无论当前版本是不是更高。」所以这里钉的是三件事：
+    // 1) 同一档位里，远端比本机新 → 放行；2) 同一档位里，远端比本机旧 → **也放行**（切回旧版）；
+    // 3) 只有跨档（latest 兜底拿到预发布）与系统不够才拒。
 
     private fun local(versionName: String, code: Long, channel: String) = UpdateGate.Local(
         versionCode = code,
@@ -93,14 +98,19 @@ class UpdateResolveTest {
         sdkInt = 33
     )
 
-    private fun manifest(versionName: String, code: Long, channel: String) = UpdateManifest(
+    private fun manifest(
+        versionName: String,
+        code: Long,
+        channel: String,
+        minSdk: Int = 21
+    ) = UpdateManifest(
         channel = channel,
         versionCode = code,
         versionName = versionName,
         sizeBytes = 36_186_620L,
         sha256 = "0".repeat(64),
         url = "https://github.com/yunyu697/GazeReel/releases/download/ch-$channel/GazeReel-$versionName.apk",
-        minSdk = 21,
+        minSdk = minSdk,
         notes = ""
     )
 
@@ -108,26 +118,68 @@ class UpdateResolveTest {
     fun `alpha2 看到 alpha3 要给出可更新`() {
         val verdict = UpdateGate.offer(
             local("2.7.1-alpha2", 207_010_002L, "alpha"),
-            manifest("2.7.1-alpha3", 207_010_003L, "alpha")
+            manifest("2.7.1-alpha3", 207_010_003L, "alpha"),
+            target = "alpha"
         ) as UpdateGate.Verdict.Offer
         assertEquals("2.7.1-alpha3", verdict.manifest.versionName)
     }
 
     @Test
-    fun `装 alpha3 却被塞一份 2_7_0 正式版清单，必须判 downgrade`() {
+    fun `正式版用户切测试版，线上最新更旧也要放行（回退是正经用例）`() {
         val verdict = UpdateGate.offer(
-            local("2.7.1-alpha3", 207_010_003L, "alpha"),
-            manifest("2.7.0", 207_000_000L, "release")
-        ) as UpdateGate.Verdict.Refused
-        assertEquals(Reasons.DOWNGRADE, verdict.reason)
+            local("2.7.1", 207_019_000L, "release"),
+            manifest("2.7.1-alpha23", 207_010_023L, "alpha"),
+            target = "alpha"
+        ) as UpdateGate.Verdict.Offer
+        assertEquals("2.7.1-alpha23", verdict.manifest.versionName)
     }
 
     @Test
-    fun `同版本判已是最新，不重复弹`() {
+    fun `测试版用户切正式版，正式版更高照样放行`() {
+        val verdict = UpdateGate.offer(
+            local("2.7.1-alpha23", 207_010_023L, "alpha"),
+            manifest("2.7.1", 207_019_000L, "release"),
+            target = "release"
+        ) as UpdateGate.Verdict.Offer
+        assertEquals("2.7.1", verdict.manifest.versionName)
+    }
+
+    @Test
+    fun `同一档位里同版同通道才算已是最新`() {
         val verdict = UpdateGate.offer(
             local("2.7.1-alpha3", 207_010_003L, "alpha"),
-            manifest("2.7.1-alpha3", 207_010_003L, "alpha")
+            manifest("2.7.1-alpha3", 207_010_003L, "alpha"),
+            target = "alpha"
         )
         assertEquals(UpdateGate.Verdict.UpToDate, verdict)
+    }
+
+    @Test
+    fun `latest 兜底拿到预发布，选定正式版必须判跨档`() {
+        val verdict = UpdateGate.offer(
+            local("2.7.0", 207_009_000L, "release"),
+            manifest("2.7.1-alpha3", 207_010_003L, "alpha"),
+            target = "release"
+        ) as UpdateGate.Verdict.Refused
+        assertEquals(Reasons.CHANNEL, verdict.reason)
+    }
+
+    @Test
+    fun `系统不够拒、且跨档优先于系统`() {
+        val low = local("2.7.1", 207_019_000L, "release").copy(sdkInt = 26)
+        val tooHigh = UpdateGate.offer(low, manifest("2.7.2", 207_020_000L, "release", minSdk = 31))
+            as UpdateGate.Verdict.Refused
+        assertEquals(Reasons.MIN_SDK, tooHigh.reason)
+
+        val bothWrong = UpdateGate.offer(low, manifest("2.7.2-rc1", 207_020_001L, "rc", minSdk = 31))
+            as UpdateGate.Verdict.Refused
+        assertEquals(Reasons.CHANNEL, bothWrong.reason)
+    }
+
+    @Test
+    fun `拒绝原因表里不再有「本机较新」这一条`() {
+        // DOWNGRADE 被 DOWNGRADE_UNSUPPORTED 取代：后者说的是「这个 Android 装不了回退包」，
+        // 不是「远端比本机旧所以不许装」——那是被 2.7.1 正式版删掉的规则。
+        assertEquals("downgrade-unsupported", Reasons.DOWNGRADE_UNSUPPORTED)
     }
 }

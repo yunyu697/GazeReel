@@ -11,24 +11,14 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-/** 检查的三个结果。失败也带原因码，界面只负责翻译成一句人话。 */
+/** 检查的两个结果。失败也带原因码，界面只负责翻译成一句人话。 */
 sealed class CheckOutcome {
-    /** 远端不比我新，或 ETag 说没变。 */
+    /** 目标档上就是本机这一版，或 ETag 说没变。 */
     object UpToDate : CheckOutcome()
 
     data class Available(val manifest: UpdateManifest) : CheckOutcome()
 
     data class Failed(val reason: String, val detail: String) : CheckOutcome()
-
-    /**
-     * 2.7.1-alpha15：这条版本线**自己的最新版**就比本机旧。
-     *
-     * 与 [Failed] 分开，是因为它不是故障：用户把版本线切到「正式版」，
-     * 而正式版线上最新是 2.7.0、本机装的是 2.7.1-alpha14 —— 线是对的，
-     * 只是这条线上没有比他更新的东西。报「失败 · 远端版本比本机旧」等于骂用户，
-     * 报「已是最新」又是假话。所以单列一支，由界面说清「这条线最新是哪一版」。
-     */
-    data class Behind(val lineVersion: String) : CheckOutcome()
 }
 
 /**
@@ -79,7 +69,7 @@ class UpdateClient(context: Context) {
         // 2.7.2：先把通道定下来，再算清单地址。
         // 原来先取 `source.manifestUrl`（那时 channel 还是默认的 release），
         // 到下面 `local()` 才把通道改成 alpha——地址已经按 release 算完，
-        // 装 alpha 却拿回正式版清单，被 UpdateGate 判成 downgrade，
+        // 装 alpha 却拿回正式版清单，被 UpdateGate 判成跨通道，
         // 用户看到的就是「根本检查不到更新」。
         val settled = local()
         val order = source.mirrorOrder()
@@ -88,8 +78,8 @@ class UpdateClient(context: Context) {
         var attempt = tryManifest(primary, order)
 
         // 2.7.0：通道清单是**另一个 tag 上的 asset**，可能还没发出来。
-        // 这时退回 latest，但判定通道要用「装的是哪个版本」——
-        // 拿“我选了 alpha”去和一份 release 清单比，只会得到一条假拒绝。
+        // 这时退回 latest 兜底；兜回来的清单仍要过「分组必须等于所选档位」这一关
+        // （见 UpdateGate.offer），latest 指着预发布时会被如实说成通道不符。
         if (attempt.manifest == null && source.overrideUrl.isEmpty() &&
             primary != UpdateSources.DEFAULT_MANIFEST_URL
         ) {
@@ -109,39 +99,34 @@ class UpdateClient(context: Context) {
             ?: return CheckOutcome.Failed(attempt.reason, attempt.detail)
         // 诊断用：说清这一次查的是哪条清单、拿到哪个版本。
         // 之前「检查不到更新」折腾半天，就是因为日志里没有这两样。
-        RunLog.append(app, "update", "清单 ${manifest.versionName} · ${manifest.channel} · $primary")
+        RunLog.append(
+            app, "update",
+            "清单 ${manifest.versionName} · ${manifest.channel} · $primary" +
+                if (usedFallback) "（latest 兜底）" else ""
+        )
 
         val base = settled
-        val probe = if (usedFallback) {
-            base.copy(channel = UpdateGate.channelOf(base.versionName))
-        } else {
-            base
-        }
-        return when (val verdict = UpdateGate.offer(probe, manifest)) {
+        // 判定对象是**用户选的那一档**（base.channel 已是选定通道解析后的结果），
+        // 不是「本机装的是哪一版」：2.7.1 正式版要求「点正式版就查正式版、点测试版就查测试版」。
+        // latest 兜底时也一样——兜回来的清单如果属于另一档，就如实说通道不符，
+        // 而不是把用户的档位偷偷改成本机版本名再比一次（那正是旧阶梯逻辑的残影）。
+        return when (val verdict = UpdateGate.offer(base, manifest, base.channel)) {
             is UpdateGate.Verdict.UpToDate -> {
-                RunLog.append(app, "update", "已是最新 · 本机 ${base.versionName} ≥ 清单 ${manifest.versionName}")
+                RunLog.append(app, "update", "已是最新 · 本机 ${base.versionName} = 清单 ${manifest.versionName}")
                 CheckOutcome.UpToDate
             }
-            is UpdateGate.Verdict.Offer -> CheckOutcome.Available(verdict.manifest)
+            is UpdateGate.Verdict.Offer -> {
+                // 同一个包在 alpha23 上是升级、在 2.7.1 上是回退，这里只记事实，措辞交给界面。
+                val direction = if (manifest.versionCode < base.versionCode) "回退" else "更新"
+                RunLog.append(
+                    app, "update",
+                    "$direction ${base.versionName} → ${manifest.versionName} · 通道 ${base.channel}"
+                )
+                CheckOutcome.Available(verdict.manifest)
+            }
             is UpdateGate.Verdict.Refused -> {
-                // 「这条线自己的最新版比我旧」不是故障（见 [CheckOutcome.Behind]）：
-                // 三个条件缺一不可——拒绝理由是降级、清单来自这条线自己的地址（不是 latest 兜底）、
-                // 而且用户用的是内置源（手填地址时「比本机旧」是他在自己那份清单上看到的事实，
-                // 不该被包装成「某条版本线较新」）。
-                //
-                // 不能拿「清单声明的通道 == 请求的通道」当判据：ch-rc 这份清单本身就是
-                // ch-release 的副本（仓库还没发过 rc），声明的通道写着 release，
-                // 按通道比会把「测试版线最新 2.7.0」误判成通道错配。
-                if (verdict.reason == Reasons.DOWNGRADE && !usedFallback && source.usingDefault) {
-                    RunLog.append(
-                        app, "update",
-                        "这条线最新 ${manifest.versionName} · 本机 ${base.versionName} 更新"
-                    )
-                    CheckOutcome.Behind(manifest.versionName)
-                } else {
-                    RunLog.append(app, "update", "拒绝 ${manifest.versionName} · ${verdict.reason}")
-                    CheckOutcome.Failed(verdict.reason, "${manifest.versionName} 被拒（${verdict.reason}）")
-                }
+                RunLog.append(app, "update", "拒绝 ${manifest.versionName} · ${verdict.reason}")
+                CheckOutcome.Failed(verdict.reason, "${manifest.versionName} 被拒（${verdict.reason}）")
             }
         }
     }

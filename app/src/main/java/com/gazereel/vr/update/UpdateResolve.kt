@@ -60,7 +60,9 @@ object UpdateResolve {
      * 但那个事故的真正原因是**先算清单地址、后定通道**（见本文件头第 3 条），
      * 已在 [UpdateClient.check] 里改成先定通道再算地址；而「这条线上确实没有比我新的」
      * 属于事实判断，交给 [UpdateGate] 用 versionCode 判，并由
-     * [CheckOutcome.Behind] 说清「这条线最新是哪一版」，不该在偏好层把用户的选择抹掉。
+     * 用户在设置里选的档位是**唯一的输入**：他选「测试版」就查 ch-alpha，选「正式版」就查 ch-release，
+ * 「这条线最新哪一版」由 [CheckOutcome] 如实报出来。2.7.1 正式版起，线上版本比本机旧也照样能装
+ * （回退由安装器按系统版本决定能不能做），所以偏好层更不该悄悄改用户的选择。
      */
     fun channel(installedVersionName: String, selected: String?): String {
         val installed = channelOf(installedVersionName)

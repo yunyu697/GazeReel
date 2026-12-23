@@ -3846,10 +3846,14 @@ class VrUiLayer(
         // 卡心版是「还没有封面拼块」那一版留下的（一块色板上居中写名字）；
         // alpha5 把封面铺满卡面之后文字没跟着搬家，正好压在拼块的横缝上，
         // 两行还各自居中换行，长名字会绕成三行压住缩略图。
-        // 现在同一语义同一处：名字 LIB_FS_ROW / 底边 −34 / 左 12，
-        // 部数 LIB_FS_BAD（稿 `.wc .m` 的 11px 档）/ 底边 −14，都单行 ellipsize。
+        // 现在名字 LIB_FS_ROW / 底边 −34 / 左 12，单行 ellipsize。
+        //
+        // 2.7.2-alpha24：**部数归位到右上角标**，与 [wallStack] 同一处。
+        // 同一张卡上「6 部」原来写在名称下的副行（网格档），墙档却写在右上角标 ——
+        // 同一个语义两个位置，换档就搬家。现在两档一致：多部 → 右上角标（`many`），
+        // 单部 → 名称下的副行写 detail（与墙档 `wallCaption(meta)` 同一分支）。
+        val many = stack.items.size > 1
         val nameColor = if (covers.isNotEmpty()) 0xFFFFFFFF.toInt() else C_TEXT
-        val metaColor = if (covers.isNotEmpty()) 0xB3FFFFFF.toInt() else C_ACCENT
         strong.textSize = LIB_FS_ROW
         strong.textAlign = Paint.Align.LEFT
         strong.color = nameColor
@@ -3857,13 +3861,17 @@ class VrUiLayer(
             ellipsize(stack.label, box.width() - 24f, strong), box.left + 12f, box.bottom - 34f, strong
         )
         strong.textAlign = Paint.Align.CENTER
-        small.textSize = LIB_FS_BAD
-        small.textAlign = Paint.Align.LEFT
-        small.color = metaColor
-        canvas.drawText(
-            ellipsize(stack.detail, box.width() - 24f, small), box.left + 12f, box.bottom - 14f, small
-        )
-        small.textAlign = Paint.Align.CENTER
+        if (!many) {
+            small.textSize = LIB_FS_BAD
+            small.textAlign = Paint.Align.LEFT
+            small.color = if (covers.isNotEmpty()) 0xB3FFFFFF.toInt() else C_ACCENT
+            canvas.drawText(
+                ellipsize(stack.detail, box.width() - 24f, small), box.left + 12f, box.bottom - 14f, small
+            )
+            small.textAlign = Paint.Align.CENTER
+        } else {
+            cornerTag(box, "${stack.items.size} 部")
+        }
         // 名字/部数在卡内已经够读，叠卡不再往卡外写第二行，免得和下一行撞。
     }
 
