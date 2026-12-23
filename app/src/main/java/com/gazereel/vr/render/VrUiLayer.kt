@@ -2820,7 +2820,8 @@ class VrUiLayer(
                 // 一个片库都没有：VR 里没有「＋ 添加片库」，所以别给动作，只给下一步去哪。
                 // 原来这一支和「片库是空的」共用「未发现影片 + 重新扫描」，那颗按钮点下去
                 // 什么也不会发生——没有片库，扫的无非是空。
-                centerTextD("还没有片库", 276f, LIB_FS_TITLE, C_TEXT, x = libCx)
+                // 说法取自 copy-rules.md 唯一说法表「先加一个片库 → 尚未添加片库」。
+                centerTextD("尚未添加片库", 276f, LIB_FS_TITLE, C_TEXT, x = libCx)
                 small.textSize = LIB_FS_ROW
                 centerTextD("在手机首页点「＋ 添加片库」", 318f, LIB_FS_ROW, C_MUTED, x = libCx)
             } else if (state.enabledSourceCount == 0) {
