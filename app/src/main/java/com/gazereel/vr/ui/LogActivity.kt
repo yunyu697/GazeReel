@@ -40,6 +40,9 @@ import com.gazereel.vr.data.RunLog
 class LogActivity : AppCompatActivity() {
 
     private lateinit var body: TextView
+
+    /** 正序原文，供「复制」用；屏幕上显示的是 [body] 里的倒序版本。 */
+    private var rawLog: String = ""
     private lateinit var perf: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -143,16 +146,24 @@ class LogActivity : AppCompatActivity() {
             perfLines.takeLast(4).joinToString("\n")
         }
 
-        body.text = buildString {
+        // 2.7.3：屏幕上一律**最新在上**。日志文件是 append 写的，末尾才是刚发生的事；
+        // 原来原样从上往下摆，标题还写「倒着看更省事」——打开第一眼是十几小时前的旧记录，
+        // 最新一条要滑到框底才看得见，跟排障要的东西正好反过来。复制仍取正序原文。
+        val head = buildString {
             appendLine("— 姿态诊断（V2.24 第 0 步 · 只读）—")
             append(PoseTrace.summary())
             appendLine()
             appendLine("— 上次崩溃 —")
             appendLine(crash?.takeIf { it.isNotBlank() } ?: "（无记录）")
             appendLine()
-            appendLine("— 运行日志（新 → 旧顺序倒着看更省事）—")
-            val tail = rest.joinToString("\n").trim()
-            append(if (tail.isNotEmpty()) tail else "（暂无记录。进入 VR 后返回查看）")
+            appendLine("— 运行日志（最新在上）—")
+        }
+        val tail = rest.joinToString("\n").trim()
+        rawLog = head + if (tail.isNotEmpty()) tail else "（暂无记录。进入 VR 后返回查看）"
+        body.text = head + if (tail.isNotEmpty()) {
+            tail.lineSequence().filter { it.isNotBlank() }.toList().asReversed().joinToString("\n")
+        } else {
+            "（暂无记录。进入 VR 后返回查看）"
         }
     }
 
@@ -195,7 +206,8 @@ class LogActivity : AppCompatActivity() {
     }
 
     private fun copyToClipboard() {
-        val text = body.text?.toString().orEmpty()
+        // 复制取**正序原文**：屏幕上为了先看最新做了倒序，发出去的文本还得是时间顺序。
+        val text = rawLog.ifBlank { body.text?.toString().orEmpty() }
         val manager = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         manager.setPrimaryClip(ClipData.newPlainText("GazeReel 运行日志", text))
         android.widget.Toast.makeText(this, R.string.log_copied, android.widget.Toast.LENGTH_SHORT).show()
@@ -275,17 +287,16 @@ class LogActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(8) })
 
-            // 稿 `.ln{white-space:nowrap}`：行尾不折行，横向自己拖。
-            val hScroll = HorizontalScrollView(this@LogActivity).apply {
-                isFillViewport = false
-                addView(content)
-            }
+            // 稿 `.ln`：2.7.3 起折行（见 [monoTextView]），不再横向滚动。
+            val contentLp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
             if (grow) {
                 minimumHeight = dp(238)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
                 ).apply { topMargin = dp(10) }
-                addView(ScrollView(this@LogActivity).apply { addView(hScroll) },
+                addView(ScrollView(this@LogActivity).apply { addView(content, contentLp) },
                     LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
                     ))
@@ -294,7 +305,7 @@ class LogActivity : AppCompatActivity() {
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = dp(12) }
-                addView(hScroll)
+                addView(content, contentLp)
             }
         }
 
@@ -304,7 +315,13 @@ class LogActivity : AppCompatActivity() {
         typeface = Typeface.MONOSPACE
         // `.mono` 比框题亮一档（#9FB4CB vs #6F849D），按主题两色插值，换琥珀/靛蓝也成立。
         setTextColor(blend(grColor(R.attr.gr_muted), grColor(R.attr.gr_text), 0.30f))
-        setHorizontallyScrolling(true)
+        // 2.7.3：**日志行必须能读全**。原来照稿 `.ln{white-space:nowrap}` 做成横滑，
+        // 竖屏里右边一律被裁掉、连省略号都没有——排障时最要紧的后半句正好看不见
+        //（`[update] 存到 下载/GazeReel`、`https://github.com/…`、`sha=…` 全被切）。
+        // 现在自动折行；URL 和路径没有空格，只能按字符断，所以直接 SIMPLE + 不连字符。
+        setHorizontallyScrolling(false)
+        breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE
+        hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
         applyCssLineHeight(18f)
     }
 

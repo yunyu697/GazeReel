@@ -1855,23 +1855,10 @@ class SetupActivity : AppCompatActivity() {
                 }
             }
         }
-        val segAccent = grColor(R.attr.gr_accent)
-        val segFill = (segAccent and 0x00FFFFFF) or (0x21 shl 24)
-        val segEdge = (segAccent and 0x00FFFFFF) or (0x73 shl 24)
-
         fun paintSeg() {
             val on = form.shareType.selectedItemPosition
             segCells.forEachIndexed { index, cell ->
-                val selected = index == on
-                cell.background = GradientDrawable().apply {
-                    cornerRadius = dp(11).toFloat()
-                    setColor(if (selected) segFill else grColor(R.attr.gr_surface))
-                    setStroke(
-                        dp(1).coerceAtLeast(1),
-                        if (selected) segEdge else grColor(R.attr.gr_border)
-                    )
-                }
-                cell.setTextColor(if (selected) segAccent else grColor(R.attr.gr_text))
+                paintSegment(cell, index == on, dp(11))
             }
         }
 
@@ -3175,18 +3162,7 @@ class SetupActivity : AppCompatActivity() {
                 textSize = 13f
                 gravity = android.view.Gravity.CENTER
                 setPadding(0, 0, 0, 0)
-                setTextColor(grColor(if (on) R.attr.gr_accent else R.attr.gr_muted))
-                background = GradientDrawable().apply {
-                    cornerRadius = px(11).toFloat()
-                    if (on) {
-                        val accentNow = grColor(R.attr.gr_accent)
-                        setColor((accentNow and 0x00FFFFFF) or (0x21 shl 24))
-                        setStroke(px(1).coerceAtLeast(1), (accentNow and 0x00FFFFFF) or (0x73 shl 24))
-                    } else {
-                        setColor(grColor(R.attr.gr_card))
-                        setStroke(px(1).coerceAtLeast(1), grColor(R.attr.gr_border))
-                    }
-                }
+                paintSegment(this, on, px(11))
                 isClickable = true
                 isFocusable = true
                 // 稿 `.seg` 是三段等分：宽度按 weight 平分，不再按字数各占一段
@@ -3484,20 +3460,8 @@ class SetupActivity : AppCompatActivity() {
             val active = UpdateSources.groupOf(
                 updateSource.channelOrDefault(UpdateGate.channelOf(currentVersion()))
             )
-            val accent = grColor(R.attr.gr_accent)
-            val onFill = (accent and 0x00FFFFFF) or (0x21 shl 24)   // 稿 --a13
-            val onEdge = (accent and 0x00FFFFFF) or (0x73 shl 24)   // 稿 --a45
             chipIds.forEach { (id, chip) ->
-                val on = id == active
-                chip.setTextColor(if (on) accent else grColor(R.attr.gr_text))
-                chip.background = GradientDrawable().apply {
-                    cornerRadius = px(42) / 2f
-                    setColor(if (on) onFill else grColor(R.attr.gr_surface))
-                    setStroke(
-                        px(1).coerceAtLeast(1),
-                        if (on) onEdge else grColor(R.attr.gr_border)
-                    )
-                }
+                paintSegment(chip, id == active, px(21))
             }
         }
 
@@ -5291,6 +5255,29 @@ class SetupActivity : AppCompatActivity() {
     private fun markSourcesEmptied(emptied: Boolean) {
         getSharedPreferences("gazereel", MODE_PRIVATE).edit()
             .putBoolean(KEY_SOURCES_EMPTIED, emptied).apply()
+    }
+
+    /**
+     * 分段控件（多选一）的选中态：**实底强调色 + 压在它上面的字**。
+     *
+     * 外观页明暗三段、更新页版本线两段、添加流程的协议段，原来三处各写一遍
+     * 「强调色 13% 淡底 + 45% 描边 + 强调色字」。中性档下 accent 本身就是深墨，
+     * 13% 淡底算出来是一片浅灰：选中项成了一颗灰胶囊，跟没选中的「白底 + 细描边」
+     * 几乎同色（实拍就是一块灰，用户的原话是「不能拿灰色代替主色」）。
+     *
+     * 现在统一走这里：选中 = accent 实底、字取 `gr_deep`——这个令牌的语义正是
+     * 「压在强调色上的文字」（浅色主题里它是白的、深色主题里它是深的），
+     * 四支强调色 × 两套明暗都成立，不用再按色号猜字色。
+     */
+    private fun paintSegment(cell: TextView, on: Boolean, cornerPx: Int) {
+        val accent = grColor(R.attr.gr_accent)
+        val hair = (resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        cell.background = GradientDrawable().apply {
+            cornerRadius = cornerPx.toFloat()
+            setColor(if (on) accent else grColor(R.attr.gr_surface))
+            setStroke(hair, if (on) accent else grColor(R.attr.gr_border))
+        }
+        cell.setTextColor(if (on) grColor(R.attr.gr_deep) else grColor(R.attr.gr_text))
     }
 
     /**
