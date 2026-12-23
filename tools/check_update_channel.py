@@ -71,14 +71,14 @@ ck("闸门只比 versionCode，不拿 versionName 比大小",
    "versionCode" in gate and not re.search(r"versionName\s*[<>]", gate))
 
 order = [
-    ("分组", gate.find("groupOf(remote.channel) != groupOf(target)")),
+    ("通道", gate.find("channelRank(remote.channel) < channelRank(target)")),
     ("minSdk", gate.find("remote.minSdk > local.sdkInt")),
     ("同版", gate.find("remote.versionCode == local.versionCode")),
     ("放行", gate.find("return Verdict.Offer(remote)")),
 ]
-ck("三条判定齐全（目标分组 / 最低系统 / 同版）",
+ck("三条判定齐全（所选档位 / 最低系统 / 同版）",
    all(pos >= 0 for _, pos in order), str([(n, p) for n, p in order]))
-ck("先判分组再判系统（另一档的清单不该被判成可更新）",
+ck("先判通道再判系统（另一档的清单不该被判成可更新）",
    0 <= order[0][1] < order[1][1])
 ck("同版判定在放行之前",
    0 <= order[2][1] < order[3][1])
@@ -89,6 +89,9 @@ ck("闸门不再按 versionCode 大小拦（无论更高更低都要报出来）
    not re.search(r"remote\.versionCode\s*[<>]", gate))
 ck("闸门不再有降级拒绝这条分支", "Reasons.DOWNGRADE\b" not in gate
    and "Refused(Reasons.DOWNGRADE)" not in gate)
+ck("通道判据拿所选档位比，不拿本机通道比（本机是 alpha、选了正式版也要能装）",
+   "channelRank(remote.channel) < channelRank(target)" in gate
+   and "remoteRank < localRank" not in gate)
 ck("同版返回 UpToDate（重复点检查不该弹出下载）",
    "Verdict.UpToDate" in gate and "Refused(Reasons.SAME" not in gate)
 
@@ -436,22 +439,19 @@ ck("更新通道里没有旁路开关（skip / bypass / 强制放行）",
 # 这一段不是「再写一遍 Kotlin」，而是把规格独立实现一次，两边必须给同一个答案。
 SHA_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
-# 与 UpdateGate.groupOf 同一张表：界面上只有「测试版（alpha/beta/rc）」与「正式版」两档。
+# 与 UpdateGate.CHANNEL_RANK 同一张表。通道清单是累计的（发正式版时四条一起动），
+# 所以「所选档位能看到什么」= 不比它更不正式的那些版本。
 RANK = {"alpha": 0, "beta": 1, "rc": 2, "release": 3}
-
-
-def group(channel):
-    return "stable" if RANK.get(channel, 0) >= 3 else "test"
 
 
 def offer(local, remote, target=None):
     """与 UpdateGate.offer 同一顺序、同一结论（2.7.1 正式版的新契约）。"""
     target = target or local["channel"]
-    if group(remote["channel"]) != group(target):
+    if RANK.get(remote["channel"], 0) < RANK.get(target, 0):
         return "channel-mismatch"
     if remote["minSdk"] > local["sdkInt"]:
         return "min-sdk"
-    if remote["versionCode"] == local["versionCode"] and remote["channel"] == local["channel"]:
+    if remote["versionCode"] == local["versionCode"]:
         return "up-to-date"
     return "offer"
 
@@ -476,20 +476,23 @@ def remote(**kw):
 
 
 ck("夹具：更高版本 → 可更新", offer(LOCAL, remote()) == "offer")
-ck("夹具：同版本同通道 → 无更新", offer(LOCAL, remote(versionCode=204000001)) == "up-to-date")
+ck("夹具：同版本 → 无更新（同一份产物，装上去还是这一版）",
+   offer(LOCAL, remote(versionCode=204000001)) == "up-to-date")
 # 2.7.1 正式版：更低版本不再被闸门拒，它照样是可装候选（装不装得上由安装器判）。
 ck("夹具：更低版本 → 仍报出来（不再由闸门判降级）",
    offer(LOCAL, remote(versionCode=203000001)) == "offer")
 ck("夹具：版本名更大但 versionCode 更低 → 照报",
    offer(LOCAL, remote(versionCode=203999999, versionName="9.9.9-alpha1")) == "offer")
-# 分组只有两档：三条预发布线互切、以及正式版↔正式版都算同一档。
-ck("夹具：alpha 收到 beta / rc → 同一档，可装",
+# 通道清单是累计的：ch-alpha 里本来就有 beta/rc/正式版，所以测试版这条线能收到它们。
+ck("夹具：装 alpha 选测试版，线上是 beta / rc → 放行",
    offer(LOCAL, remote(channel="beta")) == "offer" and
    offer(LOCAL, remote(channel="rc")) == "offer")
-ck("夹具：装 alpha 选正式版 → 可装（这是回退之外的主用例）",
+ck("夹具：装 alpha 选正式版，线上那条就是正式版 → 放行（回退之外的主用例）",
    offer(LOCAL, remote(channel="release"), target="release") == "offer")
 REL = {"versionCode": 206009000, "versionName": "2.6.0", "channel": "release", "sdkInt": 33}
-ck("夹具：正式版选「测试版」，线上最新更旧 → 也要报出来（检查照做）",
+ck("夹具：装正式版选测试版，线上最新就是这一版 → 已是最新（白名单不重复装）",
+   offer(REL, remote(channel="release", versionCode=206009000), target="alpha") == "up-to-date")
+ck("夹具：装正式版选测试版，测试线上更旧的预发布 → 也要报出来（检查照做）",
    offer(REL, remote(channel="alpha", versionCode=206009001), target="alpha") == "offer")
 ck("夹具：latest 兜底拿到预发布，选定正式版 → 跨档拒绝",
    offer(REL, remote(channel="alpha"), target="release") == "channel-mismatch")

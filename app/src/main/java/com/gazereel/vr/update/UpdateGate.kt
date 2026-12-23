@@ -79,16 +79,13 @@ object UpdateGate {
     }
 
     /**
-     * 通道的正式程度：数字越大越"靠后"。只给界面排序与文案用，**不再参与放行判断**。
+     * 通道的正式程度：数字越大越"靠后"。界面排序、文案、以及 [offer] 的第一条判据都用这张表。
      *
-     * 2.7.1 正式版撤掉了「跨通道只许往上」这条规则。它当初要防两件事：
-     * 1) `releases/latest` 把正式版用户顶到预发布上 —— 现在目标通道有自己的滚动清单
-     *    （ch-release），latest 只在通道清单缺失时兜底，而且兜底时按 [groupOf] 挡，
-     *    不是按阶梯挡；
-     * 2) 装 beta 的人被 alpha 清单降级 —— 用户选了哪一档就查哪一档，
-     *    「这一档的最新版比本机旧」是他自己选的档位的事实，不该被悄悄拒掉。
-     *
-     * 留着这个函数是因为界面仍要说「测试版比正式版更早」。
+     * 2.7.1 正式版撤掉了「跨通道只许往上」这条规则。它当初要防的是
+     * `releases/latest` 把正式版用户顶到预发布上 —— 这件事现在由
+     * 「清单不能比所选档位更不正式」挡着（见 [offer]），而不再拿「本机装的是哪条通道」
+     * 去和远端比。区别在于：前者看的是**用户选了哪一档**，后者看的是**手上装的是哪一版**，
+     * 用户选了正式版却因为手上是 alpha 而被判成「不许退」，正是旧规则最离谱的一处。
      */
     private val CHANNEL_RANK = mapOf("alpha" to 0, "beta" to 1, "rc" to 2, "release" to 3)
 
@@ -104,25 +101,29 @@ object UpdateGate {
      * **2.7.1 正式版的规则只有三条**（用户原话：「选择测试版或正式版时，应该检查这个通道的
      * 最新版本，并且能正常更新到这个版本，无论当前版本是不是更高」）：
      *
-     * 1. 清单的分组必须就是**目标分组**——目标档查回来的清单，只能是同一档的。
-     *    跨档只有一种来源：通道清单缺失时退回 `releases/latest`，而 latest 可能指着
-     *    一条预发布。这时拒掉，理由仍是 [Reasons.CHANNEL]。
+     * 1. 清单不能比**所选档位**更不正式。
+     *    通道清单是**累计**的：发 alpha 时 ch-alpha 跟着动，发正式版时四条一起动，
+     *    所以「测试版」这条线里本来就装着 alpha/beta/rc 与正式版；而「正式版」这条线
+     *    只装正式版。于是判据不是「完全相等」而是「不比所选档位更不正式」：
+     *    正式版收到预发布 → 拒（`releases/latest` 兜底时真会发生）；
+     *    测试版收到正式版 → 放行（那正是这条线当下最新的一版）。
      * 2. 系统要装得上（`minSdk`）。
-     * 3. 版本不同就放行；**同 versionCode 且同通道**才算「已是最新」。
+     * 3. 同一个 versionCode 就是同一份产物 —— 装在机上就没有「更新」可言；
+     *    版本不同就放行，**不管它更高还是更低**。
      *
-     * 顺序仍是有讲究的：先分组、再系统、最后版本。反过来的话，一条装不上的清单
+     * 顺序仍是有讲究的：先通道、再系统、最后版本。反过来的话，一条装不上的清单
      * 会先在这里被判成「可更新」，点下去才发现系统不够。
      *
-     * 与旧规则的区别：不再有 `downgrade` 拒绝、不再有「通道阶梯」。降级能不能装是
-     * **安装器的事**（Android 14+ 允许原地降级，13 及以下不行，见
-     * [Reasons.DOWNGRADE_UNSUPPORTED]），闸门只负责「这个包是不是这一档的、装不装得上」。
+     * 与旧规则的区别：不再有 `downgrade` 拒绝、不再拿「本机装的是哪条通道」做阶梯比较。
+     * 降级能不能装是**安装器的事**（公开 API 下装不了，见 [Reasons.DOWNGRADE_UNSUPPORTED]），
+     * 闸门只负责「这个包是不是这一档该看到的、装不装得上」。
      */
     fun offer(local: Local, remote: UpdateManifest, target: String = local.channel): Verdict {
-        if (groupOf(remote.channel) != groupOf(target)) return Verdict.Refused(Reasons.CHANNEL)
-        if (remote.minSdk > local.sdkInt) return Verdict.Refused(Reasons.MIN_SDK)
-        if (remote.versionCode == local.versionCode && remote.channel == local.channel) {
-            return Verdict.UpToDate
+        if (channelRank(remote.channel) < channelRank(target)) {
+            return Verdict.Refused(Reasons.CHANNEL)
         }
+        if (remote.minSdk > local.sdkInt) return Verdict.Refused(Reasons.MIN_SDK)
+        if (remote.versionCode == local.versionCode) return Verdict.UpToDate
         return Verdict.Offer(remote)
     }
 

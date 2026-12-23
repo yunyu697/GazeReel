@@ -88,8 +88,9 @@ class UpdateResolveTest {
     //
     // 用户原话：「选择测试版或正式版时，应该检查这个通道的最新版本，并且能正常更新到这个版本，
     // 无论当前版本是不是更高。」所以这里钉的是三件事：
-    // 1) 同一档位里，远端比本机新 → 放行；2) 同一档位里，远端比本机旧 → **也放行**（切回旧版）；
-    // 3) 只有跨档（latest 兜底拿到预发布）与系统不够才拒。
+    // 1) 不比所选档位更不正式的清单都放行（更高、更低都一样）；
+    // 2) 正式版收到预发布必须拒（latest 兜底会发生）；
+    // 3) 同一个 versionCode 才算「已是最新」。
 
     private fun local(versionName: String, code: Long, channel: String) = UpdateGate.Local(
         versionCode = code,
@@ -125,19 +126,9 @@ class UpdateResolveTest {
     }
 
     @Test
-    fun `正式版用户切测试版，线上最新更旧也要放行（回退是正经用例）`() {
+    fun `装 alpha 选正式版，正式版更高 → 放行（旧规则在这里把路封死）`() {
         val verdict = UpdateGate.offer(
-            local("2.7.1", 207_019_000L, "release"),
-            manifest("2.7.1-alpha23", 207_010_023L, "alpha"),
-            target = "alpha"
-        ) as UpdateGate.Verdict.Offer
-        assertEquals("2.7.1-alpha23", verdict.manifest.versionName)
-    }
-
-    @Test
-    fun `测试版用户切正式版，正式版更高照样放行`() {
-        val verdict = UpdateGate.offer(
-            local("2.7.1-alpha23", 207_010_023L, "alpha"),
+            local("2.7.1-alpha23", 207_010_023L, "release"),
             manifest("2.7.1", 207_019_000L, "release"),
             target = "release"
         ) as UpdateGate.Verdict.Offer
@@ -145,17 +136,29 @@ class UpdateResolveTest {
     }
 
     @Test
-    fun `同一档位里同版同通道才算已是最新`() {
+    fun `测试版线最新更旧也要放行（检查照做，装不装由安装器判）`() {
         val verdict = UpdateGate.offer(
-            local("2.7.1-alpha3", 207_010_003L, "alpha"),
-            manifest("2.7.1-alpha3", 207_010_003L, "alpha"),
+            local("2.7.1", 207_019_000L, "alpha"),
+            manifest("2.7.1-alpha23", 207_010_023L, "alpha"),
+            target = "alpha"
+        ) as UpdateGate.Verdict.Offer
+        assertEquals("2.7.1-alpha23", verdict.manifest.versionName)
+    }
+
+    @Test
+    fun `同一个 versionCode 算已是最新，不管清单声明的通道`() {
+        // 通道清单是累计的：ch-alpha 里的最新一版可能就是一版正式版，
+        // 装在机上就等于「这条线我已经是最新的」，不该再让人下一遍。
+        val verdict = UpdateGate.offer(
+            local("2.7.1", 207_019_000L, "alpha"),
+            manifest("2.7.1", 207_019_000L, "release"),
             target = "alpha"
         )
         assertEquals(UpdateGate.Verdict.UpToDate, verdict)
     }
 
     @Test
-    fun `latest 兜底拿到预发布，选定正式版必须判跨档`() {
+    fun `latest 兜底拿到预发布，选定正式版必须拒`() {
         val verdict = UpdateGate.offer(
             local("2.7.0", 207_009_000L, "release"),
             manifest("2.7.1-alpha3", 207_010_003L, "alpha"),
