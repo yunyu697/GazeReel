@@ -962,12 +962,16 @@ ck("片长未知的片子不进具体长度档，但命中数旁必须写出来�
    "unknownLengthCount(" in _st18 and
    ' · 另 $unknown 部片长未知' in _lay18 and
    "lengthIndex == 0 -> true" in _st18 and "ms <= 0L -> false" in _st18)
-ck("空态只留结论 + 一个出口，标题都让出准星横带（从 300 / 330 起）",
+ck("空态标题在上、按钮在下，两者都让出准星横带 342..378",
    # 2.5.5-alpha10 起空态删掉灰色说明行、只留结论 + 唯一出口，水平中心在内容区 770。
-   # 2026-12-20：这里只钉版式（300 一处 / 330 两处），文案交给 check_copy.py ——
+   # 2026-12-20：这里只钉版式，文案交给 check_copy.py ——
    # 原来钉死三句原文，文案按唯一说法表改一次这里就红一次，判据成了文案的副本。
-   len(re.findall(r'centerTextD\("[^"]+", 300f', _lay18)) == 1 and
-   len(re.findall(r'centerTextD\("[^"]+", 330f', _lay18)) == 2 and
+   # 2.7.3-alpha3：准星恒在面板 (640,360)、画一圈 342..378，旧的标题 300/330 +
+   # 按钮 372..424 让准星穿过副行、压住按钮顶。现在标题 ≤296、按钮 392..444，上下夹住准星。
+   len(re.findall(r'centerTextD\("[^"]+", (?:264|276|296)f', _lay18)) == 5 and
+   'centerTextD("片库为空", 264f' in _lay18 and
+   "RectF(libCx - 72f, 392f, libCx + 72f, 444f)" in _lay18 and
+   "RectF(libCx - 72f, 372f" not in _lay18 and
    "换一档，或者清除筛选回到全部" not in _lay18)
 ck("筛空时给一句实话 + 唯一出口（不画空格子）",
    '"无匹配内容"' in _lay18 and

@@ -2643,7 +2643,24 @@ class VrUiLayer(
      * 2. 悬停整卡放大 5%、名字变白加粗、描边强调色；
      * 3. 底栏不再摆四个纯文字按钮，只留页码 / 进度点 / 一句提示。
      */
+    /**
+     * 片库页三个读数的低频打点（items / 片库总数 / 未隐藏片库数）。
+     *
+     * 空态分四支全靠这三个数，出了问题只看画面分不清「拿到的片库数是 0」还是
+     * 「分支写错」——2.7.3-alpha3 排「删了片库仍显示未发现影片」时就卡在这里。
+     */
+    private var libProbe = ""
+
+    private fun probeLibrary(state: VrUiState) {
+        val line = "lib items=${state.items.size} src=${state.sourceCount} en=${state.enabledSourceCount}"
+        if (line != libProbe) {
+            libProbe = line
+            RunLog.append("VrUiLayer", line)
+        }
+    }
+
     private fun drawLibrary(state: VrUiState) {
+        probeLibrary(state)
         val pageCount = state.pageCount
         val page = state.page.coerceIn(0, pageCount - 1)
 
@@ -2778,32 +2795,49 @@ class VrUiLayer(
         // 水平方向：内容区是 260 宽侧栏右侧的 296..1244，中心 770 —— `centerTextD` 默认的 640
         // 是整张 1280 面的中心，用它会让整块内容明显偏左（实拍比稿偏了约 130 设计）。
         val libCx = 770f
+        // 2.7.3-alpha3：**准星不吃字**。
+        // 以上所有空态都按「标题 300 / 副行 340 / 按钮 372..424」排，而准星恒在面板正中心
+        // (640, 360)、画一圈约 342..378 —— 副行和按钮顶正好长在准星上，实拍是准星穿过
+        // 文字、压住按钮。空态这时候用户唯一能做的就是盯按钮，准星却和它重叠。
+        // 现在改成**上下夹住准星**：标题在上、按钮在下，中间留一条 342..378 的空带。
         if (state.items.isEmpty()) {
             val cur = state.currentItem()
             if (cur != null) {
-                centerTextD("片库为空", 300f, LIB_FS_TITLE, C_TEXT, x = libCx)
+                centerTextD("片库为空", 264f, LIB_FS_TITLE, C_TEXT, x = libCx)
                 small.textSize = LIB_FS_ROW
-                centerTextD("正在播放：" + ellipsize(cur.title, 560f, small), 340f, LIB_FS_ROW, C_MUTED, x = libCx)
+                centerTextD("正在播放：" + ellipsize(cur.title, 560f, small), 306f, LIB_FS_ROW, C_MUTED, x = libCx)
                 button(
                     id = "resumeBig",
                     label = "返回播放",
-                    rect = RectF(libCx - 72f, 400f, libCx + 72f, 456f),
+                    rect = RectF(libCx - 72f, 392f, libCx + 72f, 444f),
                     action = VrAction.ResumePlayback,
                     highlighted = true,
                     sub = null,
-                    hitRect = RectF(libCx - 72f, 400f, libCx + 72f, 456f),
+                    hitRect = RectF(libCx - 72f, 392f, libCx + 72f, 444f),
                     ink = VrType.BODY
                 )
+            } else if (state.sourceCount == 0) {
+                // 一个片库都没有：VR 里没有「＋ 添加片库」，所以别给动作，只给下一步去哪。
+                // 原来这一支和「片库是空的」共用「未发现影片 + 重新扫描」，那颗按钮点下去
+                // 什么也不会发生——没有片库，扫的无非是空。
+                centerTextD("还没有片库", 276f, LIB_FS_TITLE, C_TEXT, x = libCx)
+                small.textSize = LIB_FS_ROW
+                centerTextD("在手机首页点「＋ 添加片库」", 318f, LIB_FS_ROW, C_MUTED, x = libCx)
+            } else if (state.enabledSourceCount == 0) {
+                // 片库加过、全被隐藏：状态不同，出口也不同（重新扫描不会让隐藏的片子出现）。
+                centerTextD("片库都被隐藏了", 276f, LIB_FS_TITLE, C_TEXT, x = libCx)
+                small.textSize = LIB_FS_ROW
+                centerTextD("在手机首页把片库取消隐藏", 318f, LIB_FS_ROW, C_MUTED, x = libCx)
             } else {
-                centerTextD("未发现影片", 330f, LIB_FS_TITLE, C_TEXT, x = libCx)
+                centerTextD("未发现影片", 296f, LIB_FS_TITLE, C_TEXT, x = libCx)
                 button(
                     id = "rescanEmpty",
                     label = "重新扫描",
-                    rect = RectF(libCx - 72f, 372f, libCx + 72f, 424f),
+                    rect = RectF(libCx - 72f, 392f, libCx + 72f, 444f),
                     action = VrAction.RescanLibrary,
                     highlighted = true,
                     sub = null,
-                    hitRect = RectF(libCx - 72f, 372f, libCx + 72f, 424f),
+                    hitRect = RectF(libCx - 72f, 392f, libCx + 72f, 444f),
                     glow = false,
                     ink = VrType.BODY
                 )
@@ -2813,15 +2847,15 @@ class VrUiLayer(
         }
 
         if (!state.showingStacks && state.visibleItems.isEmpty()) {
-            centerTextD("无匹配内容", 330f, LIB_FS_TITLE, C_TEXT, x = libCx)
+            centerTextD("无匹配内容", 296f, LIB_FS_TITLE, C_TEXT, x = libCx)
             button(
                 id = "clearFilterEmpty",
                 label = "清除筛选",
-                rect = RectF(libCx - 72f, 372f, libCx + 72f, 424f),
+                rect = RectF(libCx - 72f, 392f, libCx + 72f, 444f),
                 action = VrAction.ResetLibraryView,
                 highlighted = true,
                 sub = null,
-                hitRect = RectF(libCx - 72f, 372f, libCx + 72f, 424f),
+                hitRect = RectF(libCx - 72f, 392f, libCx + 72f, 444f),
                 glow = false,
                 ink = VrType.BODY
             )

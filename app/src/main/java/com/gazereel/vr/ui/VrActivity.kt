@@ -1140,7 +1140,18 @@ class VrActivity : AppCompatActivity() {
         // 永远是空表，日志恒 `LIBRARY/NONE items=0`，界面上就是「片库是空的」。
         // 这里在后台补一条「手机里的视频」（address 留空 = 整机全部，见 LocalVideoScanner），
         // 并扫一次：MediaStore 查询是秒级，用户新拷进来的片子下次进 VR 就能看到。
+        //
+        // 2.7.3-alpha3：**用户自己删光的片库，不许在这里偷偷补回来。**
+        // 实测过：删掉唯一片库 → 进 VR → 片库凭空复活（手机上多出一行、VR 里恒显示
+        // 「未发现影片」）。删除被撤销比空库难看一百倍，所以补建前先看这笔账：
+        // 标记在 `SetupActivity.performDelete` 删到 0 时置位、任一片库重建时清除。
+        val sourcesEmptiedByUser = getSharedPreferences("gazereel", MODE_PRIVATE)
+            .getBoolean("sources_emptied", false)
         lifecycleScope.launch(Dispatchers.IO) {
+            if (sourcesEmptiedByUser) {
+                RunLog.append(this@VrActivity, "scan", "片库被用户删光过 · 不补建默认片源")
+                return@launch
+            }
             val local = database.sourceDao().all().firstOrNull {
                 it.type == SourceType.LOCAL.name && it.address.isBlank()
             }

@@ -218,6 +218,18 @@ class SetupActivity : AppCompatActivity() {
         /** 通知权限只主动问一次，拒绝后不再每次冷启动都弹。 */
         private const val KEY_NOTIF_ASKED = "notif_permission_asked"
 
+        /**
+         * 2.7.3-alpha3：用户把这些片库删光的痕迹。
+         *
+         * VR 侧为了「首装直接进 VR 也能看片」会自动补一条「手机里的视频」（见
+         * `VrActivity` 的零片源兜底）。可用户**主动删掉最后一片库**之后，一进 VR
+         * 片库就自己回来了：手机上凭空多出一行，VR 里也永远显示「未发现影片」而不是
+         * 「还没有片库」。删除被悄悄撤销，是实打实的错。
+         *
+         * 所以删除到 0 时记一笔，补建前必须问过这笔账。
+         */
+        private const val KEY_SOURCES_EMPTIED = "sources_emptied"
+
         /** 2.4.0：从「已更新」通知进来时带这个标记，只用来在日志里对一次账。 */
         const val EXTRA_UPDATED = "just_updated"
 
@@ -1234,6 +1246,7 @@ class SetupActivity : AppCompatActivity() {
                     displayName = getString(R.string.setup_local_title)
                 )
                 val id = database.sourceDao().upsert(entity)
+                markSourcesEmptied(false)
                 runCatching { indexer.scan(entity.copy(id = id)) }.getOrElse { error ->
                     // V2.18：失败原因必须落到日志里，否则用户只能看到「扫描没成功」。
                     RunLog.append("scan", "扫描失败 · ${entity.address} · ${error.message}")
@@ -1399,6 +1412,7 @@ class SetupActivity : AppCompatActivity() {
                     displayName = server.label
                 )
                 val id = database.sourceDao().upsert(entity)
+                markSourcesEmptied(false)
                 runCatching { indexer.scan(entity.copy(id = id)) }.getOrElse { error ->
                     // V2.18：失败原因必须落到日志里，否则用户只能看到「扫描没成功」。
                     RunLog.append("scan", "扫描失败 · ${entity.address} · ${error.message}")
@@ -2083,6 +2097,7 @@ class SetupActivity : AppCompatActivity() {
                     recursive = recursive
                 )
                 val id = database.sourceDao().upsert(entity)
+                markSourcesEmptied(false)
                 val count = runCatching { indexer.scan(entity.copy(id = id)) }.getOrElse { error ->
                     // V2.18：失败原因必须落到日志里，否则用户只能看到「扫描没成功」。
                     RunLog.append("scan", "扫描失败 · ${entity.address} · ${error.message}")
@@ -5255,6 +5270,8 @@ class SetupActivity : AppCompatActivity() {
                 if (ref.isNotBlank() && database.sourceDao().countByCredentialRef(ref) == 0) {
                     credentials.remove(ref)
                 }
+                // 删到 0 就记一笔：VR 侧不许再把「手机里的视频」偷偷补回来。
+                markSourcesEmptied(database.sourceDao().all().isEmpty())
             }
             setBusy(false)
             renderStatus(
@@ -5264,6 +5281,16 @@ class SetupActivity : AppCompatActivity() {
                 "已移除"
             )
         }
+    }
+
+    /**
+     * 记下「片库是不是被用户手动删光了」。
+     *
+     * 写 `false` 的时机是**新建片库**——用户又加回来了，「没有片库」不再成立。
+     */
+    private fun markSourcesEmptied(emptied: Boolean) {
+        getSharedPreferences("gazereel", MODE_PRIVATE).edit()
+            .putBoolean(KEY_SOURCES_EMPTIED, emptied).apply()
     }
 
     /**

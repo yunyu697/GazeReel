@@ -939,6 +939,8 @@ class VrCoordinator(
     fun setSources(map: Map<Long, SourceEntity>, enabled: Set<Long>) {
         sources = map
         enabledSourceIds = enabled
+        // 空态要说得出空在哪一层（没有片库 / 片库被隐藏 / 片库是空的），见 VrUiState。
+        uiState = uiState.copy(sourceCount = map.size, enabledSourceCount = enabled.size)
         loadItems(rawItems)
     }
 
