@@ -1650,12 +1650,14 @@ class SetupActivity : AppCompatActivity() {
             if (cardHost != null && cardHost.childCount > 2) {
                 form.shareSeg.setPadding(0, 0, 0, 0)
                 form.shareSeg.orientation = LinearLayout.VERTICAL
+                // 胶囊 36dp、间距 4dp（竖屏是 48dp）：四段竖排占 156dp 而不是 170dp，
+                // 省下来的高度留给卡片底边与页脚之间的空隙。
                 for (i in 0 until form.shareSeg.childCount) {
                     val cell = form.shareSeg.getChildAt(i)
                     if (cell.layoutParams is LinearLayout.LayoutParams) {
                         cell.layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT, dp(38)
-                        ).apply { bottomMargin = if (i == form.shareSeg.childCount - 1) 0 else dp(6) }
+                            LinearLayout.LayoutParams.MATCH_PARENT, dp(36)
+                        ).apply { bottomMargin = if (i == form.shareSeg.childCount - 1) 0 else dp(4) }
                     }
                 }
                 val leftColumn = LinearLayout(this).apply {
@@ -1692,7 +1694,23 @@ class SetupActivity : AppCompatActivity() {
                 row.addView(leftColumn)
                 row.addView(rightColumn)
                 cardHost.addView(row)
+                // 卡片底边与页脚分隔线原来只隔 2dp（实测 5px），两条边贴在一起像被切断。
+                // 加 margin 不管用：卡片在 ScrollView 里、内容本来就比视口高 28px，
+                // 多出来的外边距只会让内容滚得更长，卡片照旧压在线上。
+                // 真正的解法是把整页收回视口：胶囊 38→36dp（上面那轮）、卡顶距 12→8dp、
+                // 滚动内容底部留白 16→0，省下的高度才落到卡片与页脚之间。
                 cardHost.setPadding(dp(6), dp(6), dp(6), dp(6))
+                (cardHost.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                    lp.topMargin = dp(8)
+                    cardHost.layoutParams = lp
+                }
+                ((form.root as? LinearLayout)?.getChildAt(0) as? ScrollView)?.let { scroll ->
+                    (scroll.getChildAt(0) as? LinearLayout)?.let { content ->
+                        content.setPadding(
+                            content.paddingLeft, content.paddingTop, content.paddingRight, 0
+                        )
+                    }
+                }
                 // 卡片内的上下留白按横屏收一档：竖屏那套 16dp 在这里正好把账号行顶出可视区。
                 for (block in listOf(form.addressBlock, form.addAccountBlock)) {
                     block.setPadding(block.paddingLeft, dp(4), block.paddingRight, dp(4))
@@ -4707,14 +4725,24 @@ class SetupActivity : AppCompatActivity() {
         form.editBrowse.layoutParams = form.editBrowse.layoutParams.apply { height = dp(48) }
         form.editRescan.layoutParams = form.editRescan.layoutParams.apply { height = dp(48) }
         form.editNoSubfolders.minimumHeight = dp(48)
-        // 三栏之后「设备地址」这一行只剩 279dp：标签是 0dp+weight，地址是 wrap_content，
-        // 地址先吃掉 145dp，标签被挤成「设备／地址」两截（实测）。横屏让地址让位吃余量，
-        // 标签保一行；地址过长按 middle 省略，逐字看得见头尾。
+        // 三栏之后「设备地址」这一行只剩 279dp：标签与地址各吃一半，middle 省略把
+        // 关键信息（IP）省掉了——实测显示成「smb://1.../media」。横屏改成上下两行：
+        // 标签一行，地址占满整栏宽度，24 个字符的地址（smb://192.168.1.10/media）能整条读完。
+        // 行高有 56dp 下限，两行装进去不涨高度，不会把卡顶出可视区。
         (form.editAddress.parent as? LinearLayout)?.let { row ->
-            (row.getChildAt(0) as? TextView)?.maxLines = 1
+            row.orientation = LinearLayout.VERTICAL
+            row.gravity = android.view.Gravity.CENTER_VERTICAL
+            (row.getChildAt(0) as? TextView)?.let { label ->
+                label.maxLines = 1
+                label.layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
             form.editAddress.layoutParams = LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-            ).apply { marginStart = dp(12) }
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(2) }
+            form.editAddress.maxLines = 1
+            form.editAddress.ellipsize = android.text.TextUtils.TruncateAt.END
         }
 
         val accountCard = LinearLayout(this).apply {
