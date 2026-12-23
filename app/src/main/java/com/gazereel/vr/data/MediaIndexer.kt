@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -98,6 +99,58 @@ class MediaIndexer(
             smbHosts = smbList,
             responders = found?.responders ?: 0
         )
+    }
+
+    /**
+     * V2.47：带进度的找设备 —— 「随扫随出，不拿一页空白换确定性」。
+     *
+     * [lanScan] 要等两条腿都回来才给结果，界面上就是「4 秒什么都没有」；
+     * 用户点「局域网设备」然后看到一个空页面，会以为被踢回首页了。
+     * 这里让 SMB 与 DLNA 谁先回来谁先上屏：SMB 约 1.6 秒（254 个地址并发探 445），
+     * DLNA 是固定 4 秒的 SSDP 窗口，所以通常是「先看到共享设备，再补上媒体服务器」。
+     *
+     * 取消由调用方 cancel 协程（用户点「停止」）；已经上屏的结果留在界面上，
+     * 不会因为停止而退回去变成空白。
+     */
+    suspend fun lanScanStreaming(onUpdate: suspend (LanScan) -> Unit): LanScan = coroutineScope {
+        val started = System.currentTimeMillis()
+        knownSmbCredentials = try {
+            savedSmbCredentials()
+        } catch (t: Throwable) {
+            RunLog.append("smb", "读取已保存凭据失败 · ${t.message}")
+            emptyMap<String, SmbCredentials>()
+        }
+        var dlnaFound: DlnaScanner.Discovery? = null
+        var smbList: List<LanSmbScanner.Host> = emptyList()
+        fun snapshot() = LanScan(
+            servers = dlnaFound?.servers.orEmpty(),
+            smbHosts = smbList,
+            responders = dlnaFound?.responders ?: 0
+        )
+
+        val dlnaTask = async(Dispatchers.IO) {
+            runCatching { dlna.discoverDetailed() }.getOrNull()
+        }
+        val smbTask = async(Dispatchers.IO) {
+            runCatching { smbHosts.scan() }.getOrDefault(emptyList())
+        }
+        // 共享设备先回来就先上屏，这时 DLNA 那条腿还在等广播。
+        val smbFirst = launch {
+            smbList = smbTask.await()
+            onUpdate(snapshot())
+        }
+        dlnaFound = dlnaTask.await()
+        onUpdate(snapshot())
+        smbFirst.join()
+        smbList = smbTask.await()
+        val result = snapshot()
+        RunLog.append(
+            "smb",
+            "局域网发现 · SMB ${result.smbHosts.size} 台 · DLNA ${result.servers.size} 台 · " +
+                "耗时 ${System.currentTimeMillis() - started}ms"
+        )
+        onUpdate(result)
+        result
     }
 
     /** V2.6：删除片库时连同生成的文字封面一起清掉。 */

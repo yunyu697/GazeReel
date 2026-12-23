@@ -28,6 +28,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.AdapterView
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.EditText
@@ -84,6 +85,7 @@ import com.gazereel.vr.update.UpdateSource
 import com.gazereel.vr.update.UpdateSources
 import com.gazereel.vr.update.UpdateStore
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -1280,128 +1282,197 @@ class SetupActivity : AppCompatActivity() {
         }
     }
 
-    // -------------------------------------------------- 一键：局域网设备
-
-    private fun discoverLan() {
-        setBusy(true, "正在找同一 Wi-Fi 下的设备…（约 4 秒）")
-        lifecycleScope.launch {
-            val scan = withContext(Dispatchers.IO) {
-                runCatching { indexer.lanScan() }.getOrElse { LanScan() }
-            }
-            setBusy(false)
-            // V2.15：以前这里只有 DLNA 一条路，只开 SMB 的 NAS 永远发现不了，
-            // 于是「局域网里有两台 NAS」和「这个 Wi-Fi 下没找到设备」同时成立。
-            if (scan.total == 0) {
-                when {
-                    scan.responders > 0 -> renderStatus(
-                        Status.ERR,
-                        "这个 Wi-Fi 下有 ${scan.responders} 台设备，但都没开共享",
-                        "已响应广播但未启用媒体服务器，445 端口未开放。使用「＋ 添加片库」选择 SMB，" +
-                            "地址仅需 IP，连接后将列出共享供选择。",
-                        "0 台可用"
-                    )
-                    else -> renderStatus(
-                        Status.ERR,
-                        "当前 Wi-Fi 下未发现设备",
-                        getString(R.string.setup_lan_none),
-                        "0 台"
-                    )
-                }
-                // V2.45：不再自动展开页面下方的折叠表单。状态条已经写清楚下一步，
-                // 用户自己点「＋ 加片库」即可，避免一次失败叠两层界面。
-                return@launch
-            }
-            renderStatus(
-                Status.OK,
-                "找到 ${scan.total} 台设备",
-                detailFor(scan),
-                "${scan.total} 台"
-            )
-            showDevicePicker(scan)
-        }
-    }
-
-    /** 找到的组合不同，下一步也不同，别用一句话糊过去。 */
-    private fun detailFor(scan: LanScan): String = when {
-        scan.servers.isNotEmpty() && scan.smbHosts.isNotEmpty() ->
-            "媒体服务器直接进入；共享设备需要账号，选择文件夹后保存。"
-        scan.smbHosts.isNotEmpty() ->
-            "仅开放共享文件夹，未启用媒体服务器。选择设备并选中文件夹后添加。"
-        else -> "点一台就能加入，不用填 IP。"
-    }
-
-    private fun showDevicePicker(scan: LanScan) {
-        val labels = mutableListOf<String>()
-        val actions = mutableListOf<() -> Unit>()
-        scan.servers.forEach { server ->
-            labels += "${server.label} · 媒体服务器"
-            actions += { addDlnaServer(server) }
-        }
-        scan.smbLabels().forEachIndexed { index, label ->
-            val host = scan.smbHosts[index]
-            labels += label
-            actions += { openSmbHost(host) }
-        }
-        showLanPicker(scan)
-    }
+    // -------------------------------------------------- 局域网设备
 
     /**
-     * 局域网设备页：一卡一类、行印 16/700 + 12 副行，与「添加片库」同一套设计语言。
-     * 原来走通用选择页（一列纯文字 + 一句标题），同一台设备在两处的信息量不一致。
+     * 局域网设备页：**一处实现，两种入口**。
+     *
+     * 入口一：添加片库 →「局域网设备」，在同层宿主里就地展开（标题直接换成「局域网设备」，
+     * 先显示查找中，再换成设备列表或空态）。
+     * 入口二：`-e page "lan"` / `lan:mock` 的调试直达。
+     *
+     * 2.7.4 之前这里是「先关掉入口弹层、扫描 4 秒后再另开一页」：那 4 秒人站在首页，
+     * 只有一小条状态在转，回来时又凭空多一页——用户的原话是「跳回首页、扫完才显示、
+     * 体验非常割裂」。
      */
-    private fun showLanPicker(scan: LanScan) {
+    private fun mountLanPage(
+        host: SheetHost,
+        onBack: () -> Unit,
+        initial: LanScan?,
+        mockScanning: Boolean = false
+    ) {
         val root = layoutInflater.inflate(R.layout.dialog_lan_devices, null)
-        paintCards(root)
-        val dialog = pageDialog(root)
+        host.setContent(root)
         (root as? ViewGroup)?.let { column ->
-            mountPageHeader(column, getString(R.string.setup_lan_title)) { dialog.dismiss() }
-            fitLandscapeSheet(root)
+            mountPageHeader(column, getString(R.string.setup_lan_title), onBack = onBack)
         }
         val list = root.findViewById<LinearLayout>(R.id.lanList)
-        // 稿 F 的状态行：这一页第一眼要回答「扫到没有」，不能只留一串卡片。
-        val found = scan.servers.size + scan.smbHosts.size
-        root.findViewById<TextView>(R.id.lanStatus).text =
-            if (found == 0) "未发现设备" else "已发现 $found 台"
+        val status = root.findViewById<TextView>(R.id.lanStatus)
+        val rescan = root.findViewById<View>(R.id.lanRescan)
+        // 重新扫描可以被连点，也可以被「停止」打断：只认最后发起的那一轮。
+        var round = 0
+        var scanJob: Job? = null
+        var latest = LanScan()
 
-        fun addRow(title: String, sub: String, onTap: () -> Unit): View {
+        /**
+         * 一行的三种形态：
+         * - `actionText = null`：设备行，右侧用布局里的「连接」；
+         * - `actionText = ""`：行可点但右侧不摆按钮（空态出口「改用手动输入地址」）；
+         * - `actionText = "停止"`：扫描首行的停止位，点它**不关页**（[closeOnTap] = false）。
+         */
+        fun addRow(
+            title: String,
+            sub: String,
+            actionText: String? = null,
+            closeOnTap: Boolean = true,
+            tap: (() -> Unit)? = null
+        ): View {
             val row = layoutInflater.inflate(R.layout.item_lan_row, list, false)
             paintCards(row)
             row.findViewById<TextView>(R.id.lanRowTitle).text = title
             row.findViewById<TextView>(R.id.lanRowSub).text = sub
-            row.setOnClickListener {
-                dialog.dismiss()
-                onTap()
-            }
-            // 右侧「连接」是本行的动作位：点它和点整行同一件事。
-            row.findViewById<View>(R.id.lanRowConnect).setOnClickListener {
-                dialog.dismiss()
-                onTap()
+            val connect = row.findViewById<TextView>(R.id.lanRowConnect)
+            if (actionText != null) connect.text = actionText
+            // 没有东西可连的行留着「连接」就是一个点了不动的假按钮。
+            if (actionText == "") connect.visibility = View.GONE
+            if (tap != null) {
+                row.setOnClickListener { if (closeOnTap) host.dismiss(); tap() }
+                // 右侧动作位是本行的可点区域：点它和点整行同一件事。
+                connect.setOnClickListener { if (closeOnTap) host.dismiss(); tap() }
             }
             list.addView(row)
             return row
         }
 
-        scan.servers.forEach { server ->
-            addRow(server.label, "媒体服务器 · 直接加入") { addDlnaServer(server) }
-        }
-        scan.smbLabels().forEachIndexed { index, label ->
-            val host = scan.smbHosts[index]
-            addRow(label, "选中共享文件夹，需要账号") { openSmbHost(host) }
-        }
-        if (scan.servers.isEmpty() && scan.smbHosts.isEmpty()) {
-            val empty = addRow("当前 Wi-Fi 下未发现设备", "设备需开启媒体共享或 SMB 共享", {})
-            // 空态那一行没有东西可连，留着「连接」就是一个点了不动的假按钮。
-            empty.findViewById<View>(R.id.lanRowConnect).visibility = View.GONE
+        fun paintDevices(scan: LanScan, showEmpty: Boolean = true) {
+            scan.servers.forEach { server ->
+                addRow(server.label, "媒体服务器 · 直接加入", tap = { addDlnaServer(server) })
+            }
+            scan.smbLabels().forEachIndexed { index, label ->
+                val device = scan.smbHosts[index]
+                addRow(label, "选中共享文件夹，需要账号", tap = { openSmbHost(device) })
+            }
+            // 扫描途中总数还是 0 只是「还没扫到」，不是「这个网里没有」：这时候摆空态和出口
+            // 等于提前替用户下结论，还会多出一个此刻点不出东西的「连接」。
+            if (scan.total > 0 || !showEmpty) return
+            // V2.15：只开 SMB 的 NAS 不会被 DLNA 广播回；有响应但没开共享要单独说，
+            // 否则「局域网里有两台 NAS」和「这个 Wi-Fi 下没发现设备」同时成立。
+            if (scan.responders > 0) {
+                addRow(
+                    "这个 Wi-Fi 下有 ${scan.responders} 台设备，但都没开共享",
+                    "在设备上开启媒体服务器或 SMB 共享后再扫；也可以手动填地址",
+                    actionText = ""
+                )
+            } else {
+                addRow("当前 Wi-Fi 下未发现设备", "设备需开启媒体共享或 SMB 共享", actionText = "")
+            }
+            // 扫不到不等于没路：出口就摆在同一页，不用退出去再点一遍「手动输入地址」。
+            addRow(
+                "改用手动输入地址",
+                "知道 IP、共享名或直链时直接填",
+                actionText = "",
+                tap = { showAddSourceDialog() }
+            )
         }
 
-        root.findViewById<View>(R.id.lanRescan).setOnClickListener {
-            dialog.dismiss()
-            discoverLan()
+        fun paintDone(scan: LanScan, stopped: Boolean) {
+            list.removeAllViews()
+            status.visibility = View.VISIBLE
+            status.text = when {
+                scan.total > 0 -> "已发现 ${scan.total} 台"
+                stopped -> "已停止"
+                else -> "未发现设备"
+            }
+            paintDevices(scan)
+            gridifyLandscape(list)
         }
-        // 横屏两列：一列排下去右边整片空白，纵向又只有 363dp。
-        gridifyLandscape(list)
-        dialog.show()
+
+        fun stopScan() {
+            // 让在途结果失效，但**不清空已经上屏的设备**：停止不该退回成空白。
+            round++
+            scanJob?.cancel()
+            scanJob = null
+            setActionEnabled(rescan, true)
+            paintDone(latest, stopped = true)
+        }
+
+        /** 扫描中：首行是稿 F 的「正在扫描 · 已发现 N 台 · 停止」，设备随到随加。 */
+        fun paintScanning(scan: LanScan) {
+            list.removeAllViews()
+            // 稿 F 的页头只有标题，状态就压在首行卡里，页头再写一句「正在扫描…」是重复。
+            status.visibility = View.GONE
+            addRow(
+                "正在扫描",
+                if (scan.total == 0) "还没发现设备" else "已发现 ${scan.total} 台",
+                actionText = "停止",
+                closeOnTap = false,
+                tap = { stopScan() }
+            )
+            paintDevices(scan, showEmpty = false)
+            gridifyLandscape(list)
+        }
+
+        fun startScan() {
+            val mine = ++round
+            scanJob?.cancel()
+            latest = LanScan()
+            setActionEnabled(rescan, false)
+            paintScanning(latest)
+            scanJob = lifecycleScope.launch {
+                try {
+                    indexer.lanScanStreaming { snap ->
+                        withContext(Dispatchers.Main.immediate) {
+                            if (mine != round) return@withContext
+                            latest = snap
+                            paintScanning(snap)
+                        }
+                    }
+                    withContext(Dispatchers.Main.immediate) {
+                        if (mine != round) return@withContext
+                        setActionEnabled(rescan, true)
+                        paintDone(latest, stopped = false)
+                    }
+                } catch (_: CancellationException) {
+                    // 用户点了「停止」：结果已经在 stopScan 里画好了。
+                }
+            }
+        }
+
+        rescan.setOnClickListener { startScan() }
+        if (initial != null) {
+            if (mockScanning) {
+                // 只画版式，不真扫：重新扫描这时按下去等于把这一屏换成真机结果，故压灰。
+                setActionEnabled(rescan, false)
+                paintScanning(initial)
+            } else {
+                setActionEnabled(rescan, true)
+                paintDone(initial, stopped = false)
+            }
+        } else {
+            startScan()
+        }
     }
+
+    /** 调试直达：独立开一张局域网页（不进「添加片库」那一层）。 */
+    private fun showLanPageStandalone(initial: LanScan?, mockScanning: Boolean = false) {
+        val host = SheetHost()
+        mountLanPage(host, onBack = { host.dismiss() }, initial = initial, mockScanning = mockScanning)
+        host.show()
+    }
+
+    /** 戳出来的假扫描结果，只给调试入口用（真机结果一律来自 MediaIndexer）。 */
+    private fun mockLanScan() = LanScan(
+        servers = listOf(
+            DlnaScanner.Server("客厅电视", "http://192.168.1.11:49152/ctl"),
+            DlnaScanner.Server("书房投影", "http://192.168.1.12:49152/ctl")
+        ),
+        smbHosts = listOf(
+            LanSmbScanner.Host("192.168.1.10", "客厅 NAS"),
+            LanSmbScanner.Host("192.168.1.20", "书房 Mac mini"),
+            LanSmbScanner.Host("192.168.1.30", "工作室主机")
+        ),
+        responders = 5
+    )
     private fun addDlnaServer(server: DlnaScanner.Server) {
         setBusy(true, "正在加入「${server.label}」…")
         lifecycleScope.launch {
@@ -1578,31 +1649,65 @@ class SetupActivity : AppCompatActivity() {
     }
 
     /**
-     * 添加片库：三个入口同屏，选完立刻进各自流程。
+     * 整页弹层的**内容宿主**：换内容不换窗口。
+     *
+     * 2.7.4 之前「添加片库 → 局域网设备」是「先关掉入口弹层、扫完再另开一页」：
+     * 中间那 4 秒人站在首页，只有一小条状态在转，回来时又凭空多出一页。
+     * 有了宿主，点进去就是同一层换内容——标题立刻变成「局域网设备」，
+     * 查找中、设备列表、空态、重新扫描全在这一层里走完，屏幕不空、不闪。
+     */
+    private inner class SheetHost {
+        val frame = FrameLayout(this@SetupActivity)
+        val dialog: AlertDialog = pageDialog(frame)
+
+        fun setContent(view: View) {
+            frame.removeAllViews()
+            frame.addView(
+                view,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            paintCards(view)
+            fitLandscapeSheet(view)
+        }
+
+        fun show() = dialog.show()
+        fun dismiss() = dialog.dismiss()
+    }
+
+    /**
+     * 添加片库：三个入口同屏，选完**在同一层里展开**各自流程。
      * 稿 E 的口径——首页不再摆两张入口卡，片库列表里也不给「本机视频」留一行。
      */
     private fun showAddPicker() {
-        val view = layoutInflater.inflate(R.layout.dialog_add_picker, null)
-        paintCards(view)
-        val dialog = pageDialog(view)
-        view.findViewById<View>(R.id.pickLocal).setOnClickListener {
-            dialog.dismiss()
-            addLocalVideos()
+        val host = SheetHost()
+
+        fun showPicker() {
+            val view = layoutInflater.inflate(R.layout.dialog_add_picker, null)
+            host.setContent(view)
+            view.findViewById<View>(R.id.pickLocal).setOnClickListener {
+                host.dismiss()
+                addLocalVideos()
+            }
+            // 局域网设备不再关窗重开：就地换成设备页，扫描在这个页里等，
+            // 返回箭头回到这三张入口，不是回到首页。
+            view.findViewById<View>(R.id.pickLan).setOnClickListener {
+                mountLanPage(host, onBack = { showPicker() }, initial = null)
+            }
+            view.findViewById<View>(R.id.pickManual).setOnClickListener {
+                host.dismiss()
+                showAddSourceDialog()
+            }
+            (view as? ViewGroup)?.let { column ->
+                mountPageHeader(column, getString(R.string.setup_add_picker_title)) { host.dismiss() }
+                tileLandscapePicker(view)
+            }
         }
-        view.findViewById<View>(R.id.pickLan).setOnClickListener {
-            dialog.dismiss()
-            discoverLan()
-        }
-        view.findViewById<View>(R.id.pickManual).setOnClickListener {
-            dialog.dismiss()
-            showAddSourceDialog()
-        }
-        (view as? ViewGroup)?.let { column ->
-            mountPageHeader(column, getString(R.string.setup_add_picker_title)) { dialog.dismiss() }
-            fitLandscapeSheet(view)
-            tileLandscapePicker(view)
-        }
-        dialog.show()
+
+        host.show()
+        showPicker()
     }
 
     /**
@@ -4530,23 +4635,18 @@ class SetupActivity : AppCompatActivity() {
         binding.root.postDelayed({
             when {
                 page == "picker" -> showAddPicker()
-                page == "lan" -> showLanPicker(LanScan())
+                page == "lan" -> showLanPageStandalone(null)
                 // lan:mock —— 扫到多台时的版式（两列网格）也要能一条命令拍刀，
                 // 空态只有一张卡，看不出网格排得对不对。
-                page == "lan:mock" -> showLanPicker(
-                    LanScan(
-                        servers = listOf(
-                            DlnaScanner.Server("客厅电视", "http://192.168.1.11:49152/ctl"),
-                            DlnaScanner.Server("书房投影", "http://192.168.1.12:49152/ctl")
-                        ),
-                        smbHosts = listOf(
-                            LanSmbScanner.Host("192.168.1.10", "客厅 NAS"),
-                            LanSmbScanner.Host("192.168.1.20", "书房 Mac mini"),
-                            LanSmbScanner.Host("192.168.1.30", "工作室主机")
-                        ),
-                        responders = 5
-                    )
-                )
+                page == "lan:mock" -> showLanPageStandalone(mockLanScan())
+                // lan:mock:scan —— 稿 F 那一屏本身（扫描中首行 + 下面已经排好设备）：
+                // 模拟器上 DLNA 与 SMB 两条腿几乎同时回来，中间态只有几十毫秒，
+                // 真实扫描根本抓不到这一帧，版式核对只能靠它。
+                page == "lan:mock:scan" -> showLanPageStandalone(mockLanScan(), mockScanning = true)
+                // lan:empty —— 「什么都没扫到」那一屏也要能一条命令拍：空态行 + 手动填的出口，
+                // responders 给 0 与给正数是两句不同的话（有设备但没开共享）。
+                page == "lan:empty" -> showLanPageStandalone(LanScan(responders = 0))
+                page == "lan:shared" -> showLanPageStandalone(LanScan(responders = 3))
                 page == "manual" -> showAddSourceDialog()
                 // 片库详情（编辑）平时只能从片库卡长按/点进来，横屏版式也得能一条命令拍到。
                 page == "edit" -> showEditDialog(
