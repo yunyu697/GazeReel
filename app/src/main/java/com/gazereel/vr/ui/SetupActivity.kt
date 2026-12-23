@@ -1858,7 +1858,10 @@ class SetupActivity : AppCompatActivity() {
         fun paintSeg() {
             val on = form.shareType.selectedItemPosition
             segCells.forEachIndexed { index, cell ->
-                paintSegment(cell, index == on, dp(11))
+                // 稿 L286：`.btn,.addrow,.navpill,.seg .s{border-radius:999px}` ——
+                // `.seg .s` 的 11px（L162）被这一条覆盖，所以四屏的分段都是**胶囊**。
+                // 代码里原来照 L162 写成 11dp，和画面与环境页那颗胶囊两种形态并存。
+                paintSegment(cell, index == on, dp(21))
             }
         }
 
@@ -3162,7 +3165,7 @@ class SetupActivity : AppCompatActivity() {
                 textSize = 13f
                 gravity = android.view.Gravity.CENTER
                 setPadding(0, 0, 0, 0)
-                paintSegment(this, on, px(11))
+                paintSegment(this, on, px(21))
                 isClickable = true
                 isFocusable = true
                 // 稿 `.seg` 是三段等分：宽度按 weight 平分，不再按字数各占一段
@@ -3652,6 +3655,22 @@ class SetupActivity : AppCompatActivity() {
         sourceActions.addView(clearSource)
         sourceBox.addView(sourceActions)
 
+        // 两颗胶囊各自有「无事可做」的状态：输入框内容跟已存的地址一样时「保存」是空动作，
+        // 本来就在用内置源时「恢复内置源」也是空动作。空动作不给可点的样子。
+        fun renderSourceActions() {
+            setActionEnabled(
+                saveSource,
+                sourceInput.text.toString().trim() != updateSource.overrideUrl
+            )
+            setActionEnabled(clearSource, updateSource.overrideUrl.isNotEmpty())
+        }
+        sourceInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun afterTextChanged(s: android.text.Editable?) = renderSourceActions()
+        })
+        renderSourceActions()
+
         fun commitSource() {
             val text = sourceInput.text.toString().trim()
             val schemeOk = text.isEmpty() || text.startsWith("http://") || text.startsWith("https://")
@@ -3664,6 +3683,7 @@ class SetupActivity : AppCompatActivity() {
             updatePercent = -1
             if (text.isNotEmpty()) RunLog.append("update", "更新源 → $text")
             setUpdate(UpdateState.IDLE, idleUpdateDetail())
+            renderSourceActions()
             checkUpdate()
         }
 
@@ -3688,6 +3708,7 @@ class SetupActivity : AppCompatActivity() {
             offeredUpdate = null
             updatePercent = -1
             setUpdate(UpdateState.IDLE, idleUpdateDetail())
+            renderSourceActions()
             checkUpdate()
         }
         paintChannels()
@@ -3953,6 +3974,8 @@ class SetupActivity : AppCompatActivity() {
 
         fun render() {
             view.ipdValue.text = VrSettings.ipdLabel(half)
+            // 已经在默认值上时「恢复」是个空动作：压灰并摘掉点击，不然点完毫无变化，像按钮坏了。
+            setActionEnabled(view.ipdReset, half != VrSettings.IPD_DEFAULT_HALF)
             // Slider 的值必须落在 50.0 + n×0.5 的网格上，half/2f 天然满足；
             // 用差值判断而不是 `!=`，避免浮点抖动把监听器打成死循环。
             val mm = half / 2f
@@ -3984,8 +4007,8 @@ class SetupActivity : AppCompatActivity() {
 
         fun renderAlign() {
             view.alignValue.text = "${VrSettings.alignSeconds(alignMs)} 秒"
-            view.alignMinus.isEnabled = alignStep > 0
-            view.alignPlus.isEnabled = alignStep < VrSettings.ALIGN_STEPS_MS.lastIndex
+            setActionEnabled(view.alignMinus, alignStep > 0)
+            setActionEnabled(view.alignPlus, alignStep < VrSettings.ALIGN_STEPS_MS.lastIndex)
         }
 
         fun applyAlign(delta: Long) {
@@ -4015,8 +4038,8 @@ class SetupActivity : AppCompatActivity() {
 
         fun renderScale() {
             view.uiScaleValue.text = VrSettings.uiScaleLabel(VrSettings.UI_SCALE_STEPS[scaleIndex])
-            view.uiScaleMinus.isEnabled = scaleIndex > 0
-            view.uiScalePlus.isEnabled = scaleIndex < scaleLast
+            setActionEnabled(view.uiScaleMinus, scaleIndex > 0)
+            setActionEnabled(view.uiScalePlus, scaleIndex < scaleLast)
         }
 
         fun applyScale(delta: Int) {
@@ -4042,8 +4065,8 @@ class SetupActivity : AppCompatActivity() {
 
         fun renderStep() {
             view.seekStepValue.text = VrSettings.seekStepLabel(stepChoices[stepIndex])
-            view.seekStepMinus.isEnabled = stepIndex > 0
-            view.seekStepPlus.isEnabled = stepIndex < stepLast
+            setActionEnabled(view.seekStepMinus, stepIndex > 0)
+            setActionEnabled(view.seekStepPlus, stepIndex < stepLast)
         }
 
         fun applyStep(delta: Int) {
@@ -4170,8 +4193,8 @@ class SetupActivity : AppCompatActivity() {
             fun renderStepper() {
                 index = VrSettings.stepOf(steps, read())
                 valueView.text = format(steps[index])
-                minusView.isEnabled = index > 0
-                plusView.isEnabled = index < steps.lastIndex
+                setActionEnabled(minusView, index > 0)
+                setActionEnabled(plusView, index < steps.lastIndex)
             }
             minusView.setOnClickListener {
                 if (index > 0) {
@@ -4955,10 +4978,8 @@ class SetupActivity : AppCompatActivity() {
         fun render() {
             view.folderCrumb.text = "当前位置 · ${state.crumb}"
             view.folderNote.text = noteFor(state)
-            view.folderUp.isEnabled = state.canGoUp
-            view.folderUp.alpha = if (state.canGoUp) 1f else 0.4f
-            view.folderChoose.isEnabled = state.canChoose
-            view.folderChoose.alpha = if (state.canChoose) 1f else 0.45f
+            setActionEnabled(view.folderUp, state.canGoUp)
+            setActionEnabled(view.folderChoose, state.canChoose)
             view.folderList.removeAllViews()
 
             if (state.folders.isEmpty()) {
@@ -5278,6 +5299,20 @@ class SetupActivity : AppCompatActivity() {
             setStroke(hair, if (on) accent else grColor(R.attr.gr_border))
         }
         cell.setTextColor(if (on) grColor(R.attr.gr_deep) else grColor(R.attr.gr_text))
+    }
+
+    /**
+     * 「恢复 / 保存」这类动作在当前状态下没有可做的事时，**不给它可点的样子**。
+     *
+     * 瞳距已经等于默认值时的「恢复 62.0 mm」、更新源没改过时的「保存」、
+     * 本来就在用内置源时的「恢复内置源」——三个按钮点下去什么都不会变，
+     * 点完界面也没有任何反馈，看起来就是「按钮坏了」。压到 45% 透明度并摘掉点击，
+     * 比让人去点一个空动作诚实。
+     */
+    private fun setActionEnabled(target: android.view.View, enabled: Boolean) {
+        target.isEnabled = enabled
+        target.isClickable = enabled
+        target.alpha = if (enabled) 1f else 0.45f
     }
 
     /**
