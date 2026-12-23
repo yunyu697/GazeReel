@@ -130,7 +130,9 @@
   /* 设置列表 */
   .grp{background:var(--surface);border:1px solid var(--brd);border-radius:16px;overflow:hidden}
   .grp + .grp{margin-top:12px}
-  .grp .note{padding:0 16px 14px;font-size:12px;line-height:1.55;color:var(--muted)}
+  /* 说明默认折一行（2.7.4）：超一行的截断打省略号，点该行展开全文，文案不改。 */
+  .grp .note{padding:0 16px 14px;font-size:12px;line-height:1.55;color:var(--muted);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .grp .segr{padding:12px 16px;display:block}
   .grp .swtr{padding:14px 16px 6px}
   .r.fr{display:block;padding:14px 16px}
@@ -331,6 +333,7 @@
       <ol>
         <li><b>一屏一个任务。</b>首屏只回答「现在能不能进 VR」，其余全部下沉。</li>
         <li><b>选项常驻，解释按需。</b>2.6.1 里那些 11sp 长说明不进界面，最多留一行状态。</li>
+        <li><b>说明默认折一行（2.7.4）。</b>一条说明占满一屏宽度仍超一行时，默认只显一行、末尾省略号，点该行展开全文、再点收起；本来就不满一行的说明不加可点。文案不改，只收起。设置页九处配置项说明与关于页简介同走这一条（关于页简介另从正文色改为 muted，与其它页说明同语气）。</li>
         <li><b>一个动作一个入口。</b>添加片库只有一个「＋」，设置只有一个齿轮。</li>
         <li><b>层级只用明度。</b>底色 / 卡面 / 浮起 三级，不再靠内边框叠层次。</li>
         <li><b>触控 48 起，主按钮 56。</b>行高、命中区、间距全部落在 4 的倍数上。</li>
@@ -926,7 +929,7 @@
         <div class="body pad">
           <div class="grp" style="margin-top:12px">
             <div class="r"><div><div class="k">GazeReel 凝影</div><div class="k2">版本 · 2.7.1</div></div></div>
-            <div class="note" style="padding:0 0 12px">把手机放进 Cardboard，就是一块私人银幕。片库放本机，或连局域网里的共享目录，戴上就能看；播放器本身不收集任何数据。</div>
+            <div class="note" style="padding:0 16px 12px">把手机放进 Cardboard，就是一块私人银幕。片库放本机，或连局域网里的共享目录，戴上就能看；播放器本身不收集任何数据。</div>
             <div class="r"><div class="k">项目主页</div><div class="v">yunyu697/GazeReel</div><div class="chev"></div></div>
           </div>
         </div>

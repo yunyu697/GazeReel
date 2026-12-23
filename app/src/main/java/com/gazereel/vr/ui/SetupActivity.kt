@@ -21,6 +21,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.Spannable
 import android.text.SpannableString
+import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.view.View
@@ -216,6 +217,9 @@ class SetupActivity : AppCompatActivity() {
          * 遇到这些就跳过——否则 16/700 的行名会被当成旧读数压成 12。
          */
         private const val TAG_TYPED = "typed"
+
+        /** 设置页说明行的标记：布局里 `android:tag="note"`，`foldNotes` 靠它认人。 */
+        private const val NOTE_TAG = "note"
 
         /** 通知权限只主动问一次，拒绝后不再每次冷启动都弹。 */
         private const val KEY_NOTIF_ASKED = "notif_permission_asked"
@@ -3865,14 +3869,15 @@ class SetupActivity : AppCompatActivity() {
         })
         aboutCard.addView(TextView(this).apply {
             text = getString(R.string.settings_about_intro)
-            // 稿 Q2：`.note{font-size:12px;line-height:1.55;padding:0 0 12px}`，
-            // 且说明上方**没有**分隔线（行与说明同属一张卡的连续内容）。
+            // 稿 Q2：`.note{font-size:12px;line-height:1.55;padding:0 0 12px}`。
+            // 2.7.4：这段原来是**正文色 + 左右 0 内距**，三行大字顶到卡片左右边缘，
+            // 比下面的「项目主页」还抢眼，跟别的页的说明也不是一个语气。
+            // 归到说明通道（灰、折叠一行、点开看全），左右跟行标题对齐。
             textSize = 12f
-            setTextColor(grColor(R.attr.gr_text))
-            // 稿 Q2 实测 pad 2/10（`.note` 后面还接着一行 `.r`，属未收尾）：机侧原来
-            // 只给 12 下内距、上边 0，两行说明比稿高 1.5（about 卡 1 alpha13 实测 +1.5）。
-            setPadding(px(0), px(2), px(0), px(10))
+            setTextColor(grColor(R.attr.gr_muted))
+            setPadding(px(16), px(2), px(16), px(10))
             applyCssLineHeight(18.6f)
+            foldNote(this)
         })
         aboutCard.addView(dividerLine())
         aboutCard.addView(
@@ -4051,6 +4056,51 @@ class SetupActivity : AppCompatActivity() {
     }
 
     /**
+     * 设置页的说明默认只占一行（2.7.4）。
+     *
+     * 一页里五六段两行灰字，把真正要读的配置项全压小了；说明本身又都有用、不能删。
+     * 折成一行、末尾省略号，点一下展开全文、再点收起——文案一个字没改，只是默认收起。
+     * 本来就不满一行的说明不加可点，点它没有任何反应才是真的坏。
+     */
+    private fun foldNote(tv: TextView) {
+        tv.tag = null
+        tv.maxLines = 1
+        tv.ellipsize = TextUtils.TruncateAt.END
+        // 到底会不会被折掉，得等布局把宽度算出来才知道：先按当前宽度量一次全文行数，
+        // 只有真的超过一行才做成可展开。
+        tv.post {
+            if (tv.width <= 0) return@post
+            tv.maxLines = Int.MAX_VALUE
+            tv.measure(
+                View.MeasureSpec.makeMeasureSpec(tv.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            val lines = tv.layout?.lineCount ?: 1
+            tv.maxLines = 1
+            if (lines <= 1) {
+                tv.ellipsize = null
+                tv.isClickable = false
+            } else {
+                tv.isClickable = true
+                tv.setOnClickListener {
+                    val expand = tv.maxLines == 1
+                    tv.maxLines = if (expand) Int.MAX_VALUE else 1
+                    tv.ellipsize = if (expand) null else TextUtils.TruncateAt.END
+                }
+            }
+        }
+    }
+
+    /** 布局里标了 `android:tag="note"` 的说明行统一走 [foldNote]。 */
+    private fun foldNotes(root: View) {
+        fun collect(v: View) {
+            if (v is TextView && v.tag == NOTE_TAG) foldNote(v)
+            if (v is ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
+        }
+        collect(root)
+    }
+
+    /**
      * @param startAt 直接落到第几组（换强调色重建后回到「外观」，不回目录）。
      *                负数表示按默认走：竖屏开目录页，横屏开第一组。
      */
@@ -4077,6 +4127,7 @@ class SetupActivity : AppCompatActivity() {
         // 强调色卡片必须在分页之前建好：`buildSettingsNav` 是按「已有子 View」分桶的。
         buildThemeSwatches(view, dialog)
         val nav = buildSettingsNav(view, dialog)
+        foldNotes(view.root)
         if (startAt >= 0) nav.open(startAt)
         dialog.setOnDismissListener {
             settingsUpdateDetail = null
