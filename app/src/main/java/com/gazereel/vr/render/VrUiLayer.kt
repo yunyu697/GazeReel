@@ -524,6 +524,9 @@ class VrUiLayer(
     private var hitDx = 0f
     private var hitDy = 0f
 
+    /** 取证用：id → 设计坐标矩形（见 [proofRects]）。每次切页随 targets 一起清。 */
+    private val proofMap = HashMap<String, RectF>()
+
     /** 取证用：每个 id 上次打日志的时刻，避免每帧刷屏。 */
     private val proofAt = HashMap<String, Long>()
 
@@ -585,15 +588,26 @@ class VrUiLayer(
         action: VrAction,
         repeatable: Boolean = false,
         lift: RectF? = null,
-        liftRadius: Float = 0f
+        liftRadius: Float = 0f,
+        /**
+         * 插到目标表**最前面**：命中按表序取第一个包含落点的，所以这就是「浮在上层」。
+         *
+         * 片库的排序/场景弹层是画在卡片**之后**的（后画 = 视觉在上），但命中表是
+         * 先来先得 —— 压在弹层底下的那张集合卡仍然先匹配，弹层右半截于是成了
+         * 「点了没反应 / 点出一张卡」。2026-12-23 取证实测：`libMenu:scene:*`
+         * 与两张集合卡重叠 1830–3440du²，主诉求就是这里。
+         */
+        top: Boolean = false
     ) {
-        targets += GazeTarget(
+        proofMap[id] = RectF(rect)
+        val t = GazeTarget(
             id, name,
             RectF(canvasX(rect.left), canvasY(rect.top), canvasX(rect.right), canvasY(rect.bottom)),
             action, repeatable,
             lift?.let { RectF(canvasX(it.left), canvasY(it.top), canvasX(it.right), canvasY(it.bottom)) },
             liftRadius * hitScale
         )
+        if (top) targets.add(0, t) else targets += t
     }
 
     /**
@@ -876,6 +890,17 @@ class VrUiLayer(
     fun currentTargets(): List<GazeTarget> = snapshot.list
 
     /**
+     * 取证用：本次绘制里每个目标**在页面设计坐标系**（1280×720 那一套，未经
+     * 舞台缩放/位移）的矩形，与 [currentTargets] 一一对应。
+     *
+     * 为什么不直接量落盘图或反算画布矩阵：画布只有 1024×576、浮层还乘了
+     * STAGE_K，肉眼在缩放图上量出来反复是误报（本轮已推翻 4 条）。设计坐标是
+     * `addHit` 的入参，是代码里的真值，直接跟常量（`UIO_INSET`、`FLT_SEG_W`…）
+     * 比才有意义。
+     */
+    fun proofRects(): Map<String, RectF> = proofMap
+
+    /**
      * alpha35：把「按凝视点连续取值」这类动态动作，在 dispatch 前换成具体值。
      *
      * `GazeTarget.action` 是画界面时注册的静态值，那会儿准星还不知道会落在哪儿。
@@ -1044,6 +1069,7 @@ class VrUiLayer(
         // VR180 片源 = 180° 半球；360 或 220/270 档取它自己的张角，鱼眼取 180 兜底。
         VisionShape.videoFovDeg = state.format.fov.degrees?.toFloat() ?: 180f
         targets.clear()
+        proofMap.clear()
         activeGazeTargetId = gazeTargetId
         gazeHoldProgress = gazeProgress
         // 2026-12-09：确认后的「满格一顿 → 淡出」改由输入层的显式事件驱动
@@ -1166,6 +1192,7 @@ class VrUiLayer(
             } else if (state.screen == VrScreen.PLAYER) {
                 drawPlayer(state)
                 targets.clear()
+                proofMap.clear()
                 pendingSeekLeft = 0f
                 pendingSeekRight = 0f
                 pendingAdjLeft = 0f
@@ -1731,6 +1758,7 @@ class VrUiLayer(
     ) {
         // 独占：被这张卡盖住的东西不该还能被瞄到。
         targets.clear()
+        proofMap.clear()
         val limit = FATAL_W - FATAL_H_PAD * 2f
         small.textSize = VrType.BODY
         val bodyLines = body?.let { wrapText(it, small, limit, 2) }.orEmpty()
@@ -2996,7 +3024,7 @@ class VrUiLayer(
                 canvas.drawLine(cx - 5f, cy - 0.7f, cx - 2.2f, cy + 2.2f, stroke)
                 canvas.drawLine(cx - 2.2f, cy + 2.2f, cx + 3f, cy - 4f, stroke)
             }
-            addHit(id, name, rect, action, lift = rect, liftRadius = 12f)
+            addHit(id, name, rect, action, lift = rect, liftRadius = 12f, top = true)
         }
     }
 
@@ -3412,7 +3440,13 @@ class VrUiLayer(
         }
     }
 
-    /** 稿 `.group > .r`：标签起于行内 24，段组紧跟其后 16，段宽 112。 */
+    /**
+     * 稿 `.group > .r`：标签起于行内 24，段组紧跟其后 16，段宽 112（**上限**）。
+     *
+     * 2026-12-23：段宽改成按可用宽重算、右缘钉死在 `row.right − 24`。
+     * 原来固定 112 只保证左端，`长度` 行 4 枚 112 算出末枚右缘 592，
+     * 比同容器其它行（584）多出 8 —— 取证里看见的就是「末枚贴死分组右缘」。
+     */
     private fun filterSegRow(
         top: Float,
         caption: String,
@@ -3431,7 +3465,8 @@ class VrUiLayer(
             row, labels.toList(), selected,
             labels.indices.map { "$idPrefix$it" },
             labels.indices.map { action(it) },
-            segW = FLT_SEG_W, startX = row.left + FLT_IN + keyW + 16f
+            segW = FLT_SEG_W, startX = row.left + FLT_IN + keyW + 16f,
+            endX = row.right - FLT_IN
         )
     }
 
@@ -4248,8 +4283,16 @@ class VrUiLayer(
             )
 
             for ((slot, cabinet) in cabinets.withIndex()) {
-                val x = CAB_PAD + (slot % 3) * (CAB_CELL_W + CAB_GAP)
-                val y = CAB_GRID_T + (slot / 3) * (CAB_CELL_H + CAB_GAP)
+                // 2026-12-23：末行不满 3 张时**整行居中**，不再一律贴左。
+                // 取证实测：只有 2 个片库时两张卡落在 32..212 / 228..408，
+                // 板宽 636 的右侧空出 196 —— 标题与底钮都是居中的，卡片贴左
+                // 读起来就是「右边缺一张」。三张时算式退化成原来的 32/228/424，一位不差。
+                val row = slot / 3
+                val inRow = minOf(3, cabinets.size - row * 3)
+                val innerW = CAB_W - CAB_PAD * 2
+                val rowW = inRow * CAB_CELL_W + (inRow - 1) * CAB_GAP
+                val x = CAB_PAD + (innerW - rowW) / 2f + (slot % 3) * (CAB_CELL_W + CAB_GAP)
+                val y = CAB_GRID_T + row * (CAB_CELL_H + CAB_GAP)
                 cabinetCard(cabinet, RectF(x, y, x + CAB_CELL_W, y + CAB_CELL_H),
                     selected = cabinet.sourceId == state.cabinet)
             }
@@ -7133,17 +7176,29 @@ class VrUiLayer(
         startX: Float? = null,
         // 缝可调：默认 8 是设置页 4 枚一行（422 宽）在 466 里剩下的极限，再宽会顶出内距。
         // 板更宽裕的组（例如筛选 3 枚 112 放在 640 里）需要时可以单独放大。
-        gap: Float = 8f
+        gap: Float = 8f,
+        /**
+         * 段组**铺到这条右缘为止**：给了它，段宽就按可用宽重算（[segW] 退化成上限）。
+         *
+         * 为什么需要：固定段宽 + 固定起点只能保证左端，右端会随标签字数漂。
+         * 2026-12-23 取证实测筛选浮层——`时间`/`长度` 两行 4×112+3×8 = 472，
+         * 起点 120（= 行左 32 + 24 + 标签宽 48 + 16）⇒ 末枚右缘 592，
+         * 而同一容器其它行都收在 584（608 − 24）。差 8 就是「末枚贴死分组右缘」。
+         */
+        endX: Float? = null
     ) {
         if (items.isEmpty()) return
-        val total = segW * items.size + gap * (items.size - 1)
+        val w = if (endX != null && startX != null) {
+            ((endX - startX - gap * (items.size - 1)) / items.size).coerceAtMost(segW)
+        } else segW
+        val total = w * items.size + gap * (items.size - 1)
         // 28:2x：段组有两个合法位置 —— 设置页的行内控件一律靠右（startX = null），
         // 筛选浮层的段组是**紧跟标签**往右排（稿 `.segs{margin-left:16}`）。
         // 同一个控件两种排布，用参数表达，不另写一个「长得差不多」的实现。
         var x = startX ?: (rect.right - UIO_INSET - total)
         val top = rect.centerY() - UIO_SEG_H / 2f
         items.forEachIndexed { i, text ->
-            val pill = RectF(x, top, x + segW, top + UIO_SEG_H)
+            val pill = RectF(x, top, x + w, top + UIO_SEG_H)
             val on = i == selected
             if (on) {
                 fill.color = 0xFFF5F5F7.toInt()
@@ -7166,13 +7221,13 @@ class VrUiLayer(
                 "sans-serif-medium", if (on) Typeface.BOLD else Typeface.NORMAL
             )
             // 4 个字的选项（"切换控制台"）在 98 宽里按 16 号排会贴边，按 15 号排留 4px 呼吸。
-            sChip.textSize = if (sChip.measureText(text) > segW - 12f) 15f else VrType.SMALL
+            sChip.textSize = if (sChip.measureText(text) > w - 12f) 15f else VrType.SMALL
             canvas.drawText(text, pill.centerX(), pill.centerY() + 5.5f, sChip)
             sChip.textSize = VrType.SMALL
             if (i < actions.size) {
                 addHit(ids[i], text, pill, actions[i], lift = RectF(pill), liftRadius = 20f)
             }
-            x += segW + gap
+            x += w + gap
         }
     }
 

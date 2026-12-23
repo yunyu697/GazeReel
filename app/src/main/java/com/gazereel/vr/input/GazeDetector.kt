@@ -208,6 +208,12 @@ class GazeDetector(
             if (now - dbgDump > 2000L) {
                 dbgDump = now
                 android.util.Log.w("GZDBG", "TGT " + uiLayer.currentTargets().joinToString(" ") { it.id + "@" + it.rect.left.toInt() + "," + it.rect.top.toInt() + "-" + it.rect.right.toInt() + "," + it.rect.bottom.toInt() })
+                // TGTD：同一批目标的**设计坐标**（`addHit` 的入参，未经舞台缩放）。
+                // 对稿要比的是这个：画布只有 1024×576、浮层还乘了 STAGE_K，
+                // 反算出来的数值带着两层缩放误差，量出来的「差 8px」根本判不了红黑。
+                android.util.Log.w("GZDBG", "TGTD " + uiLayer.proofRects().entries.joinToString(" ") {
+                    it.key + "@" + it.value.left.toInt() + "," + it.value.top.toInt() + "-" + it.value.right.toInt() + "," + it.value.bottom.toInt()
+                })
             }
         }
 
