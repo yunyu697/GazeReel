@@ -977,7 +977,13 @@ class SetupActivity : AppCompatActivity() {
         // 2.7.0 正式版：首屏那一行已撤掉，状态只在 设置 › 关于与更新 里显示一份，
         // 不做「弹窗里是新的、设置里还是上次」的两套。
         settingsUpdateDetail?.text = updateDetailText
+        // 目录页开着的时候状态也会变（在更新页点了检查再退回来），那一格读数是旧的。
+        // 这里跟着一起改，不用退出设置再进来。
+        settingsUpdateReadout?.text = updateReadout()
     }
+
+    /** 设置目录页「更新」行右侧那个读数，见 [setUpdate]。 */
+    private var settingsUpdateReadout: TextView? = null
 
     private fun idleUpdateDetail(): String =
         if (updateSource.usingDefault) {
@@ -2869,6 +2875,8 @@ class SetupActivity : AppCompatActivity() {
      * 只是把竖屏那套整页内容横向拉宽，一屏能看到的信息量并没有变多。
      */
     private fun buildSettingsNav(view: DialogSettingsBinding, dialog: AlertDialog): SettingsNav {
+        // 重建一次就换一套 view，旧读数引用必须先丢掉，别再往上写。
+        settingsUpdateReadout = null
         val root = view.root.getChildAt(0) as? LinearLayout ?: return SettingsNav({}, { false })
         val children = (0 until root.childCount).map { root.getChildAt(it) }
         val header = children.take(2)
@@ -3285,7 +3293,14 @@ class SetupActivity : AppCompatActivity() {
             indexBox.addView(card)
             range.forEachIndexed { offset, index ->
                 if (offset > 0) card.addView(dividerLine())
-                card.addView(row(getString(groups[index].first), readout(index)) { open(index) })
+                // 「更新」这一行的读数是活值：`setUpdate` 会就地改它（见那里的注释）。
+                if (groups[index].first == R.string.settings_page_update) {
+                    val updateRow = row(getString(groups[index].first), readout(index)) { open(index) }
+                    settingsUpdateReadout = updateRow.getChildAt(1) as? TextView
+                    card.addView(updateRow)
+                } else {
+                    card.addView(row(getString(groups[index].first), readout(index)) { open(index) })
+                }
             }
             // 稿 K：运行日志与「关于与更新」同一张卡——它是诊断，不是日常动作，
             // 但入口得在两级之内，所以直接挂在目录页这一行，点一下就是日志页。
