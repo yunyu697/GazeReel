@@ -2638,7 +2638,11 @@ class SetupActivity : AppCompatActivity() {
                         if (v is TextView && v.text?.toString() == getString(R.string.settings_ipd_note)) {
                             // 先把字号定到稿的 12px，行距才是按 12 量的。
                             v.textSize = 12f
-                            v.setPadding(px(16), 0, px(16), px(14))
+                            // 这段说明挂在 `.itm` 里，而 `.itm` 自己已经给了 16 左右内距；
+                            // 再补 16 就成 32，实测左缘落在 139px、与同卡标题的 96px 差 43px
+                            // （16dp × 2.63）。同页别的说明走 addNote 挂在卡层、自带 16，
+                            // 两边都对齐 96。这里只留底部 14（稿 `.itm .note` 的下内距）。
+                            v.setPadding(0, 0, 0, px(14))
                             v.applyCssLineHeight(19f)
                             (v.layoutParams as? LinearLayout.LayoutParams)?.topMargin = px(7)
                         }
@@ -3530,7 +3534,8 @@ class SetupActivity : AppCompatActivity() {
                     setStroke(px(1).coerceAtLeast(1), (accent and 0x00FFFFFF) or (0x3D shl 24))
                 }
             }
-            // 空动作时的胶囊不留淡底留下卡面 + 描边，与字段/卡面同色才知道「这里没有按钮」。
+            // 空动作 = **不填充** + 中性描边 + muted 字：填充是「能点」的主信号，描边只负责
+            // 「这里原本是一颗胶囊」。去掉描边会让它读成一行灰字标签，用户看不出原来有按钮。
             val shapeOff = GradientDrawable().apply {
                 cornerRadius = px(28) / 2f
                 setColor(grColor(R.attr.gr_surface))
@@ -4181,6 +4186,29 @@ class SetupActivity : AppCompatActivity() {
         val repo = SettingsRepository(this)
         var half = repo.current.ipdHalfMm
 
+        // XML 里「恢复」是 OutlinedButton，一直没进 registerActionLook，禁用只能靠 alpha 0.45：
+        // 浅色下白底压 45% 还是白，与卡面差 1.1:1，看上去和能点的一模一样。
+        // 这里把它并到胶囊那一套语言：能点 = 强调色描边 + 强调色字，空动作 = 卡面底无描边 + muted 字。
+        val rstInk = grColor(R.attr.gr_accent)
+        val rstD = resources.displayMetrics.density
+        val rstRadius = (17 * rstD).toInt().toFloat()
+        val rstEdge = (1 * rstD).toInt().coerceAtLeast(1)
+        val rstOn = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = rstRadius
+            setColor(0x00000000)
+            setStroke(rstEdge, (rstInk and 0x00FFFFFF) or (0x3D shl 24))
+        }
+        val rstOff = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = rstRadius
+            setColor(grColor(R.attr.gr_surface))
+            setStroke(rstEdge, grColor(R.attr.gr_border))
+        }
+        view.ipdReset.backgroundTintList = null
+        view.ipdReset.background = rstOn
+        view.ipdReset.setTextColor(rstInk)
+        view.ipdReset.alpha = 1f
+        registerActionLook(view.ipdReset, rstOn, rstOff, rstInk, grColor(R.attr.gr_muted))
+
         fun render() {
             view.ipdValue.text = VrSettings.ipdLabel(half)
             // 已经在默认值上时「恢复」是个空动作：压灰并摘掉点击，不然点完毫无变化，像按钮坏了。
@@ -4398,6 +4426,9 @@ class SetupActivity : AppCompatActivity() {
                 fun oval(bg: Int) = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.OVAL
                     setColor(bg)
+                    // 描边两态都留：浅色下 `gr_border` 对卡面白只有 1.4:1，它撑不起「能点」，
+                    // 但能撑起「这里是一颗按钮」。判定不可用的主信号是**没有填充**，
+                    // 辅信号是 muted 字；连轮廓一起收掉会让端头那颗读成一个孤零零的符号。
                     setStroke((1f * density).toInt(), grColor(R.attr.gr_border))
                 }
                 val onBg = oval(grColor(R.attr.gr_field))
@@ -5553,8 +5584,7 @@ class SetupActivity : AppCompatActivity() {
         actionInks[target] = intArrayOf(onInk, offInk)
     }
 
-    private fun setActionEnabled(target: android.view.View, enabled: Boolean) {
-        target.isEnabled = enabled
+    private fun setActionEnabled(target: android.view.View, enabled: Boolean) {        target.isEnabled = enabled
         target.isClickable = enabled
         val shapes = actionShapes[target]
         val inks = actionInks[target]

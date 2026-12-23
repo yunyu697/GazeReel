@@ -95,9 +95,15 @@
   .chip.warn{color:var(--busy);background:rgba(232,192,121,.10);border-color:rgba(232,192,121,.24)}
   .chip.bad{color:var(--err);background:rgba(240,162,155,.10);border-color:rgba(240,162,155,.24)}
   /* 空动作：点下去什么都不会变的那一下（瞳距已经 62.0 时的「恢复」、源没改过的「保存」、
-     本来就在用内置源时的「恢复内置源」、档位到头时的 −/+）。不给可点的样子：压到 45%、
-     摘掉指针。文字与底色一起变淡，不做成另一种颜色——那是"不可用"，不是另一档语气。 */
-  .chip.off,.rst.off,.stp .k.off{opacity:.45;pointer-events:none}
+     本来就在用内置源时的「恢复内置源」、档位到头时的 −/+）。两条信号叠加，不用整体压透明度：
+       填充是「能点」的主信号——能点 = 强调色 10% 或 field 实底，空动作一律不填充；
+       字色是辅信号——能点 = 强调色/正文，空动作 = muted。
+     描边保留 1dp 中性色：它不参与「能不能点」的判断，只维持「这里原本是一颗按钮」的认知；
+     去掉后 140% 档位到头的「+」会读成一颗孤零零的灰字，看不出那里本该能点。 */
+  .chip.off,.rst.off{color:var(--muted);background:transparent;border-color:var(--border);
+    opacity:1;pointer-events:none}
+  .stp .k.off{background:transparent;border-color:var(--border);color:var(--muted);
+    opacity:1;pointer-events:none}
   .addrow{margin-top:10px;height:52px;border-radius:14px;border:1px dashed #2C4A61;
     display:grid;place-items:center;font-size:13px;font-weight:700;color:var(--accent);letter-spacing:.2px}
   .link{height:38px;display:flex;align-items:center;font-size:12px;color:var(--muted)}
@@ -254,6 +260,9 @@
   .scr.light .sw.off{background:#CBD6E1}
   .scr.light .sl{background:#DCE4ED}
   .scr.light .stp .k{background:#EAF0F6;color:#22333F}
+  /* 浅色下档位到头：与上面那条同特异性会被刷回 field 实底，这里加一级压住（同代码里
+     空动作「不填充」的判据——浅色 field 底压在卡面上与能点的圆钮分不开）。 */
+  .scr.light .stp .k.off{background:transparent;border-color:var(--border);color:var(--muted)}
   .scr.light .seg .s{background:#FFFFFF;color:#5A6B7E}
   /* 特异性比上面那条高，否则浅色主题下选中态会被刷回白底。 */
   .scr.light .seg .s.on{background:var(--accent);border-color:var(--accent);color:var(--deep)}
