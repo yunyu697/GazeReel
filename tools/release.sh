@@ -455,10 +455,13 @@ $ASSETS"
     # 就被顶到 rc 上。所以每条通道要有自己的**长期 release**：tag 固定不换，
     # 每次发版只 clobber 里面那份 manifest.json。
     #
-    # 阶梯规则：一版只能进「不比它更正式」的通道。发 rc 时 ch-alpha / ch-beta /
-    # ch-rc 一起指过来，ch-release 原地不动；发正式版则四条一起动。
-    # 反过来的后果是「正式用户被推到 rc」，客户端那道 rank 比较会把更新静默拒掉，
-    # 表现成「检查更新永远是最新」，比报错难查得多。
+    # 阶梯规则（2.7.4 修订）：**两条线不互相覆盖**。
+    # 发预发布时只滚 alpha/beta/rc 里不比它更正式的那几条，ch-release 原地不动；
+    # 发正式版时**只滚 ch-release**，预发布三条原地不动。
+    #
+    # 原来的规则是「发正式版则四条一起动」。它让 ch-alpha 里装着正式版，
+    # 于是客户端选「测试版」也能检查到正式版更新——用户当场指出「分两档就没有意义了」。
+    # 现在的语义：测试版 = 最新预发布，正式版 = 最新正式版，各查各的线。
     case "$VERSION" in
         *-alpha[0-9]*) VCHAN=alpha ;;
         *-beta[0-9]*)  VCHAN=beta ;;
@@ -500,6 +503,15 @@ $ASSETS"
 
     say "通道滚动清单（本版通道 $VCHAN）"
     for c in alpha beta rc release; do
+        # 两条线各滚各的：正式版不碰预发布三条，预发布也不碰 ch-release。
+        if [ "$VRANK" -ge 3 ] && [ "$c" != "release" ]; then
+            printf '  %-24s 跳过（正式版不进预发布通道）\n' "ch-$c"
+            continue
+        fi
+        if [ "$VRANK" -lt 3 ] && [ "$c" = "release" ]; then
+            printf '  %-24s 跳过（预发布不进正式通道）\n' "ch-$c"
+            continue
+        fi
         if [ "$(chan_rank "$c")" -gt "$VRANK" ]; then
             printf '  %-24s 跳过（比本版更正式，不跟）\n' "ch-$c"
             continue

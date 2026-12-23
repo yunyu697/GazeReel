@@ -71,7 +71,7 @@ ck("闸门只比 versionCode，不拿 versionName 比大小",
    "versionCode" in gate and not re.search(r"versionName\s*[<>]", gate))
 
 order = [
-    ("通道", gate.find("channelRank(remote.channel) < channelRank(target)")),
+    ("通道", gate.find("groupOf(remote.channel) != groupOf(target)")),
     ("minSdk", gate.find("remote.minSdk > local.sdkInt")),
     ("同版", gate.find("remote.versionCode == local.versionCode")),
     ("放行", gate.find("return Verdict.Offer(remote)")),
@@ -89,9 +89,13 @@ ck("闸门不再按 versionCode 大小拦（无论更高更低都要报出来）
    not re.search(r"remote\.versionCode\s*[<>]", gate))
 ck("闸门不再有降级拒绝这条分支", "Reasons.DOWNGRADE\b" not in gate
    and "Refused(Reasons.DOWNGRADE)" not in gate)
-ck("通道判据拿所选档位比，不拿本机通道比（本机是 alpha、选了正式版也要能装）",
-   "channelRank(remote.channel) < channelRank(target)" in gate
-   and "remoteRank < localRank" not in gate)
+# 2.7.4：判据从「不比所选档位更不正式」改成「两档不许互串」。
+# 旧判据下测试版的 target 是 alpha（rank 0），任何清单都放行，于是测试版能查到正式版更新。
+ck("通道判据要求清单与所选档位同档，不拿正式程度放行",
+   "groupOf(remote.channel) != groupOf(target)" in gate
+   and not re.search(r"channelRank\(remote\.channel\)\s*<", gate))
+ck("跨档不是失败：客户端说「该档暂无更新」而不是报检查失败",
+   "Reasons.CHANNEL" in client and "该档暂无更新" in client)
 ck("同版返回 UpToDate（重复点检查不该弹出下载）",
    "Verdict.UpToDate" in gate and "Refused(Reasons.SAME" not in gate)
 

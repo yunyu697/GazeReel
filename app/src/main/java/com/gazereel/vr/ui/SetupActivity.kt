@@ -676,9 +676,18 @@ class SetupActivity : AppCompatActivity() {
 
                 is CheckOutcome.UpToDate -> {
                     offeredUpdate = null
+                    // 2.7.4：把「这条线」写进结果里。两档各查各的以后，
+                    // 「已是最新」到底指哪一档必须看得见——测试版线和正式版线是两份事实。
+                    val line = UpdateSources.labelOf(
+                        updateSource.channelOrDefault(UpdateGate.channelOf(currentVersion()))
+                    )
                     setUpdate(
                         UpdateState.LATEST,
-                        getString(R.string.setup_update_detail_latest, clockLabel(updateSource.lastCheckedAt))
+                        getString(
+                            R.string.setup_update_detail_latest,
+                            line,
+                            clockLabel(updateSource.lastCheckedAt)
+                        )
                     )
                 }
 

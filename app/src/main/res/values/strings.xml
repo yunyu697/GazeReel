@@ -250,11 +250,11 @@
     <string name="update_pending_title">GazeReel 有更新待安装</string>
     <string name="update_pending_text">已下载 %1$s，点这里安装</string>
     <string name="update_pending_text_saved">已下载 %1$s，点这里安装 · 安装包在 %2$s</string>
-    <string name="setup_update_detail_latest">已是最新 · 上次检查 %1$s</string>
+    <string name="setup_update_detail_latest">%1$s线已是最新 · 上次检查 %2$s</string>
     <string name="setup_update_detail_error">%1$s · 检查失败</string>
     <string name="setup_update_detail_updated">已更新到 %1$s · 点这里再查一次</string>
     <string name="setup_update_source_title">更新源</string>
-    <string name="setup_update_source_lead">版本线只分两档：测试版比正式版更早拿到新版本。</string>
+    <string name="setup_update_source_lead">测试版只收预发布，正式版只收正式版；两条线各查各的。</string>
     <string name="setup_update_mirror_lead">镜像按测速排序，也可固定一条。</string>
     <string name="setup_update_channel_label">版本线</string>
     <string name="setup_update_channel_stable">正式版</string>

@@ -158,29 +158,38 @@ def main():
             except Exception as error:
                 return None, f"{url} 不是合法 JSON：{error}"
 
+        # 2.7.4 起的口径：**两条线各滚各的**。
+        # 本版是正式版 → 只有 ch-release 必须指本版，预发布三条必须不是本版
+        #   （被正式版占据就意味着「选测试版也能查到正式版更新」，两档失去意义）；
+        # 本版是预发布 → 本档及更早的预发布通道必须指本版，ch-release 不许被带偏。
         for ch, ch_rank in RANKS.items():
             doc_ch, why = channel_doc(ch)
-            if ch_rank <= this_rank:
-                # 不比本版更正式的通道必须已经指到本版
+            same_line = (ch_rank >= 3) == (this_rank >= 3)
+            if same_line and ch_rank <= this_rank:
+                # 同一条线上、不比本版更正式：必须已经指到本版
                 if doc_ch is None:
                     bad.append(f"ch-{ch} 取不到清单（{why}）：该通道的客户端会一律退回 latest")
                     print(f"[!!] ch-{ch}  {why}")
                     continue
                 if doc_ch.get("versionName") != args.expect:
                     bad.append(f"ch-{ch} 指向 {doc_ch.get('versionName')}，期望 {args.expect}"
-                               f"（channel release 没跟这一版？）")
+                               f"（channel {ch} 没跟这一版？）")
                     print(f"[!!] ch-{ch}  {doc_ch.get('versionName')}")
                 else:
                     print(f"[ok] ch-{ch}  {doc_ch.get('versionName')}")
             else:
-                # 更正式的通道不许被这版带偏：正式版用户被顶到 rc 是查不出来的那种错
+                # 另一条线：不许被这一版占住，也不许被带偏
                 if doc_ch is not None:
                     got = str(doc_ch.get("versionName") or "")
-                    if RANKS.get(channel_of(got), 0) < ch_rank:
-                        bad.append(f"ch-{ch} 被带到了 {got}（比该通道更早的段位）")
+                    got_rank = RANKS.get(channel_of(got), 0)
+                    if got == args.expect:
+                        bad.append(f"ch-{ch} 被本版 {got} 覆盖了（跨档覆盖，另一档会失去意义）")
+                        print(f"[!!] ch-{ch}  {got}")
+                    elif (got_rank >= 3) != (ch_rank >= 3):
+                        bad.append(f"ch-{ch} 被带到了 {got}（不属于该通道这条线）")
                         print(f"[!!] ch-{ch}  {got}")
                     else:
-                        print(f"[i ] ch-{ch}  {got}（未动，符合阶梯）")
+                        print(f"[i ] ch-{ch}  {got}（未动，另一条线）")
                 else:
                     print(f"[i ] ch-{ch}  还没有清单（{why}）")
 

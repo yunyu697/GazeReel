@@ -125,6 +125,17 @@ class UpdateClient(context: Context) {
                 CheckOutcome.Available(verdict.manifest)
             }
             is UpdateGate.Verdict.Refused -> {
+                // 2.7.4：跨档不是错误。测试版线里若只有正式版（旧版发布脚本会把四条通道一起滚），
+                // 正确结论是「这一档没有比手上更新的预发布」，而不是给用户报一句检查失败。
+                // 日志仍留原文，排障时能看出拿到的到底是哪一版、属于哪条通道。
+                if (verdict.reason == Reasons.CHANNEL) {
+                    RunLog.append(
+                        app, "update",
+                        "该档暂无更新 · 清单 ${manifest.versionName}（${manifest.channel}）" +
+                            "不属于所选 ${base.channel}"
+                    )
+                    return CheckOutcome.UpToDate
+                }
                 RunLog.append(app, "update", "拒绝 ${manifest.versionName} · ${verdict.reason}")
                 CheckOutcome.Failed(verdict.reason, "${manifest.versionName} 被拒（${verdict.reason}）")
             }

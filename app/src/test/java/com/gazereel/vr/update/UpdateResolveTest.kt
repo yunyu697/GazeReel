@@ -84,12 +84,12 @@ class UpdateResolveTest {
         assertTrue("至少要有一条官方直连（prefix 为空）", UpdateSources.MIRRORS.any { it.prefix.isEmpty() })
     }
 
-    // —— 判定闸门（2.7.1 正式版的新契约）——
+    // —— 判定闸门 ——
     //
-    // 用户原话：「选择测试版或正式版时，应该检查这个通道的最新版本，并且能正常更新到这个版本，
-    // 无论当前版本是不是更高。」所以这里钉的是三件事：
-    // 1) 不比所选档位更不正式的清单都放行（更高、更低都一样）；
-    // 2) 正式版收到预发布必须拒（latest 兜底会发生）；
+    // 2.7.1 的契约：用户原话「选择测试版或正式版时，应该检查这个通道的最新版本，并且能正常
+    // 更新到这个版本，无论当前版本是不是更高」。2.7.4 在此基础上补了一条**分档不许互串**：
+    // 1) 所选档位与清单必须是同一档（测试版 = 预发布，正式版 = 正式版），跨档一律拒；
+    // 2) 同档内版本号更高、更低都放行（装不装由安装器按系统决定）；
     // 3) 同一个 versionCode 才算「已是最新」。
 
     private fun local(versionName: String, code: Long, channel: String) = UpdateGate.Local(
@@ -146,15 +146,54 @@ class UpdateResolveTest {
     }
 
     @Test
-    fun `同一个 versionCode 算已是最新，不管清单声明的通道`() {
-        // 通道清单是累计的：ch-alpha 里的最新一版可能就是一版正式版，
-        // 装在机上就等于「这条线我已经是最新的」，不该再让人下一遍。
+    fun `同一个 versionCode 算已是最新（同一条档内）`() {
         val verdict = UpdateGate.offer(
-            local("2.7.1", 207_019_000L, "alpha"),
-            manifest("2.7.1", 207_019_000L, "release"),
+            local("2.7.1-alpha23", 207_010_023L, "alpha"),
+            manifest("2.7.1-alpha23", 207_010_023L, "alpha"),
             target = "alpha"
         )
         assertEquals(UpdateGate.Verdict.UpToDate, verdict)
+    }
+
+    // —— 事故五（2.7.4）：选「测试版」也能检查到「正式版」更新 ——
+    //
+    // 旧判据是 `rank(remote) < rank(target)`，测试版的 target 是 alpha（rank 0），
+    // 于是任何清单都放行；而发布脚本当时发正式版会把四条通道一起滚，
+    // ch-alpha 里装的就是那一版正式版。两档分了个寂寞。
+    // 现在判据是「两档不能互串」，且发布脚本发正式版只滚 ch-release。
+
+    @Test
+    fun `测试版线装了正式版清单，必须拒`() {
+        val verdict = UpdateGate.offer(
+            local("2.7.4", 207_049_000L, "alpha"),
+            manifest("2.7.4", 207_049_000L, "release"),
+            target = "alpha"
+        ) as UpdateGate.Verdict.Refused
+        assertEquals(Reasons.CHANNEL, verdict.reason)
+    }
+
+    @Test
+    fun `测试版线收到 beta 或 rc 仍放行（同属预发布）`() {
+        for (remote in listOf("beta", "rc")) {
+            val verdict = UpdateGate.offer(
+                local("2.7.5-alpha1", 207_050_001L, "alpha"),
+                manifest("2.7.5-$remote" + "1", 207_050_100L, remote),
+                target = "alpha"
+            )
+            assertTrue("测试版线收到 $remote 不该被拒", verdict is UpdateGate.Verdict.Offer)
+        }
+    }
+
+    @Test
+    fun `正式版线收到任何预发布都拒`() {
+        for (remote in listOf("alpha", "beta", "rc")) {
+            val verdict = UpdateGate.offer(
+                local("2.7.4", 207_049_000L, "release"),
+                manifest("2.7.5-$remote" + "1", 207_050_100L, remote),
+                target = "release"
+            ) as UpdateGate.Verdict.Refused
+            assertEquals(Reasons.CHANNEL, verdict.reason)
+        }
     }
 
     @Test
