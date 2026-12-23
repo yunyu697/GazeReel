@@ -1383,7 +1383,19 @@ class SetupActivity : AppCompatActivity() {
                 stopped -> "已停止"
                 else -> "未发现设备"
             }
-            paintDevices(scan)
+            // 「被我喊停」不等于「这个网里没有」：这时候摆「当前 Wi-Fi 下未发现设备」，
+            // 页头写「已停止」、卡里写「未发现设备」，两句话互相打脸。
+            if (stopped && scan.total == 0) {
+                addRow("已停止扫描", "想找设备就再扫一次", actionText = "")
+                addRow(
+                    "改用手动输入地址",
+                    "知道 IP、共享名或直链时直接填",
+                    actionText = "",
+                    tap = { showAddSourceDialog() }
+                )
+            } else {
+                paintDevices(scan)
+            }
             gridifyLandscape(list)
         }
 
@@ -1697,8 +1709,10 @@ class SetupActivity : AppCompatActivity() {
                 mountLanPage(host, onBack = { showPicker() }, initial = null)
             }
             view.findViewById<View>(R.id.pickManual).setOnClickListener {
-                host.dismiss()
+                // 同一类毛病：先关窗再开新窗，中间那一帧人站在首页上（LAN 那条是 4 秒，
+                // 这条是一帧，观感一样是「闪回首页」）。新页先起来，旧窗随后收。
                 showAddSourceDialog()
+                host.dismiss()
             }
             (view as? ViewGroup)?.let { column ->
                 mountPageHeader(column, getString(R.string.setup_add_picker_title)) { host.dismiss() }
@@ -4643,6 +4657,9 @@ class SetupActivity : AppCompatActivity() {
                 // 模拟器上 DLNA 与 SMB 两条腿几乎同时回来，中间态只有几十毫秒，
                 // 真实扫描根本抓不到这一帧，版式核对只能靠它。
                 page == "lan:mock:scan" -> showLanPageStandalone(mockLanScan(), mockScanning = true)
+                // lan:scan:empty —— 一台都没扫到时按「停止」那一屏：页头「已停止」+ 卡里
+                // 「已停止扫描」，不是「当前 Wi-Fi 下未发现设备」（喊停不等于网里没有）。
+                page == "lan:scan:empty" -> showLanPageStandalone(LanScan(responders = 0), mockScanning = true)
                 // lan:empty —— 「什么都没扫到」那一屏也要能一条命令拍：空态行 + 手动填的出口，
                 // responders 给 0 与给正数是两句不同的话（有设备但没开共享）。
                 page == "lan:empty" -> showLanPageStandalone(LanScan(responders = 0))
