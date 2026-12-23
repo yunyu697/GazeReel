@@ -5212,6 +5212,7 @@ class SetupActivity : AppCompatActivity() {
             row.sourceAddFolder.visibility = View.GONE
             row.sourceHide.visibility = View.GONE
             tintRow(row, grColor(R.attr.gr_muted))
+            fitSourceRowLandscape(row)
             binding.sourceList.addView(row.root)
             return
         }
@@ -5263,6 +5264,7 @@ class SetupActivity : AppCompatActivity() {
             row.sourceAddFolder.setOnClickListener { addFolderTo(source) }
             row.sourceRescan.setOnClickListener { rescan(source) }
             row.sourceMore.setOnClickListener { showSourceMenu(source) }
+            fitSourceRowLandscape(row)
             binding.sourceList.addView(row.root)
         }
     }
@@ -5300,5 +5302,40 @@ class SetupActivity : AppCompatActivity() {
     /** V2.45：状态点跟着片库显隐变色；胶囊与动作按钮改用固定底，不再整体染色。 */
     private fun tintRow(row: ItemSourceBinding, color: Int) {
         row.sourceDot.background?.mutate()?.setTint(color)
+    }
+
+    /**
+     * 横屏把片库卡从「两行」收成「一行」：三个动作搬到首行右侧。
+     *
+     * 竖屏 411dp 宽时，三个等宽动作每个 120dp 正好；横屏卡宽 866dp，同样三个等宽动作
+     * 变成三条 280dp 的长条（实测就是「重新扫描 / 隐藏」两条横幅），下面还空着 300dp。
+     * 横屏改成：动作跟信息同行、按内容宽（最小 88dp），卡片从 130dp 收到 76dp——
+     * 同样的高度能多看几台片库，宽度也不再被大按钮浪费。
+     */
+    private fun fitSourceRowLandscape(row: ItemSourceBinding) {
+        if (resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE) return
+        val card = row.root as? LinearLayout ?: return
+        val header = card.getChildAt(0) as? LinearLayout ?: return
+        val actionRow = row.sourceRescan.parent as? LinearLayout ?: return
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val buttons = listOf(row.sourceRescan, row.sourceAddFolder, row.sourceHide)
+        if (buttons.all { it.visibility != View.VISIBLE }) {
+            // 空态卡：三个动作全隐，整行（含 12dp marginTop）一起收掉。
+            actionRow.visibility = View.GONE
+            return
+        }
+        for (button in buttons) {
+            actionRow.removeView(button)
+            button.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)
+            ).apply { marginStart = dp(6) }
+            button.minimumWidth = dp(88)
+            button.setPadding(dp(14), 0, dp(14), 0)
+            // 插到胶囊之前：右缘仍是「本机」与「更多」，动作贴着信息来源。
+            val anchor = header.indexOfChild(row.sourceChip).let { if (it < 0) header.childCount else it }
+            header.addView(button, anchor)
+        }
+        actionRow.visibility = View.GONE
     }
 }
