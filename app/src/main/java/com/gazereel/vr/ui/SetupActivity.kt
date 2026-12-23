@@ -1291,6 +1291,8 @@ class SetupActivity : AppCompatActivity() {
             dialog.dismiss()
             discoverLan()
         }
+        // 横屏两列：一列排下去右边整片空白，纵向又只有 363dp。
+        gridifyLandscape(list)
         dialog.show()
     }
     private fun addDlnaServer(server: DlnaScanner.Server) {
@@ -1490,6 +1492,7 @@ class SetupActivity : AppCompatActivity() {
         (view as? ViewGroup)?.let { column ->
             mountPageHeader(column, getString(R.string.setup_add_picker_title)) { dialog.dismiss() }
             fitLandscapeSheet(view)
+            tileLandscapePicker(view)
         }
         dialog.show()
     }
@@ -1657,8 +1660,10 @@ class SetupActivity : AppCompatActivity() {
                 }
                 val leftColumn = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
+                    // 横屏用满宽度之后卡片约 866dp：左栏给 200dp（四段协议竖排刚好一行一个），
+                    // 右栏吃剩下的宽度，地址不再被挤成一小条。
                     layoutParams = LinearLayout.LayoutParams(
-                        dp(132), LinearLayout.LayoutParams.WRAP_CONTENT
+                        dp(200), LinearLayout.LayoutParams.WRAP_CONTENT
                     )
                 }
                 val rightColumn = LinearLayout(this).apply {
@@ -4403,7 +4408,31 @@ class SetupActivity : AppCompatActivity() {
             when {
                 page == "picker" -> showAddPicker()
                 page == "lan" -> showLanPicker(LanScan())
+                // lan:mock —— 扫到多台时的版式（两列网格）也要能一条命令拍刀，
+                // 空态只有一张卡，看不出网格排得对不对。
+                page == "lan:mock" -> showLanPicker(
+                    LanScan(
+                        servers = listOf(
+                            DlnaScanner.Server("客厅电视", "http://192.168.1.11:49152/ctl"),
+                            DlnaScanner.Server("书房投影", "http://192.168.1.12:49152/ctl")
+                        ),
+                        smbHosts = listOf(
+                            LanSmbScanner.Host("192.168.1.10", "客厅 NAS"),
+                            LanSmbScanner.Host("192.168.1.20", "书房 Mac mini"),
+                            LanSmbScanner.Host("192.168.1.30", "工作室主机")
+                        ),
+                        responders = 5
+                    )
+                )
                 page == "manual" -> showAddSourceDialog()
+                // 片库详情（编辑）平时只能从片库卡长按/点进来，横屏版式也得能一条命令拍到。
+                page == "edit" -> showEditDialog(
+                    SourceEntity(
+                        type = SourceType.SMB.name,
+                        address = "smb://192.168.1.10/media",
+                        displayName = "客厅 NAS"
+                    )
+                )
                 page == "update" -> checkUpdate()
                 page.startsWith("settings") -> {
                     val index = page.substringAfter(':', "-1").toIntOrNull() ?: -1
@@ -4537,12 +4566,13 @@ class SetupActivity : AppCompatActivity() {
      * 所以横屏：左右各让出 (屏宽 − 560) / 2，顶内边距归零，顶栏直接贴着状态栏。
      * 设置页不走这里——它是「左栏导航 + 右栏内容」的两栏版式，规则在 buildSettingsNav。
      */
-    private fun fitLandscapeSheet(root: View, maxDp: Int = 560) {
+    private fun fitLandscapeSheet(root: View, gutterDp: Int = 24) {
         if (resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE) return
         val metrics = resources.displayMetrics
-        val widthDp = metrics.widthPixels / metrics.density
-        val gutter = ((widthDp - maxDp) / 2f).toInt().coerceAtLeast(0)
-        val gutterPx = (gutter * metrics.density).toInt()
+        // 横屏不是「居中一条窄列」：914dp 的宽度里居中 560dp，两侧白白空掉 177dp×2，
+        // 明明可以把高度换出来。横屏一律用满宽度，只留 24dp 页边，
+        // 具体怎么吃这宽度交给各页：片库三块并排、局域网两列、表单左右两栏。
+        val gutterPx = (gutterDp * metrics.density).toInt()
         root.setPadding(gutterPx, 0, gutterPx, root.paddingBottom)
         // 这几页的页根底色是 gr_card（竖屏整页铺满时看不出差别）。横屏窗口左被导航条让出
         // 128px、上被状态栏让出 63px，窗口底又露在页根外面，于是：状态栏一条深底、
@@ -4552,45 +4582,177 @@ class SetupActivity : AppCompatActivity() {
     }
 
     /**
-     * 横屏表单页把「底部按钮条」并进滚动内容末尾。
+     * 横屏把「添加片库」的三张入口卡从竖着叠改成并排三块。
      *
-     * 411dp 高扣掉状态/导航栏只剩 363dp，再减顶栏 64dp、按钮条 88dp、两条 1dp 线，
-     * 可视区只有 209dp——「手动输入地址」的地址卡片正好被 1dp 线切成半截，
-     * 下半段（账号、共享目录）非得滚一下才知道在下面。按钮搬进内容后可视区回到约 300dp，
-     * 一屏能看完整张卡，按钮也仍在首屏。竖屏不动：竖屏一屏装得下，底部按钮条是它的出口。
+     * 竖屏是三条 72dp 的横排卡；横屏照搬就是三行贴顶、下面空掉 500dp。并排之后每块约 280dp 宽，
+     * 卡内改成图标在上、标题与副行在下，纵向高度从 226dp 收到约 100dp——高度省下来，宽度用上去。
      */
-    private fun foldFooterIntoSheet(root: View, footerKeyId: Int = R.id.scanButton) {
+    private fun tileLandscapePicker(view: View) {
         if (resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE) return
-        val column = root as? LinearLayout ?: return
-        val density = resources.displayMetrics.density
-        var scrollerIndex = -1
-        var footerIndex = -1
-        for (i in 0 until column.childCount) {
-            when (val child = column.getChildAt(i)) {
-                is ScrollView -> scrollerIndex = i
-                is LinearLayout -> if (child.findViewById<View>(footerKeyId) != null) footerIndex = i
+        val column = view as? LinearLayout ?: return
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val cards = listOf(R.id.pickLocal, R.id.pickLan, R.id.pickManual)
+            .mapNotNull { view.findViewById<LinearLayout>(it) }
+        if (cards.size != 3) return
+        // 不能把页根改成横排：顶栏 pageNav 是页根的第一个孩子，一条 match_parent 宽的顶栏
+        // 会把后面带 weight 的三张卡压成 0 宽（实测三张卡整片消失）。三张卡另起一行容器。
+        val holder = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.TOP
+            // 三块卡把顶栏以下的整片高度吃掉：只给 132dp 高的话，横屏底下会剩 300dp 空白，
+            // 又回到「宽度没用好、高度也没用好」。
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            ).apply {
+                topMargin = dp(10)
+                bottomMargin = dp(8)
             }
         }
-        if (scrollerIndex < 0 || footerIndex < 0) return
-        val body = (column.getChildAt(scrollerIndex) as ScrollView).getChildAt(0) as? LinearLayout ?: return
-        val footer = column.getChildAt(footerIndex) as LinearLayout
-        column.removeView(footer)
-        footer.setPadding(
-            footer.paddingLeft,
-            (12 * density).toInt(),
-            footer.paddingRight,
-            (8 * density).toInt()
-        )
-        footer.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-        body.addView(footer)
-        // 原来压在按钮条上面那条 1dp 线跟着空出来，收掉，不然滚动区底部凭空多一道横线。
-        for (i in 0 until column.childCount) {
-            val child = column.getChildAt(i)
-            if (i > scrollerIndex && child.javaClass == View::class.java) child.visibility = View.GONE
+        cards.forEachIndexed { index, card ->
+            (card.parent as? ViewGroup)?.removeView(card)
+            card.layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f
+            ).apply {
+                marginEnd = if (index == cards.lastIndex) 0 else dp(12)
+                topMargin = 0
+            }
+            card.orientation = LinearLayout.VERTICAL
+            card.gravity = android.view.Gravity.CENTER
+            card.minimumHeight = 0
+            card.setPadding(dp(14), dp(14), dp(14), dp(14))
+            val textBlock = card.getChildAt(1) as? LinearLayout
+            if (textBlock != null) {
+                textBlock.layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(12) }
+                // 副行在 280dp 宽的块里一行放不下（「扫描同一 Wi-Fi 下的 NAS 和电脑」），
+                // 横屏允许折两行，别用省略号把信息吃掉。
+                for (i in 0 until textBlock.childCount) {
+                    val line = textBlock.getChildAt(i) as? TextView ?: continue
+                    line.gravity = android.view.Gravity.CENTER_HORIZONTAL
+                    if (i > 0) {
+                        line.maxLines = 2
+                        line.ellipsize = null
+                    }
+                }
+            }
+            holder.addView(card)
         }
+        column.addView(holder)
+    }
+
+    /**
+     * 横屏把「一列卡」排成多列网格。局域网设备就是一列卡，横屏一列排下去右边的宽度全浪费，
+     * 而纵向只有 363dp；两列后同样的设备数只占一半高度。只排 2 张以上：空态那一张卡铺满。
+     */
+    private fun gridifyLandscape(list: LinearLayout, columns: Int = 2) {
+        if (resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE) return
+        if (list.childCount < 2) return
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val items = (0 until list.childCount).map { list.getChildAt(it) }
+        items.forEach { list.removeView(it) }
+        var cursor = 0
+        while (cursor < items.size) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.TOP
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+            for (slot in 0 until columns) {
+                val item = items.getOrNull(cursor) ?: break
+                cursor++
+                item.layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                ).apply { if (slot < columns - 1) marginEnd = dp(12) }
+                row.addView(item)
+            }
+            list.addView(row)
+        }
+    }
+
+    /**
+     * 横屏「片库详情」排成三栏：名称+地址 / 账号 / 操作。
+     *
+     * 竖屏那套是「名称块 → 线 → 地址块 → 线 → 账号块 → 操作卡 → 提示」一路竖着叠，
+     * 加起来 478dp；横屏可视高只有 209dp，怎么两栏都装不下（实测账号整块被切在折线下面）。
+     * 横屏有 866dp 可用宽，账三栏之后每栏最高 172dp，一屏看完。
+     * 账号块原来在信息卡内部，这里摘出来单独成卡；提示语在横屏收起——
+     * 它说的「账号密码留空表示保持原样」在账号框的占位文字里已经写了，不必再占一栏高度。
+     */
+    private fun layoutEditLandscape(form: DialogEditSourceBinding) {
+        if (resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE) return
+        val infoCard = form.editName.parent?.parent as? LinearLayout ?: return
+        val page = form.editForm
+        if (page.childCount < 3) return
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        // 孩子顺序：0 名称块 / 1 线 / 2 地址块 / 3 线 / 4 账号块。
+        val accountBlock = if (infoCard.childCount >= 5) infoCard.getChildAt(4) else null
+        if (accountBlock != null) {
+            infoCard.removeView(accountBlock)
+            // 地址与账号之间那条线跟着走：账号搬走之后它横在信息卡底部没有由头。
+            val tail = if (infoCard.childCount >= 4) infoCard.getChildAt(3) else null
+            if (tail != null && tail.javaClass == View::class.java) infoCard.removeView(tail)
+        }
+        val opsCard = page.getChildAt(1)
+        page.removeAllViews()
+        // 竖屏页根上那 8dp paddingTop 在横屏正好把卡片底部挤出 7dp（实测地址行还能看全，
+        // 卡的圆角底边被切）。横屏从顶栏分隔线直接起，上留白交给栏自己的 8dp。
+        page.setPadding(page.paddingLeft, 0, page.paddingRight, dp(8))
+        // 操作卡三行在竖屏是 56dp；横屏收成 48dp，第三行才不会压到折线下面。
+        form.editBrowse.layoutParams = form.editBrowse.layoutParams.apply { height = dp(48) }
+        form.editRescan.layoutParams = form.editRescan.layoutParams.apply { height = dp(48) }
+        form.editNoSubfolders.minimumHeight = dp(48)
+        // 三栏之后「设备地址」这一行只剩 279dp：标签是 0dp+weight，地址是 wrap_content，
+        // 地址先吃掉 145dp，标签被挤成「设备／地址」两截（实测）。横屏让地址让位吃余量，
+        // 标签保一行；地址过长按 middle 省略，逐字看得见头尾。
+        (form.editAddress.parent as? LinearLayout)?.let { row ->
+            (row.getChildAt(0) as? TextView)?.maxLines = 1
+            form.editAddress.layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            ).apply { marginStart = dp(12) }
+        }
+
+        val accountCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "c16g"
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            ).apply { topMargin = dp(12) }
+        }
+        if (accountBlock != null) accountCard.addView(accountBlock)
+        // 新容器不在原 XML 遍历里，卡面得自己上一遍（paintCards 就是按 tag 画卡）。
+        paintCards(accountCard)
+
+        val opsColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            ).apply { topMargin = dp(12) }
+            addView(opsCard)
+        }
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.TOP
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        listOf<View>(infoCard, accountCard, opsColumn).forEachIndexed { index, column ->
+            column.layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            ).apply {
+                topMargin = dp(12)
+                if (index < 2) marginEnd = dp(14)
+            }
+            row.addView(column)
+        }
+        page.addView(row)
     }
 
     /**
@@ -4750,6 +4912,8 @@ class SetupActivity : AppCompatActivity() {
         (view.root as? ViewGroup)?.let { column ->
             mountPageHeader(column, source.displayName) { dialog.dismiss() }
             fitLandscapeSheet(view.root)
+            // 横屏三栏：名称+地址 / 账号 / 操作，一屏看完，不再一列排到底。
+            layoutEditLandscape(view)
         }
         var chosen = source.address
         val type = runCatching { SourceType.valueOf(source.type) }
