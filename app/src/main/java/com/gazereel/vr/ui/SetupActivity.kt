@@ -3549,6 +3549,12 @@ class SetupActivity : AppCompatActivity() {
             // 左栏：常驻分组列表（208dp）；右栏：选中那组的控件，自己滚。
             // 装配就地在 base 上做，不另起 shell 再 dialog.setContentView：
             // 那次替换没真正换掉弹层内容，只剩 106px 高的空壳（横屏点开一片空白）。
+            // 2.7.1-alpha17：状态栏并进顶栏。
+            // 根布局那 20dp 上下内边距原本是给居中弹窗留的呼吸，整页横屏里它把顶部切成三条：
+            // 0–63 状态栏、63–116 空带、116–284 顶栏（实测 2400×1080，density 2.625）。
+            // 顶栏底色与状态栏同色，空带一去就是一条完整顶栏，标题也回到屏幕顶部附近。
+            // 底部同理：横屏左右两栏各自带着内边距，外面再留 20dp 只会让整页多出 52px 可滚。
+            base.setPadding(base.paddingLeft, 0, base.paddingRight, 0)
             header.forEach { base.addView(it) }
 
             val bodyRow = LinearLayout(this).apply {
@@ -3593,12 +3599,13 @@ class SetupActivity : AppCompatActivity() {
                 leftColumn.addView(line)
             }
 
-            bodyRow.addView(ScrollView(this).apply {
+            val leftScroll = ScrollView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(px(208), LinearLayout.LayoutParams.MATCH_PARENT)
                 isFillViewport = true
                 isVerticalScrollBarEnabled = false
                 addView(leftColumn)
-            })
+            }
+            bodyRow.addView(leftScroll)
             bodyRow.addView(View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(px(1), LinearLayout.LayoutParams.MATCH_PARENT)
                 setBackgroundColor(grColor(R.attr.gr_divider))
@@ -3617,6 +3624,58 @@ class SetupActivity : AppCompatActivity() {
             })
 
             base.addView(bodyRow)
+            // 2.7.1-alpha17：左栏 7 行在 411dp 高的横屏里放不下（7×48=336 > 可用 278），
+            // 「关于」整行落到窗口外，看上去就是最后一行被裁掉一半、还点不到。
+            // 这里按可用高度均分，行高夹在 34–48dp：放得下就全部露出；
+            // 真遇到更矮的屏（每行不足 34）才退化成滚动。
+            //
+            // 不能用一次 post 了事：弹层第一次测量时左栏还按内容高（实测 934px）报，
+            // 那时算出来正好是 48dp，看着「放得下」，等窗口高度落到 783px 就晚了。
+            // 所以跟着布局走，每次高度变了重算一遍，值没变就不再动（防抖）。
+            var fittedRowHeight = -1
+            fun fitLeftRows() {
+                val viewport = leftScroll.height
+                if (viewport <= 0) return
+                val avail = viewport - leftColumn.paddingTop - leftColumn.paddingBottom
+                val count = pageOrder.size.coerceAtLeast(1)
+                val h = (avail / count).coerceIn(px(34), px(48))
+                if (h == fittedRowHeight) return
+                fittedRowHeight = h
+                leftRows.forEach { (row, _) ->
+                    row.layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, h
+                    )
+                }
+            }
+            leftScroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                leftScroll.post { fitLeftRows() }
+            }
+            leftScroll.post { fitLeftRows() }
+
+            // 横屏不需要整页滚动：左栏、右栏各自滚就够。可 dialog_settings.xml 的根是
+            // 竖屏整页滚动用的 ScrollView，它按 UNSPECIFIED 量孩子，bodyRow 的 weight
+            // 于是被撑成内容高（实测 934px，窗口里只有 783px）：左栏最后一行「关于」
+            // 掉到窗口外，右栏低处的内容也够不到。
+            // 换内容根（dialog.setContentView(base)）实测会塌成 0 高空壳，不能走；
+            // 这里改成直接把 bodyRow 的高度钉成「窗口高 − 顶栏 − 分隔线」，
+            // 里面两栏就都按真实视口测量了。
+            fun fitBody() {
+                val scroller = view.root as? ScrollView ?: return
+                val vh = scroller.height - scroller.paddingTop - scroller.paddingBottom
+                if (vh <= 0) return
+                val head = header.firstOrNull()?.height ?: 0
+                val div = header.getOrNull(1)?.height ?: 0
+                val target = vh - head - div - base.paddingTop - base.paddingBottom
+                if (target <= 0) return
+                val lp = bodyRow.layoutParams
+                if (lp.height == target) return
+                lp.height = target
+                bodyRow.layoutParams = lp
+            }
+            (view.root as? ScrollView)?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                leftScroll.post { fitBody() }
+            }
+            leftScroll.post { fitBody() }
             open(SETTINGS_PAGE_APPEARANCE)
         } else {
             header.forEach { base.addView(it) }
