@@ -130,7 +130,7 @@
     <string name="settings_ipd_minus">− 0.5 mm</string>
     <string name="settings_ipd_plus">+ 0.5 mm</string>
     <string name="settings_ipd_reset">恢复 62.0 mm</string>
-    <string name="settings_ipd_note">两眼瞳孔中心距离。画面无法重合或看久了易疲劳时拖这条轨道；镜片本身可调就不用动它。</string>
+    <string name="settings_ipd_note">两眼瞳孔中心距离，画面重影时调它。</string>
     <string name="settings_done">完成</string>
     <string name="settings_ipd_effect">调大时两幅画面各向外分开，每 1 mm 约 0.6°。</string>
 
@@ -144,7 +144,7 @@
     <string name="settings_ui_scale_title">界面大小</string>
     <string name="settings_ui_scale_minus">− 一档</string>
     <string name="settings_ui_scale_plus">+ 一档</string>
-    <string name="settings_ui_scale_note">文字和图标一起放大，按钮位置不变。三档 115 / 130 /\n140%。</string>
+    <string name="settings_ui_scale_note">文字和图标一起放大，按钮位置不变。</string>
     <string name="settings_seek_step_title">前进 / 后退步长</string>
     <string name="settings_seek_step_minus">− 一档</string>
     <string name="settings_seek_step_plus">+ 一档</string>

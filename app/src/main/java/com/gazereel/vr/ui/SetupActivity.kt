@@ -2391,16 +2391,37 @@ class SetupActivity : AppCompatActivity() {
             })
             if (on) {
                 // 勾压在色块上：亮色块（暗场的中性白、浅底的琥珀）用深色勾，其余用白勾。
-                ring.addView(TextView(this).apply {
-                    text = "✓"
-                    textSize = 15f
-                    gravity = android.view.Gravity.CENTER
-                    setTextColor(if (isLightColor(swatch)) 0xFF101B28.toInt() else Color.WHITE)
-                    layoutParams = android.widget.FrameLayout.LayoutParams(
-                        dp(38),
-                        dp(38),
-                        android.view.Gravity.CENTER
-                    )
+                // 2.7.6：**自绘折线**，不再放「✓」字符。字体里没有 U+2713 时它画出来是空白，
+                // 选中态就只剩环粗细这点差别（浅色主题下 2dp 与 1dp 肉眼分不出），
+                // 实测像素：选中块的矩形里一个白像素都没有。
+                val ink = if (isLightColor(swatch)) 0xFF101B28.toInt() else Color.WHITE
+                ring.addView(object : View(this) {
+                    val stroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        style = android.graphics.Paint.Style.STROKE
+                        strokeWidth = (2.5f * density)
+                        strokeCap = android.graphics.Paint.Cap.ROUND
+                        strokeJoin = android.graphics.Paint.Join.ROUND
+                        color = ink
+                    }
+
+                    override fun onDraw(canvas: android.graphics.Canvas) {
+                        val w = width.toFloat()
+                        val h = height.toFloat()
+                        val path = android.graphics.Path().apply {
+                            moveTo(w * 0.30f, h * 0.52f)
+                            lineTo(w * 0.44f, h * 0.66f)
+                            lineTo(w * 0.71f, h * 0.36f)
+                        }
+                        canvas.drawPath(path, stroke)
+                    }
+
+                    init {
+                        layoutParams = android.widget.FrameLayout.LayoutParams(
+                            dp(38),
+                            dp(38),
+                            android.view.Gravity.CENTER
+                        )
+                    }
                 })
             }
             cell.addView(ring)
@@ -3497,8 +3518,9 @@ class SetupActivity : AppCompatActivity() {
                 px(28)
             ).apply { marginStart = px(10) }
             val accent = grColor(R.attr.gr_accent)
-            setTextColor(if (ghost) grColor(R.attr.gr_muted) else accent)
-            background = GradientDrawable().apply {
+            val inkOn = if (ghost) grColor(R.attr.gr_muted) else accent
+            setTextColor(inkOn)
+            val shapeOn = GradientDrawable().apply {
                 cornerRadius = px(28) / 2f
                 if (ghost) {
                     setColor(0x148FA3BC)
@@ -3508,6 +3530,14 @@ class SetupActivity : AppCompatActivity() {
                     setStroke(px(1).coerceAtLeast(1), (accent and 0x00FFFFFF) or (0x3D shl 24))
                 }
             }
+            // 空动作时的胶囊不留淡底留下卡面 + 描边，与字段/卡面同色才知道「这里没有按钮」。
+            val shapeOff = GradientDrawable().apply {
+                cornerRadius = px(28) / 2f
+                setColor(grColor(R.attr.gr_surface))
+                setStroke(px(1).coerceAtLeast(1), grColor(R.attr.gr_border))
+            }
+            background = shapeOn
+            registerActionLook(this, shapeOn, shapeOff, inkOn, grColor(R.attr.gr_muted))
             isClickable = true
             isFocusable = true
             if (onClick != null) setOnClickListener { onClick() }
@@ -4281,11 +4311,16 @@ class SetupActivity : AppCompatActivity() {
                 .forEachIndexed { i, tab ->
                     val on = i == index
                     tab.isSelected = on
-                    tab.backgroundTintList = ColorStateList.valueOf(
-                        if (on) grColor(R.attr.gr_accent) else grColor(R.attr.gr_field)
-                    )
+                    // 2.7.6：与外观页明暗三段、更新页版本线同一口径（paintSegment）——
+                    // 选中 = 强调色实底 + 深字，未选中 = 卡面白底 + 1dp 描边。
+                    // 这一屏原来是 gr_field 灰实底且把描边抹成 0，同族控件两种形态并存。
+                    tab.backgroundTintList = null
                     tab.strokeWidth = 0
-                    tab.setTextColor(if (on) accentInk() else grColor(R.attr.gr_text))
+                    paintSegment(
+                        tab,
+                        on,
+                        (21 * resources.displayMetrics.density).toInt()
+                    )
                 }
         }
 
@@ -4360,11 +4395,19 @@ class SetupActivity : AppCompatActivity() {
             val density = resources.displayMetrics.density
             fun circular(view: View) {
                 (view as? android.widget.TextView)?.setTextColor(grColor(R.attr.gr_text))
-                view.background = android.graphics.drawable.GradientDrawable().apply {
+                fun oval(bg: Int) = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(grColor(R.attr.gr_field))
+                    setColor(bg)
                     setStroke((1f * density).toInt(), grColor(R.attr.gr_border))
                 }
+                val onBg = oval(grColor(R.attr.gr_field))
+                val offBg = oval(grColor(R.attr.gr_surface))
+                view.background = onBg
+                // 到端头那一颗不再是「淡一点的圆钮」，而是连形体一起收掉（见 registerActionLook）。
+                registerActionLook(
+                    view, onBg, offBg,
+                    grColor(R.attr.gr_text), grColor(R.attr.gr_muted)
+                )
             }
             circular(minusView)
             circular(plusView)
@@ -5486,9 +5529,42 @@ class SetupActivity : AppCompatActivity() {
      * 点完界面也没有任何反馈，看起来就是「按钮坏了」。压到 45% 透明度并摘掉点击，
      * 比让人去点一个空动作诚实。
      */
+    /**
+     * 登记过两态外观的动作控件：`[可用背景, 不可用背景]` 与 `[可用字色, 不可用字色]`。
+     *
+     * 之前「空动作」只有一条 `alpha = 0.45`。深色主题下 45% 压下去肉眼可见；浅色主题下
+     * field 底 `#EAF0F6` 压 45% 之后是 `#F6F8FB`，与卡片白只差 1.06:1 —— 实测像素，
+     * 就是「看不出哪个能点」。所以带形体的控件（正圆 ±、胶囊）改成切两套绘制：
+     * 可用 = 有形体 + 强调/正文色，不可用 = **回落到卡面** + muted 字（形体消失才叫不可点）。
+     * 没登记的（描边图标钮、纯文字动作）继续退回透明度。
+     */
+    private val actionShapes =
+        java.util.WeakHashMap<View, Array<android.graphics.drawable.Drawable>>()
+    private val actionInks = java.util.WeakHashMap<View, IntArray>()
+
+    private fun registerActionLook(
+        target: View,
+        onBg: android.graphics.drawable.Drawable,
+        offBg: android.graphics.drawable.Drawable,
+        onInk: Int,
+        offInk: Int
+    ) {
+        actionShapes[target] = arrayOf(onBg, offBg)
+        actionInks[target] = intArrayOf(onInk, offInk)
+    }
+
     private fun setActionEnabled(target: android.view.View, enabled: Boolean) {
         target.isEnabled = enabled
         target.isClickable = enabled
+        val shapes = actionShapes[target]
+        val inks = actionInks[target]
+        if (shapes != null && inks != null) {
+            val slot = if (enabled) 0 else 1
+            target.alpha = 1f
+            target.background = shapes[slot]
+            (target as? android.widget.TextView)?.setTextColor(inks[slot])
+            return
+        }
         target.alpha = if (enabled) 1f else 0.45f
     }
 
