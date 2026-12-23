@@ -946,8 +946,32 @@ class SetupActivity : AppCompatActivity() {
         renderUpdate()
     }
 
-    private fun renderUpdate() {
-        // 更新页现在留在原地刷新：状态行右侧的 chip 与下面那行说明一起变，
+    /**
+     * 2.7.3：目录页「更新」行右值。
+     *
+     * 以前这里直接读到 `updateChipText`——那是更新页那颗 chip 的**按钮文案**（检查 / 下载），
+     * 于是目录页出现「更新 › 检查」，一个动词被摆在「值」的位置，还和白值语义的行尾 ›
+     * 撞车（同一行里既说「点我有动作」又说「当前是检查」）。读值只报状态。
+     */
+    private fun updateReadout(): String = when (updateState) {
+        UpdateState.IDLE -> getString(R.string.settings_update_readout_unchecked)
+        UpdateState.CHECKING -> getString(R.string.settings_update_readout_checking)
+        UpdateState.LATEST -> getString(R.string.settings_update_readout_latest)
+        UpdateState.AVAILABLE, UpdateState.OLDER -> offeredUpdate?.versionName
+            ?.let { getString(R.string.settings_update_readout_available, it) }
+            ?: getString(R.string.settings_update_readout_older)
+        UpdateState.DOWNLOADING -> if (updatePercent >= 0) {
+            getString(R.string.settings_update_readout_downloading, updatePercent)
+        } else {
+            getString(R.string.settings_update_readout_checking)
+        }
+        UpdateState.READY -> getString(R.string.settings_update_readout_ready)
+        UpdateState.INSTALLING -> getString(R.string.settings_update_readout_installing)
+        UpdateState.OLDER_SAVED -> getString(R.string.settings_update_readout_older)
+        UpdateState.ERROR -> getString(R.string.settings_update_readout_error)
+    }
+
+    private fun renderUpdate() {        // 更新页现在留在原地刷新：状态行右侧的 chip 与下面那行说明一起变，
         // 不再靠「关掉再进来」把新状态带出来。
         settingsUpdateChip?.text = updateChipText
         // 2.7.0 正式版：首屏那一行已撤掉，状态只在 设置 › 关于与更新 里显示一份，
@@ -3248,7 +3272,7 @@ class SetupActivity : AppCompatActivity() {
             R.string.settings_page_gesture -> "${listOf(now.shakePage, now.nodPlay, now.nodConfirmFormat).count { it }} 项"
             R.string.settings_page_play -> "音量 ${now.volume}%"
             R.string.settings_page_ui -> "${now.uiScalePercent}%"
-            R.string.settings_page_update -> updateChipText
+            R.string.settings_page_update -> updateReadout()
             else -> currentVersion()
         }
         // 稿 `.body.pad{padding:10px 20px 0}`：目录页的卡也在 20..392，
@@ -5264,23 +5288,10 @@ class SetupActivity : AppCompatActivity() {
         // V2.46 / P0：文字恒为「进入 VR」——空库与否是页内的事，按钮不兼职报状态。
         binding.enterVrButton.text = getString(R.string.setup_enter)
 
-        if (sources.isEmpty()) {
-            val row = ItemSourceBinding.inflate(layoutInflater, binding.sourceList, false)
-            paintCards(row.root)
-            row.sourceTitle.text = "尚无片库"
-            row.sourceSubtitle.text = "点「＋ 添加片库」开始"
-            row.sourceChip.text = "空"
-            row.sourceChip.setTextColor(grColor(R.attr.gr_muted))
-            row.sourceMore.visibility = View.GONE
-            row.sourceRescan.visibility = View.GONE
-            row.sourceAddFolder.visibility = View.GONE
-            row.sourceHide.visibility = View.GONE
-            tintRow(row, grColor(R.attr.gr_muted))
-            fitSourceRowLandscape(row)
-            binding.sourceList.addView(row.root)
-            return
-        }
-
+        // 2.7.3：空库不再往列表里塞一行「尚无片库 / 点＋添加片库开始 / 空」。
+        // 那一行和顶部引导条说的是同一句话，两块白卡上下叠着，谁也分不清哪个是提示、
+        // 哪个是对象；而且它们长得一样，读起来就像「有两件事」。空就空着——标题、
+        // 副标题与右上「＋ 添加片库」已经把下一步说完，点「进入 VR」时的引导条再补来源。
         val cyan = grColor(R.attr.gr_accent)
         val muted = grColor(R.attr.gr_muted)
         sources.forEach { source ->
@@ -5293,7 +5304,13 @@ class SetupActivity : AppCompatActivity() {
             // 主机与完整路径放到最后一行（字号最小，整串放得下，也不再出现 \\ 语法）。
             val title = SourceAddress.cardTitle(sourceType, source.address, source.displayName)
             row.sourceTitle.text = title
-            row.sourceSubtitle.text = getString(R.string.source_video_count, count)
+            // 2.7.3：0 个视频不再只是一个数字——那正是用户不知道该干嘛的时刻。
+            // 有片就给计数，没片就给出口（同一行的「重新扫描」就在右边）。
+            row.sourceSubtitle.text = if (count == 0) {
+                getString(R.string.source_no_video_hint)
+            } else {
+                getString(R.string.source_video_count, count)
+            }
             row.sourceChip.text =
                 if (source.enabled) chipFor(source) else getString(R.string.source_hidden)
             row.sourceChip.setTextColor(if (source.enabled) cyan else muted)

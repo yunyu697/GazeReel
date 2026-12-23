@@ -184,6 +184,8 @@
     <string name="setup_add_cancel">取消</string>
     <string name="setup_manual_section">手动输入地址</string>
     <string name="source_library_count">%1$d 个片库 · %2$d 个视频</string>
+    <!-- 2.7.3：0 个视频时这一行报状态（数字 0 不构成信息），出口由紧邻的「重新扫描」承担。 -->
+    <string name="source_no_video_hint">未发现影片</string>
     <string name="source_video_count">%1$d 个视频</string>
     <string name="source_hidden">已隐藏</string>
     <string name="source_action_rescan">重新扫描</string>
@@ -215,6 +217,17 @@
     <string name="setup_update_chip_installing">安装</string>
     <string name="setup_update_chip_latest">最新</string>
     <string name="setup_update_chip_error">失败</string>
+    <!-- 2.7.3：目录页「更新」行右值是**状态读数**，不是那颗 chip 的按钮文案。
+         以前这一格直接搬 updateChipText，于是出现「更新 › 检查」——把动词当成了值。 -->
+    <string name="settings_update_readout_unchecked">未检查</string>
+    <string name="settings_update_readout_checking">检查中</string>
+    <string name="settings_update_readout_latest">已是最新</string>
+    <string name="settings_update_readout_available">可更新 %1$s</string>
+    <string name="settings_update_readout_older">比本机旧</string>
+    <string name="settings_update_readout_downloading">下载 %1$d%%</string>
+    <string name="settings_update_readout_ready">待安装</string>
+    <string name="settings_update_readout_installing">安装中</string>
+    <string name="settings_update_readout_error">检查失败</string>
     <string name="setup_update_detail_idle">%1$s · %2$s</string>
     <string name="setup_update_detail_custom_source">%1$s · 自定义源</string>
     <string name="setup_update_detail_no_source">未设置更新源</string>

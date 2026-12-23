@@ -1106,6 +1106,7 @@
                 android:id="@+id/ipdMin"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
                 android:text="@string/settings_ipd_min"
                 android:textSize="11sp"
                 android:textColor="?attr/gr_muted" />
@@ -1119,6 +1120,7 @@
                 android:id="@+id/ipdMax"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
                 android:text="@string/settings_ipd_max"
                 android:textSize="11sp"
                 android:textColor="?attr/gr_muted" />
@@ -1144,11 +1146,12 @@
                 android:paddingStart="14dp"
                 android:paddingEnd="14dp"
                 android:text="@string/settings_ipd_reset"
-                android:textSize="12sp"
+                android:textSize="13sp"
                 android:textAllCaps="false"
                 android:textColor="?attr/gr_accent"
+                app:backgroundTint="?attr/gr_chip_fill"
                 app:cornerRadius="17dp"
-                app:strokeColor="?attr/gr_border"
+                app:strokeColor="?attr/gr_chip_edge"
                 app:strokeWidth="1dp" />
 
         <TextView
