@@ -246,13 +246,27 @@ ck("不假装有降级能力（没有 setRequestDowngrade / ALLOW_DOWNGRADE 这�
 ck("安装器拿到的是「要装的那一版」而不是只给个文件",
    "UpdateInstaller.install(this@SetupActivity, apk, record.versionCode)" in setup_src)
 
-# 界面：检查照做、结果照报；更旧时给「装不上」而不是一颗点下去必然失败的按钮。
-ck("界面有「比本机旧」这一态，且不给下载按钮",
+# 界面：检查照做、结果照报；更旧时给一条真能走通的路（下载 → 卸载 → 手动装），
+# 而不是「装不上」四个字，也不是一颗点下去必然失败的「安装」。
+ck("界面有「比本机旧」这一态，且给的是「下载」不是「安装」",
    "UpdateState.OLDER" in setup_src and
-   "UpdateState.OLDER -> getString(R.string.setup_update_chip_idle)" in setup_src)
-ck("更旧时状态行说清装不上（不是「已是最新」也不是「失败」）",
+   "UpdateState.OLDER -> getString(R.string.setup_update_chip_available)" in setup_src)
+ck("更旧时状态行说清要卸载后再装（不是「已是最新」也不是「失败」）",
    "R.string.setup_update_detail_older" in setup_src and
-   '<string name="setup_update_detail_older">%1$s（%2$s）· 比本机旧，装不上</string>' in STRINGS)
+   '<string name="setup_update_detail_older">%1$s（%2$s）· 比本机旧，卸载后再装</string>' in STRINGS)
+ck("更旧的包取到本地后单独一态（不报「待安装」，那句点下去必失败）",
+   "UpdateState.OLDER_SAVED" in setup_src and
+   '<string name="setup_update_detail_older_saved">%1$s 已存到 下载/GazeReel · 卸载后再装</string>' in STRINGS
+   and "UpdateState.OLDER_SAVED -> getString(R.string.setup_update_chip_idle)" in setup_src)
+ck("「更旧」判定排在「待安装」之前（否则旧的缓存包会被报成待安装）",
+   setup_src.find("val back = outcome.manifest.versionCode < installedVersionCode()")
+   < setup_src.find("back && saved != null"))
+ck("下载完比本机旧就不提交安装（只落盘 + 交代怎么装）",
+   "if (manifest.versionCode < installedVersionCode()) {" in setup_src
+   and setup_src.find("if (manifest.versionCode < installedVersionCode()) {")
+   < setup_src.find("installApk(record)", setup_src.find("if (manifest.versionCode < installedVersionCode()) {")))
+ck("重启恢复时旧的待安装包也不报「待安装」",
+   "if (saved.versionCode < installedVersionCode()) {" in setup_src)
 ck("旧状态机残留已收干净（Behind / line_older / chip_switch 都不在了）",
    "Behind" not in client and "CheckOutcome.Behind" not in setup_src
    and "setup_update_detail_line_older" not in STRINGS

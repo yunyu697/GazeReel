@@ -9,21 +9,36 @@
 
 ---
 
+## 2.7.2 · 正式版（2026-12-23）
+
+**「这条线的最新版比本机旧」不再是死胡同**
+
+- 原来进 `OLDER` 态只有一句「比本机旧，装不上」，没有出口。现在这态给「下载」：
+  包照样取到 `下载/GazeReel`（sha256 三核一致），落盘后进新态 `OLDER_SAVED`，
+  状态行写「x 已存到 下载/GazeReel · 卸载本应用后可装」——系统不给覆盖降级，
+  卸载重装是这个方向上唯一走得通的路，界面就把这条路写出来。
+- 三处「更旧」判定都收在 `checkUpdate` / `beginUpdate` / `restorePending`：
+  更旧的缓存包不会再被报成「待安装」（那句点下去必然 `INSTALL_FAILED_VERSION_DOWNGRADE`），
+  也绝不在更旧时提交安装会话。
+- 门禁 `check_update_channel.py` 191 项：新增「更旧给下载不给安装」「更旧一态两段文案」
+  「更旧判定排在待安装之前」「下载完更旧不提交安装」「重启恢复时旧的待安装包不报待安装」。
+
 ## 2.7.1 · 正式版（2026-12-23）
 
-**更新通道改口径：选哪档就查哪档的最新版**
+**更新通道改口径：选哪档就查哪档的最新版，能装就装**
 
-- `UpdateGate.offer(local, remote, target)` 去掉「跨通道只许往上」与「远端更旧就拒」
-  两组规则，只留三条：清单分组必须等于所选档位 → 系统够 → 版本不同即放行。
-  同 versionCode 且同通道才算「已是最新」。旧规则的实际后果是装 alpha 的人切「正式版」时
-  按钮不可装，只能读一句「（正式版线最新 X）」——那是回退之外的主用例，本来就该能装。
+- `UpdateGate.offer(local, remote, target = 本机档)` 只留三条不对称阶梯：
+  远端档位**低于**所选档位才拒（正式版收到预发布）、系统不够拒、versionCode **相等**才算已是最新；
+  其余一律放行，更高更低都照实报出来。旧规三条
+  （`remoteRank < localRank` 拒 / `remote.versionCode < local.versionCode` 拒降级 / `==` 才已是最新）
+  把「装 alpha 的人切正式版」封死了，而那正是主用例。
+  为什么不按「清单分组 == 所选分组」判：`ch-alpha` 是**累计**清单，发正式版时 alpha/beta/rc/release
+  四条一起动，按分组相等判会把「本线当下最新的一版」报成「另一个通道的版本」。
 - `UpdateClient.check()` 不再在 latest 兜底时把目标通道改写成「本机版本名的通道」；
-  兜回来的清单属于另一档就如实报通道不符，日志里标明「（latest 兜底）」。
+  兜回来的清单按所选档位判，日志里标明「（latest 兜底）」。
 - 安装层说实话：公开 API 没有降级安装能力（android-35/36 的 `SessionParams` 无
   `setRequestDowngrade`；模拟器 SDK 35 上不带 `-d` 装更低 versionCode 直接
-  `INSTALL_FAILED_VERSION_DOWNGRADE`）。所以目标更旧时界面进 `OLDER` 态，
-  状态行写「比本机旧，装不上」、胶囊回到「检查」，不摆一颗必然失败的下载按钮；
-  安装器在建会话之前就拦下并给 `downgrade-unsupported`。
+  `INSTALL_FAILED_VERSION_DOWNGRADE`）。安装器在建会话之前就拦下并给 `downgrade-unsupported`。
 - `restorePending` 的「已装上」判定从 `≥` 改成 `==`：允许回退之后，待安装的包可能比本机旧，
   用 `≥` 会把刚要装的那份包当成已装完直接销账。
 

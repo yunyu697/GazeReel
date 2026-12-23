@@ -220,10 +220,15 @@
     <string name="setup_update_detail_no_source">未设置更新源</string>
     <string name="setup_update_detail_checking">正在读更新源…</string>
     <string name="setup_update_detail_available">%1$s（%2$s）· 可更新</string>
-    <!-- 2.7.1 正式版：这条线的最新版比本机旧。检查照样做、结果照样报，但装不了——
-         Android 公开 API 没有降级安装能力（实测 INSTALL_FAILED_VERSION_DOWNGRADE）。
-         所以这一行只说事实，不配「下载」按钮（那种按钮点下去只会失败）。 -->
-    <string name="setup_update_detail_older">%1$s（%2$s）· 比本机旧，装不上</string>
+    <!-- 2.7.1 正式版：这条线的最新版比本机旧。检查照样做、结果照样报。
+         Android 公开 API 没有降级安装能力（实测 INSTALL_FAILED_VERSION_DOWNGRADE），
+         所以这一态给的出口是「下载」：把包取到「下载/GazeReel」，再卸载本应用手动装上。 -->
+    <string name="setup_update_detail_older">%1$s（%2$s）· 比本机旧，卸载后再装</string>
+    <!-- 包已经取到本地了：一行里必须同时装下「存哪儿」和「下一步做什么」。
+         上一版写的是完整文件名（Download/GazeReel/gazereel-2.7.0.apk），
+         结果「卸载后可装」这半句被 ellipsis 吃掉——那半句才是用户要的动作，
+         所以只报目录，动作用最短的写法。 -->
+    <string name="setup_update_detail_older_saved">%1$s 已存到 下载/GazeReel · 卸载后再装</string>
     <string name="setup_update_detail_downloading">下载中 %1$s / %2$s</string>
     <string name="setup_update_detail_installing">校验通过，正在交给系统安装</string>
     <string name="setup_update_detail_installing_saved">正在交给系统安装 · 安装包已存到 %1$s，可随时手动装</string>

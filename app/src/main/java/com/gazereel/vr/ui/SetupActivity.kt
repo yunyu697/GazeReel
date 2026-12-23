@@ -246,7 +246,14 @@ class SetupActivity : AppCompatActivity() {
      * 2.4.0：更新条的状态机。一行控件走完四段，不在中途换按钮——
      * 用户不需要理解「先点到检查、再点到下载、再点到安装」，只需要点同一个地方。
      */
-    private enum class UpdateState { IDLE, CHECKING, AVAILABLE, OLDER, DOWNLOADING, READY, INSTALLING, LATEST, ERROR }
+    /**
+     * OLDER / OLDER_SAVED 是「这条线的最新版比本机旧」的两步：
+     * OLDER 可以点「下载」把包取到「下载/GazeReel」，OLDERS_SAVED 是取到了，
+     * 剩下的路只有「卸载本应用 → 手动装那份包」——系统不给覆盖降级，这是唯一出口。
+     */
+    private enum class UpdateState {
+        IDLE, CHECKING, AVAILABLE, OLDER, OLDER_SAVED, DOWNLOADING, READY, INSTALLING, LATEST, ERROR
+    }
 
     private lateinit var binding: ActivitySetupBinding
     /** 当前打开的设置弹层：换主题时就地重开，不重建 Activity。 */
@@ -587,7 +594,7 @@ class SetupActivity : AppCompatActivity() {
             UpdateState.CHECKING, UpdateState.DOWNLOADING, UpdateState.INSTALLING -> Unit
             // 2.4.0-alpha3：已下好就只差装。不再检查、不再下载，直接把那个包再交一次系统安装。
             UpdateState.READY -> pending?.let { lifecycleScope.launch { installApk(it) } } ?: checkUpdate()
-            UpdateState.AVAILABLE -> offeredUpdate?.let { beginUpdate(it) } ?: checkUpdate()
+            UpdateState.AVAILABLE, UpdateState.OLDER -> offeredUpdate?.let { beginUpdate(it) } ?: checkUpdate()
             else -> checkUpdate()
         }
     }
@@ -601,13 +608,35 @@ class SetupActivity : AppCompatActivity() {
                 is CheckOutcome.Available -> {
                     offeredUpdate = outcome.manifest
                     RunLog.append("update", "发现新版 ${outcome.manifest.versionName} · ${outcome.manifest.sizeBytes}B")
-                    // 这个版本已经在盘上了（上次装到一半、或点了取消）：直接报「待安装」，
-                    // 不要再让用户以为要重新下一次。
+                    // 这一版比本机旧：装不了（系统不给覆盖降级），但包可以取到本地。
+                    // 判定必须排在「待安装」之前——否则上次下过的更旧包会被报成
+                    // 「待安装」，点下去必然 INSTALL_FAILED_VERSION_DOWNGRADE。
+                    val back = outcome.manifest.versionCode < installedVersionCode()
                     val saved = pending?.takeIf {
                         it.versionCode == outcome.manifest.versionCode && File(it.file).isFile
                     }
-                    if (saved != null) {
-                        setUpdate(
+                    when {
+                        back && saved != null -> setUpdate(
+                            UpdateState.OLDER_SAVED,
+                            getString(
+                                R.string.setup_update_detail_older_saved,
+                                saved.versionName,
+                                saved.display ?: File(saved.file).parent.orEmpty()
+                            )
+                        )
+
+                        back -> setUpdate(
+                            UpdateState.OLDER,
+                            getString(
+                                R.string.setup_update_detail_older,
+                                outcome.manifest.versionName,
+                                megabytes(outcome.manifest.sizeBytes)
+                            )
+                        )
+
+                        // 这个版本已经在盘上了（上次装到一半、或点了取消）：直接报「待安装」，
+                        // 不要再让用户以为要重新下一次。
+                        saved != null -> setUpdate(
                             UpdateState.READY,
                             getString(
                                 R.string.setup_update_detail_ready,
@@ -615,20 +644,11 @@ class SetupActivity : AppCompatActivity() {
                                 megabytes(File(saved.file).length())
                             )
                         )
-                    } else {
-                        // 2.7.1 正式版：同一份检查结果，本机比它旧就是「更新」，
-                        // 本机比它新就是「这条线最新版更早」。
-                        //
-                        // 后者**不给可点的下载按钮**：Android 公开 API 没有降级安装能力
-                        // （实测见 UpdateInstaller.install 的注释），点了只能装失败。
-                        // 与其摆一颗必然失败的按钮，不如把话说明白——检查照做、结果照报，
-                        // 装不上的原因写在状态行里。
-                        val back = outcome.manifest.versionCode < installedVersionCode()
-                        setUpdate(
-                            if (back) UpdateState.OLDER else UpdateState.AVAILABLE,
+
+                        else -> setUpdate(
+                            UpdateState.AVAILABLE,
                             getString(
-                                if (back) R.string.setup_update_detail_older
-                                else R.string.setup_update_detail_available,
+                                R.string.setup_update_detail_available,
                                 outcome.manifest.versionName,
                                 megabytes(outcome.manifest.sizeBytes)
                             )
@@ -679,8 +699,20 @@ class SetupActivity : AppCompatActivity() {
         }
 
         // 已经下过同一个版本：直接进安装，不再重下一次 16 MB（用户常在确认框上点取消）。
+        // 例外是那份包比本机旧——那条路只能存着，不能提交（系统会拒降级）。
         val saved = pending?.takeIf { it.versionCode == manifest.versionCode && File(it.file).isFile }
         if (saved != null) {
+            if (manifest.versionCode < installedVersionCode()) {
+                setUpdate(
+                    UpdateState.OLDER_SAVED,
+                    getString(
+                        R.string.setup_update_detail_older_saved,
+                        saved.versionName,
+                        saved.display ?: File(saved.file).parent.orEmpty()
+                    )
+                )
+                return
+            }
             RunLog.append("update", "复用已下载的 ${File(saved.file).name}")
             lifecycleScope.launch { installApk(saved) }
             return
@@ -721,6 +753,21 @@ class SetupActivity : AppCompatActivity() {
             )
             updateSource.pending = record
             pending = record
+            // 更旧的包不往下走安装：系统一定拒（INSTALL_FAILED_VERSION_DOWNGRADE）。
+            // 交代清楚去哪儿拿、先做什么，比丢一颗装不上的按钮强。
+            if (manifest.versionCode < installedVersionCode()) {
+                RunLog.append("update", "已存 ${record.versionName}（比本机旧）· 待卸载后手动安装")
+                setUpdate(
+                    UpdateState.OLDER_SAVED,
+                    getString(
+                        R.string.setup_update_detail_older_saved,
+                        record.versionName,
+                        record.display ?: downloaded.apk.parent.orEmpty()
+                    )
+                )
+                UpdateNotify.cancelPending(this@SetupActivity)
+                return@launch
+            }
             setUpdate(
                 UpdateState.READY,
                 getString(
@@ -812,6 +859,20 @@ class SetupActivity : AppCompatActivity() {
         pending = saved
         if (updateState != UpdateState.INSTALLING) {
             offeredUpdate = null
+            // 待安装的包比本机旧：不能再报「待安装」（点下去必失败），
+            // 报「已存 + 先卸载」，跟下载完那一刻的文案是同一句。
+            if (saved.versionCode < installedVersionCode()) {
+                setUpdate(
+                    UpdateState.OLDER_SAVED,
+                    getString(
+                        R.string.setup_update_detail_older_saved,
+                        saved.versionName,
+                        saved.display ?: file.parent.orEmpty()
+                    )
+                )
+                UpdateNotify.cancelPending(this)
+                return
+            }
             setUpdate(
                 UpdateState.READY,
                 getString(R.string.setup_update_detail_ready, saved.versionName, megabytes(file.length()))
@@ -872,9 +933,10 @@ class SetupActivity : AppCompatActivity() {
             UpdateState.IDLE -> getString(R.string.setup_update_chip_idle)
             UpdateState.CHECKING -> getString(R.string.setup_update_chip_checking)
             UpdateState.AVAILABLE -> getString(R.string.setup_update_chip_available)
-            // 「比本机旧、装不上」不是一个可执行的入口，胶囊回到「检查」：
-            // 点它有意义（别人可能刚发了更高版本），不会点出一颗必然失败的按钮。
-            UpdateState.OLDER -> getString(R.string.setup_update_chip_idle)
+            // 更旧的线：给「下载」——包取到本地是这个方向上唯一能做成的事，
+            // 剩下的卸载重装写在同一行的状态文案里。
+            UpdateState.OLDER -> getString(R.string.setup_update_chip_available)
+            UpdateState.OLDER_SAVED -> getString(R.string.setup_update_chip_idle)
             UpdateState.READY -> getString(R.string.setup_update_chip_ready)
             UpdateState.DOWNLOADING -> getString(R.string.setup_update_chip_downloading)
             UpdateState.INSTALLING -> getString(R.string.setup_update_chip_installing)
