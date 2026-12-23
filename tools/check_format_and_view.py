@@ -1056,10 +1056,14 @@ ck("分档控件是一个容器：两行段组都走同一个 uiopsSegs（不是
 ck("容器与段几何同源：段宽由容器宽减内距与缝推出，选中段披白底 + 深字",
    # 稿 `.segs`：段组紧跟标签右排（startX = 行内距 + 标签实测宽 + 16），段宽 112、缝 8；
    # 设置页那种靠右排布走 startX = null 的默认推导（rect.right - 内距 - 总宽）。
+   # 2.7.1-alpha22：紧排的组要把末枚收到容器的右内距上，所以段宽改由 endX 反推
+   # （112 退化成上限）。钉「按可用宽重算」而不是钉死 112 —— 钉死的那条正是 592 的成因。
    ", startX = row.left + FLT_IN + keyW + 16f" in _body19 and
    "private val FLT_SEG_W = 112f" in _lay18 and
+   "endX = row.right - FLT_IN" in _body19 and
+   "((endX - startX - gap * (items.size - 1)) / items.size).coerceAtMost(segW)" in _segbody19 and
    "var x = startX ?: (rect.right - UIO_INSET - total)" in _segbody19 and
-   "val total = segW * items.size + gap * (items.size - 1)" in _segbody19 and
+   "val total = w * items.size + gap * (items.size - 1)" in _segbody19 and
    "sChip.color = if (on) 0xFF14161A.toInt()" in _segbody19)
 ck("tokens.json 的 examples 必须列满 12 帧（只登记宽度不算读过 examples）",
    len(_fr19) == 12 and "Sidebar and Table" in _fr19 and "Home View" in _fr19 and
