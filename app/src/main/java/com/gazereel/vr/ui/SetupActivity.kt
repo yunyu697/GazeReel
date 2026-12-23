@@ -292,6 +292,13 @@ class SetupActivity : AppCompatActivity() {
     private var addBinding: DialogAddSourceBinding? = null
     private var addDialog: AlertDialog? = null
 
+    /**
+     * 横屏「手动输入地址」改成了两栏（协议竖排在左栏），卡片下面那句补充说明在 363dp 的
+     * 可视高里挤不下——占位提示已经说了同一件事，横屏就不画它。syncFormForType 每切一次
+     * 协议都会重设可见性，所以这个开关得留在字段上，不能只在建页时设一次。
+     */
+    private var addFormLandscape = false
+
     /** V2.45：配置页显示「扫到几个视频」，不是含糊的「几个片源」。 */
     private var mediaCounts: Map<Long, Int> = emptyMap()
 
@@ -1241,6 +1248,7 @@ class SetupActivity : AppCompatActivity() {
         val dialog = pageDialog(root)
         (root as? ViewGroup)?.let { column ->
             mountPageHeader(column, getString(R.string.setup_lan_title)) { dialog.dismiss() }
+            fitLandscapeSheet(root)
         }
         val list = root.findViewById<LinearLayout>(R.id.lanList)
         // 稿 F 的状态行：这一页第一眼要回答「扫到没有」，不能只留一串卡片。
@@ -1481,6 +1489,7 @@ class SetupActivity : AppCompatActivity() {
         }
         (view as? ViewGroup)?.let { column ->
             mountPageHeader(column, getString(R.string.setup_add_picker_title)) { dialog.dismiss() }
+            fitLandscapeSheet(view)
         }
         dialog.show()
     }
@@ -1595,6 +1604,7 @@ class SetupActivity : AppCompatActivity() {
 
     private fun showAddSourceDialog(state: AddFormState? = null) {
         dismissAddDialog()
+        addFormLandscape = false
         val form = DialogAddSourceBinding.inflate(layoutInflater)
         paintCards(form.root)
         val dialog = pageDialog(form.root)
@@ -1605,6 +1615,7 @@ class SetupActivity : AppCompatActivity() {
         // 原来挂在内层 column 上，标题和返回跟着内容一起滚走，滚到一半就没有出口了。
         (form.root as? ViewGroup)?.let { column ->
             mountPageHeader(column, getString(R.string.setup_add_source_title)) { dismissAddDialog() }
+            fitLandscapeSheet(form.root)
         }
 
         // 2.7.0 正式版：协议改成四段胶囊（稿 `.seg`）。Spinner 仍是唯一的状态容器，
@@ -1625,6 +1636,93 @@ class SetupActivity : AppCompatActivity() {
                 isFocusable = true
                 setOnClickListener { form.shareType.setSelection(index) }
             }.also { form.shareSeg.addView(it) }
+        }
+        // 横屏（411dp 高）先把这张卡改成两栏：竖屏那套「协议一行 + 地址 + 账号」竖着叠要 380dp，
+        // 可视区只有 209dp，地址卡片必然被 1dp 线切成两半、账号整块躲到格子外面。
+        // 横屏左栏协议竖排、右栏字段——和设置页横屏「左栏导航 + 右栏内容」同一套语言；
+        // 再把两栏的内边距、胶囊高度按横屏收一档，整页（顶栏 + 卡 + 按钮）压进 363dp 的可视高。
+        if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            addFormLandscape = true
+            val cardHost = form.shareSeg.parent as? LinearLayout
+            if (cardHost != null && cardHost.childCount > 2) {
+                form.shareSeg.setPadding(0, 0, 0, 0)
+                form.shareSeg.orientation = LinearLayout.VERTICAL
+                for (i in 0 until form.shareSeg.childCount) {
+                    val cell = form.shareSeg.getChildAt(i)
+                    if (cell.layoutParams is LinearLayout.LayoutParams) {
+                        cell.layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, dp(38)
+                        ).apply { bottomMargin = if (i == form.shareSeg.childCount - 1) 0 else dp(6) }
+                    }
+                }
+                val leftColumn = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        dp(132), LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                }
+                val rightColumn = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                    )
+                }
+                cardHost.removeView(form.shareSeg)
+                form.shareSeg.layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                leftColumn.addView(form.shareSeg)
+                while (cardHost.childCount > 0) {
+                    val child = cardHost.getChildAt(0)
+                    cardHost.removeViewAt(0)
+                    rightColumn.addView(child)
+                }
+                // 原来夹在协议行和地址之间那条 1dp 线会跑到右栏最顶上，看着像无主的分隔线，收掉。
+                for (i in 0 until rightColumn.childCount) {
+                    val child = rightColumn.getChildAt(i)
+                    if (child is LinearLayout) break
+                    if (child.javaClass == View::class.java) child.visibility = View.GONE
+                }
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                row.addView(leftColumn)
+                row.addView(rightColumn)
+                cardHost.addView(row)
+                cardHost.setPadding(dp(6), dp(6), dp(6), dp(6))
+                // 卡片内的上下留白按横屏收一档：竖屏那套 16dp 在这里正好把账号行顶出可视区。
+                for (block in listOf(form.addressBlock, form.addAccountBlock)) {
+                    block.setPadding(block.paddingLeft, dp(4), block.paddingRight, dp(4))
+                }
+                // 「不扫描子文件夹」原本是卡片外面单独一张卡。横屏可视高只有 209dp，它整张会躲到
+                // 格子外面；塞进右栏又把卡顶高 23dp，照样切。底部按钮条右边本来就空着半行，
+                // 把它放进那条：卡片高度回到 191dp，开关含义一个字没动，也不用滚。
+                val optionsCard = form.scanNoSubfolders.parent as? LinearLayout
+                val rootColumn = form.root as? LinearLayout
+                var footerRow: LinearLayout? = null
+                if (rootColumn != null) {
+                    for (i in 0 until rootColumn.childCount) {
+                        val child = rootColumn.getChildAt(i)
+                        if (child is LinearLayout && child.findViewById<View>(R.id.scanButton) != null) {
+                            footerRow = child
+                        }
+                    }
+                }
+                if (optionsCard != null && footerRow != null) {
+                    optionsCard.removeView(form.scanNoSubfolders)
+                    // SwitchMaterial 是「文字 + 轨道」一体画的：宽度给死，文字和 46dp 轨道才排得开；
+                    // WRAP 会把轨道挤到文字边上、滑块和轨道错位。
+                    form.scanNoSubfolders.layoutParams = LinearLayout.LayoutParams(
+                        dp(210), dp(48)
+                    )
+                    form.scanNoSubfolders.setPadding(0, 0, 0, 0)
+                    dressSwitchPill(form.scanNoSubfolders)
+                    footerRow.gravity = android.view.Gravity.CENTER_VERTICAL
+                    footerRow.addView(form.scanNoSubfolders, 0)
+                    footerRow.addView(View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+                    }, 1)
+                    optionsCard.visibility = View.GONE
+                }
+            }
         }
         val segAccent = grColor(R.attr.gr_accent)
         val segFill = (segAccent and 0x00FFFFFF) or (0x21 shl 24)
@@ -1696,7 +1794,7 @@ class SetupActivity : AppCompatActivity() {
         val type = sourceTypeAt(form.shareType.selectedItemPosition)
         val needsAddress = type != SourceType.DLNA && type != SourceType.LOCAL
         form.addressBlock.visibility = if (needsAddress) View.VISIBLE else View.GONE
-        form.addressHelp.visibility = if (needsAddress) View.VISIBLE else View.GONE
+        form.addressHelp.visibility = if (needsAddress && !addFormLandscape) View.VISIBLE else View.GONE
         form.addAccountLabel.visibility = if (needsAddress) View.VISIBLE else View.GONE
         form.addAccountBlock.visibility = if (needsAddress) View.VISIBLE else View.GONE
         form.shareAddress.hint = SourceAddress.hint(type)
@@ -4428,14 +4526,110 @@ class SetupActivity : AppCompatActivity() {
      *
      * `action` 是右侧动作文字（如「保存」），不给就整块隐藏，不做通栏按钮。
      */
-    private fun mountPageHeader(
-        container: ViewGroup,
+    /**
+     * 横屏表单页的排版口径：单列居中，最宽 560dp；顶部不留空带。
+     *
+     * 竖屏那套 411dp 的卡片直接拉成 914dp 会出两个问题（实机 2400×1080 / density 2.625）：
+     * 卡片宽 860dp，一行字要横跨一屏半才读完；「手动输入地址」四个协议胶囊各占 155dp，
+     * 看着像四块横幅。顶部还会留一条 20dp 的空带（各页布局自己的 paddingTop），
+     * 把状态栏和顶栏切成两条——跟设置页横屏那次是同一个毛病。
+     *
+     * 所以横屏：左右各让出 (屏宽 − 560) / 2，顶内边距归零，顶栏直接贴着状态栏。
+     * 设置页不走这里——它是「左栏导航 + 右栏内容」的两栏版式，规则在 buildSettingsNav。
+     */
+    private fun fitLandscapeSheet(root: View, maxDp: Int = 560) {
+        if (resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE) return
+        val metrics = resources.displayMetrics
+        val widthDp = metrics.widthPixels / metrics.density
+        val gutter = ((widthDp - maxDp) / 2f).toInt().coerceAtLeast(0)
+        val gutterPx = (gutter * metrics.density).toInt()
+        root.setPadding(gutterPx, 0, gutterPx, root.paddingBottom)
+        // 这几页的页根底色是 gr_card（竖屏整页铺满时看不出差别）。横屏窗口左被导航条让出
+        // 128px、上被状态栏让出 63px，窗口底又露在页根外面，于是：状态栏一条深底、
+        // 顶栏一块浅底、页根下方再一条深底——三条横带拼在一起，正是用户说的
+        // 「状态条和顶栏是两截」。横屏统一退回页底 gr_bg，卡片靠自身 gr_card 浮起来。
+        root.setBackgroundColor(grColor(R.attr.gr_bg))
+    }
+
+    /**
+     * 横屏表单页把「底部按钮条」并进滚动内容末尾。
+     *
+     * 411dp 高扣掉状态/导航栏只剩 363dp，再减顶栏 64dp、按钮条 88dp、两条 1dp 线，
+     * 可视区只有 209dp——「手动输入地址」的地址卡片正好被 1dp 线切成半截，
+     * 下半段（账号、共享目录）非得滚一下才知道在下面。按钮搬进内容后可视区回到约 300dp，
+     * 一屏能看完整张卡，按钮也仍在首屏。竖屏不动：竖屏一屏装得下，底部按钮条是它的出口。
+     */
+    private fun foldFooterIntoSheet(root: View, footerKeyId: Int = R.id.scanButton) {
+        if (resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE) return
+        val column = root as? LinearLayout ?: return
+        val density = resources.displayMetrics.density
+        var scrollerIndex = -1
+        var footerIndex = -1
+        for (i in 0 until column.childCount) {
+            when (val child = column.getChildAt(i)) {
+                is ScrollView -> scrollerIndex = i
+                is LinearLayout -> if (child.findViewById<View>(footerKeyId) != null) footerIndex = i
+            }
+        }
+        if (scrollerIndex < 0 || footerIndex < 0) return
+        val body = (column.getChildAt(scrollerIndex) as ScrollView).getChildAt(0) as? LinearLayout ?: return
+        val footer = column.getChildAt(footerIndex) as LinearLayout
+        column.removeView(footer)
+        footer.setPadding(
+            footer.paddingLeft,
+            (12 * density).toInt(),
+            footer.paddingRight,
+            (8 * density).toInt()
+        )
+        footer.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        body.addView(footer)
+        // 原来压在按钮条上面那条 1dp 线跟着空出来，收掉，不然滚动区底部凭空多一道横线。
+        for (i in 0 until column.childCount) {
+            val child = column.getChildAt(i)
+            if (i > scrollerIndex && child.javaClass == View::class.java) child.visibility = View.GONE
+        }
+    }
+
+    /**
+     * 给单个 SwitchMaterial 换成稿 `.sw` 的自绘胶囊轨道（46×27 轨道 + 21 圆钮）。
+     *
+     * 设置页里的开关都走 buildSettingsNav 里的 tintSwitch；横屏「手动输入地址」把这个开关
+     * 挪进了底部按钮条，不在那套遍历里，得自己上同一套画法——不然 Material 默认轨道会在
+     * 一个 48dp 高的盒子里被压成小半截，圆钮和轨道错位。
+     */
+    private fun dressSwitchPill(sw: SwitchMaterial) {
+        val light = ThemeStore.isSystemLight(this)
+        val accent = grColor(R.attr.gr_accent)
+        val trackOff = ContextCompat.getColor(
+            this, if (light) R.color.switch_track_off_light else R.color.switch_track_off_dark
+        )
+        val knobOn = ContextCompat.getColor(
+            this, if (light) R.color.switch_thumb_on_light else R.color.switch_thumb_on_dark
+        )
+        val knobOff = ContextCompat.getColor(
+            this, if (light) R.color.switch_thumb_off_light else R.color.switch_thumb_off_dark
+        )
+        val d = resources.displayMetrics.density
+        val dot = (21 * d).toInt() + (6 * d).toInt()
+        sw.trackDrawable = SwitchPill(sw, accent, trackOff, knobOn, knobOff, d)
+        sw.thumbDrawable = GradientDrawable().apply {
+            setSize(dot, dot)
+            setColor(0)
+        }
+        sw.stateListAnimator = null
+        sw.switchPadding = 0
+        sw.thumbTextPadding = 0
+    }
+
+    private fun mountPageHeader(        container: ViewGroup,
         title: String,
         action: String? = null,
         onAction: (() -> Unit)? = null,
         onBack: () -> Unit
-    ) {
-        val bar = layoutInflater.inflate(R.layout.view_page_nav, container, false)
+    ) {        val bar = layoutInflater.inflate(R.layout.view_page_nav, container, false)
         bar.findViewById<TextView>(R.id.pageTitle).text = title
         bar.findViewById<ImageButton>(R.id.pageBack).apply {
             imageTintList = ColorStateList.valueOf(grColor(R.attr.gr_text))
@@ -4483,6 +4677,7 @@ class SetupActivity : AppCompatActivity() {
 
         styleSecondary(view.folderCancel)
         mountPageHeader(view.root, getString(R.string.folder_title)) { dialog.dismiss() }
+        fitLandscapeSheet(view.root)
         var state = initial
 
         fun render() {
@@ -4554,6 +4749,7 @@ class SetupActivity : AppCompatActivity() {
         // 2.7.0 正式版：同加片库——顶栏挂页根，滚动时返回箭头不跟着走。
         (view.root as? ViewGroup)?.let { column ->
             mountPageHeader(column, source.displayName) { dialog.dismiss() }
+            fitLandscapeSheet(view.root)
         }
         var chosen = source.address
         val type = runCatching { SourceType.valueOf(source.type) }

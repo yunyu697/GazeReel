@@ -176,7 +176,7 @@
     <string name="setup_add_picker_title">添加片库</string>
     <string name="setup_pick_local_sub">读取系统媒体库</string>
     <string name="setup_pick_lan_sub">扫描同一 Wi-Fi 下的 NAS 和电脑</string>
-    <string name="setup_pick_manual_sub">SMB / WebDAV / FTP / 直链</string>
+    <string name="setup_pick_manual_sub">SMB / WebDAV / HTTP / DLNA</string>
     <string name="setup_confirm">确认</string>
     <string name="setup_add_source_title">手动输入地址</string>
     <string name="setup_add_source_lead">未自动发现的设备，需填写一次地址。连接后直接选择文件夹，无需记录路径语法。</string>
