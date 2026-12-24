@@ -223,6 +223,15 @@ class SetupActivity : AppCompatActivity() {
         /** 设置页说明行的标记：布局里 `android:tag="note"`，`foldNotes` 靠它认人。 */
         private const val NOTE_TAG = "note"
 
+        /** 步进钮长按起跑前的等待（毫秒）。短了会误触发连发，长了像没反应。 */
+        private const val STEP_HOLD_DELAY_MS = 420L
+
+        /** 长按连发每步间隔：约 11 步/秒，读数看得清又不用一直点。 */
+        private const val STEP_HOLD_INTERVAL_MS = 90L
+
+        /** 步进钮的纵向可点高度：圆钮仍是 34dp，靠父容器转发补到 48dp（见 extendVerticalTouchPad）。 */
+        private const val STEP_TOUCH_HEIGHT_DP = 48
+
         /** 已点开的说明行（按全文记）：换页/换主题重建后还是展开态，不让用户再点一次。 */
         private val expandedNotes = mutableSetOf<String>()
 
@@ -2940,6 +2949,10 @@ class SetupActivity : AppCompatActivity() {
                         v.minimumHeight = 0
                         // weight 会把 width 顶掉：早先这几枚 ± 和标签一起放在
                         // weight=1 的行里，结果仍是半宽直角块（实机 2.7.1-alpha9）。
+                        // 2.8.4：几何仍是稿面那颗 34dp 正圆。把视图拔高会连带把卡高顶出
+                        // 稿值（2.8.4 首版 34×48 让「界面与操作」卡1 从 243 变 248dp，被
+                        // 九屏数值对账当场拦下），所以命中区不靠改尺寸，靠
+                        // extendVerticalTouchPad 在父容器上补：34dp 圆、48dp 可点。
                         lp?.apply { width = px(34); height = px(34); weight = 0f; marginStart = px(7) }
                         v.cornerRadius = px(34) / 2
                         v.strokeWidth = px(1)
@@ -4359,22 +4372,23 @@ class SetupActivity : AppCompatActivity() {
             setActionEnabled(view.alignPlus, alignStep < VrSettings.ALIGN_STEPS_MS.lastIndex)
         }
 
-        fun applyAlign(delta: Long) {
+        fun applyAlign(delta: Long): Boolean {
             val nextStep = (alignStep + delta.toInt())
                 .coerceIn(0, VrSettings.ALIGN_STEPS_MS.lastIndex)
             if (nextStep == alignStep) {
                 renderAlign()
-                return
+                return false
             }
             alignStep = nextStep
             alignMs = VrSettings.ALIGN_STEPS_MS[alignStep]
             repo.update { it.copy(alignCountdownMs = alignMs) }
             RunLog.append("pose", "重定倒计时 → ${VrSettings.alignSeconds(alignMs)} 秒")
             renderAlign()
+            return true
         }
 
-        view.alignMinus.setOnClickListener { applyAlign(-1L) }
-        view.alignPlus.setOnClickListener { applyAlign(1L) }
+        attachHoldRepeat(view.alignMinus) { applyAlign(-1L) }
+        attachHoldRepeat(view.alignPlus) { applyAlign(1L) }
         renderAlign()
 
         // alpha43：界面大小。按档位加减而不是连续滑杆 —— 这是戴镜前一次定好的参数，
@@ -4390,18 +4404,21 @@ class SetupActivity : AppCompatActivity() {
             setActionEnabled(view.uiScalePlus, scaleIndex < scaleLast)
         }
 
-        fun applyScale(delta: Int) {
+        fun applyScale(delta: Int): Boolean {
             val next = (scaleIndex + delta).coerceIn(0, scaleLast)
-            if (next != scaleIndex) {
-                scaleIndex = next
-                val value = VrSettings.UI_SCALE_STEPS[next]
-                repo.update { it.copy(uiScalePercent = value) }
-                RunLog.append("ui", "界面大小 → ${VrSettings.uiScaleLabel(value)}")
+            if (next == scaleIndex) {
+                renderScale()
+                return false
             }
+            scaleIndex = next
+            val value = VrSettings.UI_SCALE_STEPS[next]
+            repo.update { it.copy(uiScalePercent = value) }
+            RunLog.append("ui", "界面大小 → ${VrSettings.uiScaleLabel(value)}")
             renderScale()
+            return true
         }
-        view.uiScaleMinus.setOnClickListener { applyScale(-1) }
-        view.uiScalePlus.setOnClickListener { applyScale(1) }
+        attachHoldRepeat(view.uiScaleMinus) { applyScale(-1) }
+        attachHoldRepeat(view.uiScalePlus) { applyScale(1) }
         renderScale()
 
         // alpha43：前进 / 后退步长，同样是档位；写进 VrSettings.seekStepSeconds，
@@ -4417,18 +4434,21 @@ class SetupActivity : AppCompatActivity() {
             setActionEnabled(view.seekStepPlus, stepIndex < stepLast)
         }
 
-        fun applyStep(delta: Int) {
+        fun applyStep(delta: Int): Boolean {
             val next = (stepIndex + delta).coerceIn(0, stepLast)
-            if (next != stepIndex) {
-                stepIndex = next
-                val value = stepChoices[next]
-                repo.update { it.copy(seekStepSeconds = value) }
-                RunLog.append("ui", "快退/快进步长 → ${VrSettings.seekStepLabel(value)}")
+            if (next == stepIndex) {
+                renderStep()
+                return false
             }
+            stepIndex = next
+            val value = stepChoices[next]
+            repo.update { it.copy(seekStepSeconds = value) }
+            RunLog.append("ui", "快退/快进步长 → ${VrSettings.seekStepLabel(value)}")
             renderStep()
+            return true
         }
-        view.seekStepMinus.setOnClickListener { applyStep(-1) }
-        view.seekStepPlus.setOnClickListener { applyStep(1) }
+        attachHoldRepeat(view.seekStepMinus) { applyStep(-1) }
+        attachHoldRepeat(view.seekStepPlus) { applyStep(1) }
         renderStep()
 
         // 19:0x：画面与鱼眼四项。以前只有 VR 内设置浮层第 2 页能改，想预设必须先戴上头
@@ -4573,20 +4593,22 @@ class SetupActivity : AppCompatActivity() {
                 setActionEnabled(minusView, index > 0)
                 setActionEnabled(plusView, index < steps.lastIndex)
             }
-            minusView.setOnClickListener {
-                if (index > 0) {
-                    index -= 1
-                    onPick(steps[index])
-                    renderStepper()
-                }
+            fun stepDown(): Boolean {
+                if (index <= 0) return false
+                index -= 1
+                onPick(steps[index])
+                renderStepper()
+                return true
             }
-            plusView.setOnClickListener {
-                if (index < steps.lastIndex) {
-                    index += 1
-                    onPick(steps[index])
-                    renderStepper()
-                }
+            fun stepUp(): Boolean {
+                if (index >= steps.lastIndex) return false
+                index += 1
+                onPick(steps[index])
+                renderStepper()
+                return true
             }
+            attachHoldRepeat(minusView) { stepDown() }
+            attachHoldRepeat(plusView) { stepUp() }
             renderStepper()
             stepRefreshers += { renderStepper() }
         }
@@ -5836,6 +5858,122 @@ class SetupActivity : AppCompatActivity() {
     private val actionShapes =
         java.util.WeakHashMap<View, Array<android.graphics.drawable.Drawable>>()
     private val actionInks = java.util.WeakHashMap<View, IntArray>()
+
+    /** 每个父容器一份命中区转发器：同一行里的 − 与 + 共用它（一个 ViewGroup 只挂一个 delegate）。 */
+    private val padDelegates = java.util.WeakHashMap<android.view.ViewGroup, PadTouchDelegate>()
+
+    /**
+     * 2.8.4：步进钮「按住连发」。
+     *
+     * ± 圆钮直径只有 34dp（稿 `.stp .k`），一次一档从 40° 拨到 100° 要按十几次。
+     * 按住 [STEP_HOLD_DELAY_MS] 起跑，之后每 [STEP_HOLD_INTERVAL_MS] 走一档，
+     * 到端头 [step] 回 false 自停。松手与取消都撤掉回调；长按期间已经走过档的，
+     * 松手那一下不再补一步，否则「按到端头再松手」会多跳一格。
+     */
+    private fun attachHoldRepeat(view: View, step: () -> Boolean) {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        var repeated = false
+        val tick = object : Runnable {
+            override fun run() {
+                repeated = true
+                // 页面被关掉后残留的回调不再往下走（view 已脱离窗口）。
+                if (!view.isAttachedToWindow) return
+                if (!step()) return
+                main.postDelayed(this, STEP_HOLD_INTERVAL_MS)
+            }
+        }
+        val arm = Runnable { tick.run() }
+        extendVerticalTouchPad(view)
+        view.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    repeated = false
+                    main.postDelayed(arm, STEP_HOLD_DELAY_MS)
+                }
+                android.view.MotionEvent.ACTION_UP,
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    main.removeCallbacks(arm)
+                    main.removeCallbacks(tick)
+                }
+            }
+            false
+        }
+        view.setOnClickListener {
+            if (repeated) {
+                repeated = false
+                return@setOnClickListener
+            }
+            step()
+        }
+    }
+
+    /**
+     * 2.8.4：把 [view] 的纵向可点范围补到 48dp（[STEP_TOUCH_HEIGHT_DP]）。
+     *
+     * 为什么不直接把视图拔高：这几枚 ± 是稿面 34dp 正圆，视图一拔高，行高跟着长，
+     * 「界面与操作」卡1 就从稿值 243dp 变 248dp（2.8.4 首版实测），稿面几何被改掉。
+     * 所以尺寸不动，改由父容器转发落在圆钮上下那两条空档里的触摸。
+     *
+     * 同一个父容器里有两枚钮（− 与 +），一个 ViewGroup 只能挂一个 TouchDelegate，
+     * 于是每个父容器共用一份 [PadTouchDelegate]，各自登记自己的矩形，互不覆盖。
+     * 转发走 `dispatchTouchEvent` 而不是 `onTouchEvent`：长按连发挂在 OnTouchListener
+     * 上，只有 dispatch 这条路才会经过它——用 onTouchEvent 会变成「点得中但按不住」。
+     */
+    private fun extendVerticalTouchPad(view: View) {
+        val parent = view.parent as? android.view.ViewGroup ?: return
+        fun apply() {
+            if (view.width <= 0 || view.height <= 0) return
+            val target = (STEP_TOUCH_HEIGHT_DP * resources.displayMetrics.density).toInt()
+            val extra = ((target - view.height) / 2).coerceAtLeast(0)
+            if (extra == 0) return
+            val rect = android.graphics.Rect(
+                view.left, view.top - extra, view.right, view.bottom + extra
+            )
+            val pad = padDelegates.getOrPut(parent) {
+                PadTouchDelegate(view).also { parent.touchDelegate = it }
+            }
+            pad.put(rect, view)
+        }
+        // 尺寸要等第一次 layout 才有（构建期 left/top/height 全是 0，那时算出来的
+        // 矩形会落在行首，点上去毫无反应——2.8.4 首版就是这么假绿了一次）。
+        // 之后每次重排（换皮肤、转屏、字体放大）都按新位置重登记。
+        apply()
+        view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> apply() }
+    }
+
+    /**
+     * 多个「放大命中区」子视图共用的 TouchDelegate：命中谁就把事件原样转给谁。
+     *
+     * 基底类的 `onTouchEvent` 只认一个 bounds + 一个 delegateView，这里把登记表接管
+     * 过来；坐标按各自矩形与视图的左上角差值平移，用完再平移回去，事件对象不被改写。
+     */
+    private class PadTouchDelegate(anchor: View) : android.view.TouchDelegate(android.graphics.Rect(), anchor) {
+        private val targets = ArrayList<Pair<android.graphics.Rect, View>>()
+        private var active: Pair<android.graphics.Rect, View>? = null
+
+        fun put(rect: android.graphics.Rect, target: View) {
+            targets.removeAll { it.second === target }
+            targets.add(rect to target)
+        }
+
+        override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) active = null
+            val hit = active ?: targets.firstOrNull {
+                it.first.contains(event.x.toInt(), event.y.toInt())
+            }?.also { active = it } ?: return false
+            val dx = (hit.first.left - hit.second.left).toFloat()
+            val dy = (hit.first.top - hit.second.top).toFloat()
+            event.offsetLocation(dx, dy)
+            val handled = hit.second.dispatchTouchEvent(event)
+            event.offsetLocation(-dx, -dy)
+            if (event.actionMasked == android.view.MotionEvent.ACTION_UP ||
+                event.actionMasked == android.view.MotionEvent.ACTION_CANCEL
+            ) {
+                active = null
+            }
+            return handled
+        }
+    }
 
     private fun registerActionLook(
         target: View,
