@@ -14,6 +14,7 @@
     python tools/parity/check_phone_spec.py log uiop    # 指定屏
 退出码 1 = 有超差。
 """
+import hashlib
 import io
 import json
 import re
@@ -23,13 +24,15 @@ import xml.etree.ElementTree as ET
 
 D = 2.625
 SPEC = "docs/design/phone-spec.json"
+DRAFT = "docs/design/phone-ui.html"
 SHOTS = "output/shots"
 TOL = 1.0
 TOL_W = 2.0          # 稿 cell 是 410 宽、机内容 411.43，卡宽天然差 1.4，再加像素取整
 SCREEN_W = 411.4
 NAV_H = 64.0
 CELL_FRAME = 1.0     # 稿 .cell 自带 1px 外框：内距减 1、卡高减 2，否则九屏集体假红
-CARD_FRAME = 2.0
+CARD_FRAME = 2.0     # 稿 .grp 的上下 1px 边框：卡高减 2
+CARD_BORDER = 1.0    # 同一道边框在「块内相对位移」上的扣减（只算上边 1px）
 # 内容驱动的卡：高度取决于日志条数 / 是否有崩溃段，不参与竖向比对
 CONTENT_CARDS = {"log": [2, 3]}
 
@@ -68,7 +71,12 @@ def machine(path):
         p = parent.get(id(node))
         pb = bounds(p) if p is not None else None
         if pb and abs((pb[2] - pb[0]) - SCREEN_W) <= 6:
-            cards.append({"y": y1, "x": x1, "w": w, "h": h})
+            kids = []
+            for c in node:
+                kb = bounds(c)
+                if kb:
+                    kids.append({"y": kb[1], "h": kb[3] - kb[1]})
+            cards.append({"y": y1, "x": x1, "w": w, "h": h, "kids": kids})
     for node in nodes:
         cls = node.get("class", "")
         txt = node.get("text", "")
@@ -80,9 +88,25 @@ def machine(path):
     return cards, nav, foot_btns
 
 
+def draft_sha():
+    with open(DRAFT, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
 def main():
     only = [a for a in sys.argv[1:] if not a.startswith("-")]
     spec = json.load(io.open(SPEC, encoding="utf-8"))
+    # 尺子保鲜：spec 里记着量它的那一版稿的 sha256。稿改过而尺子没重出，
+    # 后面所有比对都是在拿旧稿判新界面——绿也不作数，所以这里直接红。
+    want_sha = spec.get("draft_sha256")
+    if want_sha is None:
+        print("[红] phone-spec.json 没有 draft_sha256：尺子不知道量的是哪一版稿。")
+        print("  做法：python tools/parity/draft_spec.py")
+        return 1
+    if want_sha != draft_sha():
+        print("[红] 稿改过了，但 phone-spec.json 还是旧尺子（draft_sha256 对不上）。")
+        print("  做法：python tools/parity/draft_spec.py  然后重跑本检查")
+        return 1
     by_tag = {}
     for c in spec["cells"]:
         if not c.get("skip"):
@@ -140,10 +164,28 @@ def main():
             bad += 0 if ok else 1
             if not ok:
                 lines.append(f"  卡宽 稿 {want[0]['w']:.1f} / 机 {max(g['w'] for g in got):.1f} Δ {dw:+.1f}  ← 红")
-        # 行级明细：定位那几 dp 丢在哪一行
+        # 行级明细：卡高红了要能指到「哪一块」。
+        # 2026-12-24：这一段原来是个 `pass` 空循环，卡高差 19dp 只会报「卡1 Δ-19」，
+        # 定位全靠人肉再量一遍。现在按块比高度与块内相对位移；块数对不上时不判红
+        # （机侧会把整块包一层容器，数目天然不等），但打印出来供人核对。
         for i, (w, g) in enumerate(zip(want, got), 1):
-            for j, r in enumerate(w.get("kids", [])):
-                pass
+            wk, gk = w.get("kids", []), g.get("kids", [])
+            if i in CONTENT_CARDS.get(tag, []):
+                continue
+            if len(wk) != len(gk):
+                lines.append(f"  卡{i} 块数 稿 {len(wk)} / 机 {len(gk)}（形状不同，不判红）")
+                continue
+            for j, (wkj, gkj) in enumerate(zip(wk, gk), 1):
+                items += 2
+                dh = gkj["h"] - wkj["h"]
+                # 稿 .grp 有 1px 上边框，机侧卡面是自绘描边（不含边框占位）：
+                # 块的相对位移先按 CARD_BORDER 折掉这 1dp，否则每张卡的第一块都假红 +1。
+                dy = (gkj["y"] - g["y"]) - (wkj["t"] - w["t"] - CARD_BORDER)
+                bad_k = abs(dh) > TOL or abs(dy) > TOL
+                bad += 1 if bad_k else 0
+                if bad_k:
+                    lines.append(f"  卡{i} 块{j}「{wkj['cls']}」高 稿 {wkj['h']:5.1f}/机 {gkj['h']:5.1f}"
+                                 f" Δ {dh:+5.1f}，块顶位移 Δ {dy:+5.1f}  ← 红")
         if dc.get("foot") and btns:
             items += len(btns)
             for b in btns:

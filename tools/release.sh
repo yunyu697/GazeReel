@@ -125,6 +125,24 @@ for f in tools/check_*.py; do
         FAILED=1
     fi
 done
+# 手机九屏的「数值对账」不在 tools/check_*.py 里（在 tools/parity/ 下，读机侧 dump），
+# 2026-12-24 之前这一层谁都没跑：量尺停在 12-21，稿改了两次，三屏卡高对着旧稿判 -19dp，
+# 发版一路绿灯。现在显式列进来，红就 FAIL。
+for f in tools/parity/check_phone_spec.py tools/parity/check_phone_parity.py; do
+    name=$(basename "$f")
+    printf '  %-34s ' "$name"
+    if python "$f" > /tmp/release-check.log 2>&1; then
+        echo "PASS"
+    elif quarantined "$name"; then
+        echo "QUARANTINED（判据基线待重定）"
+        tail -3 /tmp/release-check.log | sed 's/^/      /'
+        QUARANTINED_LIST="$QUARANTINED_LIST $name"
+    else
+        echo "FAIL"
+        tail -20 /tmp/release-check.log
+        FAILED=1
+    fi
+done
 for f in tools/run-format-check.sh tools/run-pose-check.sh; do
     printf '  %-34s ' "$(basename "$f")"
     if bash "$f" > /tmp/release-check.log 2>&1; then

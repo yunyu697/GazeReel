@@ -16,6 +16,7 @@
     python tools/parity/draft_spec.py            # 写回 docs/design/phone-spec.json
     python tools/parity/draft_spec.py --show     # 只打印每屏 cell 概要（对 idx↔tag）
 """
+import hashlib
 import io
 import json
 import os
@@ -146,8 +147,14 @@ def cdp(url):
 
 def main():
     cells, controls = cdp("file:///" + SRC.replace("\\", "/"))
+    # 量尺要能自证「量的是哪一版稿」。2026-12-24：spec 停在 12-21，稿在 12-23 把说明
+    # 折成一行、12-24 又去掉瞳距说明的双重内距，尺子没跟——于是三屏卡高集体假红 19dp。
+    # 把稿的 sha256 写进 spec，check_phone_spec 每次先比一次：稿变了而尺子没重出就红。
+    with open(SRC, "rb") as f:
+        draft_sha = hashlib.sha256(f.read()).hexdigest()
     io.open(OUT, "w", encoding="utf-8", newline="\n").write(
-        json.dumps({"source": "docs/design/phone-ui.html", "controls": controls, "cells": cells},
+        json.dumps({"source": "docs/design/phone-ui.html", "draft_sha256": draft_sha,
+                    "controls": controls, "cells": cells},
                    ensure_ascii=False, indent=1))
     for c in cells:
         if c.get("skip"):

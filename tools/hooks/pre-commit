@@ -79,3 +79,20 @@ if os.path.isdir(os.path.join(root, "output", "shots")):
         "tools/parity/check_phone_controls.py",
         hint="这是「盒子里有没有东西」那一层，卡高绿了也可能红（圆钮尺寸 / 轨道粗细）。",
     )
+    # ── 4. 九屏数值对账（卡高 / 卡间距 / nav / 卡内块）──────────────────────
+    # 2026-12-24 补：这道检查从 12-21 就在仓库里，却一直没进钩子。同期稿改了两次
+    # （说明折行、瞳距去双重内距），量尺 `phone-spec.json` 没重出，于是三屏卡高
+    # 一直对着旧稿判 -19dp——红也没人看见，因为没人跑。现在：先校量尺保鲜，
+    # 再逐屏比卡高与卡内块；红就拒提交。
+    gate(
+        "九屏数值对账",
+        "tools/parity/check_phone_spec.py",
+        hint="量尺过期就先 python tools/parity/draft_spec.py；若红项是卡内某一块，"
+        "按该块的稿值改代码（不要把容差放大）。",
+    )
+    # ── 5. 运行日志页逐项对账（CSS 常量 × dump）───────────────────────────────
+    gate(
+        "运行日志页逐项对账",
+        "tools/parity/check_phone_parity.py",
+        hint="判据出处写在每一项后面的 L 行号里，按那条 CSS 改，别改阈值。",
+    )

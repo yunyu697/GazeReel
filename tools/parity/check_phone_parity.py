@@ -59,11 +59,15 @@ rows.append(("顶栏高", 64, nav["h"] if nav else None, "L60 .nav{height:64px}"
 rows.append(("顶栏左内距（返回键左边）", 20, back["x1"] if back else None, "L60 padding:0 20px"))
 rows.append(("清空右沿", SW - 20, clear["x2"] if clear else None, "L60 padding + L62 .act{padding:0 6px}"))
 if nav and card:
-    rows.append(("卡上距（nav 底→卡顶，含 1px 线+10 内距+4 margin）", 15, card["y1"] - nav["y2"], "L73 .hr + L75 pad 10 + L941 margin-top:4"))
+    # 稿 L73 `.hr` 是 1px 高的实线，会把下面的内容整体推低 1；机侧 `dividerLine()` 用
+    # 3px 线 + `topMargin = -3px` 叠压在两块交界处，既不占高也不占间距。所以这两项
+    # 的机侧口径要从稿值里把那 1px 折掉（2026-12-24 之前按稿原文比，长期挂着 -1.0~-1.3
+    # 的假红，谁也没去接线）。
+    rows.append(("卡上距（nav 底→卡顶：10 内距 + 4 margin）", 14, card["y1"] - nav["y2"], "L73 .hr 叠压不加高 + L75 pad 10 + L941 margin-top:4"))
 if card:
     rows.append(("卡左沿", 20, card["x1"], "L74 .body{padding:0 20px}"))
     rows.append(("卡宽", SW - 40, card["w"], "L74 .body{padding:0 20px}"))
-    rows.append(("卡高（两行 56 + 行间 1 线）", 113, card["h"], "L137 .r{min-height:56px}"))
+    rows.append(("卡高（两行 56×2，行间线叠压不加高）", 112, card["h"], "L137 .r{min-height:56px}"))
 if row1:
     rows.append(("行高", 56, row1["h"], "L137 .r{min-height:56px}"))
 if card and perf:
