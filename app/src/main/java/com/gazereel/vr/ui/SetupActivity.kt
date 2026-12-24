@@ -1928,10 +1928,10 @@ class SetupActivity : AppCompatActivity() {
         val segCells = segLabels.mapIndexed { index, label ->
             TextView(this).apply {
                 text = label
-                textSize = 13f
+                textSize = 14f
                 setTypeface(typeface, Typeface.BOLD)
                 gravity = android.view.Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+                layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
                     .apply { marginEnd = if (index == segLabels.lastIndex) 0 else dp(8) }
                 isClickable = true
                 isFocusable = true
@@ -2487,12 +2487,17 @@ class SetupActivity : AppCompatActivity() {
             cell.addView(ring)
             cell.addView(TextView(this).apply {
                 text = labelOf(id)
-                textSize = 11f
+                // 自己声明档位（12sp 常规 muted），不进 XML 那套按字号分类：分类会把它抬到
+                // 13sp，行盒就不再是稿面的 14.4，整块高出 1.8。
+                tag = TAG_TYPED
+                textSize = 12f
+                includeFontPadding = false
+                applyCssLineHeight(14.4f)
                 setTextColor(grColor(if (on) R.attr.gr_accent else R.attr.gr_muted))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(9) }
+                ).apply { topMargin = dp(11) }
             })
             cell.setOnClickListener {
                 if (ThemeStore.of(this) == id) return@setOnClickListener
@@ -2731,7 +2736,10 @@ class SetupActivity : AppCompatActivity() {
                 node: TextView,
                 midCard: Boolean = false,
                 insideItem: Boolean = false,
-                topDp: Int? = null
+                topDp: Int? = null,
+                // 稿里说明的行距分两档：.grp .note 是 13px×1.55 = 20.15，
+                // .itm .note 是 19。绝大多数说明走 19，只有强调色卡那条按 20.15。
+                lineDp: Float = 19f
             ) {
                 if (card == null) startCard()
                 // 稿的说明有两种挂法，下内距不一样：
@@ -2746,7 +2754,7 @@ class SetupActivity : AppCompatActivity() {
                     px(if (insideItem) 26 else if (midCard) 10 else 14)
                 )
                 // 稿 `.itm .note{line-height:19px}`：按 CSS 口径反算附加行距。
-                node.applyCssLineHeight(19f)
+                node.applyCssLineHeight(lineDp)
                 // 稿 `.grp .note{padding-top:2px}`、`.itm .note{margin-top:7px}`、
                 // 强调色那一段的说明紧贴 `.swtr` 的 6 下内距（无上间距）。
                 (node.layoutParams as? LinearLayout.LayoutParams)?.topMargin =
@@ -2846,7 +2854,8 @@ class SetupActivity : AppCompatActivity() {
                         // 说明下面还有条目的 12px 下内距，收尾要 26 而不是 14。
                         insideItem = pageTitle == getString(R.string.settings_page_ui),
                         // 强调色卡：说明紧贴 `.swtr` 的 6 下内距，稿里没有上间距。
-                        topDp = if (prevId == R.id.themeCards) 0 else null
+                        topDp = if (prevId == R.id.themeCards) 0 else null,
+                        lineDp = if (prevId == R.id.themeCards) 20.15f else 19f
                     )
                     child is TextView && size <= 12.6f -> addSection(child)
                     child is TextView && size <= 14.6f && bold -> addSection(child)
@@ -2868,7 +2877,10 @@ class SetupActivity : AppCompatActivity() {
                                 card!!.addView(dividerLineFor(overlap = true))
                             }
                             (r.layoutParams as? LinearLayout.LayoutParams)?.topMargin = 0
-                            r.setPadding(px(16), 0, px(16), 0)
+                            // 稿 `.grp .segr{padding:12px 16px}`：段选那一行上下各 12，不是 0。
+                            // 少了这 12 的上下内距，画面与环境卡 1 就比稿矮 3.4（页签 42 撑不出 56）。
+                            val segRow = r.findViewById<View>(R.id.viewTab2d) != null
+                            r.setPadding(px(16), if (segRow) px(12) else 0, px(16), if (segRow) px(12) else 0)
                             card!!.addView(r)
                             rows++
                         }
@@ -2888,7 +2900,7 @@ class SetupActivity : AppCompatActivity() {
                 // 头部动作那三行是 SwitchMaterial 自带的文字：它也是行名，
                 // 走同一套 16/700 + 左右 16 内距（之前是 13sp 常规、文字贴卡边）。
                 if (v is SwitchMaterial) {
-                    v.textSize = 16f
+                    v.textSize = 17f
                     v.setTypeface(v.typeface, Typeface.BOLD)
                     v.setTextColor(grColor(R.attr.gr_text))
                     v.setPadding(px(16), 0, px(16), 0)
@@ -2907,7 +2919,7 @@ class SetupActivity : AppCompatActivity() {
                         // 字号按稿 11px 会只有 13 高（稿 15），所以仍用 12sp，
                         // 只把字体自带的 includeFontPadding 去掉，行盒落到 14.6，
                         // 再补 0.4dp 到稿的 15（alpha13 实测比稿矮 0.9，瞳距卡因此再矮一档）。
-                        v.textSize = 12f
+                        v.textSize = 12.5f
                         v.includeFontPadding = false
                         if (v.minimumHeight < px(15)) v.minimumHeight = px(15)
                         v.gravity = android.view.Gravity.CENTER_VERTICAL
@@ -2915,30 +2927,30 @@ class SetupActivity : AppCompatActivity() {
                     }
                     // 值：稿 `.stp .val` / `.ir .v` 13px(≈12sp) 粗体正文色
                     idName.endsWith("Value") -> {
-                        v.textSize = 13f
+                        v.textSize = 15f
                         v.setTypeface(v.typeface, Typeface.BOLD)
                         v.setTextColor(grColor(R.attr.gr_text))
                     }
                     // 行名：稿 `.ir > .k` 16px(≈15sp) 粗体正文色
                     bold && size >= 14f -> {
-                        v.textSize = 16f
+                        v.textSize = 17f
                         v.setTypeface(v.typeface, Typeface.BOLD)
                         v.setTextColor(grColor(R.attr.gr_text))
                     }
                     // 分段小标题：稿 `.segr` 13px 粗体，比行名小一档
                     bold -> {
-                        v.textSize = 13f
+                        v.textSize = 14f
                         v.setTypeface(v.typeface, Typeface.BOLD)
                         v.setTextColor(grColor(R.attr.gr_text))
                     }
                     // 说明：稿 `.itm .note` 12px 常规 muted
                     size <= 12.6f -> {
-                        v.textSize = 12f
+                        v.textSize = 13f
                         v.setTypeface(v.typeface, Typeface.NORMAL)
                         v.setTextColor(grColor(R.attr.gr_muted))
                     }
                     else -> {
-                        v.textSize = 15f
+                        v.textSize = 16.5f
                         v.setTypeface(v.typeface, Typeface.BOLD)
                         v.setTextColor(grColor(R.attr.gr_text))
                     }
@@ -3280,7 +3292,7 @@ class SetupActivity : AppCompatActivity() {
             line.addView(TextView(this).apply {
                 text = title
                 tag = TAG_TYPED
-                textSize = 16f
+                textSize = 17f
                 setTypeface(typeface, Typeface.BOLD)
                 setTextColor(grColor(R.attr.gr_text))
                 maxLines = 1
@@ -3291,7 +3303,7 @@ class SetupActivity : AppCompatActivity() {
                 line.addView(TextView(this).apply {
                     text = value
                     tag = TAG_TYPED
-                    textSize = 12f
+                    textSize = 13f
                     setTextColor(grColor(R.attr.gr_muted))
                     maxLines = 1
                     layoutParams = LinearLayout.LayoutParams(
@@ -3352,7 +3364,7 @@ class SetupActivity : AppCompatActivity() {
         var scrollLeftToRow: (Int) -> Unit = {}
 
         fun applyTitle() {
-            title.textSize = 26f
+            title.textSize = 28f
             title.text = if (current < 0) {
                 getString(R.string.settings_title)
             } else {
@@ -3442,11 +3454,11 @@ class SetupActivity : AppCompatActivity() {
             text = getString(R.string.settings_look_note)
             textSize = 12f
             setTextColor(grColor(R.attr.gr_muted))
-            // 稿 `.grp .note{line-height:1.55}` = 18.6dp：按 CSS 口径反算，不再拿倍率乘字体行高。
-            applyCssLineHeight(18.6f)
+            // 稿 `.grp .note{font-size:13px;line-height:1.55}` = 20.15dp：按 CSS 口径反算。
+            applyCssLineHeight(20.15f)
             // 稿 `.note{padding:2px 16px 14px}`。卡底还压着容器自身的 11.8（px(12) 取整），
             // 加上分段条 110px（42dp=110.25 被取整）少掉的 0.25，这里补到 3 才是稿的合计高。
-            setPadding(0, px(2), 0, px(3))
+            setPadding(0, px(2), 0, px(4))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -3584,12 +3596,15 @@ class SetupActivity : AppCompatActivity() {
 
         fun sectionLabel(text: String): TextView = TextView(this).apply {
             this.text = text
-            textSize = 12f
+            // 自己声明档位（页内小标题 13sp 粗体），不进 XML 那套按字号分类。
+            tag = TAG_TYPED
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(grColor(R.attr.gr_muted))
             // 稿 Q：小标题到上一张卡底 42（= 11 上距 + 18.6 行盒 + 12 卡间距）。
             // 原来上距 16、单行盒只有 16.9，两段间距都多 1.5~3（实测 +3.0 / +2.9）。
             setPadding(px(2), px(11), px(2), 0)
-            applyCssLineHeight(18.6f)
+            applyCssLineHeight(20.15f)
         }
 
         // 稿 `.grp .note{padding:0 16px 14px}`：上间距是 2、不是 10（alpha13 实测
@@ -3605,7 +3620,7 @@ class SetupActivity : AppCompatActivity() {
             setTextColor(grColor(R.attr.gr_muted))
             setPadding(px(16), px(top), px(16), px(bottom))
             // 行距要在内距之后设：单行说明的最小行盒 = 目标 + 内距。
-            applyCssLineHeight(18.6f)
+            applyCssLineHeight(20.15f)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -3622,22 +3637,22 @@ class SetupActivity : AppCompatActivity() {
             onClick: (() -> Unit)? = null
         ): TextView = TextView(this).apply {
             this.text = text
-            textSize = 12f
+            textSize = 13f
             setTypeface(typeface, Typeface.BOLD)
             gravity = android.view.Gravity.CENTER
-            minWidth = px(64)
+            minWidth = px(72)
             setPadding(px(11), 0, px(11), 0)
             // gapStart 是「和左边那颗胶囊的间隔」，不是自身的外边距：放在行首时传 0，
             // 否则第一颗会整行右移 10dp（更新源卡里「保存」比输入框左缘多出 26px 就是这么来的）。
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-                px(28)
+                px(36)
             ).apply { marginStart = px(gapStart) }
             val accent = grColor(R.attr.gr_accent)
             val inkOn = if (ghost) grColor(R.attr.gr_muted) else accent
             setTextColor(inkOn)
             val shapeOn = GradientDrawable().apply {
-                cornerRadius = px(28) / 2f
+                cornerRadius = px(36) / 2f
                 if (ghost) {
                     setColor(0x148FA3BC)
                     setStroke(px(1).coerceAtLeast(1), 0x338FA3BC)
@@ -3649,7 +3664,7 @@ class SetupActivity : AppCompatActivity() {
             // 空动作 = **不填充** + 中性描边 + muted 字：填充是「能点」的主信号，描边只负责
             // 「这里原本是一颗胶囊」。去掉描边会让它读成一行灰字标签，用户看不出原来有按钮。
             val shapeOff = GradientDrawable().apply {
-                cornerRadius = px(28) / 2f
+                cornerRadius = px(36) / 2f
                 setColor(grColor(R.attr.gr_surface))
                 setStroke(px(1).coerceAtLeast(1), grColor(R.attr.gr_border))
             }
@@ -3684,14 +3699,14 @@ class SetupActivity : AppCompatActivity() {
         titleBox.addView(TextView(this).apply {
             text = getString(R.string.setup_update_check_row)
             tag = TAG_TYPED
-            textSize = 16f
+            textSize = 17f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(grColor(R.attr.gr_text))
             maxLines = 1
         })
         val updateDetail = TextView(this).apply {
             text = updateDetailText
-            textSize = 12f
+            textSize = 13f
             setTextColor(grColor(R.attr.gr_muted))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -3846,13 +3861,13 @@ class SetupActivity : AppCompatActivity() {
                 }
                 line.addView(TextView(this).apply {
                     text = label
-                    textSize = 13f
+                    textSize = 14f
                     setTextColor(grColor(if (selected) R.attr.gr_text else R.attr.gr_muted))
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 })
                 line.addView(TextView(this).apply {
                     text = latencyText(id)
-                    textSize = 12f
+                    textSize = 13f
                     setTextColor(grColor(if (selected) R.attr.gr_accent else R.attr.gr_muted))
                 })
                 mirrorList.addView(line)
@@ -3902,7 +3917,7 @@ class SetupActivity : AppCompatActivity() {
         sourceCard.addView(sourceBox)
         val sourceInput = EditText(this).apply {
             hint = getString(R.string.setup_update_source_hint)
-            textSize = 13f
+            textSize = 14f
             setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_URI
@@ -3912,7 +3927,7 @@ class SetupActivity : AppCompatActivity() {
             setPadding(px(12), 0, px(12), 0)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                px(48)
+                px(50)
             )
             background = GradientDrawable().apply {
                 cornerRadius = px(12).toFloat()
@@ -4012,14 +4027,14 @@ class SetupActivity : AppCompatActivity() {
             setPadding(px(16), px(0), px(16), px(0))
             addView(TextView(this@SetupActivity).apply {
                 text = "GazeReel 凝影"
-                textSize = 16f
+                textSize = 17f
                 setTypeface(typeface, Typeface.BOLD)
                 setTextColor(grColor(R.attr.gr_text))
                 tag = TAG_TYPED
             })
             addView(TextView(this@SetupActivity).apply {
                 text = "版本 · ${currentVersion()}"
-                textSize = 12f
+                textSize = 13f
                 setTextColor(grColor(R.attr.gr_muted))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -4036,7 +4051,7 @@ class SetupActivity : AppCompatActivity() {
             textSize = 12f
             setTextColor(grColor(R.attr.gr_muted))
             setPadding(px(16), px(2), px(16), px(10))
-            applyCssLineHeight(18.6f)
+            applyCssLineHeight(20.15f)
             foldNote(this)
         })
         aboutCard.addView(dividerLine())
@@ -4096,7 +4111,7 @@ class SetupActivity : AppCompatActivity() {
                 }
                 line.addView(TextView(this).apply {
                     text = getString(group.first)
-                    textSize = 14f
+                    textSize = 15f
                     setTextColor(grColor(R.attr.gr_text))
                     layoutParams = LinearLayout.LayoutParams(
                         0,
@@ -4879,6 +4894,24 @@ class SetupActivity : AppCompatActivity() {
 
         // ── V2.5 播放与显示：与 VR 内设置同一份存储 ──────────────────
         // 2.5.0-alpha2：亮度十档、音量十档（音量档位即系统刻度）。与 VR 内同一套换算。
+        // 2.8.8：**以系统值为准**。上一版这一页只读 app 里存的那一格，用户把屏幕亮度
+        // 滑到一半、或者音量早被侧键改过，进来还是旧读数（最典型的一幕是「系统有音量、
+        // 这里显示 0」）。打开这一页时先问系统，读不到（-1）才保持 app 里的值。
+        val screenBrightness = com.gazereel.vr.player.SystemBrightness(this)
+        screenBrightness.percent().takeIf { it >= 0 }?.let { sys ->
+            val snapped = VrSettings.BRIGHTNESS_STEPS[
+                VrSettings.stepOf(VrSettings.BRIGHTNESS_STEPS, sys)
+            ]
+            if (snapped != repo.current.brightness) {
+                repo.update { it.copy(brightness = snapped) }
+            }
+        }
+        /** 亮度落窗口：用户眼前这块是设置页自己的窗口，改 Activity 那层他看不见。 */
+        fun applyWindowBrightness(percent: Int) {
+            val lp = dialog.window?.attributes ?: return
+            lp.screenBrightness = (percent / 100f).coerceIn(0.05f, 1f)
+            dialog.window?.attributes = lp
+        }
         var brightIdx = VrSettings.brightnessStep(repo.current.brightness)
         fun renderBrightness() {
             view.brightnessValue.text = VrSettings.brightnessLabel(brightIdx)
@@ -4895,6 +4928,8 @@ class SetupActivity : AppCompatActivity() {
                 RunLog.append("ui", "亮度 → ${VrSettings.brightnessLabel(c)}")
             }
             renderBrightness()
+            // 2.8.8：亮度要当场看得见 —— 写窗口亮度而不是只存一个数。
+            applyWindowBrightness(VrSettings.BRIGHTNESS_STEPS[c])
         }
         // 稿 O：连续值只有轨道，没有 ± 按钮。
         view.brightnessSlider.valueTo = VrSettings.BRIGHTNESS_STEPS.lastIndex.toFloat()
@@ -4902,7 +4937,18 @@ class SetupActivity : AppCompatActivity() {
         // 2.8.5：轨道 42dp 高，纵向补到 48dp；拖动走 x 轴，上方多出的 3dp 照样能起拖。
         padTouchHeight(view.brightnessSlider)
         renderBrightness()
-
+        // 窗口亮度要在这一页一露头就对上读数：不然「亮度 70%」配一块 40% 亮的屏，
+        // 用户只会觉得这个滑块坏了。等窗口挂上再设一次。
+        dialog.window?.decorView?.post {
+            applyWindowBrightness(VrSettings.BRIGHTNESS_STEPS[brightIdx])
+        }
+        val systemVolume = com.gazereel.vr.player.SystemVolume(this)
+        systemVolume.percent().takeIf { it >= 0 }?.let { sys ->
+            val snapped = VrSettings.VOLUME_STEPS[VrSettings.stepOf(VrSettings.VOLUME_STEPS, sys)]
+            if (snapped != repo.current.volume) {
+                repo.update { it.copy(volume = snapped) }
+            }
+        }
         var volumeIdx = VrSettings.volumeStep(repo.current.volume)
         fun renderVolume() {
             view.volumeValue.text = "${volumeIdx + 1} / ${VrSettings.VOLUME_STEPS.size}"
@@ -4914,8 +4960,9 @@ class SetupActivity : AppCompatActivity() {
             val c = next.coerceIn(0, VrSettings.VOLUME_STEPS.lastIndex)
             if (c != volumeIdx) {
                 volumeIdx = c
-                // 手机端不直接改系统音量（会与侧键抢），只写 app 里的档位；
-                // 进 VR 后第一次调音量会以系统当前值为基准重新对齐。
+                // 2.8.8：直接改系统媒体音量。原来「手机端只存档位、不动系统」，
+                // 于是界面显示 3/10、系统还是 0 —— 用户听到的和看到的不是一件事。
+                systemVolume.setPercent(VrSettings.VOLUME_STEPS[c])
                 repo.update { it.copy(volume = VrSettings.VOLUME_STEPS[c]) }
                 RunLog.append("ui", "音量档位 → ${c + 1} / ${VrSettings.VOLUME_STEPS.size}")
             }
@@ -6227,7 +6274,7 @@ class SetupActivity : AppCompatActivity() {
         if (sources.isEmpty() && landEmpty) {
             binding.sourceList.addView(TextView(this).apply {
                 text = getString(R.string.source_empty_hint)
-                textSize = 14f
+                textSize = 15f
                 setTextColor(muted)
                 gravity = android.view.Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(

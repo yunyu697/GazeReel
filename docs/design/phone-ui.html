@@ -59,12 +59,12 @@
   .sb .bat::after{content:"";position:absolute;right:-3px;top:3.5px;width:2px;height:4px;background:rgba(231,240,250,.7);border-radius:0 1px 1px 0}
   .nav{height:64px;flex:none;display:flex;align-items:center;padding:0 20px;gap:10px}
 /* rc7：子页动作（保存/完成）在顶栏右侧，13px 强调色，不做底部通栏按钮 */
-.nav .act{margin-left:auto;font-size:13px;font-weight:700;color:var(--accent);padding:0 6px}
-  .nav .ttl{font-size:26px;font-weight:700;color:var(--text);letter-spacing:.2px}
+.nav .act{margin-left:auto;font-size:15px;font-weight:700;color:var(--accent);padding:0 6px}
+  .nav .ttl{font-size:28px;font-weight:700;color:var(--text);letter-spacing:.2px}
   .nav .brandbar{width:3px;height:22px;background:var(--accent);border-radius:2px}
   /* 品牌串只此一套：竖屏顶栏与横屏顶栏共用，字距 0.02（= 竖屏实机），中文副名 0 */
-  .brand{font-size:16px;font-weight:700;letter-spacing:.02em;color:var(--text)}
-  .brandcn{font-size:13px;font-weight:400;color:var(--muted);margin-left:2px;letter-spacing:0}
+  .brand{font-size:18px;font-weight:700;letter-spacing:.02em;color:var(--text)}
+  .brandcn{font-size:14px;font-weight:400;color:var(--muted);margin-left:2px;letter-spacing:0}
   .nav .sp{flex:1}
   .back{width:11px;height:11px;border-left:1.7px solid #D6E3F1;border-bottom:1.7px solid #D6E3F1;
     transform:rotate(45deg);margin:0 6px 0 6px;border-radius:1px}
@@ -73,8 +73,8 @@
   .hr{height:1px;background:var(--line);flex:none;margin:0}
   .body{flex:1;padding:6px 20px 0;min-height:0}
   .body.pad{padding-top:10px}
-  .hero{font-size:26px;font-weight:700;letter-spacing:.3px;color:#F5FAFF;line-height:34px}
-  .sub{margin-top:6px;font-size:12px;color:var(--muted);letter-spacing:.1px}
+  .hero{font-size:30px;font-weight:700;letter-spacing:.3px;color:#F5FAFF;line-height:38px}
+  .sub{margin-top:6px;font-size:14px;color:var(--muted);letter-spacing:.1px}
   /* 卡片 */
   .card{background:var(--surface);border:1px solid var(--brd);border-radius:16px;
     padding:14px;display:flex;align-items:center;gap:12px;min-height:72px}
@@ -89,8 +89,8 @@
   .dot.warn{background:var(--busy);box-shadow:0 0 0 3px rgba(232,192,121,.12)}
   .dot.bad{background:var(--err);box-shadow:0 0 0 3px rgba(240,162,155,.12)}
   .dot.idle{background:#3E5068;box-shadow:none}
-  .chip{font-size:12px;font-weight:600;color:var(--accent);background:var(--a10);
-    border:1px solid var(--a24);border-radius:999px;padding:5px 11px;white-space:nowrap}
+  .chip{font-size:13px;font-weight:600;color:var(--accent);background:var(--a10);
+    border:1px solid var(--a24);border-radius:999px;padding:9px 13px;white-space:nowrap}
   .chip.ghost{color:var(--muted);background:rgba(143,163,188,.08);border-color:rgba(143,163,188,.20)}
   .chip.warn{color:var(--busy);background:rgba(232,192,121,.10);border-color:rgba(232,192,121,.24)}
   .chip.bad{color:var(--err);background:rgba(240,162,155,.10);border-color:rgba(240,162,155,.24)}
@@ -123,21 +123,21 @@
   .foot.ctr{display:flex;justify-content:center}
   .btn.auto{display:inline-flex;width:auto;padding:0 34px;align-items:center;justify-content:center;justify-self:start}
   /* 顶栏主行动：设置键右侧，宽度按内容，不占满 */
-  .navpill{height:48px;padding:0 22px;font-size:14px;font-weight:700;letter-spacing:.3px;
+  .navpill{height:52px;padding:0 22px;font-size:15px;font-weight:700;letter-spacing:.3px;
     border-radius:13px;margin-left:6px;flex:none;white-space:nowrap}
   .brand,.brandcn{flex:none;white-space:nowrap}
   /* 横屏设置：左栏常驻分组导航（208）+ 右栏选中组内容 */
   .setbody{display:flex;flex:1;min-height:0}
   .setl{width:208px;flex:none;padding:10px;overflow:hidden}
   .setl .lr{height:48px;display:flex;align-items:center;padding:0 12px;border-radius:10px;
-    font-size:14px;color:var(--text)}
+    font-size:15px;color:var(--text)}
   .setl .lr.on{background:var(--a10);color:var(--accent);font-weight:600}
   .setr{flex:1;border-left:1px solid var(--line);padding:6px 20px 16px;min-width:0;overflow:hidden}
   /* 设置列表 */
   .grp{background:var(--surface);border:1px solid var(--brd);border-radius:16px;overflow:hidden}
   .grp + .grp{margin-top:12px}
   /* 说明默认折一行（2.7.4）：超一行的截断打省略号，点该行展开全文，文案不改。 */
-  .grp .note{padding:0 16px 14px;font-size:12px;line-height:1.55;color:var(--muted);
+  .grp .note{padding:0 16px 14px;font-size:13px;line-height:1.55;color:var(--muted);
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .grp .segr{padding:12px 16px;display:block}
   .grp .swtr{padding:14px 16px 6px}
@@ -150,13 +150,13 @@
   .r:first-child{border-top:0}
   .r > div:first-child{flex:1;min-width:0}
   .r .chip{flex:none}
-  .r .k{font-size:16px;font-weight:700;color:var(--text)}
-  .r .k2{font-size:12px;color:var(--muted);margin-top:2px}
-  .r .v{margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap}
+  .r .k{font-size:17px;font-weight:700;color:var(--text)}
+  .r .k2{font-size:13px;color:var(--muted);margin-top:2px}
+  .r .v{margin-left:auto;font-size:13px;color:var(--muted);white-space:nowrap}
   .r .v.a{color:var(--accent)}
   .chev{width:7px;height:7px;border-right:1.4px solid #6F849D;border-top:1.4px solid #6F849D;
     transform:rotate(45deg);margin-left:9px;flex:none}
-  .lab{margin:18px 0 8px;font-size:12px;letter-spacing:.10em;color:#8FA3BC}
+  .lab{margin:18px 0 8px;font-size:13px;letter-spacing:.10em;color:#8FA3BC}
   /* 控件 */
   .sw{width:46px;height:27px;border-radius:999px;background:var(--accent);position:relative;margin-left:auto;flex:none}
   .sw::after{content:"";position:absolute;top:3px;right:3px;width:21px;height:21px;border-radius:50%;background:#06121A}
@@ -167,9 +167,9 @@
   .sl b{position:absolute;top:50%;width:16px;height:16px;border-radius:50%;background:var(--accent);
     transform:translate(-50%,-50%);box-shadow:0 0 0 4px var(--a14)}
   .stp{display:flex;align-items:center;gap:8px;margin-left:auto;flex:none}
-  .stp .k{width:30px;height:30px;border-radius:50%;background:#1B3049;display:grid;place-items:center;
-    font-size:15px;color:#CFDDEC;font-weight:600}
-  .stp .val{min-width:62px;text-align:center;font-size:13px;color:var(--text);font-weight:700}
+  .stp .k{width:40px;height:40px;border-radius:50%;background:#1B3049;display:grid;place-items:center;
+    font-size:18px;color:#CFDDEC;font-weight:600}
+  .stp .val{min-width:62px;text-align:center;font-size:15px;color:var(--text);font-weight:700}
   .seg{display:flex;gap:8px;margin-top:14px}
   .seg .s{flex:1;height:42px;border-radius:11px;background:var(--raised);border:1px solid var(--brd);
     display:grid;place-items:center;font-size:13px;color:#A9BACE;font-weight:600}
@@ -197,7 +197,7 @@
     border-radius:16px;padding:14px;min-height:64px}
   .theme + .theme{margin-top:10px}
   .theme .sw3{width:26px;height:26px;border-radius:9px}
-  .theme .n{font-size:15px;color:var(--text);font-weight:600}
+  .theme .n{font-size:16px;color:var(--text);font-weight:600}
   .theme.on{border-color:var(--a50);background:var(--a06)}
   .theme .ck{margin-left:auto;width:20px;height:20px;border-radius:50%;border:1.5px solid #3A4F68}
   .theme.on .ck{border-color:var(--accent);background:var(--accent);position:relative}
@@ -205,7 +205,7 @@
     border-right:2px solid var(--deep);border-bottom:2px solid var(--deep);transform:rotate(42deg)}
 /* rc6：强调色改一行可点击色标——52 环 + 38 色块 + 11sp 名 */
 .swtrow{display:flex;align-items:flex-start;margin-top:8px}
-.swt{flex:1;display:flex;flex-direction:column;align-items:center;gap:9px}
+.swt{flex:1;display:flex;flex-direction:column;align-items:center;gap:11px}
 .swt .ring{width:52px;height:52px;border-radius:50%;border:1px solid var(--brd);
   display:flex;align-items:center;justify-content:center}
 .swt.on .ring{border:2px solid var(--accent)}
@@ -214,9 +214,9 @@
 .swt .disc.tk{color:var(--deep)}
 .swt .nm{font-size:12px;color:var(--muted)}
 .swt.on .nm{color:var(--accent);font-weight:700}  /* 日志 */
-  .mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:11px;line-height:18px;color:#9FB4CB}
+  .mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:13px;line-height:19px;color:#9FB4CB}
   .logbox{background:var(--logbg);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-top:12px}
-  .logbox .hd{font-size:11.5px;color:#6F849D;letter-spacing:.08em;margin-bottom:8px}
+  .logbox .hd{font-size:13px;color:#6F849D;letter-spacing:.08em;margin-bottom:8px}
   /* 2.7.3：日志行必须读全。原来 nowrap + 省略号，右边那半句 URL/路径/sha 永远看不见，
      排障时最关键的信息正好被切掉。改成自动折行，无空格的长串按字符断。 */
   .logbox .ln{white-space:pre-wrap;overflow-wrap:anywhere}

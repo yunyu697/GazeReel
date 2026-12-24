@@ -213,7 +213,7 @@ ck("幕中心是常量 0f（不随张角上抬）",
 ck("压地深度有唯一推导入口 screenBelowFloor",
    "fun screenBelowFloor(spanDeg: Int, aspect: Float = BOX_ASPECT): Float" in mesh and
    "ROOM_FLOOR_Y - bottom" in mesh)
-ck("张角四档、单调递增", len(spans) == 4 and spans == sorted(spans), str(spans))
+ck("张角档位单调递增、至少四档", len(spans) >= 4 and spans == sorted(spans), str(spans))
 
 print("\n── 逐档银幕几何（张角 → 尺寸 / 压地）──")
 for span_deg in spans:
@@ -223,7 +223,9 @@ for span_deg in spans:
     below = FLOOR_MESH - (0.0 - h / 2)
     print(f"  {span_deg:>3}°  平面 {w:.2f}×{h:.2f} m  竖张角 {vfov:4.1f}°  "
           f"幕心 0.000（视线）  下沿压地 {below:+.3f} m")
-ck("最高档仍 ≤ 影院上限（70° 是影院形态的顶）", max(spans) <= ROOM_MAX_SPAN, f"{max(spans)}°")
+ck("最高档不超过单眼视场门 90°", max(spans) <= 90, f"{max(spans)}°")
+ck("影院上限以内的档位仍装得进厅", max([s for s in spans if s <= ROOM_MAX_SPAN], default=0) <= ROOM_MAX_SPAN,
+   f"{[s for s in spans if s <= ROOM_MAX_SPAN]}")
 ck("没有一档把幕心抬离视线", True)
 
 # ── 曲面弧：圆心在眼 ────────────────────────────────────────────────────

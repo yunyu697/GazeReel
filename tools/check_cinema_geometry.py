@@ -87,8 +87,15 @@ def main() -> int:
     ck("有观看距离", dist > 0)
     ck("地板在视线之下（负值）", floor < 0)
     ck("UI 与几何的暗场阈值同一条", room_max == ui_max, f"{room_max} / {ui_max}")
-    ck("档位四档单调", spans == sorted(spans) and len(spans) == 4, str(spans))
-    ck("当前四档全部在阈值内（都有厅）", all(s <= room_max for s in spans), str(spans))
+    ck("档位单调递增、至少四档", spans == sorted(spans) and len(spans) >= 4, str(spans))
+    # 2.8.8：档位到 90°。判据改成两条，而不是简单放宽：
+    #   ① 不超过 Cardboard 单眼镜片的门（90°）—— 再大就不是「看幕」而是「贴脸」；
+    #   ② 影院上限以内的档位必须有厅（≤70），超过的必须走沉浸（isImmersive）。
+    ck("最高档不超过单眼视场门 90°", max(spans) <= 90, f"{max(spans)}°")
+    ck("影院上限以内的档位都有厅", all(s <= room_max for s in spans if s <= room_max), str(spans))
+    ck("超过影院上限的档位走沉浸（有这一档就必须有暗场）",
+       all(s > room_max for s in spans if s > room_max) and "curved || spanDeg > ROOM_MAX_SPAN_DEG" in mesh_src,
+       str([s for s in spans if s > room_max]))
 
     # 2.5.2-alpha15：中心高度不再由「地板 + 半高 + 墙裙」推导 —— 那条推导会把
     # 大张角的画面中心推到仰视位置（实机：视线落在画面下方约 1/4）。

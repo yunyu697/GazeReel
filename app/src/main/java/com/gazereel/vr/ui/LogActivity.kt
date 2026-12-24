@@ -73,7 +73,7 @@ class LogActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
         bar.addView(TextView(this).apply {
             text = getString(R.string.log_title)
-            textSize = 26f
+            textSize = 28f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(grColor(R.attr.gr_text))
         }, LinearLayout.LayoutParams(
@@ -81,10 +81,10 @@ class LogActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { marginStart = dp(10) })
         bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        // 稿 `.nav .v.a{font-size:13px;color:accent}`，可点区仍给满 48。
+        // 稿 `.nav .v.a{font-size:15px;color:accent}`，可点区仍给满 48。
         bar.addView(TextView(this).apply {
             text = getString(R.string.log_clear)
-            textSize = 13f
+            textSize = 15f
             setTextColor(grColor(R.attr.gr_accent))
             gravity = Gravity.CENTER
             minHeight = dp(48)
@@ -248,13 +248,13 @@ class LogActivity : AppCompatActivity() {
             setPadding(dp(16), 0, dp(16), 0)
             addView(TextView(this@LogActivity).apply {
                 text = key
-                textSize = 16f
+                textSize = 17f
                 setTypeface(typeface, Typeface.BOLD)
                 setTextColor(grColor(R.attr.gr_text))
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(TextView(this@LogActivity).apply {
                 text = value
-                textSize = 12f
+                textSize = 13f
                 setTextColor(grColor(R.attr.gr_muted))
             }, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -279,7 +279,7 @@ class LogActivity : AppCompatActivity() {
             }
             addView(TextView(this@LogActivity).apply {
                 text = title
-                textSize = 11.5f
+                textSize = 13f
                 letterSpacing = 0.08f
                 // 「比正文弱一档」原来靠把 muted 往页底混 30% 做出来：深色下刚好，
                 // 浅色下 muted 往浅底混 30% 直接掉到 2.67:1（浅色唯独这两处看不清）。
@@ -312,9 +312,9 @@ class LogActivity : AppCompatActivity() {
             }
         }
 
-    /** 稿 `.mono{font-size:11px;line-height:18px}`。 */
+    /** 稿 `.mono{font-size:13px;line-height:19px}`。 */
     private fun monoTextView(): TextView = TextView(this).apply {
-        textSize = 11f
+        textSize = 13f
         typeface = Typeface.MONOSPACE
         // `.mono` 比框题亮一档（#9FB4CB vs #6F849D），按主题两色插值，换琥珀/靛蓝也成立。
         setTextColor(blend(grColor(R.attr.gr_muted), grColor(R.attr.gr_text), 0.30f))
@@ -325,14 +325,14 @@ class LogActivity : AppCompatActivity() {
         setHorizontallyScrolling(false)
         breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE
         hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
-        applyCssLineHeight(18f)
+        applyCssLineHeight(19f)
     }
 
     /** 底栏按钮：`.btn{height:56px;border-radius:14px}`，ghost 只描边。 */
     private fun footButton(label: String, primary: Boolean, onClick: () -> Unit): TextView =
         TextView(this).apply {
             text = label
-            textSize = 16f
+            textSize = 17f
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
             isClickable = true
