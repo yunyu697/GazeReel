@@ -3360,6 +3360,9 @@ class SetupActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
+        // 与关于页同一口径：说明默认折一行，点开看全。原来这段不折，浅色下两行大字
+        // 把卡撑高，又和别的页的说明不是一个读法。
+        foldNote(lookNote)
         val appearancePage = pageBoxes[SETTINGS_PAGE_APPEARANCE]
         // 稿 L 卡 1 = 分段行 + 说明，两者同一张卡：说明单独挂页盒会掉到卡外，
         // 变成「卡 / 浮动说明 / 卡」，实测卡 1 只剩 66.7、说明另起 59.4。
@@ -3515,6 +3518,7 @@ class SetupActivity : AppCompatActivity() {
         fun chip(
             text: String,
             ghost: Boolean = false,
+            gapStart: Int = 10,
             onClick: (() -> Unit)? = null
         ): TextView = TextView(this).apply {
             this.text = text
@@ -3523,10 +3527,12 @@ class SetupActivity : AppCompatActivity() {
             gravity = android.view.Gravity.CENTER
             minWidth = px(64)
             setPadding(px(11), 0, px(11), 0)
+            // gapStart 是「和左边那颗胶囊的间隔」，不是自身的外边距：放在行首时传 0，
+            // 否则第一颗会整行右移 10dp（更新源卡里「保存」比输入框左缘多出 26px 就是这么来的）。
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 px(28)
-            ).apply { marginStart = px(10) }
+            ).apply { marginStart = px(gapStart) }
             val accent = grColor(R.attr.gr_accent)
             val inkOn = if (ghost) grColor(R.attr.gr_muted) else accent
             setTextColor(inkOn)
@@ -3822,7 +3828,7 @@ class SetupActivity : AppCompatActivity() {
             ).apply { topMargin = px(10) }
         }
         // 稿 Q：更新源下面两颗是**小胶囊 chip**（12sp / 28dp），不是 44dp 大实心按钮。
-        val saveSource = chip(getString(R.string.setup_update_source_save))
+        val saveSource = chip(getString(R.string.setup_update_source_save), gapStart = 0)
         val clearSource = chip(getString(R.string.setup_update_source_clear), ghost = true)
         sourceActions.addView(saveSource)
         sourceActions.addView(clearSource)

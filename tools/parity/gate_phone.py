@@ -36,6 +36,7 @@ import sys
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 LOCK = os.path.join(REPO, "docs", "design", "phone-copy.lock")
 PAIRS = os.path.join(REPO, "docs", "design", "phone-pairs.json")
+PAIRS_LIGHT = os.path.join(REPO, "docs", "design", "phone-pairs-light.json")
 STRINGS = os.path.join(REPO, "app", "src", "main", "res", "values", "strings.xml")
 CODE = [
     os.path.join(REPO, "app", "src", "main", "java", "com", "gazereel", "vr", "ui", "SetupActivity.kt"),
@@ -168,8 +169,68 @@ def cmd_check():
     return 1 if red else 0
 
 
+def cmd_write_light_pairs():
+    """浅色九屏的成对清单。
+
+    为什么单独一份：九屏证据一直是深色 + 界面大小 140% 采的，而默认主题是浅色。
+    浅色从没进过门禁，于是「深色刚好、浅色看不见」的写法能一路绿灯（2.7.8 的
+    日志框小标题 2.67:1 就是这么漏的）。浅色图由人工按同一组 tag 采：
+    s_light_<tag>.png（机侧）+ draft_light_<tag>.png（稿侧 light 渲染）。
+    """
+    pairs = {"code_fp": code_fp(), "look": "light", "screens": {}}
+    for t in TAGS:
+        d = os.path.join(SHOTS, "draft_light_%s.png" % t)
+        m = os.path.join(SHOTS, "s_light_%s.png" % t)
+        pairs["screens"][t] = {
+            "draft_sha256": sha(d) if os.path.exists(d) else None,
+            "device_sha256": sha(m) if os.path.exists(m) else None,
+        }
+    io.open(PAIRS_LIGHT, "w", encoding="utf-8", newline="\n").write(
+        json.dumps(pairs, ensure_ascii=False, indent=2) + "\n")
+    miss = [t for t in TAGS if not pairs["screens"][t]["draft_sha256"]
+            or not pairs["screens"][t]["device_sha256"]]
+    print("浅色成对证据：%d 屏 → %s" % (len(TAGS) - len(miss), PAIRS_LIGHT))
+    if miss:
+        print("缺图：" + ", ".join(miss))
+        return 1
+    return 0
+
+
+def cmd_check_light():
+    """浅色九屏：与深色同一把尺子，只换成 light 命名。"""
+    red = 0
+    if not os.path.exists(PAIRS_LIGHT):
+        print("红：缺浅色成对证据 %s，跑 refresh-light" % PAIRS_LIGHT)
+        return 1
+    pairs = json.load(io.open(PAIRS_LIGHT, encoding="utf-8"))
+    if pairs.get("code_fp") != code_fp():
+        print("红：界面代码变了，但 phone-pairs-light.json 没跟着更新——先重出浅色九屏")
+        red += 1
+    else:
+        print("OK  浅色界面码指纹一致")
+    for t in TAGS:
+        rec = pairs["screens"].get(t) or {}
+        d = os.path.join(SHOTS, "draft_light_%s.png" % t)
+        m = os.path.join(SHOTS, "s_light_%s.png" % t)
+        if not os.path.exists(d) or not os.path.exists(m):
+            print("红：%s 缺浅色稿图或机图（draft_light_%s.png / s_light_%s.png）" % (t, t, t))
+            red += 1
+            continue
+        if sha(d) != rec.get("draft_sha256") or sha(m) != rec.get("device_sha256"):
+            print("红：%s 的浅色图与清单里的哈希不一致（换过图但没 refresh-light）" % t)
+            red += 1
+    if red == 0:
+        print("OK  浅色九屏成对证据 %d 屏" % len(TAGS))
+    print("\n结果：%s" % ("全绿" if red == 0 else "%d 红" % red))
+    return 1 if red else 0
+
+
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "check"
     if mode == "refresh":
         sys.exit(cmd_refresh("--no-device" in sys.argv))
+    if mode == "refresh-light":
+        sys.exit(cmd_write_light_pairs())
+    if mode == "check-light":
+        sys.exit(cmd_check_light())
     sys.exit(cmd_check())

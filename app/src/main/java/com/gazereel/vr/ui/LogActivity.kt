@@ -281,7 +281,10 @@ class LogActivity : AppCompatActivity() {
                 text = title
                 textSize = 11.5f
                 letterSpacing = 0.08f
-                setTextColor(blend(grColor(R.attr.gr_muted), grColor(R.attr.gr_bg), 0.30f))
+                // 「比正文弱一档」原来靠把 muted 往页底混 30% 做出来：深色下刚好，
+                // 浅色下 muted 往浅底混 30% 直接掉到 2.67:1（浅色唯独这两处看不清）。
+                // 混 12% 是同一档视觉重量，实测仍有 3.5:1。
+                setTextColor(blend(grColor(R.attr.gr_muted), grColor(R.attr.gr_bg), 0.12f))
             }, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT

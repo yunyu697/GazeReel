@@ -1366,6 +1366,7 @@ class VrActivity : AppCompatActivity() {
             setBackgroundColor(getColor(R.color.vr_bg))
         }
         val text = android.widget.TextView(this).apply {
+            // theme-ignore: 失败页底是定色 vr_bg（深色），不跟手机明暗走，字恒为近白。
             setTextColor(0xFFEAF2FA.toInt())
             textSize = 14f
             setPadding(56, 120, 56, 120)
