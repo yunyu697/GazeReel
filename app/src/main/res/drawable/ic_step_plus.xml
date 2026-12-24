@@ -3,7 +3,8 @@
     android:width="14dp"
     android:height="14dp"
     android:viewportWidth="14"
-    android:viewportHeight="14">
+    android:viewportHeight="14"
+    android:tint="?attr/gr_text">
     <path
         android:pathData="M2,7 L12,7"
         android:strokeColor="#FFF2F6FB"

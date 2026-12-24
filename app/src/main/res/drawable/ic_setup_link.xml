@@ -1,30 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 添加片库 →「手动输入地址」一行的图标：表单（外框 + 三条横线）。
-     路径铺满 24 视窗，视觉重量与 phone / wifi 对齐；原来缩在 5..19，看起来小一号。 -->
+<!-- 添加片库 →「手动输入地址」一行的图标：窗体（外框 + 顶栏分隔线 + 两段内容行）。
+     形状与线宽照稿 phone-ui.html 第 584 行（外框 3/4.5/18/15 圆角 2.4、M3 9.5h18、
+     M7.2 13.4h5、M7.2 16.2h3，stroke 1.6 圆头）。稿 `.tile svg` 是
+     描边取主题强调色，所以这里不写死颜色，与 phone / wifi / settings 同写法，
+     根上按 gr_accent 上 tint，深浅两套皮肤共用一张图。
+     2.7.8 之前四条描边是纯白、根上没有 tint，而宿主是普通 ImageView
+     （AppCompat 只给 ImageButton 自动上色），换到浅色主题后这个图形
+     在淡蓝图标块上几乎看不见 —— 只审深色时一直藏着。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
-    android:viewportHeight="24">
+    android:viewportHeight="24"
+    android:tint="?attr/gr_accent">
     <path
-        android:pathData="M3.6,3.2H20.4V20.8H3.6Z"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.9"
+        android:pathData="M5.4,4.5H18.6A2.4,2.4 0 0 1 21,6.9V17.1A2.4,2.4 0 0 1 18.6,19.5H5.4A2.4,2.4 0 0 1 3,17.1V6.9A2.4,2.4 0 0 1 5.4,4.5Z"
+        android:strokeColor="#FF67E8F9"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
         android:strokeLineJoin="round"
         android:fillColor="#00000000" />
     <path
-        android:pathData="M7.2,8.6H16.8"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.9"
-        android:strokeLineCap="round" />
+        android:pathData="M3,9.5H21"
+        android:strokeColor="#FF67E8F9"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
     <path
-        android:pathData="M7.2,12.4H14.2"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.9"
-        android:strokeLineCap="round" />
+        android:pathData="M7.2,13.4H12.2"
+        android:strokeColor="#FF67E8F9"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
     <path
-        android:pathData="M7.2,16.2H11.8"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.9"
-        android:strokeLineCap="round" />
+        android:pathData="M7.2,16.2H10.2"
+        android:strokeColor="#FF67E8F9"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- GazeReel / 凝影 应用内矢量图标。
      启动图标请用 @mipmap/ic_launcher（PNG，含完整渐变与光晕）；
-     这里保留一份纯色降级的矢量版，供应用内引用，viewport 与源 SVG 同为 96。 -->
+     这里保留一份纯色降级的矢量版，供应用内引用，viewport 与源 SVG 同为 96。
+     theme-ignore: 品牌图标自带深底 #0D1526 与白字形，是定色标识，
+     换主题不该改它的颜色（tools/check_theme_assets.py 认这个标记）。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="48dp"
     android:height="48dp"

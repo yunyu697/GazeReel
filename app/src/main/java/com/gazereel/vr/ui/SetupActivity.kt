@@ -1781,7 +1781,13 @@ class SetupActivity : AppCompatActivity() {
         if (tag != null && tag != "onaccent") {
             val spec = when (tag) {
                 "c16" -> CardSpec(16, R.attr.gr_card, R.attr.gr_border, 16, 16)
-                "c16g" -> CardSpec(16, R.attr.gr_card, 0, 16, 16)
+                // c16g 是「一整卡的容器」：只给白底、16 圆角，左右上下内距交给卡里的行。
+                // 2.7.8 之前这里有 16dp 内距，行里又各写了 16dp，叠成 52dp（页 20 + 卡 16 + 行 16），
+                // 而稿里 `.grp` 本来就无内距、由 `.itm` 的 16px 承担 —— 弹层内容整体比稿深一层，
+                // 卡外的页级说明落在 20dp 就显得比标题凸出。实机 dump 量过：标题首笔 52dp，说明 21dp。
+                // 描边同稿 `.grp{border:1px solid var(--brd)}`：浅色下白卡压浅灰底只差 1.03:1，
+                // 不给描边，卡片边界只能靠分隔线猜。
+                "c16g" -> CardSpec(16, R.attr.gr_card, R.attr.gr_border, 0, 0)
                 "c12s" -> CardSpec(12, R.attr.gr_surface, R.attr.gr_border, 12, 6)
                 "c10" -> CardSpec(10, R.attr.gr_field, R.attr.gr_border, 12, 10)
                 "c12c" -> CardSpec(12, R.attr.gr_chip_fill, R.attr.gr_chip_edge, 10, 4)
