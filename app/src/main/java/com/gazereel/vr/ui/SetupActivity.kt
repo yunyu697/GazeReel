@@ -21,6 +21,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.Spannable
 import android.text.SpannableString
+import android.text.StaticLayout
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
@@ -221,6 +222,9 @@ class SetupActivity : AppCompatActivity() {
 
         /** 设置页说明行的标记：布局里 `android:tag="note"`，`foldNotes` 靠它认人。 */
         private const val NOTE_TAG = "note"
+
+        /** 已点开的说明行（按全文记）：换页/换主题重建后还是展开态，不让用户再点一次。 */
+        private val expandedNotes = mutableSetOf<String>()
 
         /** 通知权限只主动问一次，拒绝后不再每次冷启动都弹。 */
         private const val KEY_NOTIF_ASKED = "notif_permission_asked"
@@ -3548,6 +3552,9 @@ class SetupActivity : AppCompatActivity() {
         // 更新页卡 2 的说明比稿矮 3.7 就出在这）。
         fun mutedNote(text: String, top: Int = 2, bottom: Int = 14): TextView = TextView(this).apply {
             this.text = text
+            // 2.8.3：程序里现搭的说明也走同一套折叠（与 XML 里 `android:tag="note"` 那几条一致）。
+            // 上一版只有 XML 的说明会被折，代码里新建的（更新页/关于页这几段）留着两行大字。
+            tag = NOTE_TAG
             // 稿 `.grp .note{font-size:12px;line-height:1.55}`：原来是 11sp 且没给行距，
             // 关于页那段说明比稿矮一档、行距又偏紧。
             textSize = 12f
@@ -4179,31 +4186,64 @@ class SetupActivity : AppCompatActivity() {
      */
     private fun foldNote(tv: TextView) {
         tv.tag = null
-        tv.maxLines = 1
-        tv.ellipsize = TextUtils.TruncateAt.END
-        // 到底会不会被折掉，得等布局把宽度算出来才知道：先按当前宽度量一次全文行数，
-        // 只有真的超过一行才做成可展开。
-        tv.post {
-            if (tv.width <= 0) return@post
-            tv.maxLines = Int.MAX_VALUE
-            tv.measure(
-                View.MeasureSpec.makeMeasureSpec(tv.width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-            )
-            val lines = tv.layout?.lineCount ?: 1
-            tv.maxLines = 1
-            if (lines <= 1) {
-                tv.ellipsize = null
-                tv.isClickable = false
-            } else {
-                tv.isClickable = true
-                tv.setOnClickListener {
-                    val expand = tv.maxLines == 1
-                    tv.maxLines = if (expand) Int.MAX_VALUE else 1
-                    tv.ellipsize = if (expand) null else TextUtils.TruncateAt.END
-                }
+        // 全文按「当前这条说明的文案」取键：更新页这类说明的文案会就地变（检查中 → 已是最新），
+        // 捕获一次字符串会把展开状态记到旧文案上。
+        fun keyOf(): String = tv.text?.toString().orEmpty()
+        fun render() {
+            val open = expandedNotes.contains(keyOf())
+            tv.maxLines = if (open) Int.MAX_VALUE else 1
+            tv.ellipsize = if (open) null else TextUtils.TruncateAt.END
+            // 2.8.3：可点**先装上**，不等宽度。上一版把装监听放进 `post{}` 且要求 `tv.width > 0`，
+            // 而 `foldNotes()` 在 `nav.open()` 之前跑——那时六张子页全是 GONE、宽度 0，
+            // 结果除当前打开的这一页外，别的页说明全被折成一行却永远点不开（点了没反应、
+            // 全文也再看不全）。装了点击之后再等真正布局（页面可见）去判「本来就一行」。
+            tv.isClickable = true
+            tv.setOnClickListener {
+                val k = keyOf()
+                if (tv.maxLines == 1) expandedNotes.add(k) else expandedNotes.remove(k)
+                render()
             }
         }
+        render()
+        tv.viewTreeObserver.addOnGlobalLayoutListener(
+            object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
+                override fun onGlobalLayout() {
+                    if (tv.width <= 0) return       // 页面还 GONE 着，等下一次布局
+                    if (tv.maxLines != 1) return     // 已经展开，别插手
+                    if (expandedNotes.contains(keyOf())) return
+                    if (noteLineCount(tv) > 1) {
+                        // 文案后来变长了（活的说明）：把可点补回来，别留一条折着点不开的。
+                        if (!tv.isClickable) render()
+                        return
+                    }
+                    // 本来就一行的说明不加可点：点它没有任何反应才是真的坏。
+                    tv.ellipsize = null
+                    tv.isClickable = false
+                    tv.setOnClickListener(null)
+                }
+            }
+        )
+    }
+
+    /**
+     * 按当前宽度量全文要几行。
+     *
+     * 不再用 `tv.measure()` 去「试量」再读 `tv.layout`：量完不走过 layout，
+     * 读到的还是上一次的布局，行数永远等于当时的上限。
+     */
+    private fun noteLineCount(tv: TextView): Int {
+        val text = tv.text ?: return 1
+        val avail = tv.width - tv.paddingLeft - tv.paddingRight
+        if (avail <= 0) return 1
+        val layout = StaticLayout.Builder
+            .obtain(text, 0, text.length, tv.paint, avail)
+            .setAlignment(android.text.Layout.Alignment.ALIGN_NORMAL)
+            .setIncludePad(tv.includeFontPadding)
+            .setLineSpacing(tv.lineSpacingExtra, tv.lineSpacingMultiplier)
+            .setBreakStrategy(tv.breakStrategy)
+            .setHyphenationFrequency(tv.hyphenationFrequency)
+            .build()
+        return layout.lineCount
     }
 
     /** 布局里标了 `android:tag="note"` 的说明行统一走 [foldNote]。 */
