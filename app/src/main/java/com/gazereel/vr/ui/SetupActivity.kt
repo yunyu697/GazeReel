@@ -4034,6 +4034,16 @@ class SetupActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
                 isFillViewport = true
                 isVerticalScrollBarEnabled = false
+                // 2.7.11：右栏内容比视口高时，原来是在离底最近的那一像素上硬切——
+                // 实拍浅色横屏七页里四页被切在「半行字」（画面尺寸 / 自动连播 / 镜像）
+                // 和「下一张卡的弧顶」上，看着像渲染坏了，也没有任何「还能往下滚」的提示。
+                // 改成与选择对话框同一套语言：底部渐隐 + 滚动条常显。
+                // 渐隐色取自 View.getSolidColor()，不给底色就取到 0（整条渐隐不可见），
+                // 所以这里必须显式刷成页面底色 gr_bg。
+                setBackgroundColor(grColor(R.attr.gr_bg))
+                isVerticalFadingEdgeEnabled = true
+                setFadingEdgeLength(px(26))
+                clipToPadding = false
                 addView(rightHost)
                 rightScroll = this
             })

@@ -1,8 +1,13 @@
 #!/usr/bin/env python
-"""pre-commit：提交前跑 UI 边饰/几何静态门禁，红就拒绝提交。
+"""pre-commit：提交前跑 UI 门禁，红就拒绝提交。
 
 为什么不写在 CI 里：这类缺陷的复发路径是**本地改代码**，等 CI 拦已经推上去了。
 如果确实要紧急绕过，用 `git commit --no-verify`（会被记进 git log，看得见）。
+
+2.7.11：这个文件是唯一真相源，.git/hooks/pre-commit 只放一个 shim 转发过来。
+之前 install.ps1 是把本文件**复制**进 .git/hooks 的，本文件后来改了两道门禁
+`sys.exit(1)`，副本还是 12-21 20:09 那一版——九屏门禁红了照样提交成功，
+打印的「提交被拒」只是句空话。复制式的安装必然漂移，现在改成转发。
 """
 import os
 import subprocess
@@ -11,46 +16,66 @@ import sys
 root = subprocess.check_output(
     ["git", "rev-parse", "--show-toplevel"], text=True
 ).strip()
-gate = os.path.join(root, "tools", "check_ui_edges.py")
-if not os.path.exists(gate):
-    print("[pre-commit] 找不到 tools/check_ui_edges.py，跳过")
-    sys.exit(0)
 
-# 只跑静态部分（毫秒级）；像素部分需要转储图，手动跑。
-proc = subprocess.run([sys.executable, gate], cwd=root)
-if proc.returncode != 0:
-    print("\n[pre-commit] UI 门禁红，提交被拒。")
-    print("  门禁拦的是两类复发：贴边细线绕过 surface()、页面自己写舞台变换。")
-    print("  改法见 tools/check_ui_edges.py 顶部说明。")
-# ── 手机九屏交付门禁（文案锁 / 界面码指纹 / 成对证据）────────────────────────
-# 比 UI 边饰门禁更底层：它不管你改得对不对，只保证「改了就一定重出九屏对照」。
-# 没有 output/shots（新克隆）时自动跳过——那时也没有可比的基线。
-phone_gate = os.path.join(root, "tools", "parity", "gate_phone.py")
-if os.path.exists(phone_gate) and os.path.isdir(os.path.join(root, "output", "shots")):
-    pg = subprocess.run([sys.executable, phone_gate, "check"], cwd=root)
-    struct_gate = os.path.join(root, "tools", "parity", "check_phone_structure.py")
-    sg = subprocess.run([sys.executable, struct_gate], cwd=root) if os.path.exists(struct_gate) else None
-    # 2026-12-21：这里原来只打印红字、不返回非零，等于「报了红照样能提交」——
-    # alpha12 那次就是红着提交过去的。三把锁任何一把红都必须挡住提交。
-    if pg.returncode != 0:
-        print("\n[pre-commit] 手机九屏门禁红，提交被拒。")
-        print("  界面代码或文案动过了，但没有重出九屏对照与成对证据。")
-        print("  做法：python tools/parity/gate_phone.py refresh")
-    if sg is not None and sg.returncode != 0:
-        print("\n[pre-commit] 九屏结构对账红（卡数 / 卡几何 / nav），提交被拒。")
-        print("  做法：先按红项改代码，再 python tools/parity/gate_phone.py refresh")
-    if pg.returncode != 0 or (sg is not None and sg.returncode != 0):
+# ── 副本漂移自检 ─────────────────────────────────────────────────────────────
+# 只有在「本文件本身就是 tools/hooks/pre-commit」时才继续。被复制到 .git/hooks
+# 里执行的那份是快照，缺哪道门禁谁也看不出来，所以直接拒。
+here = os.path.normcase(os.path.abspath(__file__))
+canonical = os.path.normcase(os.path.join(root, "tools", "hooks", "pre-commit"))
+if here != canonical:
+    print("\n[pre-commit] 跑的是 .git/hooks 里的旧副本，不是 tools/hooks/pre-commit。")
+    print("  副本会和真身漂移（2026-12-21 那次漂移让九屏门禁静默放行了一整轮）。")
+    print("  做法：pwsh -File tools/hooks/install.ps1  ← 装的是转发 shim，不是复制")
+    sys.exit(1)
+
+
+def gate(label, script, args=(), hint=None, skip_if_missing=False):
+    """跑一道门禁；红就立刻退出，不攒到最后一行再判。"""
+    path = os.path.join(root, script)
+    if not os.path.exists(path):
+        if skip_if_missing:
+            return
+        print(f"[pre-commit] 找不到 {script}，跳过")
+        return
+    proc = subprocess.run([sys.executable, path, *args], cwd=root)
+    if proc.returncode != 0:
+        print(f"\n[pre-commit] {label}红，提交被拒。")
+        if hint:
+            print(f"  {hint}")
         sys.exit(1)
 
-    # ── 控件级对账（圆钮 / 轨高）──────────────────────────────────────────────
-    # 盒子对账全绿也挡不住「圆钮被父容器裁掉一半」：2026-12-21 亮度/音量滑块的圆钮
-    # 只剩 11dp（稿 18），卡高一路绿。这一层直接从截图量控件像素，红就拒。
-    ctl_gate = os.path.join(root, "tools", "parity", "check_phone_controls.py")
-    if os.path.exists(ctl_gate) and os.path.isdir(os.path.join(root, "output", "shots")):
-        cg = subprocess.run([sys.executable, ctl_gate], cwd=root)
-        if cg.returncode != 0:
-            print("\n[pre-commit] 控件级对账红（圆钮尺寸 / 轨道粗细），提交被拒。")
-            print("  这是「盒子里有没有东西」那一层，卡高绿了也可能红。")
-            sys.exit(1)
 
-sys.exit(proc.returncode)
+# ── 1. UI 边饰 / 几何静态门禁（毫秒级；像素部分需要转储图，手动跑）───────────
+gate(
+    "UI 边饰门禁",
+    "tools/check_ui_edges.py",
+    hint="门禁拦的是两类复发：贴边细线绕过 surface()、页面自己写舞台变换。"
+    "改法见 tools/check_ui_edges.py 顶部说明。",
+    skip_if_missing=True,
+)
+
+# ── 2. 手机九屏交付门禁（文案锁 / 界面码指纹 / 成对证据）────────────────────
+# 比 UI 边饰门禁更底层：它不管你改得对不对，只保证「改了就一定重出九屏对照」。
+# 没有 output/shots（新克隆）时自动跳过——那时也没有可比的基线。
+if os.path.isdir(os.path.join(root, "output", "shots")):
+    gate(
+        "手机九屏门禁",
+        "tools/parity/gate_phone.py",
+        args=("check",),
+        hint="界面代码或文案动过了，但没有重出九屏对照与成对证据。"
+        "做法：python tools/parity/gate_phone.py refresh",
+    )
+    gate(
+        "九屏结构对账",
+        "tools/parity/check_phone_structure.py",
+        hint="红项是卡数 / 卡几何 / nav。做法：先按红项改代码，"
+        "再 python tools/parity/gate_phone.py refresh",
+    )
+    # ── 3. 控件级对账（圆钮 / 轨高）─────────────────────────────────────────
+    # 盒子对账全绿也挡不住「圆钮被父容器裁掉一半」：2026-12-21 亮度/音量滑块的
+    # 圆钮只剩 11dp（稿 18），卡高一路绿。这一层直接从截图量控件像素，红就拒。
+    gate(
+        "控件级对账",
+        "tools/parity/check_phone_controls.py",
+        hint="这是「盒子里有没有东西」那一层，卡高绿了也可能红（圆钮尺寸 / 轨道粗细）。",
+    )
