@@ -302,8 +302,30 @@ class VrCoordinator(
         uiState = uiState.copy(libMenu = next)
         RunLog.append("ui", "debug 片库头行菜单 → " + next.ifEmpty { "收起" })
     }
-    fun debugSetLibraryView(list: Boolean? = null, stacks: Boolean? = null, poster: Boolean? = null) {
-        // 2.5.5-alpha8：**走生产那条路**（[setLibraryView]），不再自己 copy 一遍。
+    /**
+     * 2.8.11：取证口 —— 直接把播放页控制台摆出来。
+     *
+     * 模拟器的片库是空的，起不了播放，于是控制台的键径 / 双翼 / 播放键从来只有纸上算的
+     * 数字，用户两轮反馈「按钮太小」都没法用图证明改到位了。这里只改 uiState 的几个字段
+     * （屏幕、时长、进度、控制台可见），不碰播放器、不落盘：画出的是真实 `drawConsole`。
+     */
+    fun debugShowConsole() {
+        uiState = uiState.copy(
+            screen = VrScreen.PLAYER,
+            overlay = VrOverlay.NONE,
+            consoleVisible = true,
+            currentTitle = "取证片段",
+            durationMs = 48L * 60_000L,
+            positionMs = 12L * 60_000L,
+            bufferedMs = 18L * 60_000L,
+            wantPlay = true,
+            buffering = false,
+            message = null
+        )
+        RunLog.append("ui", "debug 播放页控制台（取证）")
+    }
+
+    fun debugSetLibraryView(list: Boolean? = null, stacks: Boolean? = null, poster: Boolean? = null) {        // 2.5.5-alpha8：**走生产那条路**（[setLibraryView]），不再自己 copy 一遍。
         // 自己 copy 的后果是实拍验不到真事：取证通道确实把画面切成海报墙了，
         // 但设置没落盘 —— 于是「重开还回卡片格」这个 bug 在取证里永远看不见。
         if (list != null || poster != null) {

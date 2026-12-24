@@ -504,6 +504,16 @@ class VrActivity : AppCompatActivity() {
                 }
                 routed = true
             }
+            // `snap:1`：把九屏快照（`UiSnapshot`，同一份 VrUiLayer 真实绘制）写盘。
+            // 播放页控制台在模拟器上没有可播的片源、起不了播放，而控制台几何
+            // （键径 / 双翼 / 播放键）只能靠这条通道离线看。落盘到 files/ui-snap/vr-ui.png，
+            // `adb shell run-as com.gazereel.vr cat files/ui-snap/vr-ui.png` 取回。
+            // `console:1`：把播放页控制台直接摆出来（模拟器片库为空、起不了播放，
+            // 控制台几何与键径此前没有任何机侧证据）。3 秒后设，等启动流程跑完。
+            if (kind == "console") {
+                handler.postDelayed({ coordinator.debugShowConsole() }, 3_000L)
+                routed = true
+            }
             // `lib:<...>`：把片库直接摆成某一档，供像素对照拍图。
             // `rescan`：直接跑一次「重扫片库」（侧栏那一格在模拟器上瞄不到）。
             if (kind == "rescan") {

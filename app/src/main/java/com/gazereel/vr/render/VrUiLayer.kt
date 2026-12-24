@@ -839,7 +839,9 @@ class VrUiLayer(
      * `.peek{bottom:calc(100% + 58px)}` → 浮条底 510；`.peek` 高 56 → 顶 454。
      */
     private val BAR_CY = 590f
-    private val POS_BTN_R = 22f
+    // 2.8.11：控制台键 44 → 52（r 22 → 26）、图标 22 → 26、命中 58 → 68。
+    // 用户报「控制台的按钮太小」；浮条锚点 [PEEK_TOP] 由本半径推出，会自动上抬 4。
+    private val POS_BTN_R = 26f
     private val PEEK_W = 280f
     private val PEEK_H = 56f
     private val PEEK_GAP = 58f
@@ -2756,7 +2758,7 @@ class VrUiLayer(
             // 2.5.3-alpha2：宽度从 700 收到 430 —— 头行右侧让出 174 给「重扫 / 排序 / 筛选 / 场景」
             // 那组 chip（x 768..942）。原来 700 宽会被这组盖住，长集合名直接压在按钮上。
             // 集合内标题从 344 起，可用宽同减 48。
-            ellipsize(title, 430f - (titleX - 296f), medium), titleX,
+            ellipsize(title, 386f - (titleX - 296f), medium), titleX,
             // 2.8.10：稿面 25 → 令牌 TITLE 36。行盒同比放大到 (18, 44)，基线仍落在头行中线上。
             baselineIn(18f, 44f, medium), LIB_FS_SECTION, C_TEXT
         )
@@ -2772,12 +2774,16 @@ class VrUiLayer(
         // 变化，看着就是「两侧不等距」（用户原话）。改成 2 之后：按钮圆心距端 = 2 + 20 = 22
         // = 容器端半圆圆心，处处等距 2，也正好等于纵向 2 和按钮之间的 2。
         // 组宽随之 174/132/90 → 170/128/86；保持组间缝 20 与右缘 1200，从左往右整排 +8。
-        libPill(776f, 170f)
+        //
+        // 2.8.11：枚径 40 → 48（图标 19 → 24）、条高 44 → 56，三组宽度按「2 + 48 + 2 + … + 2」
+        // 重算成 202 / 152 / 102，组间缝仍 20、右缘仍 1200 → 整排左缘 776 → 704。
+        // 标题可用宽随之 430 → 386（296 + 386 = 682，离第一组 704 还有 22 的空档）。
+        libPill(704f, 202f)
         libraryTool(
-            "libRescan", "refresh", 778f, active = false, action = VrAction.RescanLibrary
+            "libRescan", "refresh", 706f, active = false, action = VrAction.RescanLibrary
         )
         libraryTool(
-            "libSort", "sort", 820f,
+            "libSort", "sort", 756f,
             // 菜单开着算选中；排序不是默认档也算 —— 左栏撤掉筛选那一行之后，
             // 「现在这个库被筛过/排过」必须有一处可见，否则用户看不出自己动过什么。
             active = state.libMenu == "sort" ||
@@ -2785,11 +2791,11 @@ class VrUiLayer(
             action = VrAction.ToggleLibMenu("sort")
         )
         libraryTool(
-            "libFilter", "filter", 862f,
+            "libFilter", "filter", 806f,
             active = !state.filter.isDefault, action = VrAction.OpenFilter
         )
         libraryTool(
-            "libScene", "scene", 904f, active = state.libMenu == "scene",
+            "libScene", "scene", 856f, active = state.libMenu == "scene",
             action = VrAction.ToggleLibMenu("scene")
         )
 
@@ -2799,25 +2805,25 @@ class VrUiLayer(
         // 切掉一截（用户原话「片库右上角的那些按钮看起来被裁切了」）。
         // 这是稿面自身的越界，按 DPP 偏差登记：保持 5 枚按钮与 16 间距，整组内缩，
         // 保证任何一枚都不跨到弧线外。改动后调试坐标 libLookDark ≈ 930,36、libLookLight ≈ 972,36。
-        libPill(966f, 128f)
+        libPill(926f, 152f)
         // 2.5.5-alpha8：三枚键改成「点谁进谁」（[VrAction.SetLibraryView]）。原来三枚都发
         // Toggle，从海报墙点「卡片格」会落到列表 —— 点谁没进谁。
         libraryTool(
-            "libViewList", "list", 968f, active = state.libraryList,
+            "libViewList", "list", 928f, active = state.libraryList,
             action = VrAction.SetLibraryView(VrSettings.LIBRARY_VIEW_LIST)
         )
         libraryTool(
-            "libViewGrid", "grid4", 1010f, active = !state.libraryList && !state.libraryPoster,
+            "libViewGrid", "grid4", 978f, active = !state.libraryList && !state.libraryPoster,
             action = VrAction.SetLibraryView(VrSettings.LIBRARY_VIEW_GRID)
         )
         // 2.5.2-alpha15：第三档「海报墙」。1408 行起是竖版 2:3 卡网格。
         libraryTool(
-            "libViewWall", "wall", 1052f, active = state.libraryPoster,
+            "libViewWall", "wall", 1028f, active = state.libraryPoster,
             action = VrAction.SetLibraryView(VrSettings.LIBRARY_VIEW_POSTER)
         )
-        libPill(1114f, 86f)
-        libraryTool("libLookDark", "moon", 1116f, active = state.look != ThemeStore.LIGHT, action = VrAction.CycleLook)
-        libraryTool("libLookLight", "sun", 1158f, active = state.look == ThemeStore.LIGHT, action = VrAction.CycleLook)
+        libPill(1098f, 102f)
+        libraryTool("libLookDark", "moon", 1100f, active = state.look != ThemeStore.LIGHT, action = VrAction.CycleLook)
+        libraryTool("libLookLight", "sun", 1150f, active = state.look == ThemeStore.LIGHT, action = VrAction.CycleLook)
 
         // 2.5.5-alpha10 按稿 `visionos-library-empty-sample.html`：空态只说结论 + 给一个出口。
         // 原来每种空态都挂一行灰色说明（「凝视侧栏『切换片库』添加…」「筛的是：近一周 · 短片 · 时长」），
@@ -3114,8 +3120,12 @@ class VrUiLayer(
      * 现在这条约束是**全类唯一**的（见 [surface] 注释与 tools/check_ui_edges.py）。
      */
     private fun libPill(left: Float, width: Float) {
+        // 2.8.11：条 44 高（24..68）→ 56 高（18..74），圆角随之 22 → 28。
+        // 用户报「片库右上角的按钮太小」，而 chrome 字号已经落到 28，19 的图标配 40 的
+        // 圆钮在头显里只剩一小撮；条与钮同比放大（钮 40 → 48、图标 19 → 24），
+        // 圆心仍在 y = 46（头行中线），整排右缘仍卡 1200。
         surface(
-            RectF(left, 24f, left + width, 68f), 22f,
+            RectF(left, 18f, left + width, 74f), 28f,
             color = VrTheme.onLight(0x33000000, 0x0E0A0E16),
             topHi = VrTheme.onLight(0x24FFFFFF, 0xE6FFFFFF),
             topHiH = 1f
@@ -3128,9 +3138,11 @@ class VrUiLayer(
         // 左右两端是半圆，但中间留出 4px 上下直边，肉眼就是「上面被削平了」（用户原话）。
         // 图标按钮一律正圆：高 36 → 40、半径取 20（= 半边长），40×40 正圆。
         // 圆心仍在 y=46，命中带 24..68 不动，组的横位也不动。
-        val rect = RectF(left, 26f, left + 40f, 66f)
+        // 2.8.11：正圆 40 → 48（r24）、图标 19 → 24、命中带跟着整条胶囊放到 18..74。
+        // 48 是 4 的倍数，也仍是「图标 = 圆 ×0.5」这条比例（24 / 48），只整体系数放大。
+        val rect = RectF(left, 22f, left + 48f, 70f)
         // 2026-12-09：命中带比可见圆高一点（稿 `.vs` 的 padding），照亮只认可见矩形。
-        addHit(id, "", RectF(left, 24f, left + 40f, 68f), action, lift = rect, liftRadius = 20f)
+        addHit(id, "", RectF(left, 18f, left + 48f, 74f), action, lift = rect, liftRadius = 24f)
         val hover = !active && gazeHot(id)
         if (active || hover) {
             fill.color = if (active) {
@@ -3138,14 +3150,14 @@ class VrUiLayer(
             } else {
                 VrTheme.onLight(0x2EFFFFFF, 0x1A0A0E16)
             }
-            canvas.drawCircle(rect.centerX(), rect.centerY(), 20f, fill)
+            canvas.drawCircle(rect.centerX(), rect.centerY(), 24f, fill)
         }
         val ink = if (active) {
             VrTheme.onLight(0xFF12121A, 0xFFFFFFFF)
         } else {
             VrTheme.onLight(0xDBFFFFFF, 0xB30A0E16)
         }
-        railIcon(icon, rect.centerX(), rect.centerY(), 19f, ink)
+        railIcon(icon, rect.centerX(), rect.centerY(), 24f, ink)
     }
 
     /**
@@ -5060,14 +5072,18 @@ class VrUiLayer(
         // `stroke` 是全局共用的 Paint，别处会把它的 style 改成 FILL 且不还原
         // （1402 / 1511 行）。这里必须先声明成 STROKE —— 否则这条描边会把整只胶囊
         // 填成 16% 白，实测胶囊底色 103（稿 67）。
-        val seekL = 554f
-        val seekR = 726f
+        //
+        // 2.8.11：胶囊 172×68 → 200×80（52 + 8 + 80 + 8 + 52），圆心仍 640 → 540..740，
+        // 圆角 34 → 40；左右两组键的键心不动（264/344/424/504 与 776/856/936/1016），
+        // 钮径 52 后与胶囊的缝仍是 10（530 → 540、740 → 750）。
+        val seekL = 540f
+        val seekR = 740f
         fill.color = 0x1AFFFFFF
-        canvas.drawRoundRect(RectF(seekL, barCy - 34f, seekR, barCy + 34f), 34f, 34f, fill)
+        canvas.drawRoundRect(RectF(seekL, barCy - 40f, seekR, barCy + 40f), 40f, 40f, fill)
         stroke.style = Paint.Style.STROKE
         stroke.color = 0x29FFFFFF
         stroke.strokeWidth = 1f
-        canvas.drawRoundRect(RectF(seekL, barCy - 34f, seekR, barCy + 34f), 34f, 34f, stroke)
+        canvas.drawRoundRect(RectF(seekL, barCy - 40f, seekR, barCy + 40f), 40f, 40f, stroke)
 
         // 左组按「从播放键往外」排：上一个 / 格式 / 音量 / 亮度（素材组反向，位置同稿）。
         // 键心间距 80 = 44 圆钮 + 稿的 wing 档 `gap 36`（`body[data-seek="wing"] .posgrp{gap:36px}`）。
@@ -5083,27 +5099,30 @@ class VrUiLayer(
 
         // 双翼：快退 / 快进并入播放键胶囊，不新增独立按钮位。
         wingButton(
-            "rew", "快退 ${VrSettings.seekStepLabel(step)}", seekL + 22f, barCy,
+            "rew", "快退 ${VrSettings.seekStepLabel(step)}", seekL + 26f, barCy,
             Glyph.SEEK_BACK, VrAction.SeekBy(-step)
         )
         wingButton(
-            "fwd", "快进 ${VrSettings.seekStepLabel(step)}", seekR - 22f, barCy,
+            "fwd", "快进 ${VrSettings.seekStepLabel(step)}", seekR - 26f, barCy,
             Glyph.SEEK_FORWARD, VrAction.SeekBy(step)
         )
 
         // 播放键：68 白圆，整条控制台上唯一的纯白块（稿 `.posplay`）。
         // 键形跟意图 wantPlay 走、不跟 isPlaying 走：缓冲时 isPlaying=false，翻回三角形
         // 会让「想继续看」变成「再点一下暂停」。
+        //
+        // 2.8.11：68 → 80（r 34 → 40），与同条其它键 52 的差距仍是一档（1.54×），
+        // 命中带 ±38/±40 → ±48。
         addHit(
             "transportPlay", if (state.wantPlay) "暂停" else "播放",
-            RectF(640f - 38f, barCy - 40f, 640f + 38f, barCy + 40f), VrAction.TogglePlay
+            RectF(640f - 48f, barCy - 48f, 640f + 48f, barCy + 48f), VrAction.TogglePlay
         )
         fill.color = 0xFFFFFFFF.toInt()
-        canvas.drawCircle(640f, barCy, 34f, fill)
+        canvas.drawCircle(640f, barCy, 40f, fill)
         // 2.5.2-alpha13：这里原来写的是 `0x0A0C10` —— 六个十六进制位，在 Int 里
         // 前两位就是 alpha，于是 alpha=0x00，图标画出来是全透明的，白圆成了个空盘
         // （实机报的「播放键变成全白」）。稿面 `#0A0C10` 是不透明的，必须补 FF。
-        glyph(if (state.wantPlay) Glyph.PAUSE else Glyph.PLAY, 640f, barCy, 28f, 0xFF0A0C10.toInt(), 2.6f)
+        glyph(if (state.wantPlay) Glyph.PAUSE else Glyph.PLAY, 640f, barCy, 32f, 0xFF0A0C10.toInt(), 2.6f)
 
         // 右组：下一个 / 字幕 / 片库 / 设置。片库与设置都在条里，播放页不再有隐藏出口。
         // 键心 776 / 856 / 936 / 1016（同样 80 间距，实测 778 / 856.5 / 936.5 / 1016.5）。
@@ -5147,7 +5166,8 @@ class VrUiLayer(
     ) {
         // 命中区 = 看见的那颗键：`.posbtn` 44 + `.ring` 外扩 7 → 58。原来写 60×80（竖着
         // 比键高一截），准星在键上下空白处也会蓄力 —— 用户说的「命中区对不上」就是这里。
-        addHit(id, name, RectF(cx - 29f, cy - 29f, cx + 29f, cy + 29f), action)
+        // 2.8.11：键径 44 → 52（r26），命中带同步放到 ±34（=52 + 外环 8 的直径）。
+        addHit(id, name, RectF(cx - 34f, cy - 34f, cx + 34f, cy + 34f), action)
         val power = gazePower(id)
         val done = gazeDoneId == id && gazeFrameNow - gazeDoneAt < GAZE_HOLD_MS
         val peekOpen = peekKey != null && peekKey == peekKeyOf(id)
@@ -5160,7 +5180,7 @@ class VrUiLayer(
         if (peekOpen && power <= 0.001f) {
             arcPaint.color = 0xCC3C84F6.toInt()
             arcPaint.strokeWidth = 2f
-            canvas.drawCircle(cx, cy, r + 7f, arcPaint)
+            canvas.drawCircle(cx, cy, r + 8f, arcPaint)
         }
         // 蓄力弧：`--p` 直接用凝视进度（稿 `p = pow(t,1.8)` 由输入层给），
         // 满格那一顿 `.done` 里描边变 2.8 纯白、整圈仍在。
@@ -5168,11 +5188,11 @@ class VrUiLayer(
             arcPaint.color = if (done) 0xFFFFFFFF.toInt() else 0xF0FFFFFF.toInt()
             arcPaint.strokeWidth = if (done) 2.8f else 2.2f
             canvas.drawArc(
-                RectF(cx - r - 7f, cy - r - 7f, cx + r + 7f, cy + r + 7f),
+                RectF(cx - r - 8f, cy - r - 8f, cx + r + 8f, cy + r + 8f),
                 -90f, 360f * (if (done) 1f else power), false, arcPaint
             )
         }
-        glyph(kind, cx, cy, 22f, 0xFFFFFFFF.toInt(), 2.6f)
+        glyph(kind, cx, cy, 26f, 0xFFFFFFFF.toInt(), 2.6f)
     }
 
     /** `.psk`：双翼 44×68 / 图标 26 / 命中 52×80；按住可连发（与原来 transportButton 一致）。 */
@@ -5184,8 +5204,9 @@ class VrUiLayer(
         kind: Glyph,
         action: VrAction
     ) {
-        addHit(id, name, RectF(cx - 26f, cy - 40f, cx + 26f, cy + 40f), action, repeatable = true)
-        glyph(kind, cx, cy, 26f, 0xFFFFFFFF.toInt(), 2.6f)
+        // 2.8.11：双翼图标 26 → 30、命中 52×80 → 64×92（与主键 68 的命中带同档）。
+        addHit(id, name, RectF(cx - 32f, cy - 46f, cx + 32f, cy + 46f), action, repeatable = true)
+        glyph(kind, cx, cy, 30f, 0xFFFFFFFF.toInt(), 2.6f)
     }
 
     /** 字幕画在控制台上方，不与 300px 起的面板重叠；半透明底保证亮画面下可读。 */
