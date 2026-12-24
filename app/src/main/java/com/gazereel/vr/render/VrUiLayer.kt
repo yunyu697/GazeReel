@@ -207,8 +207,15 @@ class VrUiLayer(
     // 原来这里是 824/1280=0.64375 加一个垂直居中量，那正是「同为 20px、片库却比
     // 设置页小 1.6 倍」的来源。
     private val LIB_S = UiGrid.DS
-    /** 片库面板占画布的比例：稿 1280/1920 = 2/3（见 [drawLibrary] 里的舞台说明）。 */
-    private val STAGE_K = 2f / 3f
+    /** 片库面板占画布的比例：2.8.9 起 0.85（原为稿面的 2/3）。 */
+    // 为什么不再是 2/3：那是**桌面稿**的版面比例（1920 舞台上放 1280 的窗口），
+    // 搬进 VR 之后换算成角度才发现代价全落在字号上 —— 1280 设计宽只铺到 53°，
+    // 1 设计 px ≈ 0.0417°，正文 20px = 0.83°，比手机端小一半，用户连着两轮都说小。
+    // 抬到 0.85 之后面板 68°×43°，画布两侧那圈空黑用掉，整页文字与控件等比 ×1.28，
+    // 而且**没有任何一处坐标需要重排**（这层是纯舞台缩放）。
+    // 上限卡在 0.85 而不是 1.0：画布本身正好是面板的物理平面，1.0 时面板四边压在
+    // 视口外（2.5.2-alpha24 踩过：sheet 从 (0,0) 起、右侧整列落在画布外）。
+    private val STAGE_K = 0.85f
     private val STAGE_X = (W - 1280f * UiGrid.DS * STAGE_K) / 2f
     private val STAGE_Y = (H - 720f * UiGrid.DS * STAGE_K) / 2f
     private val LIB_OY = 0f
@@ -258,6 +265,14 @@ class VrUiLayer(
     private val LIB_FS_TAG = 11.5f * LIB_TYPE_BOOST_BODY
     private val LIB_FS_TAG_LIST = 10.5f * LIB_TYPE_BOOST_BODY
     private val LIB_FS_BAD = 11f * LIB_TYPE_BOOST_BODY
+
+    // 2.8.9：片库的**导航、头行、按钮**不再用稿面 px，改成与设置页同一把尺子
+    // （[VrType]）。理由：卡片、海报、列表内部用户说「没问题」，但左栏四行导航、
+    // 头行、翻页这些**要瞄要点**的东西一直是 20 设计 px = 0.83°，比设置页正文小四成，
+    // 与「可读性差、不好操作」是同一条反馈。卡片里的字号一概不动。
+    private val LIB_FS_NAV = VrType.BODY
+    private val LIB_FS_CHROME = VrType.SMALL
+    private val LIB_FS_HEADLINE = VrType.TITLE
 
     /** 设计坐标 → 画布坐标；只用于命中区注册，不动任何一个像素。 */
     private fun libHit(l: Float, t: Float, r: Float, b: Float): RectF =
@@ -1583,8 +1598,16 @@ class VrUiLayer(
             fill.color = 0xC7FFFFFF.toInt()
             canvas.drawCircle(cx, cy, 7.2f, fill)
 
-            label("按触发键开始", cx, 324f,VrType.HEAD, C_TEXT, Paint.Align.CENTER)
-            label("之后用视线选择 · 停留确认", cx, 360f,VrType.TITLE, C_MUTED, Paint.Align.CENTER)
+            // 2.8.9：两条基线原来是写死的 324 / 360 —— 字阶一抬（HEAD 52 / TITLE 40）
+            // 上下两行只差 36 的行盒当场叠在一起。改成按 [VrType.lineH] 递推：
+            // 第一行基线 = 圆环底 + 半个行高，第二行 = 第一行 + 行高，字再抬也不会撞。
+            val h1 = VrType.lineH(VrType.HEAD)
+            val base1 = cy + 37f + h1 * 0.62f
+            label("按触发键开始", cx, base1, VrType.HEAD, C_TEXT, Paint.Align.CENTER)
+            label(
+                "之后用视线选择 · 停留确认", cx, base1 + VrType.lineH(VrType.TITLE),
+                VrType.TITLE, C_MUTED, Paint.Align.CENTER
+            )
         }
     }
 
@@ -1627,8 +1650,11 @@ class VrUiLayer(
             val lines = wrapText(msg, medium, maxTextW, 2)
             val textW = lines.maxOf { medium.measureText(it) }
             val width = (textW + padH * 2f).coerceIn(minW, maxW)
-            val height = if (lines.size <= 1) 41.6f else 41.6f + lineH   // 稿 52 / 84
-            val pill = RectF(W / 2f - width / 2f, 19.2f, W / 2f + width / 2f, 19.2f + height)
+            // 2.8.9：字号抬到 BODY 32 之后，41.6 的胶囊只剩上下各 4.8 的内边，实拍里
+            // 文字上下几乎贴边、整条又顶在画布最上沿（19.2）。单行高改 58、上边距改 30，
+            // 两行再叠一行行距；进 VR 后顶端还剩约 3° 空，不再像贴在视口天花板上。
+            val height = if (lines.size <= 1) 58f else 58f + lineH
+            val pill = RectF(W / 2f - width / 2f, 30f, W / 2f + width / 2f, 30f + height)
             // 2026-12-05：这三处浮层原来都是「纯色底 + 2~3px 硬描边」，
             // 与控制台的新材质不在一个层次，切页时会明显露出来是拼的。
             // 现在统一走玻璃：深底保留、描边拆成上亮下暗的两半，外投影压住背景。
@@ -2831,14 +2857,16 @@ class VrUiLayer(
                 centerTextD("在手机首页把片库取消隐藏", 318f, LIB_FS_ROW, C_MUTED, x = libCx)
             } else {
                 centerTextD("未发现影片", 296f, LIB_FS_TITLE, C_TEXT, x = libCx)
+                // 2.8.9：宽度随「重新扫描」实测给，写死 144 会被截成「重新扫…」。
+                val rw = btnWidth("重新扫描")
                 button(
                     id = "rescanEmpty",
                     label = "重新扫描",
-                    rect = RectF(libCx - 72f, 392f, libCx + 72f, 444f),
+                    rect = RectF(libCx - rw / 2f, 388f, libCx + rw / 2f, 450f),
                     action = VrAction.RescanLibrary,
                     highlighted = true,
                     sub = null,
-                    hitRect = RectF(libCx - 72f, 392f, libCx + 72f, 444f),
+                    hitRect = RectF(libCx - rw / 2f, 388f, libCx + rw / 2f, 450f),
                     glow = false,
                     ink = VrType.BODY
                 )
@@ -2849,14 +2877,15 @@ class VrUiLayer(
 
         if (!state.showingStacks && state.visibleItems.isEmpty()) {
             centerTextD("无匹配内容", 296f, LIB_FS_TITLE, C_TEXT, x = libCx)
+            val cw = btnWidth("清除筛选")
             button(
                 id = "clearFilterEmpty",
                 label = "清除筛选",
-                rect = RectF(libCx - 72f, 392f, libCx + 72f, 444f),
+                rect = RectF(libCx - cw / 2f, 388f, libCx + cw / 2f, 450f),
                 action = VrAction.ResetLibraryView,
                 highlighted = true,
                 sub = null,
-                hitRect = RectF(libCx - 72f, 392f, libCx + 72f, 444f),
+                hitRect = RectF(libCx - cw / 2f, 388f, libCx + cw / 2f, 450f),
                 glow = false,
                 ink = VrType.BODY
             )
@@ -3712,9 +3741,9 @@ class VrUiLayer(
     private fun drawLibraryRail(state: VrUiState) {
         // 稿 `.sh{height:92;padding:16 22 10;gap:3;justify-content:center}`：
         // `b` 实测行盒 22,19.13,216×35（26/600），`span` 22,57.13,216×21.75（15,t3）。
-        medium.textSize = LIB_FS_HEAD
-        mediumLabel("片库", 22f, baselineIn(19.13f, 35f, medium), LIB_FS_HEAD, C_TEXT)
-        small.textSize = LIB_FS_META
+        medium.textSize = LIB_FS_HEADLINE
+        mediumLabel("片库", 22f, baselineIn(14f, 44f, medium), LIB_FS_HEADLINE, C_TEXT)
+        small.textSize = LIB_FS_CHROME
         // 2.5.3-alpha2：集合视图下这行原来写的是 `stacks.size 部` —— 3 个集合被读成
         // 「3 部」，和头上「3 个集合」自相矛盾，也与真实片数（23）无关。集合模式报集合数。
         val countText = if (state.showingStacks) {
@@ -3724,12 +3753,16 @@ class VrUiLayer(
         }
         label(
             countText,
-            22f, baselineIn(57.13f, 21.75f, small), LIB_FS_META,
+            // 2.8.9：60 → 70。标题抬到 TITLE 40 之后，「0 部」的顶边只离标题降部 10px，
+            // dump 里看着像贴在「片库」下沿；抬到 70 与下方首行导航（206）仍隔 100 多。
+            22f, baselineIn(70f, 30f, small), LIB_FS_CHROME,
             VrTheme.onLight(0x61FFFFFF, 0x610A0E16)
         )
 
         // 稿 `.rail{margin:auto 0}` 在 `.sh`(92) 与 `.foot`(628) 之间，实测落点 y=206：
         // 5 × 56 + 4 × 3 = 292 → 206..498。不再按 92..616 反推（差 2px）。
+        // 2.8.9：行高 56 → 68、行距 59 → 74（导航文字抬到 [LIB_FS_NAV] 之后，
+        // 56 的行只比字高 24px，四行挤成一片；行距按 68/74 重排，末行底 496 仍不碰 616 的分隔线）。
         val first = 206f
         railItem(
             "railCabinets", "切换片库", "cabinets", VrAction.OpenCabinets, first,
@@ -3741,18 +3774,18 @@ class VrUiLayer(
         // 用户否掉：左栏是导航列表，不是按钮组 —— 导航项的图形标的是**目的地**（这里是「全部影片」
         // 这一层），不是动作。按目的地来读，叠层卡片本来就是对的；换成折角既不达意也更难看。
         railItem(
-            "railCloseStack", "全部影片", "stacks", VrAction.CloseStack, first + 59f,
+            "railCloseStack", "全部影片", "stacks", VrAction.CloseStack, first + 74f,
             enabled = state.activeStack != null
         )
         // 2.5.3-alpha2：筛选从左栏搬到头行（用户同意的那一版方案）。左栏只剩
         // 切换片库 / 全部片源 / 设置 / 退出 四行，行距仍是 59，自上而下不留洞 ——
         // 若为了保持位置把第三格空着，中间会多出一个 56 高的空档，比搬走更难看。
-        railItem("railSettings", "设置", "settings", VrAction.OpenSettings, first + 118f, enabled = true)
+        railItem("railSettings", "设置", "settings", VrAction.OpenSettings, first + 148f, enabled = true)
         // 2.5.2-alpha20：撤掉「重扫片库」那一格 —— 稿 `.rail` 只有 5 项
         // （切换片库 / 全部片源 / 筛选 / 设置 / 退出），实测块高 5×56+4×3=292。
         // 代价是**VR 内没有重扫入口了**（回到 alpha15 之前的行为：重扫在配置页）。
         // 2.5.3-alpha2：重扫回到头行 chip，左栏不再需要这一格。
-        railItem("railExit", "退出", "exit", VrAction.Exit, first + 177f, enabled = true, danger = true)
+        railItem("railExit", "退出", "exit", VrAction.Exit, first + 222f, enabled = true, danger = true)
 
         // 稿 `.foot::before{left:20;right:20;top:-12;height:1px}`。
         fill.color = VrTheme.onLight(0x1AFFFFFF, 0x1A0A0E16)
@@ -3783,9 +3816,9 @@ class VrUiLayer(
         }
         if (enabled && gazeHot(id)) {
             fill.color = VrTheme.onLight(0x20FFFFFF, 0x140A0E16)
-            canvas.drawRoundRect(RectF(14f, top, 246f, top + 56f), 12f, 12f, fill)
+            canvas.drawRoundRect(RectF(14f, top, 246f, top + 68f), 12f, 12f, fill)
         }
-        railIcon(icon, 39f, top + 28f, 22f, ink)        // 稿 `.rit`：`span` 实测行盒 63,top+15,60×26（20/400）；`.key` 走 --fs-sub，右缘 232。
+        railIcon(icon, 42f, top + 34f, 26f, ink)        // 稿 `.rit`：`span` 实测行盒 63,top+15,60×26（20/400）；`.key` 走 --fs-sub，右缘 232。
         small.textSize = LIB_FS_ROW
         label(name, 63f, baselineIn(top + 15f, 26f, small), LIB_FS_ROW, ink)
         if (enabled && key != null) {
@@ -6362,12 +6395,15 @@ class VrUiLayer(
      * 所以合成一页：手势三个开关 + 主题 + 两档步长/倒计时 + 单击/双击绑定。
      */
     private fun settingsRail(page: Int) {
-        mediumLabel("设置", 22f, 62f,VrType.TITLE, C_TEXT)
+        mediumLabel("设置", 22f, 62f, VrType.TITLE, C_TEXT)
         val labels = arrayOf("字幕与播放", "画面与环境", "界面与操作")
         val cur = page.coerceIn(0, labels.size - 1)
         for (i in labels.indices) {
-            val top = 290f + i * 59f
-            val r = RectF(14f, top, SET_SIDE - 14f, top + 56f)
+            // 2.8.9：行高 56 → 64、行距 59 → 68。BODY 抬到 32 之后，56 的行只比字高
+            // 14px，选中态的胶囊几乎贴着字；三行重排后末行底 = 290 + 2×68 + 64 = 490，
+            // 与底部「完成」按钮（634 起）之间仍是空的，不挤。
+            val top = 290f + i * 68f
+            val r = RectF(14f, top, SET_SIDE - 14f, top + 64f)
             if (i == cur) {
                 VisionShape.drawMatte(
                     canvas, r, 18f, VrTheme.CARD_LIFT, 0,
@@ -7191,16 +7227,32 @@ class VrUiLayer(
      *
      * 控件宽固定 98：这一页段选的选项长度差得远（「115%」到「切换控制台」），按文字
      * 宽度自适应会让同一栏两条段选左右不齐；等高等宽之后两栏各自成为一组等距格子。
+     *
+     * 2.8.9：行高 72 → 64，左栏 7 行 → 8 行。原因是**「界面大小」那 6 枚段选从来就没装下**：
+     * 6 × 98 + 5 × 8 = 628，而一行可用宽只有 466 − 48 = 418 —— 右侧对齐之后整条往左溢出
+     * 170，压到左栏之外的侧栏上，把「界面大小」这四个字盖掉（2.8.9 取证实拍）。
+     * 现在拆成两行：上行「界面大小 + 当前档位读数」，下行 6 枚**只写数字**的段选，
+     * 每枚按可用宽均分（63），% 由读数承担。左栏因此 8 行，64 × 8 = 512 仍在内容带里；
+     * 右栏仍是 7 行（单击/双击本来就是标签行 + 控件行两行），各自成组、各自等高。
      */
     private val UIO_ROW_H = 72f
+
+    /**
+     * 3 号页（界面与操作）左栏的行高：64。
+     *
+     * 这一栏比别的页多一行（「界面大小」的 6 枚段选放不进一行，拆成「标签+读数」与
+     * 「6 枚数字段选」两行），8 × 72 = 576 会把最后一行压出内容带（110–632）。
+     * 8 × 64 = 512 正好收在带里；右栏仍按 72 排 7 行（504），两栏容器同高。
+     */
+    private val UIO_ROW_H_UI = 64f
     private val UIO_TOP = 116f
     private val UIO_SEG_W = 98f
     private val UIO_SEG_H = 40f
     private val UIO_INSET = 24f
 
-    private fun uiopsRow(left: Float, index: Int): RectF {
-        val top = UIO_TOP + UIO_ROW_H * index
-        return RectF(left, top, left + SET_COL, top + UIO_ROW_H)
+    private fun uiopsRow(left: Float, index: Int, rowH: Float = UIO_ROW_H): RectF {
+        val top = UIO_TOP + rowH * index
+        return RectF(left, top, left + SET_COL, top + rowH)
     }
 
     /** 分组容器：圆角 22 + `.group` 底 + `inset 0 0 0 1px` 边。 */
@@ -7286,8 +7338,10 @@ class VrUiLayer(
             sChip.typeface = Typeface.create(
                 "sans-serif-medium", if (on) Typeface.BOLD else Typeface.NORMAL
             )
-            // 4 个字的选项（"切换控制台"）在 98 宽里按 16 号排会贴边，按 15 号排留 4px 呼吸。
-            sChip.textSize = if (sChip.measureText(text) > w - 12f) 15f else VrType.SMALL
+            // 4 个字的选项在 98 宽里按 [VrType.SMALL] 排会贴边，退一档到 [VrType.CAP] 留呼吸。
+            // 2.8.9：退档值原来是写死的 15f —— 字阶整体抬起来之后，15 号只剩 0.9°，
+            // 同一行里「单击」是 1.7°、四个候选值只有一半，读起来像脚注。退档也必须走令牌。
+            sChip.textSize = if (sChip.measureText(text) > w - 12f) VrType.CAP else VrType.SMALL
             canvas.drawText(text, pill.centerX(), pill.centerY() + 5.5f, sChip)
             sChip.textSize = VrType.SMALL
             if (i < actions.size) {
@@ -7365,26 +7419,37 @@ class VrUiLayer(
         val left = SET_SIDE + SET_PAD
         val right = left + SET_COL + SET_COL_GAP
 
-        uiopsBox(left, 7)
-        uiopsBox(right, 7)
+        // 两栏容器同高（8 × 64 = 512）：左栏 8 行按 64 排，右栏 7 行按 72 排（504），齐平且右侧不留空档。
+        val boxH = UIO_TOP + UIO_ROW_H_UI * 8
+        uiopsBoxOf(RectF(left, UIO_TOP, left + SET_COL, boxH))
+        uiopsBoxOf(RectF(right, UIO_TOP, right + SET_COL, boxH))
 
         // ── 左栏 ──
         val uiSteps = VrSettings.UI_SCALE_STEPS
         val uiIdx = uiSteps.indexOfFirst { it == s.uiScalePercent }.coerceAtLeast(0)
-        uiopsRow(left, 0).let { r ->
+        uiopsRow(left, 0, UIO_ROW_H_UI).let { r ->
             uiopsKey(r, "界面大小")
+            // 2.8.9：读数挪到标签行右端 —— 下行 6 枚段选只写数字，"%" 在这里交代。
+            label(
+                VrSettings.uiScaleLabel(s.uiScalePercent),
+                r.right - UIO_INSET, r.centerY() + 7f, VrType.BODY, C_MUTED, Paint.Align.RIGHT
+            )
+        }
+        uiopsRow(left, 1, UIO_ROW_H_UI).let { r ->
             uiopsSegs(
-                r, uiSteps.map { VrSettings.uiScaleLabel(it) }, uiIdx,
+                r, uiSteps.map { it.toString() }, uiIdx,
                 uiSteps.indices.map { "uioUi$it" },
                 uiSteps.indices.map {
                     VrAction.SetAdjust("uiScale", fractionOf(it, uiSteps.size))
-                }
+                },
+                startX = r.left + UIO_INSET,
+                endX = r.right - UIO_INSET
             )
         }
 
         val looks = ThemeStore.looks
         val lookIdx = looks.indexOf(state.look).coerceAtLeast(0)
-        uiopsRow(left, 1).let { r ->
+        uiopsRow(left, 2, UIO_ROW_H_UI).let { r ->
             uiopsHair(r)
             uiopsKey(r, "外观")
             uiopsSegs(
@@ -7396,22 +7461,20 @@ class VrUiLayer(
 
         val tids = ThemeStore.ids
         val tIdx = tids.indexOf(state.themeId).coerceAtLeast(0)
-        uiopsRow(left, 2).let { r ->
+        uiopsRow(left, 3, UIO_ROW_H_UI).let { r ->
             uiopsHair(r)
             uiopsKey(r, "主题")
             uiopsDots(r, tids, tIdx, tids.map { "uioThm$it" }, tids.map { VrAction.SetTheme(it) })
         }
 
-        uiopsRow(left, 3).let { r ->
+        uiopsRow(left, 4, UIO_ROW_H_UI).let { r ->
             uiopsHair(r)
             uiopsKey(r, "快退 / 快进步长")
         }
         val seekSteps = VrSettings.SEEK_STEP_CHOICES
         val seekIdx = seekSteps.indexOfFirst { it == s.seekStepSeconds }.coerceAtLeast(0)
-        uiopsRow(left, 4).let { r ->
-            // 这两项故意占**两行**：左栏与右栏都排 7 行才等高（右栏「单击 / 双击」后面
-            // 各挂一整行 chips，并不到一行里去），而标签 7 个字 + 3 枚 98 宽的段选在
-            // 466 里放不下。
+        uiopsRow(left, 5, UIO_ROW_H_UI).let { r ->
+            // 这两项故意占**两行**：标签 7 个字 + 3 枚 98 宽的段选在 466 里放不下。
             // 段选仍走默认的**右对齐**：与上面「界面大小」同一个语法，也更靠近视觉中央；
             // 这一行**不画 hair**，让上面那行标签和它读作一组，不跨分隔线。
             uiopsSegs(
@@ -7423,13 +7486,13 @@ class VrUiLayer(
             )
         }
 
-        uiopsRow(left, 5).let { r ->
+        uiopsRow(left, 6, UIO_ROW_H_UI).let { r ->
             uiopsHair(r)
             uiopsKey(r, "重定倒计时")
         }
         val alignSteps = VrSettings.ALIGN_STEPS_MS
         val alignIdx = alignSteps.indexOfFirst { it == s.alignCountdownMs }.coerceAtLeast(0)
-        uiopsRow(left, 6).let { r ->
+        uiopsRow(left, 7, UIO_ROW_H_UI).let { r ->
             // 同上：右对齐（同「界面大小」语法），不画 hair，与上一行的标签成一组。
             uiopsSegs(
                 r, alignSteps.map { "${it / 1000} 秒" }, alignIdx,
@@ -7470,10 +7533,15 @@ class VrUiLayer(
         }
         val clickIdx = cands.indexOf(s.clickBinding).coerceAtLeast(0)
         uiopsRow(right, 4).let { r ->
+            // 2.8.9：四枚段组铺满整栏宽（98 固定宽会让「切换控制台」这类长标签退到
+            // CAP 仍贴边），标签也换成 VR 里的三字短名 —— 行首的「单击 / 双击」
+            // 已经交代了这是给触发键绑什么，候选值不必再写全称。
             uiopsSegs(
-                r, cands.map { it.label }, clickIdx,
+                r, cands.map { bindingShort(it) }, clickIdx,
                 cands.indices.map { "uioClk$it" },
-                cands.map { VrAction.SetBinding("click", it) }
+                cands.map { VrAction.SetBinding("click", it) },
+                startX = r.left + UIO_INSET,
+                endX = r.right - UIO_INSET
             )
         }
         uiopsRow(right, 5).let { r ->
@@ -7483,11 +7551,22 @@ class VrUiLayer(
         val dblIdx = cands.indexOf(s.doubleBinding).coerceAtLeast(0)
         uiopsRow(right, 6).let { r ->
             uiopsSegs(
-                r, cands.map { it.label }, dblIdx,
+                r, cands.map { bindingShort(it) }, dblIdx,
                 cands.indices.map { "uioDbl$it" },
-                cands.map { VrAction.SetBinding("double", it) }
+                cands.map { VrAction.SetBinding("double", it) },
+                startX = r.left + UIO_INSET,
+                endX = r.right - UIO_INSET
             )
         }
+    }
+
+    /** 触发键候选在 VR 设置页里的短名（三字以内，98 宽一枚读得开）。 */
+    private fun bindingShort(b: TriggerBinding): String = when (b) {
+        TriggerBinding.CONSOLE -> "控制台"
+        TriggerBinding.PLAY_PAUSE -> "播放"
+        TriggerBinding.RECENTER -> "重定"
+        TriggerBinding.SETTINGS -> "设置"
+        else -> b.label
     }
 
     /** 段选第 i 项 → 轨道比例（`SetAdjust` 对档位型按序号吸附，能精确落到第 i 档）。 */
@@ -7667,6 +7746,20 @@ class VrUiLayer(
      */
     private fun playStateVeil(): Int =
         sceneVeil(VrTheme.onLight(0x9E161A20, 0x9EF7F9FC))
+
+    /**
+     * 2.8.9：按标签量宽给按钮定宽。
+     *
+     * VR 正文抬到 BODY 32 之后，原来写死 144 宽的空态按钮只放得下 3 个字，`button()`
+     * 内部的 `ellipsize` 把「重新扫描」画成「重新扫…」（289 号机侧 dump 实拍）。
+     * 空态是整页唯一的出口，绝不能被截字；这里按实测文字宽 + 两侧留白给宽，并保底 144。
+     */
+    private fun btnWidth(label: String, ink: Float = VrType.BODY, pad: Float = 52f, minW: Float = 144f): Float {
+        medium.textSize = ink
+        val w = maxOf(minW, medium.measureText(label) + pad)
+        medium.textSize = VrType.BODY
+        return w
+    }
 
     private fun button(
         id: String,
@@ -8569,7 +8662,8 @@ class VrUiLayer(
      * 直接来源。`size` 与 `lw` 都是**画布像素**，Icons 内部按 24 单位视图盒换算。
      */
     private fun glyph(kind: Glyph, cx: Float, cy: Float, size: Float, color: Int, lw: Float = 2.4f) {
-        Icons.draw(canvas, kind.name, cx, cy, size, color, strokePx = lw, filled = kind.filled)
+        val px = size * VrType.GLYPH
+        Icons.draw(canvas, kind.name, cx, cy, px, color, strokePx = lw, filled = kind.filled)
     }
 
     // ── 文件名 → 人能读的身份（V2.13） ───────────────────────────────

@@ -936,13 +936,15 @@ ck("两行档位收在同一个分组容器里：时间 / 长度，排序退出�
    '"长度", LibraryFilter.LENGTH_LABELS' in _lay18 and
    'val groupTop = 108f' in _lay18 and
    "uiopsBoxOf(RectF(FLT_PAD, groupTop, FLT_W - FLT_PAD, groupTop + FLT_ROW_H * 2f))" in _lay18)
-ck("左栏四行（切换片库/全部片源/设置/退出）：行高 56、步距 59，落点由 first=206 推出",
+ck("左栏四行（切换片库/全部片源/设置/退出）：行高 68、步距 74，落点由 first=206 推出",
    # 稿 `.rail{margin:auto 0}` 在 `.sh`(92) 与 `.foot`(628) 之间，实测落点 y=206：
    # 4 × 56 + 3 × 3 = 233 → 206..439。2.5.4-alpha1 把「筛选」搬到头行芯片，左栏回到 4 项。
+   # 2.8.9：VR 正文抬到 BODY 32 后 56 的行只比字高 24px，四行挤成一片；行高改 68、
+   # 步距改 74（末行底 496，仍不碰 616 的分隔线），这里是跟着改而不是放宽。
    "val first = 206f" in _lay18 and
-   "first + 59f" in _lay18 and
-   "first + 118f" in _lay18 and
-   "first + 177f" in _lay18 and
+   "first + 74f" in _lay18 and
+   "first + 148f" in _lay18 and
+   "first + 222f" in _lay18 and
    "first + 236f" not in _lay18 and
    "railFilter" not in _lay18)
 ck("筛选/排序生效时头行对应芯片变选中态（左栏撤掉了一行，强调必须搬到芯片上）",

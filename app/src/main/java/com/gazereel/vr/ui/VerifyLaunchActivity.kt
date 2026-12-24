@@ -24,11 +24,22 @@ class VerifyLaunchActivity : Activity() {
         val clip = intent?.getStringExtra(ClipRequest.EXTRA_CLIP)
         val item = intent?.getStringExtra(ClipRequest.EXTRA_ITEM)
         RunLog.append(this, "verify", "入口 ${ClipRequest.describe(item, clip)}")
-        startActivity(
-            Intent(this, VrActivity::class.java)
-                .putExtra(ClipRequest.EXTRA_CLIP, clip)
-                .putExtra(ClipRequest.EXTRA_ITEM, item)
-        )
+        val next = Intent(this, VrActivity::class.java)
+            .putExtra(ClipRequest.EXTRA_CLIP, clip)
+            .putExtra(ClipRequest.EXTRA_ITEM, item)
+        // 2026-12-25：取证用的两个 extra 也一起转进去（`dumpui` / `dumpdelay` /
+        // `gazereel.debug.overlay`）。跳板只转 clip/item，VR 的平面 UI 画布就永远拍不到
+        // —— 量字号只能靠歪曲过的桶形截图猜。只在 debuggable 包里转，正式包行为不变。
+        val debuggable = (applicationInfo.flags and
+            android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (debuggable) {
+            next.putExtra("dumpui", intent?.getBooleanExtra("dumpui", false) ?: false)
+            next.putExtra("dumpdelay", intent?.getIntExtra("dumpdelay", 15_000) ?: 15_000)
+            intent?.getStringExtra("gazereel.debug.overlay")?.let {
+                next.putExtra("gazereel.debug.overlay", it)
+            }
+        }
+        startActivity(next)
         finish()
     }
 }
