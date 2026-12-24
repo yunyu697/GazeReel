@@ -73,17 +73,32 @@ def main() -> int:
     need("H3a 圆钮仍是稿面 34dp（宽高都 34）",
          re.search(r"width = px\(34\);\s*height = px\(34\)", src) is not None)
     need("H3b 命中高度常量 48dp", "STEP_TOUCH_HEIGHT_DP = 48" in src)
-    need("H3c 连发接线顺带扩命中区", "extendVerticalTouchPad(view)" in body)
-    pad = re.search(r"private fun extendVerticalTouchPad\((.*?)\n    \}", src, flags=re.S)
+    need("H3c 连发接线顺带扩命中区", "padTouchHeight(view)" in body)
+    pad = re.search(r"private fun padTouchHeight\((.*?)\n    \}", src, flags=re.S)
     pad_body = pad.group(0) if pad else ""
-    need("H3d 扩区按视图实际高度算",
+    # 2.8.5 的血：滑块自己量出来 48dp，但底边压在行容器底边上被祖先裁掉 16px，
+    # 实机可点带只有 41.9dp；按 view.height 算 extra 得 0，补丁整体空转。
+    # 所以判据要求「先量被祖先裁过的真实带」，不许直接拿 view.height 当高度。
+    need("H3d 扩区按被祖先裁过的真实可点带算",
          bool(pad) and "STEP_TOUCH_HEIGHT_DP * resources.displayMetrics.density" in pad_body
-         and "- view.height" in pad_body)
-    need("H3e 同一父容器共用一份转发器",
-         "padDelegates.getOrPut(parent)" in pad_body and "touchDelegate = it" in pad_body)
+         and "getLocationInWindow" in pad_body and "band.intersect(" in pad_body
+         and "band.height()" in pad_body)
+    need("H3e 同一宿主共用一份转发器，且宿主装得下整条扩展带",
+         "padDelegates.getOrPut(host)" in pad_body and "touchDelegate = it" in pad_body
+         and "bottom <= host.height" in pad_body)
     need("H3f 转发走 dispatchTouchEvent（走 OnTouchListener）",
-         "hit.second.dispatchTouchEvent(event)" in src
-         and "hit.second.onTouchEvent" not in src)
+         "hit.view.dispatchTouchEvent(event)" in src
+         and "hit.view.onTouchEvent" not in src)
+    # 2.8.5 前一版把「rect 相对视图的偏移」当成坐标换算，扩展带里的点被算成负坐标，
+    # 开关这类不认坐标的件假成功、滑块当场露馅。换算必须是「减视图在宿主里的原点」。
+    need("H3h 坐标按视图原点换算，不按 rect 偏移",
+         "-hit.ox" in src and "-hit.oy" in src and "hit.rect.left - hit.ox" not in src)
+    # 命中区不止 ± 一族：滑块、分段页签、开关、小胶囊、明暗三段都得挂上。
+    pads = ("padTouchHeight(view.brightnessSlider)", "padTouchHeight(view.volumeSlider)",
+            "padTouchHeight(sw)", "padTouchHeight(tab)", "padTouchHeight(this)")
+    lack = [p for p in pads if p not in src]
+    need("H3i 滑块/页签/开关/胶囊/明暗三段都挂了扩区", not lack,
+         "缺：" + ",".join(lack) if lack else "")
     need("H3g 没有靠 inset 拔高视图",
          "insetTop = px(" not in src and "insetBottom = px(" not in src)
 

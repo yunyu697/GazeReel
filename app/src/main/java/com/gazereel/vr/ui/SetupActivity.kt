@@ -229,7 +229,7 @@ class SetupActivity : AppCompatActivity() {
         /** 长按连发每步间隔：约 11 步/秒，读数看得清又不用一直点。 */
         private const val STEP_HOLD_INTERVAL_MS = 90L
 
-        /** 步进钮的纵向可点高度：圆钮仍是 34dp，靠父容器转发补到 48dp（见 extendVerticalTouchPad）。 */
+        /** 可点件的纵向最小高度：控件尺寸不动，靠父容器转发补到 48dp（见 padTouchHeight）。 */
         private const val STEP_TOUCH_HEIGHT_DP = 48
 
         /** 已点开的说明行（按全文记）：换页/换主题重建后还是展开态，不让用户再点一次。 */
@@ -2404,6 +2404,8 @@ class SetupActivity : AppCompatActivity() {
                 isFocusable = true
                 // 稿 `.swt` 自己没有上下内距：那 14/6 属于 `.swtr` 行（见 dialog_settings.xml）。
                 setPadding(0, 0, 0, 0)
+                // 2.8.5：色环 52dp 但整格可点是 42dp 高，纵向补到 48dp。
+                padTouchHeight(this)
             }
             // 环：选中 2dp 强调色，未选 1dp 描边。环本身不填色，色块才是颜色。
             val ring = android.widget.FrameLayout(this).apply {
@@ -2952,7 +2954,7 @@ class SetupActivity : AppCompatActivity() {
                         // 2.8.4：几何仍是稿面那颗 34dp 正圆。把视图拔高会连带把卡高顶出
                         // 稿值（2.8.4 首版 34×48 让「界面与操作」卡1 从 243 变 248dp，被
                         // 九屏数值对账当场拦下），所以命中区不靠改尺寸，靠
-                        // extendVerticalTouchPad 在父容器上补：34dp 圆、48dp 可点。
+                        // padTouchHeight 在父容器上补：34dp 圆、48dp 可点。
                         lp?.apply { width = px(34); height = px(34); weight = 0f; marginStart = px(7) }
                         v.cornerRadius = px(34) / 2
                         v.strokeWidth = px(1)
@@ -3410,6 +3412,8 @@ class SetupActivity : AppCompatActivity() {
                     RunLog.append("ui", "明暗 → $text")
                     swapTheme(SETTINGS_PAGE_APPEARANCE)
                 }
+                // 2.8.5：三段各自 42dp 高，纵向由父容器补到 48dp（几何不动）。
+                padTouchHeight(this)
             })
         }
         val lookNote = TextView(this).apply {
@@ -3627,6 +3631,8 @@ class SetupActivity : AppCompatActivity() {
             isClickable = true
             isFocusable = true
             if (onClick != null) setOnClickListener { onClick() }
+            // 2.8.5：胶囊只有 28dp 高，纵向由父容器补到 48dp（几何不动，见 padTouchHeight）。
+            padTouchHeight(this)
         }
 
         // 状态卡：一行「更新 | 状态 chip」，下面是这一次的结果说明。
@@ -3695,6 +3701,8 @@ class SetupActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, px(42), 1f).apply { marginEnd = px(4) }
             isClickable = true
             isFocusable = true
+            // 2.8.5：42dp 高，纵向补到 48dp（两颗各 +3dp，横向不动，互不抢点击）。
+            padTouchHeight(this)
         }
         val testChip = channelChip(getString(R.string.setup_update_channel_test))
         val stableChip = channelChip(getString(R.string.setup_update_channel_stable))
@@ -4493,6 +4501,8 @@ class SetupActivity : AppCompatActivity() {
                         on,
                         (21 * resources.displayMetrics.density).toInt()
                     )
+                    // 2.8.5：页签 42dp 高，纵向补到 48dp（三颗各在 34dp 间隔里，横向不动）。
+                    padTouchHeight(tab)
                 }
         }
 
@@ -4777,6 +4787,8 @@ class SetupActivity : AppCompatActivity() {
             label: String
         ) {
             tintSwitch(sw)
+            // 2.8.5：开关本体 35dp 高，纵向补到 48dp——戴镜前后单手点这颗都是常事。
+            padTouchHeight(sw)
             sw.isChecked = read()
             sw.setOnCheckedChangeListener { _, checked ->
                 if (read() == checked) return@setOnCheckedChangeListener
@@ -4813,6 +4825,8 @@ class SetupActivity : AppCompatActivity() {
         // 稿 O：连续值只有轨道，没有 ± 按钮。
         view.brightnessSlider.valueTo = VrSettings.BRIGHTNESS_STEPS.lastIndex.toFloat()
         view.brightnessSlider.addOnChangeListener { _, v, _ -> applyBrightness(v.toInt()) }
+        // 2.8.5：轨道 42dp 高，纵向补到 48dp；拖动走 x 轴，上方多出的 3dp 照样能起拖。
+        padTouchHeight(view.brightnessSlider)
         renderBrightness()
 
         var volumeIdx = VrSettings.volumeStep(repo.current.volume)
@@ -4834,6 +4848,8 @@ class SetupActivity : AppCompatActivity() {
             renderVolume()
         }
         view.volumeSlider.valueTo = VrSettings.VOLUME_STEPS.lastIndex.toFloat()
+        // 2.8.5：同亮度轨道，纵向补到 48dp。
+        padTouchHeight(view.volumeSlider)
         view.volumeSlider.addOnChangeListener { _, v, _ -> applyVolume(v.toInt()) }
         renderVolume()
 
@@ -5883,7 +5899,7 @@ class SetupActivity : AppCompatActivity() {
             }
         }
         val arm = Runnable { tick.run() }
-        extendVerticalTouchPad(view)
+        padTouchHeight(view)
         view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
@@ -5908,63 +5924,101 @@ class SetupActivity : AppCompatActivity() {
     }
 
     /**
-     * 2.8.4：把 [view] 的纵向可点范围补到 48dp（[STEP_TOUCH_HEIGHT_DP]）。
+     * 把 [view] 的纵向可点范围补到 48dp（[STEP_TOUCH_HEIGHT_DP]）。
      *
-     * 为什么不直接把视图拔高：这几枚 ± 是稿面 34dp 正圆，视图一拔高，行高跟着长，
-     * 「界面与操作」卡1 就从稿值 243dp 变 248dp（2.8.4 首版实测），稿面几何被改掉。
-     * 所以尺寸不动，改由父容器转发落在圆钮上下那两条空档里的触摸。
+     * 为什么不直接把视图拔高：这些件的高度都是稿面值（± 34dp 圆、开关 35dp、
+     * 分段页签 42dp、小胶囊 28dp），视图一拔高，行高跟着长，卡高就被顶出稿值
+     * （2.8.4 首版把 ± 拔到 48dp，「界面与操作」卡1 从 243 变 248dp，被九屏数值
+     * 对账当场拦下）。所以尺寸一律不动，改由父容器转发落在上下空档里的触摸。
      *
-     * 同一个父容器里有两枚钮（− 与 +），一个 ViewGroup 只能挂一个 TouchDelegate，
-     * 于是每个父容器共用一份 [PadTouchDelegate]，各自登记自己的矩形，互不覆盖。
+     * 同一个父容器里可能有多枚（− 与 +、两颗胶囊），一个 ViewGroup 只能挂一个
+     * TouchDelegate，于是每个父容器共用一份 [PadTouchDelegate]，各自登记自己的矩形。
      * 转发走 `dispatchTouchEvent` 而不是 `onTouchEvent`：长按连发挂在 OnTouchListener
      * 上，只有 dispatch 这条路才会经过它——用 onTouchEvent 会变成「点得中但按不住」。
+     *
+     * 可以在 addView 之前调用（工厂里造出来就登记），父容器与尺寸等 layout 之后再取。
      */
-    private fun extendVerticalTouchPad(view: View) {
-        val parent = view.parent as? android.view.ViewGroup ?: return
+    private fun padTouchHeight(view: View) {
         fun apply() {
             if (view.width <= 0 || view.height <= 0) return
             val target = (STEP_TOUCH_HEIGHT_DP * resources.displayMetrics.density).toInt()
-            val extra = ((target - view.height) / 2).coerceAtLeast(0)
-            if (extra == 0) return
-            val rect = android.graphics.Rect(
-                view.left, view.top - extra, view.right, view.bottom + extra
-            )
-            val pad = padDelegates.getOrPut(parent) {
-                PadTouchDelegate(view).also { parent.touchDelegate = it }
+            // 先算「真实可点带」，不能拿 view.height 当高度：滑块这类件的框大于它真正
+            // 能收到的区域（2.8.5 实测：亮度滑块自己量出来 126px=48dp，但它的底边压在
+            // 行容器底边上、被祖先裁掉 16px，实机可点带只有 110px=41.9dp；按 view.height
+            // 算出来 extra=0，整条补丁直接空转，这就是三轮改参都没反应的原因）。
+            val vLoc = IntArray(2)
+            view.getLocationInWindow(vLoc)
+            val band = android.graphics.Rect(vLoc[0], vLoc[1], vLoc[0] + view.width, vLoc[1] + view.height)
+            var above = view.parent as? View
+            while (above != null) {
+                val pLoc = IntArray(2)
+                above.getLocationInWindow(pLoc)
+                if (!band.intersect(pLoc[0], pLoc[1], pLoc[0] + above.width, pLoc[1] + above.height)) return
+                above = above.parent as? View
             }
-            pad.put(rect, view)
+            val extra = ((target - band.height()) / 2).coerceAtLeast(0)
+            if (extra == 0) return
+            // 往上找**装得下整条扩展带**的宿主：行容器往往正好贴住件的高度，两条带全在
+            // 它外面，挂在它身上等于没挂。
+            var host = view.parent as? android.view.ViewGroup
+            while (host != null) {
+                val hLoc = IntArray(2)
+                host.getLocationInWindow(hLoc)
+                val top = band.top - hLoc[1] - extra
+                val bottom = band.bottom - hLoc[1] + extra
+                if (top >= 0 && bottom <= host.height) {
+                    val rect = android.graphics.Rect(
+                        band.left - hLoc[0], top, band.right - hLoc[0], bottom
+                    )
+                    val pad = padDelegates.getOrPut(host) {
+                        PadTouchDelegate(view).also { host.touchDelegate = it }
+                    }
+                    pad.put(rect, view, vLoc[0] - hLoc[0], vLoc[1] - hLoc[1])
+                    return
+                }
+                host = host.parent as? android.view.ViewGroup
+            }
         }
-        // 尺寸要等第一次 layout 才有（构建期 left/top/height 全是 0，那时算出来的
-        // 矩形会落在行首，点上去毫无反应——2.8.4 首版就是这么假绿了一次）。
+        // 尺寸要等第一次 layout 才有（构建期 left/top/height 全是 0、parent 也还是空，
+        // 那时算出来的矩形会落在行首，点上去毫无反应——2.8.4 首版就是这么假绿了一次）。
         // 之后每次重排（换皮肤、转屏、字体放大）都按新位置重登记。
         apply()
         view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> apply() }
+        // 首次 layout 时祖先可能还没量完（宿主挑错的典型症状：登记到更高的容器上，
+        // 从此再也收不到事件）。整棵树排完再补一次。
+        view.post { apply() }
     }
 
     /**
      * 多个「放大命中区」子视图共用的 TouchDelegate：命中谁就把事件原样转给谁。
      *
      * 基底类的 `onTouchEvent` 只认一个 bounds + 一个 delegateView，这里把登记表接管
-     * 过来；坐标按各自矩形与视图的左上角差值平移，用完再平移回去，事件对象不被改写。
+     * 过来；坐标按「矩形左上 vs 目标在宿主里的原点」平移，用完再平移回去，事件对象不被改写。
+     * 原点必须单独存：宿主可能是隔了几层的祖先，`target.left` 只是它在自己父容器里的位置。
      */
     private class PadTouchDelegate(anchor: View) : android.view.TouchDelegate(android.graphics.Rect(), anchor) {
-        private val targets = ArrayList<Pair<android.graphics.Rect, View>>()
-        private var active: Pair<android.graphics.Rect, View>? = null
+        private class Hit(val rect: android.graphics.Rect, val view: View, val ox: Int, val oy: Int)
 
-        fun put(rect: android.graphics.Rect, target: View) {
-            targets.removeAll { it.second === target }
-            targets.add(rect to target)
+        private val targets = ArrayList<Hit>()
+        private var active: Hit? = null
+
+        fun put(rect: android.graphics.Rect, target: View, ox: Int, oy: Int) {
+            targets.removeAll { it.view === target }
+            targets.add(Hit(rect, target, ox, oy))
         }
 
         override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
             if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) active = null
             val hit = active ?: targets.firstOrNull {
-                it.first.contains(event.x.toInt(), event.y.toInt())
+                it.rect.contains(event.x.toInt(), event.y.toInt())
             }?.also { active = it } ?: return false
-            val dx = (hit.first.left - hit.second.left).toFloat()
-            val dy = (hit.first.top - hit.second.top).toFloat()
+            // 宿主坐标 → 目标视图坐标：减掉目标在宿主里的原点。不是减 rect 的偏移——
+            // rect 比视图大一圈，减 rect 会让扩展带里的点落到负坐标上（2.8.5 前两版就是
+            // 这么把滑块带内的点「转」成了视图形状之外的点，点得中但值不动）。
+            val dx = -hit.ox.toFloat()
+            val dy = -hit.oy.toFloat()
             event.offsetLocation(dx, dy)
-            val handled = hit.second.dispatchTouchEvent(event)
+            val handled = hit.view.dispatchTouchEvent(event)
             event.offsetLocation(-dx, -dy)
             if (event.actionMasked == android.view.MotionEvent.ACTION_UP ||
                 event.actionMasked == android.view.MotionEvent.ACTION_CANCEL
