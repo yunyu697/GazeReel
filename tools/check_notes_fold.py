@@ -86,6 +86,19 @@ def main():
     show = slice_fun(text, "private fun showSettings(")
     ck("N6 showSettings 仍然调用 foldNotes", "foldNotes(" in show)
 
+    # N7~N10（2.8.6）：说明行也是可点件，得跟别的族一样补 48dp；
+    # 「本来一行」关掉时必须连扩展带一起撤，否则就成了点得中但没反应的死靶区。
+    settle = slice_fun(text, "private fun settleNote(")
+    ck("N7 foldNote 给说明行补 48dp", "padTouchHeight(tv, true)" in fold)
+    ck("N8 判成一行时撤掉扩区", "padTouchHeight(tv, false)" in settle)
+    i_clear = settle.find("setOnClickListener(null)")
+    i_off = settle.find("isClickable = false")
+    ck("N9 先清监听再关 clickable", 0 <= i_clear < i_off,
+       "setOnClickListener(null)=%d isClickable=false=%d" % (i_clear, i_off)
+       + "（反过来写会自己把刚关的又打开，2.8.5 的死靶区就是这么来的）")
+    ck("N10 翻页后按当前宽度重判一遍",
+       "settleNotes(" in slice_fun(text, "fun open(which: Int)"))
+
     print("\n结果：%d 项 / %d 红" % (len(oks) + len(fails), len(fails)))
     return 0 if not fails else 1
 

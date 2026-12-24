@@ -101,6 +101,14 @@ def main() -> int:
          "缺：" + ",".join(lack) if lack else "")
     need("H3g 没有靠 inset 拔高视图",
          "insetTop = px(" not in src and "insetBottom = px(" not in src)
+    # 2.8.6 的血：两条扩展带会互相抢。说明行压在明暗三段下面，上下各补一半时上带和
+    # 三段的扩展带叠在一起（548~557），实机由更深的子节点收走，说明行只剩 44.6dp。
+    # 判据：算带时要登记已占用的带、并在一侧被占时整条让到另一侧；关掉可点要连登记一起撤。
+    need("H3j 扩展带避让邻居已登记的带（一侧被占就整条让到另一侧）",
+         "padBands" in pad_body and "nearTop" in pad_body and "nearBottom" in pad_body
+         and "topExtra = 0" in pad_body and "padBands.remove(view)" in pad_body)
+    need("H3k 关掉可点时连命中带登记一起撤",
+         "padWanted[view] != true" in pad_body and "it.remove(view)" in pad_body)
 
     for fn in ("applyAlign", "applyScale", "applyStep"):
         need("H4 %s 到端头回 false" % fn, re.search(r"fun %s\([^)]*\): Boolean" % fn, src) is not None)

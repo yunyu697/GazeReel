@@ -3495,6 +3495,8 @@ class SetupActivity : AppCompatActivity() {
             applyTitle()
             paintLeftRows(which)
             resetScroll()
+            // 这一页刚显出来，宽度才有值：说明行「本来就一行」的判定要按现在的宽度重来。
+            pageBoxes.getOrNull(which)?.post { settleNotes(pageBoxes[which]) }
         }
 
         // 目录页（稿 K）分两张卡：前五组是「改画面/改操作」，后两组是「关于与诊断」。
@@ -4224,7 +4226,13 @@ class SetupActivity : AppCompatActivity() {
                 if (tv.maxLines == 1) expandedNotes.add(k) else expandedNotes.remove(k)
                 render()
             }
+            // 2.8.6：说明行折起来只有 23~45dp 高（「点开看全」是第七个可点族），
+            // 一并补到 48dp。关掉可点时要把登记撤掉——留着就是「点得中但没反应」。
+            padTouchHeight(tv, true)
         }
+        // 本来就一行的判定只在「布局完」这一刻成立，各条说明的布局时机又不一样（页面
+        // GONE→VISIBLE、换强调色重建、文案原地变长）。所以「判一行」不押在这一次布局上：
+        // 这里接 global-layout 兜随时变长的活文案，翻页时 `open()` 再整页扫一遍兜时机。
         render()
         tv.viewTreeObserver.addOnGlobalLayoutListener(
             object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
@@ -4238,9 +4246,7 @@ class SetupActivity : AppCompatActivity() {
                         return
                     }
                     // 本来就一行的说明不加可点：点它没有任何反应才是真的坏。
-                    tv.ellipsize = null
-                    tv.isClickable = false
-                    tv.setOnClickListener(null)
+                    settleNote(tv)
                 }
             }
         )
@@ -4271,6 +4277,38 @@ class SetupActivity : AppCompatActivity() {
     private fun foldNotes(root: View) {
         fun collect(v: View) {
             if (v is TextView && v.tag == NOTE_TAG) foldNote(v)
+            if (v is ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
+        }
+        collect(root)
+    }
+
+    /**
+     * 一条说明「本来就只占一行」时撤掉可点与 48dp 补区。
+     *
+     * 判据只在量完之后成立：页面 GONE 时宽度是 0、换强调色会重建、文案还会原地变长。
+     * 2.8.6 只挂在 global-layout 上，实测有的页从头到尾没等到宽度非 0 的那次回调
+     * （「只换强调色，布局与字号不变。」这类短句一直是 clickable=true、点了没有任何
+     * 反应，还白占一条 48dp 靶区），所以改成翻页时整页再扫一遍。
+     */
+    private fun settleNote(tv: TextView) {
+        if (tv.width <= 0) return
+        if (tv.maxLines != 1) return
+        if (tv.text == null) return
+        if (expandedNotes.contains(tv.text.toString())) return
+        if (noteLineCount(tv) > 1) return
+        tv.ellipsize = null
+        // 顺序不能反：`setOnClickListener(null)` 内部是「不可点就设成可点」，先清监听再关
+        // clickable 才关得掉（反着写会把刚关掉的又打开，2.8.5 的「点了没反应的死靶区」就
+        // 是这么来的：判定全对、最后一行自己把状态改回去了）。
+        tv.setOnClickListener(null)
+        tv.isClickable = false
+        padTouchHeight(tv, false)
+    }
+
+    /** 翻到某一页后，把这一页的说明按真实宽度重新判一遍。 */
+    private fun settleNotes(root: View) {
+        fun collect(v: View) {
+            if (v is TextView && v.tag == NOTE_TAG) settleNote(v)
             if (v is ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
         }
         collect(root)
@@ -5878,6 +5916,12 @@ class SetupActivity : AppCompatActivity() {
     /** 每个父容器一份命中区转发器：同一行里的 − 与 + 共用它（一个 ViewGroup 只挂一个 delegate）。 */
     private val padDelegates = java.util.WeakHashMap<android.view.ViewGroup, PadTouchDelegate>()
 
+    /** 每枚控件要不要扩命中区。说明行「本来就一行」时会被关掉，登记必须跟着撤。 */
+    private val padWanted = java.util.WeakHashMap<View, Boolean>()
+
+    /** 已登记的命中带（窗口坐标）：算下一条带时用它避开别人的带，别互相抢。 */
+    private val padBands = java.util.WeakHashMap<View, android.graphics.Rect>()
+
     /**
      * 2.8.4：步进钮「按住连发」。
      *
@@ -5938,8 +5982,15 @@ class SetupActivity : AppCompatActivity() {
      *
      * 可以在 addView 之前调用（工厂里造出来就登记），父容器与尺寸等 layout 之后再取。
      */
-    private fun padTouchHeight(view: View) {
+    private fun padTouchHeight(view: View, wanted: Boolean = true) {
+        padWanted[view] = wanted
         fun apply() {
+            // 明确关掉的（说明行本来就只占一行、点了不该有反应）：把登记撤干净，
+            // 否则扩展带留着就变成「点得中但什么都不发生」——比没补更坏。
+            if (padWanted[view] != true) {
+                padDelegates.values.forEach { it.remove(view) }
+                return
+            }
             if (view.width <= 0 || view.height <= 0) return
             val target = (STEP_TOUCH_HEIGHT_DP * resources.displayMetrics.density).toInt()
             // 先算「真实可点带」，不能拿 view.height 当高度：滑块这类件的框大于它真正
@@ -5957,15 +6008,40 @@ class SetupActivity : AppCompatActivity() {
                 above = above.parent as? View
             }
             val extra = ((target - band.height()) / 2).coerceAtLeast(0)
-            if (extra == 0) return
+            if (extra == 0) {
+                padBands.remove(view)
+                return
+            }
+            // 两条带不能互相抢：说明行就压在明暗三段下面，按上下各半补，上面那半会跟
+            // 三段的扩展带叠在一起（2.8.6 实测：点在 548~557 由「跟随系统」段收走，
+            // 说明行只剩 557~673 = 44.6dp）。所以先看别的可点件登记的带谁近，近的一侧
+            // 整条让出去、把 48dp 一份不差地补到另一侧。
+            val halfTop = band.top - extra
+            val halfBottom = band.bottom + extra
+            var nearTop = false
+            var nearBottom = false
+            for ((other, rect) in padBands) {
+                if (other === view) continue
+                if (rect.right <= band.left || rect.left >= band.right) continue
+                if (!other.isShown) continue
+                if (rect.bottom in (band.top - extra + 1)..band.top) nearTop = true
+                if (rect.top in band.bottom..(band.bottom + extra - 1)) nearBottom = true
+            }
+            val topExtra: Int
+            val bottomExtra: Int
+            when {
+                nearTop && !nearBottom -> { topExtra = 0; bottomExtra = extra * 2 }
+                nearBottom && !nearTop -> { topExtra = extra * 2; bottomExtra = 0 }
+                else -> { topExtra = extra; bottomExtra = extra }
+            }
             // 往上找**装得下整条扩展带**的宿主：行容器往往正好贴住件的高度，两条带全在
             // 它外面，挂在它身上等于没挂。
             var host = view.parent as? android.view.ViewGroup
             while (host != null) {
                 val hLoc = IntArray(2)
                 host.getLocationInWindow(hLoc)
-                val top = band.top - hLoc[1] - extra
-                val bottom = band.bottom - hLoc[1] + extra
+                val top = band.top - hLoc[1] - topExtra
+                val bottom = band.bottom - hLoc[1] + bottomExtra
                 if (top >= 0 && bottom <= host.height) {
                     val rect = android.graphics.Rect(
                         band.left - hLoc[0], top, band.right - hLoc[0], bottom
@@ -5974,6 +6050,9 @@ class SetupActivity : AppCompatActivity() {
                         PadTouchDelegate(view).also { host.touchDelegate = it }
                     }
                     pad.put(rect, view, vLoc[0] - hLoc[0], vLoc[1] - hLoc[1])
+                    padBands[view] = android.graphics.Rect(
+                        band.left, band.top - topExtra, band.right, band.bottom + bottomExtra
+                    )
                     return
                 }
                 host = host.parent as? android.view.ViewGroup
@@ -6005,6 +6084,11 @@ class SetupActivity : AppCompatActivity() {
         fun put(rect: android.graphics.Rect, target: View, ox: Int, oy: Int) {
             targets.removeAll { it.view === target }
             targets.add(Hit(rect, target, ox, oy))
+        }
+
+        fun remove(target: View) {
+            targets.removeAll { it.view === target }
+            if (active?.view === target) active = null
         }
 
         override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
