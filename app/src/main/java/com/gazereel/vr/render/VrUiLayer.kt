@@ -266,13 +266,16 @@ class VrUiLayer(
     private val LIB_FS_TAG_LIST = 10.5f * LIB_TYPE_BOOST_BODY
     private val LIB_FS_BAD = 11f * LIB_TYPE_BOOST_BODY
 
-    // 2.8.9：片库的**导航、头行、按钮**不再用稿面 px，改成与设置页同一把尺子
-    // （[VrType]）。理由：卡片、海报、列表内部用户说「没问题」，但左栏四行导航、
-    // 头行、翻页这些**要瞄要点**的东西一直是 20 设计 px = 0.83°，比设置页正文小四成，
-    // 与「可读性差、不好操作」是同一条反馈。卡片里的字号一概不动。
+    // 2.8.9 起：片库的**导航、头行、分区标题、空态、翻页**不再用稿面 px，改成与设置页
+    // 同一把尺子（[VrType]）。2.8.10 补全：上一版只把左栏与头行换了令牌，中栏分区标题、
+    // 空态标题、翻页仍是稿面 25/20/16 —— 同一屏里两套尺子，于是「设置字太大、片库字太小」。
+    // 卡片、海报、列表**内部**（[LIB_FS_ROW] 及以下）仍按稿面 px，用户明确说那几处没问题，
+    // 且它们是固定尺寸卡里的排版，不与本组混用。
     private val LIB_FS_NAV = VrType.BODY
     private val LIB_FS_CHROME = VrType.SMALL
-    private val LIB_FS_HEADLINE = VrType.TITLE
+    private val LIB_FS_HEADLINE = VrType.HEAD
+    private val LIB_FS_SECTION = VrType.TITLE
+    private val LIB_FS_HINT = VrType.SMALL
 
     /** 设计坐标 → 画布坐标；只用于命中区注册，不动任何一个像素。 */
     private fun libHit(l: Float, t: Float, r: Float, b: Float): RectF =
@@ -2748,13 +2751,14 @@ class VrUiLayer(
             canvas.drawCircle(back.centerX(), back.centerY(), 18f, fill)
             glyph(Glyph.CHEVRON_LEFT, back.centerX() - 1f, back.centerY(), 13f, C_TEXT, 2.2f)
         }
-        medium.textSize = LIB_FS_TITLE
+        medium.textSize = LIB_FS_SECTION
         mediumLabel(
             // 2.5.3-alpha2：宽度从 700 收到 430 —— 头行右侧让出 174 给「重扫 / 排序 / 筛选 / 场景」
             // 那组 chip（x 768..942）。原来 700 宽会被这组盖住，长集合名直接压在按钮上。
             // 集合内标题从 344 起，可用宽同减 48。
             ellipsize(title, 430f - (titleX - 296f), medium), titleX,
-            baselineIn(29.5f, 33f, medium), LIB_FS_TITLE, C_TEXT
+            // 2.8.10：稿面 25 → 令牌 TITLE 36。行盒同比放大到 (18, 44)，基线仍落在头行中线上。
+            baselineIn(18f, 44f, medium), LIB_FS_SECTION, C_TEXT
         )
 
         // 稿 `.vs` / `.lv`：两条 90 宽胶囊里装两枚圆钮，高 44，组间 20，右缘 1200。
@@ -2829,17 +2833,20 @@ class VrUiLayer(
         if (state.items.isEmpty()) {
             val cur = state.currentItem()
             if (cur != null) {
-                centerTextD("片库为空", 264f, LIB_FS_TITLE, C_TEXT, x = libCx)
-                small.textSize = LIB_FS_ROW
-                centerTextD("正在播放：" + ellipsize(cur.title, 560f, small), 306f, LIB_FS_ROW, C_MUTED, x = libCx)
+                // 2.8.10：标题 25 → 令牌 TITLE 36、副行 20 → 令牌 SMALL 24；基线随字高重排
+                // （280 / 330），按钮仍落在 388..450，准星那条 342..378 的空带不动。
+                centerTextD("片库为空", 280f, LIB_FS_SECTION, C_TEXT, x = libCx)
+                small.textSize = LIB_FS_HINT
+                centerTextD("正在播放：" + ellipsize(cur.title, 560f, small), 330f, LIB_FS_HINT, C_MUTED, x = libCx)
+                val bw = btnWidth("返回播放")
                 button(
                     id = "resumeBig",
                     label = "返回播放",
-                    rect = RectF(libCx - 72f, 392f, libCx + 72f, 444f),
+                    rect = RectF(libCx - bw / 2f, 388f, libCx + bw / 2f, 450f),
                     action = VrAction.ResumePlayback,
                     highlighted = true,
                     sub = null,
-                    hitRect = RectF(libCx - 72f, 392f, libCx + 72f, 444f),
+                    hitRect = RectF(libCx - bw / 2f, 388f, libCx + bw / 2f, 450f),
                     ink = VrType.BODY
                 )
             } else if (state.sourceCount == 0) {
@@ -2847,16 +2854,16 @@ class VrUiLayer(
                 // 原来这一支和「片库是空的」共用「未发现影片 + 重新扫描」，那颗按钮点下去
                 // 什么也不会发生——没有片库，扫的无非是空。
                 // 说法取自 copy-rules.md 唯一说法表「先加一个片库 → 尚未添加片库」。
-                centerTextD("尚未添加片库", 276f, LIB_FS_TITLE, C_TEXT, x = libCx)
-                small.textSize = LIB_FS_ROW
-                centerTextD("在手机首页点「＋ 添加片库」", 318f, LIB_FS_ROW, C_MUTED, x = libCx)
+                centerTextD("尚未添加片库", 280f, LIB_FS_SECTION, C_TEXT, x = libCx)
+                small.textSize = LIB_FS_HINT
+                centerTextD("在手机首页点「＋ 添加片库」", 330f, LIB_FS_HINT, C_MUTED, x = libCx)
             } else if (state.enabledSourceCount == 0) {
                 // 片库加过、全被隐藏：状态不同，出口也不同（重新扫描不会让隐藏的片子出现）。
-                centerTextD("片库都被隐藏了", 276f, LIB_FS_TITLE, C_TEXT, x = libCx)
-                small.textSize = LIB_FS_ROW
-                centerTextD("在手机首页把片库取消隐藏", 318f, LIB_FS_ROW, C_MUTED, x = libCx)
+                centerTextD("片库都被隐藏了", 280f, LIB_FS_SECTION, C_TEXT, x = libCx)
+                small.textSize = LIB_FS_HINT
+                centerTextD("在手机首页把片库取消隐藏", 330f, LIB_FS_HINT, C_MUTED, x = libCx)
             } else {
-                centerTextD("未发现影片", 296f, LIB_FS_TITLE, C_TEXT, x = libCx)
+                centerTextD("未发现影片", 280f, LIB_FS_SECTION, C_TEXT, x = libCx)
                 // 2.8.9：宽度随「重新扫描」实测给，写死 144 会被截成「重新扫…」。
                 val rw = btnWidth("重新扫描")
                 button(
@@ -2876,7 +2883,7 @@ class VrUiLayer(
         }
 
         if (!state.showingStacks && state.visibleItems.isEmpty()) {
-            centerTextD("无匹配内容", 296f, LIB_FS_TITLE, C_TEXT, x = libCx)
+            centerTextD("无匹配内容", 280f, LIB_FS_SECTION, C_TEXT, x = libCx)
             val cw = btnWidth("清除筛选")
             button(
                 id = "clearFilterEmpty",
@@ -2978,22 +2985,25 @@ class VrUiLayer(
         // 所以底栏的规则是：多页 → 一组钮 + 页码；有消息 → 一行消息；其余不画。
         if (pageCount > 1 || footMsg != null) {
             val mid = footMsg ?: "第 " + (page + 1) + " / " + pageCount + " 页"
+            // 2.8.10：页码 16 → 令牌 SMALL 24。**先设字号再量宽**——原来量的时候 small 还
+            // 停在上一个调用点的字号，量出来的宽度与真正画出来的字不是一个尺寸，
+            // 页码一长（「第 10 / 12 页」）就会把右侧翻页钮挤偏。
+            small.textSize = LIB_FS_HINT
             val textW = small.measureText(mid)
             val ink = if (footMsg != null) C_ACCENT else VrTheme.onLight(0x9EFFFFFF, 0x9E0A0E16)
             if (pageCount > 1) {
                 // 组心 770（内容区中心），不是画布心 640。
                 val x0 = 770f - (44f + 14f + textW + 14f + 44f) / 2f
                 pagerButton("libPrev", x0, pagerTop, Glyph.CHEVRON_LEFT, VrAction.PageFlip(-1), page > 0)
-                small.textSize = LIB_FS_SUB
                 // 稿 `.pn` 行盒 665.5 + 21：文字墨迹落在 670..686，基线 686。实测按 681 落笔
                 // 会比稿子高 3px（安卓 CJK 度量），所以取 top + 30。
-                label(mid, x0 + 44f + 14f, pagerTop + 30f, LIB_FS_SUB, ink, Paint.Align.LEFT)
+                label(mid, x0 + 44f + 14f, pagerTop + 30f, LIB_FS_HINT, ink, Paint.Align.LEFT)
                 pagerButton(
                     "libNext", x0 + 44f + 14f + textW + 14f, pagerTop, Glyph.CHEVRON_RIGHT,
                     VrAction.PageFlip(1), page < pageCount - 1
                 )
             } else {
-                label(mid, 770f, pagerTop + 30f, LIB_FS_SUB, ink, Paint.Align.CENTER)
+                label(mid, 770f, pagerTop + 30f, LIB_FS_HINT, ink, Paint.Align.CENTER)
             }
         }
 
@@ -3666,8 +3676,8 @@ class VrUiLayer(
             )
         }
 
-        medium.textSize = LIB_FS_ROW
-        mediumLabel("继续观看", 119.5f, baselineIn(652f, 24f, medium), LIB_FS_ROW, C_TEXT)
+        medium.textSize = LIB_FS_HINT
+        mediumLabel("继续观看", 119.5f, baselineIn(650f, 32f, medium), LIB_FS_HINT, C_TEXT)
     }
 
     /** 右栏的一张卡：上半身份、下半进度或时长。不可用时画暗且不注册目标。 */
@@ -3742,7 +3752,9 @@ class VrUiLayer(
         // 稿 `.sh{height:92;padding:16 22 10;gap:3;justify-content:center}`：
         // `b` 实测行盒 22,19.13,216×35（26/600），`span` 22,57.13,216×21.75（15,t3）。
         medium.textSize = LIB_FS_HEADLINE
-        mediumLabel("片库", 22f, baselineIn(14f, 44f, medium), LIB_FS_HEADLINE, C_TEXT)
+        // 2.8.10：片库页标题从 TITLE 40 提到 HEAD 48（= 设置页那个「设置」），
+        // 行盒同比放到 (10, 64)；副行「N 部」SMALL 24 落到 88。
+        mediumLabel("片库", 22f, baselineIn(10f, 64f, medium), LIB_FS_HEADLINE, C_TEXT)
         small.textSize = LIB_FS_CHROME
         // 2.5.3-alpha2：集合视图下这行原来写的是 `stacks.size 部` —— 3 个集合被读成
         // 「3 部」，和头上「3 个集合」自相矛盾，也与真实片数（23）无关。集合模式报集合数。
@@ -3755,7 +3767,8 @@ class VrUiLayer(
             countText,
             // 2.8.9：60 → 70。标题抬到 TITLE 40 之后，「0 部」的顶边只离标题降部 10px，
             // dump 里看着像贴在「片库」下沿；抬到 70 与下方首行导航（206）仍隔 100 多。
-            22f, baselineIn(70f, 30f, small), LIB_FS_CHROME,
+            // 2.8.10：标题再提到 HEAD 48，副行跟着落到 88（行盒 32），与首行导航仍隔 100 左右。
+            22f, baselineIn(88f, 32f, small), LIB_FS_CHROME,
             VrTheme.onLight(0x61FFFFFF, 0x610A0E16)
         )
 
@@ -3805,8 +3818,8 @@ class VrUiLayer(
         danger: Boolean = false
     ) {
         if (enabled) addHit(
-            id, name, RectF(14f, top, 246f, top + 56f), action,
-            lift = RectF(14f, top, 246f, top + 56f), liftRadius = 12f
+            id, name, RectF(14f, top, 246f, top + 68f), action,
+            lift = RectF(14f, top, 246f, top + 68f), liftRadius = 12f
         )
         val ink = when {
             !enabled -> VrTheme.onLight(0x61FFFFFF, 0x610A0E16)
@@ -3818,13 +3831,16 @@ class VrUiLayer(
             fill.color = VrTheme.onLight(0x20FFFFFF, 0x140A0E16)
             canvas.drawRoundRect(RectF(14f, top, 246f, top + 68f), 12f, 12f, fill)
         }
-        railIcon(icon, 42f, top + 34f, 26f, ink)        // 稿 `.rit`：`span` 实测行盒 63,top+15,60×26（20/400）；`.key` 走 --fs-sub，右缘 232。
-        small.textSize = LIB_FS_ROW
-        label(name, 63f, baselineIn(top + 15f, 26f, small), LIB_FS_ROW, ink)
+        // 2.8.10：这一行原来是稿面 20（LIB_FS_ROW），与设置页正文 32 差 1.6 倍 ——
+        // 「设置字太大、片库字太小」的真正出处。改成令牌 [LIB_FS_NAV]（BODY 28），
+        // 行内盒 (16, 40)、图标 28、右侧 key 用 [LIB_FS_CHROME]。
+        railIcon(icon, 42f, top + 34f, 28f, ink)
+        small.textSize = LIB_FS_NAV
+        label(name, 63f, baselineIn(top + 16f, 40f, small), LIB_FS_NAV, ink)
         if (enabled && key != null) {
-            small.textSize = LIB_FS_SUB
+            small.textSize = LIB_FS_CHROME
             label(
-                key, 232f, baselineIn(top + 15f, 26f, small), LIB_FS_SUB,
+                key, 232f, baselineIn(top + 22f, 32f, small), LIB_FS_CHROME,
                 VrTheme.onLight(0x61FFFFFF, 0x610A0E16), Paint.Align.RIGHT
             )
         }
@@ -6395,15 +6411,18 @@ class VrUiLayer(
      * 所以合成一页：手势三个开关 + 主题 + 两档步长/倒计时 + 单击/双击绑定。
      */
     private fun settingsRail(page: Int) {
-        mediumLabel("设置", 22f, 62f, VrType.TITLE, C_TEXT)
+        // 2.8.10：页面标题统一到 [VrType.HEAD]，与片库那个「片库」同级；右侧分区标题仍是
+        // TITLE。两页基线都落 62，所以标题左右并排时是同一行，只差字号。
+        mediumLabel("设置", 22f, 62f, VrType.HEAD, C_TEXT)
         val labels = arrayOf("字幕与播放", "画面与环境", "界面与操作")
         val cur = page.coerceIn(0, labels.size - 1)
         for (i in labels.indices) {
             // 2.8.9：行高 56 → 64、行距 59 → 68。BODY 抬到 32 之后，56 的行只比字高
             // 14px，选中态的胶囊几乎贴着字；三行重排后末行底 = 290 + 2×68 + 64 = 490，
             // 与底部「完成」按钮（634 起）之间仍是空的，不挤。
-            val top = 290f + i * 68f
-            val r = RectF(14f, top, SET_SIDE - 14f, top + 64f)
+            // 2.8.10：BODY 回落到 28，行高跟着 64 → 60、步距 68 → 64（末行底 478）。
+            val top = 290f + i * 64f
+            val r = RectF(14f, top, SET_SIDE - 14f, top + 60f)
             if (i == cur) {
                 VisionShape.drawMatte(
                     canvas, r, 18f, VrTheme.CARD_LIFT, 0,
@@ -7235,7 +7254,7 @@ class VrUiLayer(
      * 每枚按可用宽均分（63），% 由读数承担。左栏因此 8 行，64 × 8 = 512 仍在内容带里；
      * 右栏仍是 7 行（单击/双击本来就是标签行 + 控件行两行），各自成组、各自等高。
      */
-    private val UIO_ROW_H = 72f
+    private val UIO_ROW_H = 64f
 
     /**
      * 3 号页（界面与操作）左栏的行高：64。

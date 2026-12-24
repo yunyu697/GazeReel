@@ -979,10 +979,15 @@ ck("空态标题在上、按钮在下，两者都让出准星横带 342..378",
    # 原来钉死三句原文，文案按唯一说法表改一次这里就红一次，判据成了文案的副本。
    # 2.7.3-alpha3：准星恒在面板 (640,360)、画一圈 342..378，旧的标题 300/330 +
    # 按钮 372..424 让准星穿过副行、压住按钮顶。现在标题 ≤296、按钮 392..444，上下夹住准星。
-   len(re.findall(r'centerTextD\("[^"]+", (?:264|276|296)f', _lay18)) == 5 and
-   'centerTextD("片库为空", 264f' in _lay18 and
-   "RectF(libCx - 72f, 392f, libCx + 72f, 444f)" in _lay18 and
-   "RectF(libCx - 72f, 372f" not in _lay18 and
+   # 2.8.10：空态换成令牌（标题 LIB_FS_SECTION 36 / 副行 LIB_FS_HINT 24，基线 280/330），
+   # 按钮改按实测宽度定宽居中、纵向 388..450，仍然完整让出 342..378 这条准星横带；
+   # 所以这里钉「标题与副行都在 342 以上、按钮顶就在 378 以下」，不再钉死具体宽度的矩形。
+   len(re.findall(r'centerTextD\("[^"]+", 280f, LIB_FS_SECTION', _lay18)) == 5 and
+   'centerTextD("片库为空", 280f' in _lay18 and
+   _lay18.count(", 330f, LIB_FS_HINT") == 3 and
+   "RectF(libCx - bw / 2f, 388f, libCx + bw / 2f, 450f)" in _lay18 and
+   "RectF(libCx - rw / 2f, 388f, libCx + rw / 2f, 450f)" in _lay18 and
+   "RectF(libCx - cw / 2f, 388f, libCx + cw / 2f, 450f)" in _lay18 and
    "换一档，或者清除筛选回到全部" not in _lay18)
 ck("筛空时给一句实话 + 唯一出口（不画空格子）",
    '"无匹配内容"' in _lay18 and
