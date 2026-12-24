@@ -45,6 +45,7 @@
         android:background="?attr/gr_border" />
 
     <LinearLayout
+        android:id="@+id/lanActions"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"

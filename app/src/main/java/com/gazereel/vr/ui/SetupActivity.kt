@@ -52,6 +52,7 @@ import com.gazereel.vr.data.CrashLog
 import com.gazereel.vr.data.CredentialStore
 import com.gazereel.vr.data.DlnaScanner
 import com.gazereel.vr.data.FolderBrowser
+import com.gazereel.vr.data.FolderChoice
 import com.gazereel.vr.data.LanScan
 import com.gazereel.vr.data.LanSmbScanner
 import com.gazereel.vr.data.MediaIndexer
@@ -1316,12 +1317,22 @@ class SetupActivity : AppCompatActivity() {
     ) {
         val root = layoutInflater.inflate(R.layout.dialog_lan_devices, null)
         host.setContent(root)
-        (root as? ViewGroup)?.let { column ->
-            mountPageHeader(column, getString(R.string.setup_lan_title), onBack = onBack)
-        }
         val list = root.findViewById<LinearLayout>(R.id.lanList)
         val status = root.findViewById<TextView>(R.id.lanStatus)
         val rescan = root.findViewById<View>(R.id.lanRescan)
+        // 2.7.10 横屏：与「选择文件夹」同一条口径——动作收进顶栏，底部那条 90px 的
+        // 按钮行整块还给列表。实拍横屏 5 台设备时，第五行正好被这条按钮行切断半行。
+        val land = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        (root as? ViewGroup)?.let { column ->
+            mountPageHeader(
+                column,
+                getString(R.string.setup_lan_title),
+                action = if (land) getString(R.string.setup_rescan) else null,
+                onAction = if (land) ({ rescan.performClick() }) else null,
+                onBack = onBack
+            )
+        }
+        if (land) root.findViewById<View>(R.id.lanActions)?.visibility = View.GONE
         // 重新扫描可以被连点，也可以被「停止」打断：只认最后发起的那一轮。
         var round = 0
         var scanJob: Job? = null
@@ -4819,6 +4830,25 @@ class SetupActivity : AppCompatActivity() {
                         displayName = "客厅 NAS"
                     )
                 )
+                // 2.7.10：弹层族补验收通道。文件浏览、片库「更多」、选择页这三个
+                // 平时只能靠点击流程进（路径还各不相同），浅色下从没被逐张审过——
+                // 2.7.9 补了九屏浅色，弹层仍是盲区。假数据只喂这一条调试入口。
+                page == "dialog:folder" -> showFolderDialog(
+                    mockBrowseState(),
+                    SmbCredentials("", "")
+                ) {}
+                page == "dialog:menu" -> showSourceMenu(
+                    SourceEntity(
+                        type = SourceType.SMB.name,
+                        address = "smb://192.168.1.10/media",
+                        displayName = "客厅 NAS"
+                    )
+                )
+                // dialog:choice —— 长标题 + 五行，专门压标题折行与行高。
+                page == "dialog:choice" -> showChoicePage(
+                    "把这一层收进片库之前，先确认下面这些子文件夹要不要一起展开",
+                    listOf("电影", "剧集", "纪录片", "演唱会", "家庭录像")
+                ) {}
                 page == "update" -> checkUpdate()
                 page.startsWith("settings") -> {
                     val index = page.substringAfter(':', "-1").toIntOrNull() ?: -1
@@ -4827,6 +4857,24 @@ class SetupActivity : AppCompatActivity() {
             }
         }, 600L)
     }
+
+    /** 只给 `dialog:folder` 用的假浏览态：三层子目录 + 可被选的一层。 */
+    private fun mockBrowseState() = BrowseState(
+        type = SourceType.SMB,
+        address = "smb://192.168.1.10/media",
+        root = "smb://192.168.1.10",
+        cursor = "/media",
+        crumb = "192.168.1.10 / media",
+        displayName = "客厅 NAS",
+        folders = listOf(
+            FolderChoice("电影", "/media/电影", "128 个视频"),
+            FolderChoice("剧集", "/media/剧集", "64 个视频"),
+            FolderChoice("纪录片 2024 合集", "/media/纪录片 2024 合集", "12 个视频")
+        ),
+        videoCount = 26,
+        canChoose = true,
+        canGoUp = true
+    )
 
     private fun pageDialog(view: View): AlertDialog {
         val dialog = AlertDialog.Builder(this, ThemeStore.pageStyleOf(this)).setView(view).create()
@@ -4847,10 +4895,14 @@ class SetupActivity : AppCompatActivity() {
     }
 
     /**
-     * 2.7.0：选择类列表（选设备、片库「更多」）也走自己的页，不用系统的 setItems。
+     * 2.7.0：选择类列表（选场景、屏幕形态、片库「更多」）也走自己的页，不用系统的 setItems
+     * ——系统 setItems 的按钮吃主题 accent（Material 默认紫），行高与字重也不归我们管。
      *
-     * 系统 setItems 的按钮吃的是主题 accent——那是 Material 默认紫，和全站配色不是一家；
-     * 行高、分隔线、字重也都不归我们管。这里给一张整页列表，行 56dp、行间 1dp 分隔线。
+     * 2.7.10：但**不该是整页**。2.7.0 把「加片库 / 添加地址 / 选文件夹 / 片库详情」四步改整页时，
+     * 这里顺手跟着走了 pageDialog，而这四处永远只有 2～3 项：整页的后果是标题和几行字贴顶、
+     * 下面空出 1400px，而「取消」被摊成一条通栏裸文字——全站别处的动作都是带边距的胶囊，
+     * 只有这里不是（实机菜单页：取消 x=0 w=1080、无背景）。整页是留给「要填、要读很多」的页的。
+     * 现在回到居中对话框：卡片随行数长，取消是一枚右靠的次要胶囊，横屏封顶 400dp。
      */
     private fun showChoicePage(title: String, labels: List<String>, onPick: (Int) -> Unit) {
         val density = resources.displayMetrics.density
@@ -4858,24 +4910,24 @@ class SetupActivity : AppCompatActivity() {
         // 行的点击要收掉对话框，但对话框得等整块内容建好才能创建——先留个坑。
         var dialog: AlertDialog? = null
         val rows = mutableListOf<TextView>()
-        val column = LinearLayout(this).apply {
+        val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(20), px(20), px(20), px(20))
-            setBackgroundColor(grColor(R.attr.gr_card))
+            background = cardBackground()
         }
-        column.addView(TextView(this).apply {
+        card.addView(TextView(this).apply {
             text = title
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(grColor(R.attr.gr_text))
-            setPadding(0, 0, 0, px(6))
+            setPadding(px(20), px(18), px(20), px(10))
         })
+        val rowHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         labels.forEachIndexed { index, label ->
             if (index > 0) {
-                column.addView(View(this).apply {
+                rowHost.addView(View(this).apply {
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
-                        px(1)
+                        px(1).coerceAtLeast(1)
                     )
                     setBackgroundColor(grColor(R.attr.gr_divider))
                 })
@@ -4885,6 +4937,7 @@ class SetupActivity : AppCompatActivity() {
                 textSize = 14f
                 setTextColor(grColor(R.attr.gr_text))
                 gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(px(20), 0, px(20), 0)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     px(56)
@@ -4893,7 +4946,7 @@ class SetupActivity : AppCompatActivity() {
                 isFocusable = true
             }
             rows += row
-            column.addView(row)
+            rowHost.addView(row)
         }
         rows.forEachIndexed { index, row ->
             row.setOnClickListener {
@@ -4901,35 +4954,74 @@ class SetupActivity : AppCompatActivity() {
                 onPick(index)
             }
         }
-        // 「取消」贴底，不跟着行数走：行只有一两条时它不该停在屏幕中间。
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(grColor(R.attr.gr_card))
+        // 行多到装不下时（横屏可视高只有 411dp，五行要 285dp + 标题 + 动作区）窗口会被内容顶穿，
+        // 实测横屏那一版整块「取消」落到可视区外、看都看不见。行区单套一层 ScrollView：
+        // 超出给高度上限，标题和动作区永远在卡里，多出来的行自己滚。
+        val listScroll = ScrollView(this).apply {
+            isFillViewport = false
+            // 行被高度上限截断时必须让人看出「下面还有」：滚动条常显 + 底边渐隐。
+            // 只有 5 项的子文件夹选择在横屏正好差一行，不给提示就是「少了一项」。
+            isVerticalScrollBarEnabled = true
+            isScrollbarFadingEnabled = false
+            scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(px(20))
+            addView(rowHost)
         }
-        val scroll = android.widget.ScrollView(this).apply {
-            addView(column)
-            layoutParams = LinearLayout.LayoutParams(
+        val listNeeded = labels.size * (px(56) + 1)
+        // 上限按 0.86 屏高留出标题与动作区。实测 0.90 时卡片总高顶穿窗口，
+        // 底部那枚「取消」被裁得只剩半截空胶囊——窗口超高的表现就是这么静默。
+        val listCap = (resources.displayMetrics.heightPixels * 0.86f).toInt() - px(150)
+        if (listNeeded > listCap) {
+            // 截断要落在「半个行高」上：最后一行露一半，比任何渐隐都更直白地说明下面还有。
+            val unit = px(56) + 1
+            val whole = (listCap / unit).coerceAtLeast(1)
+            listScroll.layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
+                ((whole + 0.5f) * unit).toInt()
             )
         }
-        page.addView(scroll)
-        page.addView(TextView(this).apply {
+        card.addView(listScroll)
+        // 取消：一枚右靠的次要胶囊，边距与胶囊半径跟设置页的 chip 同口径，
+        // 不再通栏——通栏那一版左边距是 0，误触区一直顶到屏幕两边。
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.END
+            setPadding(px(16), px(10), px(16), px(16))
+        }
+        actions.addView(TextView(this).apply {
             text = getString(R.string.folder_cancel)
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(grColor(R.attr.gr_accent))
+            setTextColor(grColor(R.attr.gr_muted))
             gravity = android.view.Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                px(56)
-            )
+            setPadding(px(24), px(12), px(24), px(12))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = px(999).toFloat()
+                setColor(grColor(R.attr.gr_field))
+                setStroke(px(1).coerceAtLeast(1), grColor(R.attr.gr_border))
+            }
             isClickable = true
             setOnClickListener { dialog?.dismiss() }
         })
-        dialog = pageDialog(page)
-        dialog.show()
+        card.addView(actions)
+
+        val d = AlertDialog.Builder(this, ThemeStore.dialogStyleOf(this))
+            .setView(card)
+            .create()
+        // 窗口背景交给卡片自己画：留着主题那份，圆角卡片里会再套一层方角底。
+        d.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        d.setOnShowListener {
+            val w = d.window ?: return@setOnShowListener
+            val metrics = resources.displayMetrics
+            // 竖屏吃满可用宽（左右各让 24dp），横屏封顶 400dp：
+            // 2 项菜单在 914dp 宽里拉成一整面，读完标题还得横着找人眼落点。
+            val target = minOf(metrics.widthPixels - px(48), px(400))
+            w.setLayout(target, WindowManager.LayoutParams.WRAP_CONTENT)
+        }
+        dialog = d
+        d.show()
     }
 
     /**
@@ -5234,8 +5326,25 @@ class SetupActivity : AppCompatActivity() {
         val dialog = pageDialog(view.root)
 
         styleSecondary(view.folderCancel)
-        mountPageHeader(view.root, getString(R.string.folder_title)) { dialog.dismiss() }
+        // 2.7.10 横屏：动作收进顶栏，把底部那 298px 还给列表。
+        // 实测横屏列表可视高只有 449px，而「返回上一层 + 三个文件夹」要 527px——
+        // 最后一个文件夹必须滚动才看得见，而底部一条动作区独占 298px。
+        // 竖屏不动：竖屏高度够，两枚大按钮更好点。
+        val land = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        mountPageHeader(
+            view.root,
+            getString(R.string.folder_title),
+            action = if (land) getString(R.string.folder_choose) else null,
+            onAction = if (land) ({ view.folderChoose.performClick() }) else null
+        ) { dialog.dismiss() }
+        if (land) view.folderActions.visibility = View.GONE
         fitLandscapeSheet(view.root)
+        // 动作收进顶栏后列表一直顶到页底，但最后一个文件夹行仍差 22px 被页边切掉半行
+        // （实读：可视 681px，内容 703px）。横屏没有手势条要避让，底部页边从 24dp 收到 8dp。
+        if (land) {
+            val bottom = (8 * resources.displayMetrics.density).toInt()
+            view.root.setPadding(view.root.paddingLeft, 0, view.root.paddingRight, bottom)
+        }
         var state = initial
 
         fun render() {
@@ -5272,6 +5381,18 @@ class SetupActivity : AppCompatActivity() {
                     }
                 }
                 view.folderList.addView(row.root)
+            }
+            // 横屏：文件夹行 56dp → 50dp。动作收进顶栏后单列仍差 43px 才装得下
+            // 「当前位置 + 返回上一层 + 3 个文件夹」（实读可视 660px、内容 703px），
+            // 3 行各收 6dp 正好整行露出；50dp 仍在 48dp 触控线之上。
+            if (land) {
+                val rowH = (50 * resources.displayMetrics.density).toInt()
+                for (i in 0 until view.folderList.childCount) {
+                    val root = view.folderList.getChildAt(i) as? android.view.ViewGroup ?: continue
+                    val inner = root.getChildAt(1) ?: continue
+                    val lp = inner.layoutParams as? LinearLayout.LayoutParams ?: continue
+                    inner.layoutParams = lp.apply { height = rowH }
+                }
             }
         }
 
