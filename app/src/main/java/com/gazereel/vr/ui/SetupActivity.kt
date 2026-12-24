@@ -5087,7 +5087,10 @@ class SetupActivity : AppCompatActivity() {
         // 会把后面带 weight 的三张卡压成 0 宽（实测三张卡整片消失）。三张卡另起一行容器。
         val holder = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.TOP
+            // 2.8.1：原来 gravity=TOP + 卡高 MATCH_PARENT，三块卡被拉成 225dp 高，
+            // 卡里只有一个 60dp 图标和两行字，上下各空掉 200px——「卡把高度吃了」
+            // 其实吃成了空心。改成卡高封顶 200dp、整行在剩余高度里垂直居中。
+            gravity = android.view.Gravity.CENTER
             // 三块卡把顶栏以下的整片高度吃掉：只给 132dp 高的话，横屏底下会剩 300dp 空白，
             // 又回到「宽度没用好、高度也没用好」。
             layoutParams = LinearLayout.LayoutParams(
@@ -5100,7 +5103,7 @@ class SetupActivity : AppCompatActivity() {
         cards.forEachIndexed { index, card ->
             (card.parent as? ViewGroup)?.removeView(card)
             card.layoutParams = LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f
+                0, dp(200), 1f
             ).apply {
                 marginEnd = if (index == cards.lastIndex) 0 else dp(12)
                 topMargin = 0
@@ -5157,6 +5160,17 @@ class SetupActivity : AppCompatActivity() {
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
                 ).apply { if (slot < columns - 1) marginEnd = dp(12) }
                 row.addView(item)
+            }
+            // 2.8.1：尾行不满列时补等宽占位，别把最后一张拉满整行。
+            // 实拍横屏局域网 5 台：第 5 张一个人横跨两列，面积是上面四张的两倍，
+            // 看着像「主设备」；它的副行文字也被拉得离标题很远。
+            val filled = row.childCount
+            for (slot in filled until columns) {
+                row.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, 1, 1f).apply {
+                        if (slot < columns - 1) marginEnd = dp(12)
+                    }
+                })
             }
             list.addView(row)
         }
