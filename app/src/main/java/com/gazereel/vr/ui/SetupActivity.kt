@@ -334,6 +334,15 @@ class SetupActivity : AppCompatActivity() {
      */
     private var pendingRecursive = true
 
+    /**
+     * 2.8.2：「画面与环境」三档视图（2D / 球面 / 鱼眼）在手机端重建后的卡栈。
+     *
+     * XML 里那三个 LinearLayout 是 GONE 的分组，重建时被整组跳过、连视图都不在树上，
+     * 页签点了内容不换。重建时为每档单独起一个纵向容器，这里存住它，页签只切可见性。
+     * 换页/重建都要清空，否则会指着上一页已经 detach 的容器。
+     */
+    private val phoneTabWraps = arrayOfNulls<LinearLayout>(3)
+
     private val mediaPermission = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
@@ -2562,6 +2571,10 @@ class SetupActivity : AppCompatActivity() {
             if (node is ViewGroup) for (i in 0 until node.childCount) walk(node.getChildAt(i), action)
         }
 
+        // 三档卡栈只在「画面与环境」这一页重建；进来先把旧引用清掉。
+        // 必须是「整轮重建前清一次」——放在每页开头会把前面页刚建好的栈清空
+        // （env 是第 2 页，后面 3~6 页每页都来清一次，等于全清）。
+        phoneTabWraps.indices.forEach { phoneTabWraps[it] = null }
         pageBoxes.forEachIndexed { pageIndex, box ->
             val pageTitle = titles.getOrNull(pageIndex).orEmpty()
             val orig = HashMap<View, Float>()
@@ -2589,7 +2602,15 @@ class SetupActivity : AppCompatActivity() {
 
             var card: LinearLayout? = null
             var rows = 0
+            // 卡挂在哪：默认是页盒；重建视图三档时临时指向那一档的栈。
+            var cardsParent: ViewGroup = box
+            // 三档栈自己带 12dp 上间距（=稿 `.grp + .grp{margin-top:12px}`），
+            // 栈里的**第一张**卡不能再带一次，否则卡高与卡间距都会多出这 12
+            // （env 屏实测 卡2 高 +11.8、卡1↔卡2 间距 −12）。
+            var skipCardTop = false
             fun startCard() {
+                val top = if (skipCardTop) 0 else px(12)
+                skipCardTop = false
                 val next = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     background = cardBackground()
@@ -2597,9 +2618,9 @@ class SetupActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = px(12) }
+                    ).apply { topMargin = top }
                 }
-                box.addView(next)
+                cardsParent.addView(next)
                 card = next
                 rows = 0
             }
@@ -2715,13 +2736,67 @@ class SetupActivity : AppCompatActivity() {
                 if (child.text?.toString() == pageTitle) return false
                 return (orig[child] ?: 99f) <= 11.6f
             }
-            kids.forEachIndexed { index, child ->
+            // 2.8.2：正文重建改成可递归的 emit —— 视图三档（2D / 球面 / 鱼眼）要各自
+            // 建成一个独立的卡栈，页签只切这几个栈的可见性。
+            // 老做法按「行组」把 2D 那四行摊进卡里，另外两档在 XML 里是 GONE，被下面
+            // 第一条 `visibility != VISIBLE` 整组跳过：视图根本不在树上，页签点得动、
+            // 内容却不换（实机 1080×2400：点「球面」仍是 2D 的 场景/形状/张角/尺寸）。
+            var emit: (View, Boolean, Int, Boolean) -> Unit = { _, _, _, _ -> }
+            fun emitRange(list: List<View>) {
+                list.forEachIndexed { index, child ->
+                    emit(
+                        child,
+                        list.getOrNull(index + 1)?.let { isNote(it) } == true,
+                        list.getOrNull(index - 1)?.id ?: View.NO_ID,
+                        index < list.lastIndex
+                    )
+                }
+            }
+            emit = { child, noteAfter, prevId, hasNext ->
                 val size = orig[child] ?: 0f
                 val bold = origBold[child] == true
-                val noteAfter = kids.getOrNull(index + 1)?.let { isNote(it) } == true
                 // 稿上「一类一卡」：XML 里那个占位 View 只负责断卡，自己不成行。
                 val bareView = child is View && child !is ViewGroup && child !is TextView
                 when {
+                    // 三档视图各自一栈：**必须排在最前面**，因为球面/鱼眼两组在 XML 里是
+                    // GONE，掉进下面第一条就会被整组跳过（这正是 2.8.1 及以前的病根）。
+                    // 卡仍按同一套 startCard 建，只是挂在那一档的栈里。
+                    // 先摘干净再逐个 emit —— 移动视图时父层会顺手把它从原容器里删掉，
+                    // 边遍历边移除会漏项。
+                    child is LinearLayout && (
+                        child.id == R.id.viewGroup2d ||
+                            child.id == R.id.viewGroupSphere ||
+                            child.id == R.id.viewGroupFish
+                        ) -> {
+                        val slot = when (child.id) {
+                            R.id.viewGroup2d -> 0
+                            R.id.viewGroupSphere -> 1
+                            else -> 2
+                        }
+                        val wrap = LinearLayout(this@SetupActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            // 12dp 上间距记在**栈**上，不落在栈里的第一张卡上：
+                            // 栈本身没有背景，量卡高/卡间距时它不会被当成一张卡而多数一次 12。
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply { topMargin = px(12) }
+                        }
+                        box.addView(wrap)
+                        val outer = cardsParent
+                        cardsParent = wrap
+                        card = null
+                        rows = 0
+                        skipCardTop = true
+                        val inner = (0 until child.childCount).map { child.getChildAt(it) }
+                        child.removeAllViews()
+                        emitRange(inner)
+                        card = null
+                        rows = 0
+                        cardsParent = outer
+                        wrap.visibility = if (slot == 0) View.VISIBLE else View.GONE
+                        phoneTabWraps[slot] = wrap
+                    }
                     // 隐藏的旧控件不参与重建：既不占行、也不影响上一行的下内距。
                     child.visibility != View.VISIBLE -> Unit
                     child is View && child.id == R.id.cardBreak -> startCard()
@@ -2732,12 +2807,12 @@ class SetupActivity : AppCompatActivity() {
                     child is TextView && child.text?.toString() == pageTitle -> Unit
                     child is TextView && size <= 11.6f -> addNote(
                         child,
-                        midCard = index < kids.lastIndex,
+                        midCard = hasNext,
                         // 稿里说明挂在 `.itm` 里的只有「界面与操作」这一页（P）：它的
                         // 说明下面还有条目的 12px 下内距，收尾要 26 而不是 14。
                         insideItem = pageTitle == getString(R.string.settings_page_ui),
                         // 强调色卡：说明紧贴 `.swtr` 的 6 下内距，稿里没有上间距。
-                        topDp = if (kids.getOrNull(index - 1)?.id == R.id.themeCards) 0 else null
+                        topDp = if (prevId == R.id.themeCards) 0 else null
                     )
                     child is TextView && size <= 12.6f -> addSection(child)
                     child is TextView && size <= 14.6f && bold -> addSection(child)
@@ -2767,6 +2842,7 @@ class SetupActivity : AppCompatActivity() {
                     else -> addRow(child, noteAfter)
                 }
             }
+            emitRange(kids)
             if (card == null) startCard()
 
             // ── 排印 ────────────────────────────────────────────────
@@ -2879,20 +2955,7 @@ class SetupActivity : AppCompatActivity() {
                         v.setTextColor(grColor(R.attr.gr_text))
                         v.setPadding(0, 0, 0, 0)
                     }
-                    // 鱼眼预设：四段并排要装「角度 + 镜头名」，单行 13sp 放不下，
-                    // 给两行 52dp；画幅形态只有两段、单行够，仍按分段胶囊 42dp。
-                    idName.startsWith("fishPreset") -> {
-                        lp?.apply { height = px(52) }
-                        v.cornerRadius = px(52) / 2
-                        v.textSize = 13f
-                        v.maxLines = 2
-                        v.setPadding(0, 0, 0, 0)
-                    }
-                    idName.startsWith("fishFrame") -> {
-                        lp?.apply { height = px(42) }
-                        v.cornerRadius = px(42) / 2
-                        v.textSize = 13f
-                    }
+                    // 鱼眼四段预设与两段画幅形态的原样式已随 2.8.2 的「行 + 选择页」退场。
                 }
             }
         }
@@ -2998,31 +3061,6 @@ class SetupActivity : AppCompatActivity() {
             cornerRadius = 16f * d
             setColor(grColor(R.attr.gr_card))
             setStroke((1f * d).toInt().coerceAtLeast(1), grColor(R.attr.gr_border))
-        }
-    }
-
-    /**
-     * 鱼眼预设标签：角度一行，镜头名一行。
-     *
-     * 四个预设并排、每段只有 ~86dp 宽，13sp 单行写「220 VRCA」正好越界，
-     * 末字被 11dp 圆角裁掉（实机可见）。角度是主值（13/700），镜头名是提示（9.4sp、muted）。
-     */
-    private fun fisheyePresetLabel(preset: FisheyePreset): CharSequence {
-        val raw = preset.label.trim()
-        val deg = raw.takeWhile { it.isDigit() }.ifEmpty { preset.fovDeg.toString() }
-        val name = raw.dropWhile { it.isDigit() }.trim()
-        if (name.isEmpty()) return "$deg°"
-        val text = "$deg°\n$name"
-        val start = deg.length + 2
-        return SpannableString(text).apply {
-            setSpan(
-                RelativeSizeSpan(0.72f),
-                start, text.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-            )
-            setSpan(
-                ForegroundColorSpan(grColor(R.attr.gr_muted)),
-                start, text.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-            )
         }
     }
 
@@ -4356,6 +4394,10 @@ class SetupActivity : AppCompatActivity() {
         // 19:0x：画面与鱼眼四项。以前只有 VR 内设置浮层第 2 页能改，想预设必须先戴上头
         // 摸进去；现在手机端也能定，写的是同一份 SettingsRepository，不存在两份真相。
         val stepRefreshers = mutableListOf<() -> Unit>()
+        // 鱼眼两行读数（画幅形态 / 镜头预设）要跟着张角、画面圆一起变：
+        // 拨一下张角，「200 MKX」就得退回「自定义」。这两行定义在下面（要先用到
+        // renderFishPreset），所以用 var lambda 打通单向可见。
+        var refreshFishRows: () -> Unit = {}
 
         // ── 2.7.2：画面与环境拆三段（稿 `.seg`：2D 银幕 / 球面 / 鱼眼） ──────────
         // 九项平铺会把「只对鱼眼片生效」的四项和「只对 2D 片生效」的张角混在一页，
@@ -4364,10 +4406,19 @@ class SetupActivity : AppCompatActivity() {
             if (isLightColor(grColor(R.attr.gr_accent))) 0xFF101B28.toInt() else Color.WHITE
 
         fun applyViewTab(index: Int) {
-            listOf(view.viewGroup2d, view.viewGroupSphere, view.viewGroupFish)
-                .forEachIndexed { i, group ->
-                    group.visibility = if (i == index) View.VISIBLE else View.GONE
+            // 2.8.2：手机端这三档已被重建为各自的卡栈（`styleSettingsPages` 里建的），
+            // 原 XML 分组只剩空壳、连视图都不在树上 —— 必须切栈，不能切老分组。
+            // 栈还没建出来（极端情况下这一页没走重建）才退回切老分组。
+            if (phoneTabWraps.all { it != null }) {
+                phoneTabWraps.forEachIndexed { i, wrap ->
+                    wrap!!.visibility = if (i == index) View.VISIBLE else View.GONE
                 }
+            } else {
+                listOf(view.viewGroup2d, view.viewGroupSphere, view.viewGroupFish)
+                    .forEachIndexed { i, group ->
+                        group.visibility = if (i == index) View.VISIBLE else View.GONE
+                    }
+            }
             listOf(view.viewTab2d, view.viewTabSphere, view.viewTabFish)
                 .forEachIndexed { i, tab ->
                     val on = i == index
@@ -4527,6 +4578,7 @@ class SetupActivity : AppCompatActivity() {
         ) { value ->
             repo.update { it.copy(fisheyeFovDeg = value) }
             RunLog.append("ui", "鱼眼张角 → ${VrSettings.fisheyeFovLabel(value)}")
+            refreshFishRows()
         }
         bindStepper(
             VrSettings.FISHEYE_CIRCLE_STEPS,
@@ -4540,36 +4592,60 @@ class SetupActivity : AppCompatActivity() {
             repo.update { it.copy(fisheyeCirclePercent = value, fisheyeFullFrame = false) }
             if (wasFull) RunLog.append("ui", "已退出全画幅 · 画面圆 ${value}%")
             else RunLog.append("ui", "鱼眼画面圆 → ${VrSettings.fisheyeCircleLabel(value)}")
+            refreshFishRows()
         }
 
         // 预设：一下同时改张角与画面圆，和 VR 内那四个按钮是同一条动作语义。
+        // 2.8.2：手机端不再摊四枚两行胶囊，收成一行读数 + 选择页（稿 Z 的行形态）。
         val presets = FisheyePreset.entries
-        val presetButtons = listOf(view.fishPreset0, view.fishPreset1, view.fishPreset2, view.fishPreset3)
-        fun renderPresets() {
+
+        // 画幅形态（圆形 / 全画幅）与镜头预设两行共用一套渲染：任一参数一变，
+        // 两行读数都要跟着走（拨张角会让「200 MKX」变成「自定义」）。
+        fun renderFishFrame() {
+            val full = repo.current.fisheyeFullFrame
+            view.fishFrameValue.text = getString(
+                if (full) R.string.settings_fish_frame_full else R.string.settings_fish_frame_circle
+            )
+        }
+
+        fun renderFishPreset() {
             val now = repo.current
-            presets.forEachIndexed { i, preset ->
-                if (i >= presetButtons.size) return@forEachIndexed
-                val button = presetButtons[i]
-                button.text = fisheyePresetLabel(preset)
-                val active = now.fisheyeFovDeg == preset.fovDeg &&
-                    now.fisheyeCirclePercent == preset.circlePercent &&
+            val hit = presets.firstOrNull {
+                now.fisheyeFovDeg == it.fovDeg && now.fisheyeCirclePercent == it.circlePercent &&
                     !now.fisheyeFullFrame
-                button.isSelected = active
-                button.alpha = if (active) 1f else 0.72f
+            }
+            view.fishPresetValue.text =
+                hit?.label ?: getString(R.string.settings_fish_preset_custom)
+        }
+
+        view.fishFrameRow.setOnClickListener {
+            val full = repo.current.fisheyeFullFrame
+            showChoicePage(
+                getString(R.string.settings_fish_frame),
+                listOf(
+                    getString(R.string.settings_fish_frame_circle),
+                    getString(R.string.settings_fish_frame_full)
+                )
+            ) { pick ->
+                // 已经是这一档就不写一遍（也不刷日志）。注意比的是「选中项是不是当前档」，
+                // 不是 pick 与 full 的布尔相等 —— 那会把「要选全画幅」判成「已经全画幅」。
+                if ((pick == 1) == full) return@showChoicePage
+                repo.update { it.copy(fisheyeFullFrame = pick == 1) }
+                RunLog.append(
+                    "ui",
+                    if (pick == 1) "鱼眼画幅 → 全画幅（四角也采样）" else "鱼眼画幅 → 圆形（圆贴边，四角不采样）"
+                )
+                stepRefreshers.forEach { it() }
+                renderFishFrame()
+                renderFishPreset()
             }
         }
-        // 19:2x：画幅形态（圆形 / 全画幅）。与四个预设同一行宽，两段互斥。
-        // 局部函数必须先声明后使用 —— 预设的点击回调里也要调它（预设会退回圆形）。
-        fun renderFrame() {
-            val full = repo.current.fisheyeFullFrame
-            view.fishFrameCircle.isSelected = !full
-            view.fishFrameFull.isSelected = full
-            view.fishFrameCircle.alpha = if (full) 0.72f else 1f
-            view.fishFrameFull.alpha = if (full) 1f else 0.72f
-        }
-        presets.forEachIndexed { i, preset ->
-            if (i >= presetButtons.size) return@forEachIndexed
-            presetButtons[i].setOnClickListener {
+        view.fishPresetRow.setOnClickListener {
+            showChoicePage(
+                getString(R.string.settings_fish_preset),
+                presets.map { it.label }
+            ) { pick ->
+                val preset = presets.getOrNull(pick) ?: return@showChoicePage
                 repo.update {
                     it.copy(
                         fisheyeFovDeg = preset.fovDeg,
@@ -4579,25 +4655,16 @@ class SetupActivity : AppCompatActivity() {
                 }
                 RunLog.append("ui", "鱼眼预设 → ${preset.label} / ${preset.fovDeg}° · 圆形")
                 stepRefreshers.forEach { it() }
-                renderPresets()
-                renderFrame()
+                renderFishFrame()
+                renderFishPreset()
             }
         }
-        renderPresets()
-
-        view.fishFrameCircle.setOnClickListener {
-            repo.update { it.copy(fisheyeFullFrame = false) }
-            RunLog.append("ui", "鱼眼画幅 → 圆形（圆贴边，四角不采样）")
-            stepRefreshers.forEach { it() }
-            renderFrame()
+        renderFishFrame()
+        renderFishPreset()
+        refreshFishRows = {
+            renderFishFrame()
+            renderFishPreset()
         }
-        view.fishFrameFull.setOnClickListener {
-            repo.update { it.copy(fisheyeFullFrame = true) }
-            RunLog.append("ui", "鱼眼画幅 → 全画幅（四角也采样）")
-            stepRefreshers.forEach { it() }
-            renderFrame()
-        }
-        renderFrame()
 
         // ── 强调色 ────────────────────────────────────────────────
         // 接线在 `buildThemeCards`（卡片要在分页之前建好）。这里不再有第二套按钮，

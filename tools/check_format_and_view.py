@@ -503,7 +503,13 @@ dlg, setup, strs = txt["dlgsettings"], txt["setup"], txt["strings"]
 ck("手机端有四行画面/鱼眼设置",
    all(f'@+id/{x}Value' in dlg for x in
        ("screenWidth", "contentScale", "fishFov", "fishCircle")))
-ck("手机端四个预设按钮", all(f'@+id/fishPreset{i}' in dlg for i in range(4)))
+# 2.8.2：手机端鱼眼预设与画幅形态不再是摊在卡里的胶囊，按稿 Z 收成
+# 「行 + 读数 + 箭头」，点开走选择页（选择页是同一个 showChoicePage）。
+ck("手机端镜头预设收成一行（读数 + 选择页）",
+   "@+id/fishPresetRow" in dlg and "@+id/fishPresetValue" in dlg and
+   all(f"@+id/fishPreset{i}" not in dlg for i in range(4)) and
+   "view.fishPresetRow.setOnClickListener" in setup and
+   'name="settings_fish_preset"' in strs)
 ck("手机端四项写进同一份设置仓库",
    setup.count("repo.update { it.copy(") >= 4 and
    all(k in setup for k in
@@ -656,10 +662,11 @@ ck("拨画面圆会自动退回圆形（两态互斥）",
    "fisheyeCirclePercent = value, fisheyeFullFrame = false" in coord)
 ck("预设与恢复默认都会退回圆形",
    "fisheyeFullFrame = false" in coord and "VrSettings.FISHEYE_FOV_DEFAULT" in coord)
-ck("手机端有画幅形态两段按钮与字符串",
-   '@+id/fishFrameCircle' in dlg and '@+id/fishFrameFull' in dlg and
-   all(f'name="settings_fish_frame' in strs for _ in [0]) and
-   'name="settings_fish_frame_full"' in strs and 'name="settings_fish_frame_note"' in strs)
+ck("手机端画幅形态收成一行（读数 + 选择页）",
+   "@+id/fishFrameRow" in dlg and "@+id/fishFrameValue" in dlg and
+   '@+id/fishFrameCircle' not in dlg and '@+id/fishFrameFull' not in dlg and
+   "view.fishFrameRow.setOnClickListener" in setup and
+   'name="settings_fish_frame_full"' in strs and 'name="settings_fish_frame_circle"' in strs)
 
 # 复刻全画幅映射：四角 r=1、边中点 r<1、UV 铺满整幅且不越界、方向与圆盘一致
 def full_frame_uv(px, py, aspect):

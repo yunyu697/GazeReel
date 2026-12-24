@@ -202,49 +202,51 @@
                 app:strokeWidth="1dp" />
         </LinearLayout>
 
+        <!-- 2.8.2：场景（影院/暗室/天台）对三档都生效，原来挂在 viewGroup2d 里，
+             切到球面/鱼眼就跟着 GONE，用户在鱼眼档根本改不了环境。提到三档之外。
+             稿 M / Z 两张都画了这一行，位置就是段选下面第一行。 -->
+        <LinearLayout
+            android:id="@+id/sceneRow"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/settings_scene"
+                android:textSize="13sp"
+                android:textColor="?attr/gr_text" />
+
+            <TextView
+                android:id="@+id/sceneValue"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="?attr/gr_accent"
+                tools:text="影院" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="@string/settings_row_chevron"
+                android:textSize="16sp"
+                android:textColor="?attr/gr_muted" />
+        </LinearLayout>
+
         <!-- ── 2D 银幕 ───────────────────────────────────────── -->
         <LinearLayout
             android:id="@+id/viewGroup2d"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical">
-
-            <LinearLayout
-                android:id="@+id/sceneRow"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:background="?attr/selectableItemBackground"
-                android:clickable="true"
-                android:focusable="true">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/settings_scene"
-                    android:textSize="13sp"
-                    android:textColor="?attr/gr_text" />
-
-                <TextView
-                    android:id="@+id/sceneValue"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:textSize="15sp"
-                    android:textStyle="bold"
-                    android:textColor="?attr/gr_accent"
-                    tools:text="影院" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="@string/settings_row_chevron"
-                    android:textSize="16sp"
-                    android:textColor="?attr/gr_muted" />
-            </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/screenShapeRow"
@@ -591,180 +593,80 @@
                     app:strokeWidth="1dp" />
             </LinearLayout>
 
+            <!-- 2.8.2：这两项按稿 Z 收成「行 + 读数 + 箭头」，点开走选择页。
+                 原来把「圆形/全画幅」两段胶囊、四个两行预设、外加两条说明全摊在卡里，
+                 和同页其它行是两种形态，鱼眼档还比稿多出一整张卡。 -->
             <LinearLayout
+                android:id="@+id/fishFrameRow"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
+                android:layout_height="48dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true">
 
                 <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1.2"
-                    android:gravity="center_vertical"
+                    android:layout_weight="1"
                     android:text="@string/settings_fish_frame"
                     android:textSize="13sp"
                     android:textColor="?attr/gr_text" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/fishFrameCircle"
-                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="42dp"
-                    android:layout_weight="1"
-                    android:minWidth="0dp"
-                    android:insetLeft="0dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                    android:insetRight="0dp"
-                    android:paddingStart="2dp"
-                    android:paddingEnd="2dp"
-                    android:text="@string/settings_fish_frame_circle"
-                    android:textSize="12sp"
-                    android:textColor="?attr/gr_text"
-                    app:cornerRadius="21dp"
-                    app:strokeColor="?attr/gr_border"
-                    app:strokeWidth="1dp" />
+                <TextView
+                    android:id="@+id/fishFrameValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:textColor="?attr/gr_accent"
+                    tools:text="圆形 · 贴边" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/fishFrameFull"
-                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="42dp"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:minWidth="0dp"
-                    android:insetLeft="0dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                    android:insetRight="0dp"
-                    android:paddingStart="2dp"
-                    android:paddingEnd="2dp"
-                    android:text="@string/settings_fish_frame_full"
-                    android:textSize="12sp"
-                    android:textColor="?attr/gr_text"
-                    app:cornerRadius="21dp"
-                    app:strokeColor="?attr/gr_border"
-                    app:strokeWidth="1dp" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="@string/settings_row_chevron"
+                    android:textSize="16sp"
+                    android:textColor="?attr/gr_muted" />
             </LinearLayout>
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:tag="note"
-                android:text="@string/settings_fish_frame_note"
-                android:textSize="11sp"
-                android:lineSpacingExtra="2dp"
-                android:textColor="?attr/gr_muted" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="@string/settings_fish_preset_title"
-                android:textSize="12sp"
-                android:textColor="?attr/gr_muted" />
 
             <LinearLayout
+                android:id="@+id/fishPresetRow"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal">
+                android:layout_height="48dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/fishPreset0"
-                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                <TextView
                     android:layout_width="0dp"
-                    android:layout_height="52dp"
+                    android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:minWidth="0dp"
-                    android:insetLeft="0dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                    android:insetRight="0dp"
-                    android:paddingStart="2dp"
-                    android:paddingEnd="2dp"
+                    android:text="@string/settings_fish_preset"
                     android:textSize="13sp"
-                    android:textColor="?attr/gr_text"
-                    app:cornerRadius="26dp"
-                    app:strokeColor="?attr/gr_border"
-                    app:strokeWidth="1dp"
-                    tools:text="180 通用" />
+                    android:textColor="?attr/gr_text" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/fishPreset1"
-                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="52dp"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:minWidth="0dp"
-                    android:insetLeft="0dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                    android:insetRight="0dp"
-                    android:paddingStart="2dp"
-                    android:paddingEnd="2dp"
-                    android:textSize="13sp"
-                    android:textColor="?attr/gr_text"
-                    app:cornerRadius="26dp"
-                    app:strokeColor="?attr/gr_border"
-                    app:strokeWidth="1dp"
-                    tools:text="190 RF" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/fishPreset2"
-                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="52dp"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:minWidth="0dp"
-                    android:insetLeft="0dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                    android:insetRight="0dp"
-                    android:paddingStart="2dp"
-                    android:paddingEnd="2dp"
-                    android:textSize="13sp"
-                    android:textColor="?attr/gr_text"
-                    app:cornerRadius="26dp"
-                    app:strokeColor="?attr/gr_border"
-                    app:strokeWidth="1dp"
+                <TextView
+                    android:id="@+id/fishPresetValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:textColor="?attr/gr_accent"
                     tools:text="200 MKX" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/fishPreset3"
-                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="52dp"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:minWidth="0dp"
-                    android:insetLeft="0dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                    android:insetRight="0dp"
-                    android:paddingStart="2dp"
-                    android:paddingEnd="2dp"
-                    android:textSize="13sp"
-                    android:textColor="?attr/gr_text"
-                    app:cornerRadius="26dp"
-                    app:strokeColor="?attr/gr_border"
-                    app:strokeWidth="1dp"
-                    tools:text="220 VRCA" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="@string/settings_row_chevron"
+                    android:textSize="16sp"
+                    android:textColor="?attr/gr_muted" />
             </LinearLayout>
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:tag="note"
-                android:text="@string/settings_view_note"
-                android:textSize="11sp"
-                android:lineSpacingExtra="2dp"
-                android:textColor="?attr/gr_muted" />
         </LinearLayout>
 
         <View
