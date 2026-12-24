@@ -235,6 +235,7 @@ setup_username=账号（可留空）
 source_action_folder=＋ 文件夹
 source_action_rescan=重新扫描
 source_address_hint_label=设备地址
+source_empty_hint=尚未添加片库。添加后按库列出视频。
 source_hidden=已隐藏
 source_library_count=%1$d 个片库 · %2$d 个视频
 source_more_delete=删除片库…

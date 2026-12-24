@@ -186,6 +186,8 @@
     <string name="setup_add_cancel">取消</string>
     <string name="setup_manual_section">手动输入地址</string>
     <string name="source_library_count">%1$d 个片库 · %2$d 个视频</string>
+    <!-- 2.8.7：横屏空库的列表区空态（稿 T3 右栏那一句）。竖屏不用，见 renderSources。 -->
+    <string name="source_empty_hint">尚未添加片库。添加后按库列出视频。</string>
     <!-- 2.7.3：0 个视频时这一行报状态（数字 0 不构成信息），出口由紧邻的「重新扫描」承担。 -->
     <string name="source_no_video_hint">未发现影片</string>
     <string name="source_video_count">%1$d 个视频</string>

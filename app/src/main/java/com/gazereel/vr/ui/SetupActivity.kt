@@ -310,6 +310,19 @@ class SetupActivity : AppCompatActivity() {
     private var settingsUpdateChip: TextView? = null
 
     /**
+     * 2.8.7：设置页里所有「点开看全」的说明行。
+     *
+     * 以前靠 `tag == NOTE_TAG` 反查，可 `foldNote` 第一件事就是把 tag 清掉——
+     * 翻页时的整页重判（[settleNotes]）其实一条说明都扫不到，全靠各条自己的
+     * global-layout 回调；横屏里那条回调常常一次都不再来（宽度一直是 0 的时刻就判完了）。
+     * 身份改由这份名单持有，判定不再依赖 tag。
+     */
+    private var settingsNotes = mutableListOf<TextView>()
+
+    /** 2.8.7：设置窗口当前停在哪一组（-1 = 目录页）。转屏后要原样开回来。 */
+    private var settingsOpenPage: Int = -1
+
+    /**
      * 2.4.0-alpha3：待安装的那份包。**真相在 prefs 里**（见 `restorePending`），
      * 这个字段只是把刚读到的那份攥在手上，免得每次点击都去读一次磁盘。
      */
@@ -541,6 +554,12 @@ class SetupActivity : AppCompatActivity() {
         // 状态条也要重画：它不在 renderSources 里，漏了就是一片空白。
         lastStatus?.let { applyStatus(it) }
         renderSources(currentSources)
+        // 2.8.7：转屏时设置窗口会留在旧方向的版式上——横屏那套「左栏导航 + 右栏内容」
+        // 被挤进 411dp 宽，竖屏目录页也变成两栏缩水版，两行字一列，读不成句。
+        // 窗口自己不销毁（好在不会闪），只按新方向把内容重排一遍，停在哪组还回哪组。
+        settingsDialog?.takeIf { it.isShowing }?.let {
+            showSettings(settingsOpenPage, reuse = it)
+        }
         keptForm?.let { showAddSourceDialog(it) }
     }
 
@@ -3113,6 +3132,7 @@ class SetupActivity : AppCompatActivity() {
     private fun buildSettingsNav(view: DialogSettingsBinding, dialog: AlertDialog): SettingsNav {
         // 重建一次就换一套 view，旧读数引用必须先丢掉，别再往上写。
         settingsUpdateReadout = null
+        settingsNotes.clear()
         val root = view.root.getChildAt(0) as? LinearLayout ?: return SettingsNav({}, { false })
         val children = (0 until root.childCount).map { root.getChildAt(it) }
         val header = children.take(2)
@@ -3328,6 +3348,8 @@ class SetupActivity : AppCompatActivity() {
         var current = -1
         var rightScroll: ScrollView? = null
         val leftRows = mutableListOf<Pair<LinearLayout, Int>>()
+        // 2.8.7：横屏左栏选中行滚进视野（竖屏没有左栏，空实现）。
+        var scrollLeftToRow: (Int) -> Unit = {}
 
         fun applyTitle() {
             title.textSize = 26f
@@ -3480,6 +3502,7 @@ class SetupActivity : AppCompatActivity() {
 
         fun showIndex() {
             current = -1
+            settingsOpenPage = -1
             indexBox.visibility = View.VISIBLE
             pageBoxes.forEach { it.visibility = View.GONE }
             applyTitle()
@@ -3488,12 +3511,14 @@ class SetupActivity : AppCompatActivity() {
 
         fun open(which: Int) {
             current = which
+            settingsOpenPage = which
             indexBox.visibility = View.GONE
             pageBoxes.forEachIndexed { i, box ->
                 box.visibility = if (i == which) View.VISIBLE else View.GONE
             }
             applyTitle()
             paintLeftRows(which)
+            scrollLeftToRow(which)
             resetScroll()
             // 这一页刚显出来，宽度才有值：说明行「本来就一行」的判定要按现在的宽度重来。
             pageBoxes.getOrNull(which)?.post { settleNotes(pageBoxes[which]) }
@@ -4051,7 +4076,8 @@ class SetupActivity : AppCompatActivity() {
 
             val leftColumn = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(px(10), px(10), px(10), px(10))
+                // 纵向内距压到 2dp：给第七行「关于」多留一截露出来，滚不滚看得出来。
+                setPadding(px(10), px(2), px(10), px(2))
             }
             // 左栏顺序与竖向目录页同一张置换表，横竖屏看到的分组顺序一致。
             pageOrder.forEach { index ->
@@ -4085,7 +4111,15 @@ class SetupActivity : AppCompatActivity() {
             val leftScroll = ScrollView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(px(208), LinearLayout.LayoutParams.MATCH_PARENT)
                 isFillViewport = true
-                isVerticalScrollBarEnabled = false
+                // 2.8.7：行高固定 48dp 后七行 882px 高过视口，左栏必须能滚，而且要看得出能滚
+                // ——渐隐 + 滚动条，与右栏同一套语言。
+                setBackgroundColor(grColor(R.attr.gr_bg))
+                isVerticalFadingEdgeEnabled = true
+                setFadingEdgeLength(px(26))
+                isVerticalScrollBarEnabled = true
+                // 滚动条常显：七行 882px 高过视口约 100px，不常显就没人知道还有一组。
+                isScrollbarFadingEnabled = false
+                clipToPadding = false
                 addView(leftColumn)
             }
             bodyRow.addView(leftScroll)
@@ -4117,33 +4151,19 @@ class SetupActivity : AppCompatActivity() {
             })
 
             base.addView(bodyRow)
-            // 2.7.1-alpha17：左栏 7 行在 411dp 高的横屏里放不下（7×48=336 > 可用 278），
-            // 「关于」整行落到窗口外，看上去就是最后一行被裁掉一半、还点不到。
-            // 这里按可用高度均分，行高夹在 34–48dp：放得下就全部露出；
-            // 真遇到更矮的屏（每行不足 34）才退化成滚动。
-            //
-            // 不能用一次 post 了事：弹层第一次测量时左栏还按内容高（实测 934px）报，
-            // 那时算出来正好是 48dp，看着「放得下」，等窗口高度落到 783px 就晚了。
-            // 所以跟着布局走，每次高度变了重算一遍，值没变就不再动（防抖）。
-            var fittedRowHeight = -1
-            fun fitLeftRows() {
-                val viewport = leftScroll.height
-                if (viewport <= 0) return
-                val avail = viewport - leftColumn.paddingTop - leftColumn.paddingBottom
-                val count = pageOrder.size.coerceAtLeast(1)
-                val h = (avail / count).coerceIn(px(34), px(48))
-                if (h == fittedRowHeight) return
-                fittedRowHeight = h
-                leftRows.forEach { (row, _) ->
-                    row.layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, h
-                    )
+            // 2.8.7：左栏七行一律 48dp，不再按视口均分。
+            // 2.7.1 为了「七行全露出」把行高压到 34–48dp，横屏实测 104px（39.6dp）——
+            // 换来的是一整列命中区都低于 48dp，比「多滚 148px」坏得多。
+            // 现在放不下就滚：左栏自己带渐隐与滚动条，且选中哪组就让哪组滚进视野，
+            // 不会出现「最后一行被裁一半又看不出还能滚」。
+            scrollLeftToRow = { which ->
+                leftRows.firstOrNull { it.second == which }?.let { (row, _) ->
+                    leftScroll.post {
+                        val target = row.top - (leftScroll.height - row.height) / 2
+                        leftScroll.smoothScrollTo(0, target.coerceAtLeast(0))
+                    }
                 }
             }
-            leftScroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                leftScroll.post { fitLeftRows() }
-            }
-            leftScroll.post { fitLeftRows() }
 
             // 横屏不需要整页滚动：左栏、右栏各自滚就够。可 dialog_settings.xml 的根是
             // 竖屏整页滚动用的 ScrollView，它按 UNSPECIFIED 量孩子，bodyRow 的 weight
@@ -4209,6 +4229,7 @@ class SetupActivity : AppCompatActivity() {
      */
     private fun foldNote(tv: TextView) {
         tv.tag = null
+        if (!settingsNotes.contains(tv)) settingsNotes.add(tv)
         // 全文按「当前这条说明的文案」取键：更新页这类说明的文案会就地变（检查中 → 已是最新），
         // 捕获一次字符串会把展开状态记到旧文案上。
         fun keyOf(): String = tv.text?.toString().orEmpty()
@@ -4306,12 +4327,27 @@ class SetupActivity : AppCompatActivity() {
     }
 
     /** 翻到某一页后，把这一页的说明按真实宽度重新判一遍。 */
-    private fun settleNotes(root: View) {
-        fun collect(v: View) {
-            if (v is TextView && v.tag == NOTE_TAG) settleNote(v)
-            if (v is ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
+    private fun settleNotes(root: View, attempt: Int = 0) {
+        fun inside(target: View): Boolean {
+            var node: View? = target
+            while (node != null) {
+                if (node === root) return true
+                node = node.parent as? View
+            }
+            return false
         }
-        collect(root)
+        var unmeasured = 0
+        settingsNotes.forEach { tv ->
+            if (!inside(tv) || !tv.isShown) return@forEach
+            // 页面刚由 GONE 转 VISIBLE 时第一次 post 往往还在测量前：这一轮先记下来，
+            // 再等两帧重判。2.8.7 之前这里只 post 一次，命不中就再没人管了。
+            if (tv.width <= 0) {
+                unmeasured++
+                return@forEach
+            }
+            settleNote(tv)
+        }
+        if (unmeasured > 0 && attempt < 3) root.post { settleNotes(root, attempt + 1) }
     }
 
     /**
@@ -6165,10 +6201,15 @@ class SetupActivity : AppCompatActivity() {
         val totalVideos = mediaCounts.values.sum()
         // 2.7.1 片库头一行：左边「片库」+ 真实计数，右边「＋ 添加片库」。
         // 空库时副行给下一步，有库时给计数——同一行不写两句结论。
-        binding.setupSub?.text = if (sources.isEmpty()) {
-            getString(R.string.setup_sub)
-        } else {
-            getString(R.string.source_library_count, sources.size, totalVideos)
+        //
+        // 2.8.7：横屏空库改按稿 T3——副行给计数（0 个片库 · 0 个视频），下一步交给
+        // 列表区那一句空态。横屏宽出来的中下部原本是一大片空白：头一行说完
+        // 「添加片库后放入纸盒」，下面就什么都没有，看着像没渲染完。
+        val landEmpty = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        binding.setupSub?.text = when {
+            sources.isEmpty() && landEmpty -> getString(R.string.source_library_count, 0, 0)
+            sources.isEmpty() -> getString(R.string.setup_sub)
+            else -> getString(R.string.source_library_count, sources.size, totalVideos)
         }
         styleSourcePill(sources.isEmpty())
         binding.sourceList.removeAllViews()
@@ -6181,6 +6222,20 @@ class SetupActivity : AppCompatActivity() {
         // 副标题与右上「＋ 添加片库」已经把下一步说完，点「进入 VR」时的引导条再补来源。
         val cyan = grColor(R.attr.gr_accent)
         val muted = grColor(R.attr.gr_muted)
+        // 2.8.7：横屏空库的那一句空态（稿 T3 右栏）。竖屏不加：稿 B 的空库只在副行
+        // 写一句状态，多一行就成了「两块提示说同一件事」（2.7.3 撤掉的就是那个）。
+        if (sources.isEmpty() && landEmpty) {
+            binding.sourceList.addView(TextView(this).apply {
+                text = getString(R.string.source_empty_hint)
+                textSize = 14f
+                setTextColor(muted)
+                gravity = android.view.Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (72 * resources.displayMetrics.density).toInt() }
+            })
+        }
         sources.forEach { source ->
             val row = ItemSourceBinding.inflate(layoutInflater, binding.sourceList, false)
             paintCards(row.root)
