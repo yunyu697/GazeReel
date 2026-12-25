@@ -1461,11 +1461,33 @@ ck("跟随时把窗口亮度交还系统，且不再有「自动」假读数",
    "showsAutoLabel" not in setup)
 ck("VR 内亮度条真的落到窗口（不只写 prefs）",
    "applyWindowBrightness?.invoke(steps[lv])" in coord and
+   "settings.update { it.copy(vrBrightness = steps[lv]) }" in coord and
    "applyWindowBrightness = { percent ->" in txt["activity"] and
    "BRIGHTNESS_OVERRIDE_NONE" in txt["activity"])
 ck("跟随系统为默认值（旧安装升级不被钉亮度）",
    'followSystemBrightness = prefs.getBoolean("follow_system_brightness", true)' in repo and
    "val followSystemBrightness: Boolean = true" in state)
+
+# 2.9.11（批一 P1–P4）：三处口径。
+# P1 设置页开着时系统音量变了要推上来，否则又是「看的和听的不是一件事」；
+# P2 关掉跟随时**自动亮度下也采纳**系统读数（用户要「保留此刻的亮度值」，且起点立刻落窗口）；
+# P3/P4 VR 亮度独立一份、进 VR 即接管、离开 VR 即交还 —— 盒子里环境光被挡，
+# 系统自动亮度会把屏幕压暗，而 VR 内没法跳系统设置。
+ck("设置页开着时订阅系统音量，弹层收掉即注销",
+   "volumeWatch.observe(this)" in setup and
+   "settingsVolumeWatch?.stopObserving(this)" in setup and
+   "音量 ← 系统" in setup)
+ck("关掉跟随时自动亮度也采纳系统读数（不再按 auto 分支拒掉）",
+   "BrightnessPolicy.adoptsSystemValue(sysBrightness)" in setup and
+   "adoptsSystemValue(autoMode" not in setup)
+ck("VR 亮度是独立一档：默认满档、进 VR 接管、离开即交还",
+   'vr_brightness' in repo and
+   "VR_BRIGHTNESS_DEFAULT" in repo and
+   "val vrBrightness: Int = VR_BRIGHTNESS_DEFAULT" in state and
+   "fun reapplyWindowBrightness()" in coord and
+   "fun releaseWindowBrightness()" in coord and
+   "coordinator.reapplyWindowBrightness()" in txt["activity"] and
+   "coordinator.releaseWindowBrightness()" in txt["activity"])
 
 # ── 汇总 ────────────────────────────────────────────────────────────────
 print("\n── 判定 ──")

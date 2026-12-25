@@ -75,10 +75,13 @@ class VrCoordinator(
      */
     private val onPickSubtitle: (() -> Unit)? = null,
     /**
-     * 2.9.10：「App 亮度」落到宿主窗口。`null` = 交还系统（`BRIGHTNESS_OVERRIDE_NONE`）。
+     * 2.9.10：亮度落到宿主窗口。`null` = 交还系统（`BRIGHTNESS_OVERRIDE_NONE`）。
      *
      * 为 null 时（单测 / 预览构造）只改设置值、不碰任何窗口 —— 这也是 2.9.9 及以前的
      * 真实行为：VR 里那根亮度条只写 prefs，屏幕一点没动，用户只能读成「亮度坏了」。
+     *
+     * 2.9.11：VR 用**自己那一档** `vrBrightness`，进 VR 就接管（不等用户动条），
+     * 退出（`VrActivity.onPause`）交还；手机页那套「跟随系统 / App 亮度」只管手机界面。
      */
     private val applyWindowBrightness: ((Int?) -> Unit)? = null
 ) {
@@ -978,14 +981,23 @@ class VrCoordinator(
         // 是锁定态，重建后**首帧就冻住头追**，准星不动、什么都点不了。锁定视角现在
         // 只关「自动重定」，不再碰头追（见 toggleViewLock）。
         syncVolumeFromSystem()
-        syncWindowBrightness()
+        reapplyWindowBrightness()
+        RunLog.append("ui", "VR 亮度 → ${settings.current.vrBrightness}%（进 VR 即接管窗口）")
     }
 
-    /** 2.9.10：跟随系统时把窗口亮度交还系统，接管时按当前档落下去。 */
-    private fun syncWindowBrightness() {
-        val s = settings.current
-        if (s.followSystemBrightness) applyWindowBrightness?.invoke(null)
-        else applyWindowBrightness?.invoke(s.brightness)
+    /**
+     * 2.9.11：把 VR 那一档亮度按到宿主窗口上。
+     *
+     * 进 VR、从后台回来都要走一次 —— `onPause` 里交还了系统（避免退出后手机还被钉着），
+     * 所以回来必须重新接管，否则「中途来电话再接回」屏幕会停在系统给的亮度上。
+     */
+    fun reapplyWindowBrightness() {
+        applyWindowBrightness?.invoke(settings.current.vrBrightness)
+    }
+
+    /** 2.9.11：离开 VR（`onPause`）交还系统亮度，用户拿着手机看别处时它必须跟着环境光。 */
+    fun releaseWindowBrightness() {
+        applyWindowBrightness?.invoke(null)
     }
 
     /**
@@ -2184,20 +2196,14 @@ class VrCoordinator(
     /**
      * 亮度同理：只写本 App 窗口亮度，不碰系统亮度。
      *
-     * 2.9.10：在 VR 里动这根条 = 用户明确要「我来定亮度」，所以顺手关掉「跟随系统亮度」，
-     * 否则条上读数在变、屏幕却纹丝不动（自动亮度继续按环境光算），又回到两套真相。
+     * 2.9.11：改的是 **VR 自己那一档** `vrBrightness`，与手机页的「跟随系统 / App 亮度」无关。
+     * 盒子里环境光被挡、系统自动亮度会把屏幕压暗，VR 期间必须由 App 钉住一个够亮的档；
+     * 用户动这根条就是「我要这个亮度」，直接落窗口，屏幕上真会变。退出 VR 交还系统。
      */
     private fun setBrightnessLevel(level: Int) {
         val steps = VrSettings.BRIGHTNESS_STEPS
         val lv = level.coerceIn(0, steps.lastIndex)
-        val follow = settings.current.followSystemBrightness
-        if (follow) {
-            RunLog.append("ui", "亮度 → App 接管（已关闭跟随系统亮度）")
-        }
-        pushSliderState(
-            settings.update { it.copy(brightness = steps[lv], followSystemBrightness = false) },
-            "brightness"
-        )
+        pushSliderState(settings.update { it.copy(vrBrightness = steps[lv]) }, "brightness")
         applyWindowBrightness?.invoke(steps[lv])
     }
 
@@ -2598,7 +2604,7 @@ class VrCoordinator(
                 setVolumeLevel(VrSettings.stepOf(steps, live) + delta)
             }
             "brightness" -> {
-                setBrightnessLevel(VrSettings.brightnessStep(settings.current.brightness) + delta)
+                setBrightnessLevel(VrSettings.brightnessStep(settings.current.vrBrightness) + delta)
             }
             "ipd" -> {
                 val coarse = coarseOverride

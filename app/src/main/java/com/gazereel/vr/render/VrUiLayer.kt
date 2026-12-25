@@ -2119,9 +2119,10 @@ class VrUiLayer(
         val drawKey = key ?: peekDrawKey ?: return
         val cx = if (drawKey == "volume") VOL_BTN_X else LUM_BTN_X
         // 档位：debug 给了 forceFraction 就画它，否则画真实设置值。
+        // 2.9.11：亮度浮条读的是 **VR 自己那一档**（`vrBrightness`），与手机页的 App 亮度分开。
         val fraction = (UiProbe.forceFraction ?: when (drawKey) {
             "volume" -> state.settings.volume / 100f
-            else -> state.settings.brightness / 100f
+            else -> state.settings.vrBrightness / 100f
         }).coerceIn(0f, 1f)
         val pillW = PEEK_W
         val pillTop = PEEK_TOP

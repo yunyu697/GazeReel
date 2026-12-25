@@ -180,7 +180,23 @@ data class VrSettings(
     val shakePage: Boolean = true,
     val nodPlay: Boolean = true,
     val nodConfirmFormat: Boolean = true,
+    /**
+     * 手机设置页「App 亮度」的档位值。
+     *
+     * 2.9.11 起这一份**只管手机界面**（设置对话框自己的窗口）。VR 里那份见 [vrBrightness]：
+     * 两处窗口的可见条件完全不同，共用一个值必然互相踩。
+     */
     val brightness: Int = 70,
+    /**
+     * 2.9.11：**VR 内亮度**，默认满档 100。
+     *
+     * 为什么不跟随系统：手机放进 Cardboard 后，环境光传感器被盒子挡住，系统自动亮度会把
+     * 屏幕压到很低 —— 抬手看不到、画面发灰，而用户没有任何办法在 VR 里跳系统设置去改。
+     * 所以 VR 期间由 App 钉住一个自己选的亮度（`window.screenBrightness`，不是系统设置），
+     * 进 VR 立刻接管，退出（`onPause`）立刻交还。用户原话：「放进纸盒之后系统亮度会自动降低，
+     * 而低亮度会使得 VR 内的体验非常不好」。
+     */
+    val vrBrightness: Int = VR_BRIGHTNESS_DEFAULT,
     /**
      * 2.9.10：**是否跟随系统亮度**（默认跟随）。
      *
@@ -459,6 +475,14 @@ data class VrSettings(
          * 也为了在暗片 / 亮片之间能细调。
          */
         val BRIGHTNESS_STEPS = intArrayOf(10, 20, 30, 40, 50, 60, 70, 80, 90, 100)
+
+        /**
+         * 2.9.11：VR 内亮度的默认档 = 满档。
+         *
+         * 盒子里环境光被挡，系统自动亮度往往把屏幕压到最低；新装的用户第一次戴上就得看见
+         * 一块够亮的画面，不该先去摸浮条。之后按用户自己调的那一档记住（`vr_brightness`）。
+         */
+        const val VR_BRIGHTNESS_DEFAULT = 100
 
         /** 系统音乐流的刻度上限（`AudioManager` 的 max 一般就是 15）。 */
         const val SYSTEM_VOLUME_MAX = 15

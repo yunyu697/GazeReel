@@ -35,7 +35,8 @@ class SystemBrightness(private val context: Context) {
     /**
      * 当前屏幕亮度 0–100；读不到返回 -1，调用方保持原值，不要当成 0。
      *
-     * **只在手动模式下是真相**：自动模式下它读的是种子值，调用方必须先问 [isAutoMode]。
+     * 自动模式下读的是种子值，未必等于面板此刻亮度；2.9.11 起仍允许它当「接管起点」，
+     * 因为起点会立刻被写进本窗口（见 [BrightnessPolicy.adoptsSystemValue]）。
      */
     fun percent(): Int {
         val raw = runCatching {
@@ -60,11 +61,16 @@ object BrightnessPolicy {
     /**
      * 能否拿系统读数当「App 亮度」的起点。
      *
-     * 只在系统**不**自动调节时成立 —— 自动亮度下 `SCREEN_BRIGHTNESS` 是种子值，
-     * 拿它当起点就是把屏幕钉到一个用户没选过的亮度上。
+     * 2.9.11：**自动亮度下也采纳**。用户的取舍是「保留此刻的亮度值」——关掉跟随的那一瞬，
+     * 滑块应该停在眼前这块屏幕的亮度上，而不是跳回 app 里存了很久的旧档。
+     *
+     * 自动模式下这个数只是种子值、未必等于面板此刻亮度，但紧接着会按这一档
+     * **立刻落窗口**（用户在关开关的动作里接受了这一次接管），所以「滑块 = 屏幕」
+     * 从那一刻起必然成立；读数与实物不一致的窗口只有一帧。
+     *
+     * 读不到（-1 / 越界）才不采纳，调用方保持原值。
      */
-    fun adoptsSystemValue(autoMode: Boolean, systemPercent: Int): Boolean =
-        !autoMode && systemPercent in 0..100
+    fun adoptsSystemValue(systemPercent: Int): Boolean = systemPercent in 0..100
 
     /** 要不要给窗口钉一个固定亮度：只在用户关掉「跟随系统亮度」之后。 */
     fun overridesWindow(followSystem: Boolean): Boolean = !followSystem

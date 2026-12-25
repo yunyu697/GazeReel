@@ -1234,7 +1234,8 @@ class VrActivity : AppCompatActivity() {
             context = this,
             // alpha9：字幕轨浮层里的「从文件选字幕…」→ 系统文件选择器。
             onPickSubtitle = { subtitlePicker.launch(arrayOf("*/*")) },
-            // 2.9.10：VR 里的亮度条必须是**真的**——改的是本窗口亮度；跟随时交还系统。
+            // 2.9.10：VR 里的亮度条必须是**真的**——改的是本窗口亮度。
+            // 2.9.11：`null` 只在退出 VR 时下发（交还系统）；VR 期间按 `vrBrightness` 钉住。
             applyWindowBrightness = { percent ->
                 val lp = window.attributes
                 lp.screenBrightness = if (percent == null) {
@@ -1460,6 +1461,9 @@ class VrActivity : AppCompatActivity() {
         if (::coordinator.isInitialized) {
             if (::gaze.isInitialized) gaze.reset()
             coordinator.onReturnForeground()
+            // 2.9.11：`onPause` 里把亮度交还了系统（退出后手机要跟着环境光），
+            // 回到 VR 必须重新接管，否则来电/锁屏回来会停在系统给的亮度上。
+            coordinator.reapplyWindowBrightness()
             handler.removeCallbacks(tick)
             handler.post(tick)
         }
@@ -1468,7 +1472,12 @@ class VrActivity : AppCompatActivity() {
     override fun onPause() {
         // V2.46 / P0：来电 / 锁屏 / 切后台时暂停播放并保存断点，
         // 不再让声音在后台外放、自动连播把进度跑掉。
-        if (::coordinator.isInitialized) coordinator.onLeaveForeground()
+        if (::coordinator.isInitialized) {
+            coordinator.onLeaveForeground()
+            // 2.9.11：离开 VR 立刻把窗口亮度交还系统 —— 接管只在 VR 期间成立，
+            // 摘了盒子看手机时，屏幕必须跟着环境光走。
+            coordinator.releaseWindowBrightness()
+        }
         if (::glView.isInitialized) glView.onPause()
         // 后台不再每 33ms 轮询头追与 UI，省电也避免状态在看不见时继续推进。
         handler.removeCallbacks(tick)

@@ -297,6 +297,13 @@ class SetupActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySetupBinding
     /** 当前打开的设置弹层：换主题时就地重开，不重建 Activity。 */
     private var settingsDialog: AlertDialog? = null
+    /**
+     * 2.9.11：设置页开着期间订阅系统音量变化的那个监听器。
+     *
+     * 存成字段是为了在弹层收掉时注销 —— 弹层是就地重开的（换主题会再建一个），
+     * 每个都留一个 ContentObserver 会越积越多，页面关了还在回调。
+     */
+    private var settingsVolumeWatch: com.gazereel.vr.player.SystemVolume? = null
     private val pool = SmbSessionPool()
     private lateinit var credentials: CredentialStore
     private lateinit var indexer: MediaIndexer
@@ -4405,6 +4412,9 @@ class SetupActivity : AppCompatActivity() {
             settingsUpdateDetail = null
         settingsUpdateChip = null
             if (settingsDialog === dialog) settingsDialog = null
+            // 2.9.11：页面收掉就不再听系统音量，别把监听留在一个已经看不见的页面上。
+            settingsVolumeWatch?.stopObserving(this)
+            settingsVolumeWatch = null
         }
         dialog.setOnKeyListener { _, keyCode, event ->
             keyCode == android.view.KeyEvent.KEYCODE_BACK &&
@@ -4925,15 +4935,22 @@ class SetupActivity : AppCompatActivity() {
             dialog.window?.attributes = lp
         }
 
-        /** 关掉跟随的那一刻用系统读数当起点，免得滑块一动就跳一截。 */
+        /** 关掉跟随的那一刻以系统读数作起点，免得滑块一动就跳一截。 */
         fun adoptSystemStartPoint() {
-            if (!com.gazereel.vr.player.BrightnessPolicy.adoptsSystemValue(autoBrightness, sysBrightness)) return
+            // 2.9.11：用户的取舍是「保留此刻的亮度值」——自动亮度下也采纳。
+            // 起点选定后调用方会立刻把它落到窗口，所以「滑块 = 屏幕」从那一刻起必然一致；
+            // 之前 auto 分支直接不采纳，滑块停在很久以前存下的旧档，一动就是一大跳。
+            if (!com.gazereel.vr.player.BrightnessPolicy.adoptsSystemValue(sysBrightness)) return
             val snapped = VrSettings.BRIGHTNESS_STEPS[
                 VrSettings.stepOf(VrSettings.BRIGHTNESS_STEPS, sysBrightness)
             ]
             if (snapped != repo.current.brightness) {
                 repo.update { it.copy(brightness = snapped) }
             }
+            RunLog.append(
+                "ui",
+                "亮度起点 ← 系统 ${sysBrightness}%（${if (autoBrightness) "自动亮度" else "手动"}）落 ${snapped}%"
+            )
         }
 
         if (!repo.current.followSystemBrightness) adoptSystemStartPoint()
@@ -5034,6 +5051,23 @@ class SetupActivity : AppCompatActivity() {
         padTouchHeight(view.volumeSlider)
         view.volumeSlider.addOnChangeListener { _, v, _ -> applyVolume(v.toInt()) }
         renderVolume()
+
+        // 2.9.11（P1）：这一页开着的时候，系统侧的音量变化（侧键 / 耳机线控 / 别的 App）
+        // 也要推上来。原来只在打开时读一次 —— 页面留在屏上按侧键，读数不动，
+        // 又变成「看的和听的不是一件事」，这正是用户报「音量和亮度没跟系统同步」的同类。
+        val volumeWatch = com.gazereel.vr.player.SystemVolume(this)
+        settingsVolumeWatch?.stopObserving(this)
+        settingsVolumeWatch = volumeWatch
+        volumeWatch.observe(this) {
+            val sys = volumeWatch.percent()
+            if (sys < 0) return@observe
+            val snapped = VrSettings.VOLUME_STEPS[VrSettings.stepOf(VrSettings.VOLUME_STEPS, sys)]
+            if (snapped == repo.current.volume) return@observe
+            repo.update { it.copy(volume = snapped) }
+            volumeIdx = VrSettings.volumeStep(snapped)
+            renderVolume()
+            RunLog.append("ui", "音量 ← 系统 ${sys}%（页面开着时同步）")
+        }
 
         bindSwitch(view.playSubtitles, { repo.current.subtitlesEnabled },
             { v -> repo.update { it.copy(subtitlesEnabled = v) } }, "字幕")

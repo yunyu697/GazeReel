@@ -50,6 +50,9 @@ class SettingsRepository(context: Context) {
         brightness = prefs.getInt("brightness", 70),
         // 2.9.10：默认跟随系统 —— 旧安装升级后不该突然出现「屏幕亮度被 App 钉住」。
         followSystemBrightness = prefs.getBoolean("follow_system_brightness", true),
+        // 2.9.11：VR 内亮度独立一份，默认满档。盒子里环境光被挡、系统自动亮度会把屏幕压暗，
+        // 而 VR 内没办法跳系统设置，所以这一档必须由 App 自己记住（见 VrSettings.vrBrightness）。
+        vrBrightness = prefs.getInt("vr_brightness", VrSettings.VR_BRIGHTNESS_DEFAULT),
         // V2.11：默认值落在档位上（音量 5 档里 75 是第 4 档，亮度 70 是「标准」）。
         // 存一个不在档位上的值，界面显示档位、播放器用另一个值，两边对不上。
         volume = prefs.getInt("volume", 75),
@@ -218,6 +221,7 @@ class SettingsRepository(context: Context) {
             .remove("gestures")
             .putInt("brightness", next.brightness)
             .putBoolean("follow_system_brightness", next.followSystemBrightness)
+            .putInt("vr_brightness", next.vrBrightness)
             .putInt("volume", next.volume)
             .putInt("ipd_half_mm", next.ipdHalfMm)
             // 迁移完成后不再保留旧 key：否则它永远躺在那里，
