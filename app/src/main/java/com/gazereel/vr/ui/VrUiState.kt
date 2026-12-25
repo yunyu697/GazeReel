@@ -181,6 +181,15 @@ data class VrSettings(
     val nodPlay: Boolean = true,
     val nodConfirmFormat: Boolean = true,
     val brightness: Int = 70,
+    /**
+     * 2.9.10：**是否跟随系统亮度**（默认跟随）。
+     *
+     * 2.9.1 只在系统自动亮度时不接管窗口，但界面仍把「读数」画在那根滑块上 ——
+     * 于是出现「滑块 70%、屏幕 40%」「打开设置突然变亮」这类自相矛盾的画面。
+     * 把两件事拆成两个控件：跟随时本 App **完全不写**窗口亮度（`-1f` 交还系统），
+     * 关掉之后 [brightness] 才真正作用于本 App 窗口，退出即恢复系统值。
+     */
+    val followSystemBrightness: Boolean = true,
     val volume: Int = 75,
     /**
      * V2.33 / B13：瞳距的**唯一真相源**，单位是 0.5mm。

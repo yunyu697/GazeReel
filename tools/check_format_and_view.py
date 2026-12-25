@@ -1446,6 +1446,27 @@ ck("recenter 的用户可见文案统一为「视角复位 / 复位倒计时」�
    '"视角复位"' in _lay_copy and '"复位倒计时"' in _lay_copy and
    "复位倒计时" in _str_copy)
 
+# 2.9.10：用户原话「亮度还是有问题，系统开了自动亮度，但打开 APP 设置会突然变亮」。
+# 根因是「读数」与「接管」压在同一根滑块上：自动亮度下那个百分数不是此刻亮度，
+# 而页面一露头又可能把窗口钉到某个值。判据钉的是「两件事必须分开」：
+# 跟随时**不写**窗口亮度（-1f 交还系统），关掉跟随才写；VR 里那根条也必须真的落到窗口。
+ck("手机页亮度拆成「跟随系统亮度」开关 + 「App 亮度」两条",
+   'android:id="@+id/brightnessFollow"' in dlg and
+   "@string/settings_brightness_follow" in dlg and
+   'view.brightnessFollow.setOnCheckedChangeListener' in setup and
+   'view.brightnessSlider.isEnabled = live' in setup)
+ck("跟随时把窗口亮度交还系统，且不再有「自动」假读数",
+   "BRIGHTNESS_OVERRIDE_NONE" in setup and
+   "BrightnessPolicy.overridesWindow(repo.current.followSystemBrightness)" in setup and
+   "showsAutoLabel" not in setup)
+ck("VR 内亮度条真的落到窗口（不只写 prefs）",
+   "applyWindowBrightness?.invoke(steps[lv])" in coord and
+   "applyWindowBrightness = { percent ->" in txt["activity"] and
+   "BRIGHTNESS_OVERRIDE_NONE" in txt["activity"])
+ck("跟随系统为默认值（旧安装升级不被钉亮度）",
+   'followSystemBrightness = prefs.getBoolean("follow_system_brightness", true)' in repo and
+   "val followSystemBrightness: Boolean = true" in state)
+
 # ── 汇总 ────────────────────────────────────────────────────────────────
 print("\n── 判定 ──")
 bad = 0

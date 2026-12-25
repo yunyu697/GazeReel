@@ -47,22 +47,28 @@ class SystemBrightness(private val context: Context) {
 }
 
 /**
- * 亮度采纳与接管的两条判据（纯函数，单测钉住）。
+ * 亮度的三条判据（纯函数，单测钉住）。
  *
- * 一份数字在界面上有两种含义：**读数**（跟着系统走）与**接管**（本 App 钉死窗口亮度）。
- * 自动亮度下这两件事必须分开 —— 采纳种子值、或者打开页面就接管窗口，都会让屏幕瞬间变亮。
+ * 2.9.10 之前这里问的是「系统是不是自动亮度」，答案是推出来的、而且随环境光变；
+ * 界面上只有一根滑块，于是「读数」和「接管」永远压在同一根拇指上。现在问的是
+ * 用户自己的选择 [VrSettings.followSystemBrightness]：
+ * - **跟随**：本 App 不写窗口亮度，读数只写「跟随系统」（自动亮度下那个百分数不是真相）；
+ * - **接管**：滑块可拖，拖到哪本 App 窗口就多亮，退出后恢复系统值。
  */
 object BrightnessPolicy {
 
-    /** 打开设置页时能否拿系统值覆盖 App 里存的那一格。 */
+    /**
+     * 能否拿系统读数当「App 亮度」的起点。
+     *
+     * 只在系统**不**自动调节时成立 —— 自动亮度下 `SCREEN_BRIGHTNESS` 是种子值，
+     * 拿它当起点就是把屏幕钉到一个用户没选过的亮度上。
+     */
     fun adoptsSystemValue(autoMode: Boolean, systemPercent: Int): Boolean =
         !autoMode && systemPercent in 0..100
 
-    /** 这一页要不要给窗口钉一个固定亮度。 */
-    fun overridesWindow(autoMode: Boolean, userAdjusted: Boolean): Boolean =
-        !autoMode || userAdjusted
+    /** 要不要给窗口钉一个固定亮度：只在用户关掉「跟随系统亮度」之后。 */
+    fun overridesWindow(followSystem: Boolean): Boolean = !followSystem
 
-    /** 读数要显示「自动」而不是某个百分数：自动模式且用户没拖过滑块。 */
-    fun showsAutoLabel(autoMode: Boolean, userAdjusted: Boolean): Boolean =
-        autoMode && !userAdjusted
+    /** 读数写「跟随系统」而不是百分数：跟随时不给一个假数字。 */
+    fun showsFollowLabel(followSystem: Boolean): Boolean = followSystem
 }

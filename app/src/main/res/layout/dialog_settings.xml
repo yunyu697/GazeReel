@@ -1144,6 +1144,33 @@
             android:textStyle="bold"
             android:textColor="?attr/gr_text" />
 
+        <!-- 2.9.10：亮度拆两条。先问「跟不跟随系统」，再谈 App 亮度 —— 一个控件既当读数
+             又当接管，自动亮度下必然出现「滑块 70%、屏幕 40%」这种自相矛盾的画面。 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/settings_brightness_follow"
+                android:textSize="16sp"
+                android:textColor="?attr/gr_text" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/brightnessFollow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="0dp"
+                android:paddingEnd="0dp"
+                app:useMaterialThemeColors="true" />
+        </LinearLayout>
+
                 <!-- 稿 O：连续值只留轨道、不配 ± 按钮；一个 .itm = 名+值一行，下面直接是轨道 -->
         <LinearLayout
             android:layout_width="match_parent"

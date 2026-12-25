@@ -270,6 +270,13 @@ class SetupActivity : AppCompatActivity() {
         private const val SETTINGS_PAGE_APPEARANCE = 0
     private const val SETTINGS_PAGE_UPDATE = 5
     private const val SETTINGS_PAGE_ABOUT = 6
+
+        /**
+         * 2.9.10：跟随系统亮度时「App 亮度」滑块的压暗系数。
+         *
+         * 只压不隐藏：滑块位置仍要能看出「关掉跟随会从哪一档开始」，藏起来等于把起点也一起藏了。
+         */
+        private const val DISABLED_ALPHA = 0.38f
     }
 
     private enum class Status { IDLE, BUSY, OK, ERR }
@@ -4894,14 +4901,33 @@ class SetupActivity : AppCompatActivity() {
 
         // ── V2.5 播放与显示：与 VR 内设置同一份存储 ──────────────────
         // 2.5.0-alpha2：亮度十档、音量十档（音量档位即系统刻度）。与 VR 内同一套换算。
-        // 2.8.8：**以系统值为准**。上一版这一页只读 app 里存的那一格，用户把屏幕亮度
-        // 滑到一半、或者音量早被侧键改过，进来还是旧读数（最典型的一幕是「系统有音量、
-        // 这里显示 0」）。打开这一页时先问系统，读不到（-1）才保持 app 里的值。
+        // 2.9.10：亮度拆成**两条**。2.9.1 只在自动亮度时不接管窗口，但界面仍把读数画在
+        // 那根滑块上 —— 用户看到的是「滑块 70%、屏幕并不这样亮」「打开设置突然变亮」。
+        // 现在：先问「跟不跟随系统亮度」，再谈 App 亮度。
+        // - 跟随（默认）：本 App 完全不写窗口亮度（写 `-1f` 交还系统），滑块置灰只读，
+        //   读数写「跟随系统」—— 自动亮度下那个百分数本来就不是此刻亮度，不显示才是真话；
+        // - 关闭跟随：滑块可拖，拖到哪本窗口就多亮，退出这一页即恢复系统值。
         val screenBrightness = com.gazereel.vr.player.SystemBrightness(this)
-        // 2.9.1：自动亮度下 `SCREEN_BRIGHTNESS` 只是种子值，不是此刻亮度，采纳它 = 把屏幕钉亮。
         val autoBrightness = screenBrightness.isAutoMode()
         val sysBrightness = screenBrightness.percent()
-        if (com.gazereel.vr.player.BrightnessPolicy.adoptsSystemValue(autoBrightness, sysBrightness)) {
+
+        /** 把窗口亮度交还系统（`BRIGHTNESS_OVERRIDE_NONE`）。 */
+        fun releaseWindowBrightness() {
+            val lp = dialog.window?.attributes ?: return
+            lp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            dialog.window?.attributes = lp
+        }
+
+        /** 亮度落窗口：用户眼前这块是设置页自己的窗口，改 Activity 那层他看不见。 */
+        fun applyWindowBrightness(percent: Int) {
+            val lp = dialog.window?.attributes ?: return
+            lp.screenBrightness = (percent / 100f).coerceIn(0.05f, 1f)
+            dialog.window?.attributes = lp
+        }
+
+        /** 关掉跟随的那一刻用系统读数当起点，免得滑块一动就跳一截。 */
+        fun adoptSystemStartPoint() {
+            if (!com.gazereel.vr.player.BrightnessPolicy.adoptsSystemValue(autoBrightness, sysBrightness)) return
             val snapped = VrSettings.BRIGHTNESS_STEPS[
                 VrSettings.stepOf(VrSettings.BRIGHTNESS_STEPS, sysBrightness)
             ]
@@ -4909,27 +4935,27 @@ class SetupActivity : AppCompatActivity() {
                 repo.update { it.copy(brightness = snapped) }
             }
         }
-        /** 亮度落窗口：用户眼前这块是设置页自己的窗口，改 Activity 那层他看不见。 */
-        fun applyWindowBrightness(percent: Int) {
-            val lp = dialog.window?.attributes ?: return
-            lp.screenBrightness = (percent / 100f).coerceIn(0.05f, 1f)
-            dialog.window?.attributes = lp
-        }
-        // 用户这一页里自己拖过滑块没有：拖过就代表「这个窗口由 App 接管」，没拖就交给系统。
-        var brightnessTakenOver = false
+
+        if (!repo.current.followSystemBrightness) adoptSystemStartPoint()
         var brightIdx = VrSettings.brightnessStep(repo.current.brightness)
+
         fun renderBrightness() {
+            val follow = repo.current.followSystemBrightness
             view.brightnessValue.text =
-                if (com.gazereel.vr.player.BrightnessPolicy.showsAutoLabel(autoBrightness, brightnessTakenOver)) {
-                    getString(R.string.settings_brightness_auto)
+                if (com.gazereel.vr.player.BrightnessPolicy.showsFollowLabel(follow)) {
+                    getString(R.string.settings_brightness_following)
                 } else {
                     VrSettings.brightnessLabel(brightIdx)
                 }
+            val live = com.gazereel.vr.player.BrightnessPolicy.overridesWindow(follow)
+            view.brightnessSlider.isEnabled = live
+            view.brightnessSlider.alpha = if (live) 1f else DISABLED_ALPHA
             // 拖的时候数字跟着走；不用 `!=` 直接改，避免浮点抖动把监听器打成死循环。
             if (abs(view.brightnessSlider.value - brightIdx) > 0.01f) {
                 view.brightnessSlider.value = brightIdx.toFloat()
             }
         }
+
         fun applyBrightness(next: Int) {
             val c = next.coerceIn(0, VrSettings.BRIGHTNESS_STEPS.lastIndex)
             if (c != brightIdx) {
@@ -4937,35 +4963,46 @@ class SetupActivity : AppCompatActivity() {
                 repo.update { it.copy(brightness = VrSettings.BRIGHTNESS_STEPS[c]) }
                 RunLog.append("ui", "亮度 → ${VrSettings.brightnessLabel(c)}")
             }
-            if (autoBrightness && !brightnessTakenOver) {
-                brightnessTakenOver = true
-                RunLog.append("ui", "亮度 → 用户手动接管（系统自动亮度已被本窗口覆盖）")
-            }
             renderBrightness()
-            if (com.gazereel.vr.player.BrightnessPolicy.overridesWindow(autoBrightness, brightnessTakenOver)) {
+            if (com.gazereel.vr.player.BrightnessPolicy.overridesWindow(repo.current.followSystemBrightness)) {
                 applyWindowBrightness(VrSettings.BRIGHTNESS_STEPS[c])
             }
         }
+
+        /** 跟随状态变了才动窗口：跟随即交还系统，接管即按当前档落窗口。 */
+        fun syncWindowBrightness() {
+            if (com.gazereel.vr.player.BrightnessPolicy.overridesWindow(repo.current.followSystemBrightness)) {
+                dialog.window?.decorView?.post { applyWindowBrightness(VrSettings.BRIGHTNESS_STEPS[brightIdx]) }
+            } else {
+                releaseWindowBrightness()
+            }
+        }
+
         // 稿 O：连续值只有轨道，没有 ± 按钮。
         view.brightnessSlider.valueTo = VrSettings.BRIGHTNESS_STEPS.lastIndex.toFloat()
         // 2.9.1：只认**用户**拖出来的变化。程序回写滑块位置（初始对齐、夹紧）也会触发监听，
-        // 那一下要是被当成「用户接管」，自动亮度就又被这页悄悄覆盖了 —— 上一版就是在这里翻车的。
+        // 那一下要是被当成「用户接管」，自动亮度就又被这页悄悄覆盖了。
         view.brightnessSlider.addOnChangeListener { _, v, fromUser ->
             if (fromUser) applyBrightness(v.toInt())
         }
         // 2.8.5：轨道 42dp 高，纵向补到 48dp；拖动走 x 轴，上方多出的 3dp 照样能起拖。
         padTouchHeight(view.brightnessSlider)
-        renderBrightness()
-        // 窗口亮度要在这一页一露头就对上读数：不然「亮度 70%」配一块 40% 亮的屏，
-        // 用户只会觉得这个滑块坏了。等窗口挂上再设一次。
-        // 2.9.1：自动亮度下这一页**不接管**窗口 —— 露头就写死亮度正是「打开设置突然变亮」。
-        if (autoBrightness) {
-            RunLog.append("ui", "亮度 → 自动（跟随系统，本页不覆盖窗口亮度）")
-        } else {
-            dialog.window?.decorView?.post {
-                applyWindowBrightness(VrSettings.BRIGHTNESS_STEPS[brightIdx])
-            }
+
+        view.brightnessFollow.isChecked = repo.current.followSystemBrightness
+        view.brightnessFollow.setOnCheckedChangeListener { _, checked ->
+            if (repo.current.followSystemBrightness == checked) return@setOnCheckedChangeListener
+            if (!checked) adoptSystemStartPoint()
+            repo.update { it.copy(followSystemBrightness = checked) }
+            brightIdx = VrSettings.brightnessStep(repo.current.brightness)
+            RunLog.append("ui", "亮度 → ${if (checked) "跟随系统" else "App 接管"}")
+            renderBrightness()
+            syncWindowBrightness()
         }
+        renderBrightness()
+        // 窗口亮度要在这一页一露头就对上：跟随时**什么都不写**（露头就写死亮度，
+        // 正是「打开设置突然变亮」那一幕）；只有接管态才按档落窗口。
+        syncWindowBrightness()
+
         val systemVolume = com.gazereel.vr.player.SystemVolume(this)
         systemVolume.percent().takeIf { it >= 0 }?.let { sys ->
             val snapped = VrSettings.VOLUME_STEPS[VrSettings.stepOf(VrSettings.VOLUME_STEPS, sys)]

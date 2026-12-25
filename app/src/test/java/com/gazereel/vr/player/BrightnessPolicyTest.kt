@@ -5,11 +5,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.9.1：亮度「读数」与「接管」两条判据的回归用例。
+ * 2.9.10：亮度「跟随系统」与「App 接管」三条判据的回归用例。
  *
- * 为什么必须钉住：这两个判断错一个，用户看到的就是「系统开着自动亮度，
- * 一打开设置屏幕突然变亮、而且再不跟着环境光走」。真机排一次要戴镜、样机、暗室，
- * 而这里两条条件的四种组合一次就能穷举。
+ * 为什么必须钉住：判据错一个，用户看到的就是「系统开着自动亮度，一打开设置屏幕突然变亮、
+ * 而且再不跟着环境光走」，或者「滑块写着 70%、屏幕根本不是这个亮度」。真机排一次要戴镜、
+ * 样机、暗室，而这里几条条件的组合一次就能穷举。
  */
 class BrightnessPolicyTest {
 
@@ -33,25 +33,19 @@ class BrightnessPolicyTest {
     }
 
     @Test
-    fun `自动亮度下打开页面不接管窗口`() {
-        assertFalse(BrightnessPolicy.overridesWindow(autoMode = true, userAdjusted = false))
+    fun `跟随系统时不写窗口亮度`() {
+        assertFalse(BrightnessPolicy.overridesWindow(followSystem = true))
     }
 
     @Test
-    fun `自动亮度下用户自己拖了滑块就接管`() {
-        assertTrue(BrightnessPolicy.overridesWindow(autoMode = true, userAdjusted = true))
+    fun `关掉跟随后由 App 接管`() {
+        assertTrue(BrightnessPolicy.overridesWindow(followSystem = false))
     }
 
     @Test
-    fun `手动亮度下始终接管`() {
-        assertTrue(BrightnessPolicy.overridesWindow(autoMode = false, userAdjusted = false))
-        assertTrue(BrightnessPolicy.overridesWindow(autoMode = false, userAdjusted = true))
-    }
-
-    @Test
-    fun `自动且未拖动时读数只显示自动`() {
-        assertTrue(BrightnessPolicy.showsAutoLabel(autoMode = true, userAdjusted = false))
-        assertFalse(BrightnessPolicy.showsAutoLabel(autoMode = true, userAdjusted = true))
-        assertFalse(BrightnessPolicy.showsAutoLabel(autoMode = false, userAdjusted = false))
+    fun `跟随时读数不显示百分数`() {
+        // 自动亮度下 SCREEN_BRIGHTNESS 是种子值，把它当「此刻亮度」写出来就是假数字。
+        assertTrue(BrightnessPolicy.showsFollowLabel(followSystem = true))
+        assertFalse(BrightnessPolicy.showsFollowLabel(followSystem = false))
     }
 }

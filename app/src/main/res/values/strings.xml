@@ -115,8 +115,9 @@
     <string name="settings_gesture_confirm">头部动作 · 确认建议格式</string>
     <string name="settings_gesture_note">三项独立开关；全部关闭后仍可用凝视与触发键。</string>
     <string name="settings_play_title">播放与显示</string>
-    <string name="settings_brightness">亮度</string>
-    <string name="settings_brightness_auto">自动</string>
+    <string name="settings_brightness">App 亮度</string>
+    <string name="settings_brightness_follow">跟随系统亮度</string>
+    <string name="settings_brightness_following">跟随系统</string>
     <string name="settings_volume">音量</string>
     <string name="settings_subtitles">字幕</string>
     <string name="settings_autonext">自动连播</string>
@@ -124,7 +125,7 @@
     <string name="settings_cursor">虚拟光标</string>
     <string name="settings_wakezone">上沿热区</string>
     <string name="settings_lockview">锁定视角</string>
-    <string name="settings_play_note">开关与 VR 内设置共用存储；亮度、音量在此页设置，VR 内按此值生效。</string>
+    <string name="settings_play_note">开关与 VR 内设置共用存储；音量直接改系统音量，亮度只在关闭跟随系统后由本 App 接管。</string>
     <string name="settings_ipd">瞳距</string>
     <string name="settings_ipd_min">50.0</string>
     <string name="settings_ipd_max">75.0</string>

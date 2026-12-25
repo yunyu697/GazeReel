@@ -35,7 +35,7 @@ guardSince: 7c9b168
 |---|---|---|
 | `_verify_proj.html` | 辅助 | 一次性投影校验页，不上屏 |
 | `overlay-actions-draft.html` | 参考·已取代 | 浮层动作钮已被 `fltPill` 单通道取代（2.7.0-rc2 删 `ovCol/ovAct`） |
-| `phone-ui.html` | 定稿·已实现 | `SetupActivity.kt`（27 屏未逐屏核对，见下方「未核对」说明） |
+| `phone-ui.html` | 定稿·已实现（O 屏 2.9.10 补：亮度卡三行——跟随系统亮度开关 / App 亮度 / 音量；跟随时 App 亮度轨道 `.slw.off` 置灰只读） | `SetupActivity.kt`（27 屏未逐屏核对，见下方「未核对」说明） |
 | `visionos-align-sample.html` | 未核对 | — |
 | `visionos-armed-sample.html` | 未核对 | — |
 | `visionos-binding-sample.html` | 未核对 | — |
@@ -58,7 +58,7 @@ guardSince: 7c9b168
 | `visionos-screen-fisheye-sample.html` | 定稿·已实现 | VrUiLayer.kt:6694（码内以 `-fisheye-` 简写引用，全名未出现） |
 | `visionos-screen-sample.html` | 定稿·已实现 | VrUiLayer.kt:6694 |
 | `visionos-settings-sample.html` | 参考·已取代（行 72 / 三页 / 20 号字，2.9.3 起由 293 稿取代） | VrUiLayer.kt 旧骨架，仅历史对照 |
-| `visionos-settings-293.html` | 定稿·已实现（2.9.4 补：`.nav` 改为带区 74..634 居中，`.nav a` 60/间 4；2.9.5 补：四页名收两字——播放 / 画面 / 外观 / 手势；2.9.6 补：外观页两行改半宽成对——字号｜界面透明度、明暗｜主题，仍 5 行；2.9.7 补：段选宽由内容算（.seg 96..220，删 .seg.wide）、左栏内边距 24 / 标题 36，修「明暗压主题」重叠；2.9.8 补：段组统一右对齐到行内距（.segs margin-left:auto），只有右对齐会压回标签才退回贴标签；2.9.9 补：手势候选 `重定` → `视角复位`、外观行与手机卡统一 `复位倒计时`） | VrUiLayer.kt settingsHomePage / settingsScreenPage / settingsUiPage / settingsHandPage（行 92·108、段 44×220、基线 +0.05em）；左栏首行由带区算 228 |
+| `visionos-settings-293.html` | 定稿·已实现（2.9.4 补：`.nav` 改为带区 74..634 居中，`.nav a` 60/间 4；2.9.5 补：四页名收两字——播放 / 画面 / 外观 / 手势；2.9.6 补：外观页两行改半宽成对——字号｜界面透明度、明暗｜主题，仍 5 行；2.9.7 补：段选宽由内容算（.seg 96..220，删 .seg.wide）、左栏内边距 24 / 标题 36，修「明暗压主题」重叠；2.9.8 补：段组统一右对齐到行内距（.segs margin-left:auto），只有右对齐会压回标签才退回贴标签；2.9.9 补：手势候选 `重定` → `视角复位`、外观行与手机卡统一 `复位倒计时`；2.9.10 补：亮度两条拆开——手机 O 屏加「跟随系统亮度」开关、VR 控制台亮度条落到窗口） | VrUiLayer.kt settingsHomePage / settingsScreenPage / settingsUiPage / settingsHandPage（行 92·108、段 44×220、基线 +0.05em）；左栏首行由带区算 228 |
 | `visionos-stack-detail-sample.html` | 定稿·已实现 | VrUiLayer.kt:2628 |
 | `visionos-subtitle-sample.html` | 定稿·已实现 | VrUiLayer.kt:5042、VrUiLayer.kt:5055 |
 | `visionos-subtitle-style-sample.html` | 定稿·已实现 | VrUiLayer.kt:5150 |

@@ -73,7 +73,14 @@ class VrCoordinator(
      * 2.5.0-alpha9：把手挑字幕的「打开文件选择器」交给宿主（只有 Activity 能 startActivityForResult）。
      * 为 null 时（单测 / 预览）按钮给出提示而不是静默无反应。
      */
-    private val onPickSubtitle: (() -> Unit)? = null
+    private val onPickSubtitle: (() -> Unit)? = null,
+    /**
+     * 2.9.10：「App 亮度」落到宿主窗口。`null` = 交还系统（`BRIGHTNESS_OVERRIDE_NONE`）。
+     *
+     * 为 null 时（单测 / 预览构造）只改设置值、不碰任何窗口 —— 这也是 2.9.9 及以前的
+     * 真实行为：VR 里那根亮度条只写 prefs，屏幕一点没动，用户只能读成「亮度坏了」。
+     */
+    private val applyWindowBrightness: ((Int?) -> Unit)? = null
 ) {
     @Volatile
     var uiState: VrUiState = VrUiState()
@@ -971,6 +978,14 @@ class VrCoordinator(
         // 是锁定态，重建后**首帧就冻住头追**，准星不动、什么都点不了。锁定视角现在
         // 只关「自动重定」，不再碰头追（见 toggleViewLock）。
         syncVolumeFromSystem()
+        syncWindowBrightness()
+    }
+
+    /** 2.9.10：跟随系统时把窗口亮度交还系统，接管时按当前档落下去。 */
+    private fun syncWindowBrightness() {
+        val s = settings.current
+        if (s.followSystemBrightness) applyWindowBrightness?.invoke(null)
+        else applyWindowBrightness?.invoke(s.brightness)
     }
 
     /**
@@ -2166,11 +2181,24 @@ class VrCoordinator(
         pushSliderState(settings.update { it.copy(volume = steps[lv]) }, "volume")
     }
 
-    /** 亮度同理：只写本 App 窗口亮度，不碰系统亮度。 */
+    /**
+     * 亮度同理：只写本 App 窗口亮度，不碰系统亮度。
+     *
+     * 2.9.10：在 VR 里动这根条 = 用户明确要「我来定亮度」，所以顺手关掉「跟随系统亮度」，
+     * 否则条上读数在变、屏幕却纹丝不动（自动亮度继续按环境光算），又回到两套真相。
+     */
     private fun setBrightnessLevel(level: Int) {
         val steps = VrSettings.BRIGHTNESS_STEPS
         val lv = level.coerceIn(0, steps.lastIndex)
-        pushSliderState(settings.update { it.copy(brightness = steps[lv]) }, "brightness")
+        val follow = settings.current.followSystemBrightness
+        if (follow) {
+            RunLog.append("ui", "亮度 → App 接管（已关闭跟随系统亮度）")
+        }
+        pushSliderState(
+            settings.update { it.copy(brightness = steps[lv], followSystemBrightness = false) },
+            "brightness"
+        )
+        applyWindowBrightness?.invoke(steps[lv])
     }
 
     /**

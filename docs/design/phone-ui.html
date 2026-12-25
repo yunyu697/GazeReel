@@ -289,6 +289,7 @@
 .slw i{position:absolute;left:0;top:0;height:4px;border-radius:2px;background:var(--accent)}
 .slw b{position:absolute;top:50%;width:18px;height:18px;border-radius:50%;background:var(--accent);
   transform:translate(-50%,-50%);box-shadow:0 0 0 4px var(--a14)}
+.slw.off{opacity:.38}
 .slx{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:6px}
 .rst{margin-top:11px;display:inline-flex;height:34px;align-items:center;padding:0 14px;border-radius:999px;
   border:1px solid var(--brd);font-size:12px;font-weight:700;color:var(--accent)}
@@ -844,8 +845,9 @@
         <div class="hr"></div>
         <div class="body pad">
           <div class="grp" style="margin-top:12px">
-            <div class="itm"><div class="ir"><div class="k">亮度</div><div class="v">70%</div></div>
-              <div class="slw"><i style="width:70%"></i><b style="left:70%"></b></div></div>
+            <div class="r"><div class="k">跟随系统亮度</div><div class="sw"></div></div>
+            <div class="itm"><div class="ir"><div class="k">App 亮度</div><div class="v">跟随系统</div></div>
+              <div class="slw off"><i style="width:70%"></i><b style="left:70%"></b></div></div>
             <div class="itm"><div class="ir"><div class="k">音量</div><div class="v">8 / 10</div></div>
               <div class="slw"><i style="width:80%"></i><b style="left:80%"></b></div></div>
           </div>
@@ -860,9 +862,9 @@
         </div>
       </div>
       <div class="cap"><div class="n"><em>O</em>播放与显示</div>
-        <ul><li>两个连续值<b>只留轨道、不配按钮</b>，省掉整排「− / +」长条。</li>
-        <li>值贴行右（70% / 8/10），拖的时候数字跟着走。</li>
-        <li>页脚一句共用存储即可，不再每项挂解释。</li></ul></div>
+        <ul><li>亮度先问<b>跟不跟随系统</b>，再谈 App 亮度：开着跟随时 App 不写窗口亮度。</li>
+        <li>跟随时 App 亮度轨道<b>置灰只读</b>、读数写「跟随系统」——自动亮度下那个百分数不是此刻亮度。</li>
+        <li>音量是连续值，<b>只留轨道、不配按钮</b>；值贴行右，拖的时候数字跟着走。</li></ul></div>
     </div>
 
 <!-- P -->

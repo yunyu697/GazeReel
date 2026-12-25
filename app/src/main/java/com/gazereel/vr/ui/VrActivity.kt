@@ -1233,7 +1233,17 @@ class VrActivity : AppCompatActivity() {
             onRecenter = { gaze.reset() },
             context = this,
             // alpha9：字幕轨浮层里的「从文件选字幕…」→ 系统文件选择器。
-            onPickSubtitle = { subtitlePicker.launch(arrayOf("*/*")) }
+            onPickSubtitle = { subtitlePicker.launch(arrayOf("*/*")) },
+            // 2.9.10：VR 里的亮度条必须是**真的**——改的是本窗口亮度；跟随时交还系统。
+            applyWindowBrightness = { percent ->
+                val lp = window.attributes
+                lp.screenBrightness = if (percent == null) {
+                    android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                } else {
+                    (percent / 100f).coerceIn(0.05f, 1f)
+                }
+                window.attributes = lp
+            }
         )
         // 同 `gaze:x;y`：`arm:1` 在 onCreate 里就下发，那时 coordinator 还没建。
         if (pendingArmGaze) coordinator.debugArmGaze()
