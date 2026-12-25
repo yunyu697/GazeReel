@@ -27,7 +27,7 @@ enum class TriggerBinding(
      */
     CONSOLE("切换控制台"),
     PLAY_PAUSE("播放 / 暂停"),
-    RECENTER("重定中心"),
+    RECENTER("视角复位"),
     SETTINGS("打开设置"),
     BACK("返回", destructive = true),
     EXIT_VR("退出 VR", destructive = true);

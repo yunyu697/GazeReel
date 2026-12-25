@@ -6335,7 +6335,7 @@ class VrUiLayer(
             sheetCell(0, 1)
         )
         sheetCard(
-            "setUi2", CardSpec("重定倒计时", "${VrSettings.alignSeconds(s.alignCountdownMs)} 秒", null,
+            "setUi2", CardSpec("复位倒计时", "${VrSettings.alignSeconds(s.alignCountdownMs)} 秒", null,
                 VrAction.Adjust("alignCount", 1)),
             sheetCell(1, 0)
         )
@@ -6704,7 +6704,7 @@ class VrUiLayer(
         // 2.5.2-alpha32：这里原来是一颗**平铺白圆、没有投影**的钮，亮档下等于隐形，
         // 于是「银幕张角 40°」那一行只剩一根 3px 灰线 —— 用户说的「鬼样子」根在这里，
         // 不是布局，也不是档位算错。同一处 `setSlider` 管着设置页每一行轨道
-        // （银幕张角 / 播放倍速 / 凝视时长 / 界面大小 / 快退步长 / 重定倒计时 /
+        // （银幕张角 / 播放倍速 / 凝视时长 / 界面大小 / 快退步长 / 复位倒计时 /
         // 画面缩放 / 鱼眼张角 / 鱼眼画面圆），所以改这一处就是整类修复。
         knobShadow.color = 0xFFFFFFFF.toInt()
         knobShadow.setShadowLayer(7f, 0f, 2f, 0x57000000)
@@ -7404,7 +7404,7 @@ class VrUiLayer(
             lift = RectF(seek), liftRadius = 18f)
 
         val align = setRow(0, 1)
-        setRowBase(align, "重定倒计时", trk = true)
+        setRowBase(align, "复位倒计时", trk = true)
         setValue(align, "${VrSettings.alignSeconds(s.alignCountdownMs)} 秒", trk = true)
         val alignSteps = VrSettings.ALIGN_STEPS_MS
         val alignIdx = alignSteps.indexOfFirst { it == s.alignCountdownMs }.coerceAtLeast(0)
@@ -7414,7 +7414,7 @@ class VrUiLayer(
             alignSteps.size,
             key = "alignCount"
         )
-        addHit("setUi2", "重定倒计时", align, VrAction.Adjust("alignCount", 1),
+        addHit("setUi2", "复位倒计时", align, VrAction.Adjust("alignCount", 1),
             lift = RectF(align), liftRadius = 18f)
 
         val shake = setRow(1, 1)
@@ -7450,7 +7450,7 @@ class VrUiLayer(
     // ── 页 3 · 触发键（稿 `.pg3`：单击 / 双击各 4 段，长按 6 段）────────
     private fun settingsBindingPage(state: VrUiState) {
         val s = state.settings
-        val clickNames = listOf("切换控制台", "播放 / 暂停", "重定中心", "打开设置")
+        val clickNames = listOf("切换控制台", "播放 / 暂停", "视角复位", "打开设置")
         val click = setRow(0, 0, span = 2)
         setRowBase(click, "单击")
         val cIdx = clickNames.indexOf(s.clickBinding.label).coerceAtLeast(0)
@@ -7858,7 +7858,7 @@ class VrUiLayer(
         uiopsRow(left, 4, UIO_ROW_H_UI, full).let { r ->
             uiopsHair(r)
             uiopsSegsAfterKey(
-                r, "重定倒计时", alignSteps.map { "${it / 1000} 秒" }, alignIdx,
+                r, "复位倒计时", alignSteps.map { "${it / 1000} 秒" }, alignIdx,
                 alignSteps.indices.map { "uioAlign$it" },
                 alignSteps.indices.map {
                     VrAction.SetAdjust("alignCount", fractionOf(it, alignSteps.size))
@@ -7929,11 +7929,16 @@ class VrUiLayer(
         }
     }
 
-    /** 触发键候选在 VR 设置页里的短名（三字以内，98 宽一枚读得开）。 */
+    /**
+     * 触发键候选在 VR 设置页里的短名。
+     *
+     * 2.9.9：RECENTER 从「重定」改成「视角复位」——弯号式的内部术语，用户看不出是什么动作。
+     * 宽度由 [uiopsSegs] 按字数算（内容宽，夹 96..220），四个字读得开，不再有「98 宽」的死约束。
+     */
     private fun bindingShort(b: TriggerBinding): String = when (b) {
         TriggerBinding.CONSOLE -> "控制台"
         TriggerBinding.PLAY_PAUSE -> "播放"
-        TriggerBinding.RECENTER -> "重定"
+        TriggerBinding.RECENTER -> "视角复位"
         TriggerBinding.SETTINGS -> "设置"
         else -> b.label
     }

@@ -203,7 +203,7 @@ ok(four_pages, "VrUiLayer 设置分派不是四页（播放 / 画面 / 外观 / 
 ok("state.settingsPage.coerceIn(0, 3)" in ui, "设置页码没有 clamp 到 0..3")
 # 2.5.2-alpha18：点头播放/暂停、点头确认建议格式两张卡已并入第 1 页开关组（用户要求做减法），
 # 卡片文案随之消失；它们作为设置键仍在 VrCoordinator 里有分支，判据改在后面按 key 认。
-for card in ['"界面大小"', '"快退 / 快进步长"', '"重定倒计时"', '"摇头翻页"']:
+for card in ['"界面大小"', '"快退 / 快进步长"', '"复位倒计时"', '"摇头翻页"']:
     ok(card in ui, f"VR 第 3 页缺卡片 {card}")
 for action in ['Adjust("uiScale"', 'Adjust("seekStep"', 'Adjust("alignCount"']:
     ok(action in ui, f"VR 第 3 页缺动作 {action}")

@@ -135,11 +135,11 @@
     <string name="settings_done">完成</string>
     <string name="settings_ipd_effect">调大时两幅画面各向外分开，每 1 mm 约 0.6°。</string>
 
-    <!-- V2.38：重定「正前方」的倒计时时长。 -->
-    <string name="settings_align_title">重定正前方</string>
+    <!-- V2.38：视角复位（把当前朝向定为正前方）的倒计时时长。 -->
+    <string name="settings_align_title">复位倒计时</string>
     <string name="settings_align_minus">− 1 秒</string>
     <string name="settings_align_plus">+ 1 秒</string>
-    <string name="settings_align_note">VR 内点「正前方」后，倒计时跟随视线；倒计时归零时的朝向即为新的正前方。双击触发键可立即重定，无需等待倒计时。</string>
+    <string name="settings_align_note">VR 内点「正前方」后，倒计时跟随视线；倒计时归零时的朝向即为新的正前方。双击触发键可立即复位，无需等待倒计时。</string>
 
     <!-- alpha43：真机反馈「UI 有点小」「前进/后退步长也做成可设置」 -->
     <string name="settings_ui_scale_title">界面大小</string>
