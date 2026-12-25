@@ -1106,7 +1106,10 @@ def _fn(src, name):
     return src[i: j if j > 0 else len(src)]
 
 _peek5 = _fn(_lay18, "drawPeekPill")
-_slider5 = _fn(_lay18, "setSlider")
+# 2.10.2：设置页的轨道早已由 `uiopsRailAt` 画（`setSlider` 那一支随两页合并变成不可达，
+# 本轮删掉）。判据跟着**活的**那一支走 —— 原来靶子是死函数，所以「一处改覆盖整类」
+# 这句话一直是假的：读的是没人走的代码。
+_slider5 = _fn(_lay18, "uiopsRailAt")
 _cur5 = _fn(_lay18, "drawCursor")
 _stack5 = _fn(_lay18, "stackCard")
 _wstack5 = _fn(_lay18, "wallStack")
@@ -1116,11 +1119,13 @@ ck("音量/亮度浮条的钮认视线点（不是已落的值）", "gazeLocal =
    and 'activeGazeTargetId == "adjTrack"' in _peek5 and "val knobX = knobAt" in _peek5)
 ck("设置页每一行轨道的钮同一口径（一处改覆盖整类）",
    # 2026-12-21：钮的位置不再由「悬停即搬钮」决定，改由 trackGaze 三态算出的落点
-   # （`fillTo`）决定；这一行管着设置页全部轨道，仍然是改一处覆盖整类。
-   'val id = if (key != null) "trk_$key" else null' in _slider5 and
+   # 决定；这一行管着设置页全部轨道，仍然是改一处覆盖整类。
+   # 2.10.2：靶子从 `setSlider`（已删）换成活的 `uiopsRailAt`；钮径 16 → 20 是 2.9.2
+   # 抬厚轨道时一起抬的，一并按现值钉。
+   'val id = "trk_$key"' in _slider5 and
    "activeGazeTargetId == id" in _slider5 and
-   "val fillTo = gaze.first" in _slider5 and
-   "canvas.drawCircle(fillTo, cy, 8f, knobShadow)" in _slider5)
+   "= trackGaze(" in _slider5 and
+   "canvas.drawCircle(knobX, cy, 10f, fill)" in _slider5)
 # 2.5.5-alpha6：**换算不许再有第二份**。
 # 老判据放过了 `gazeCursor?.x?.div(UiGrid.DS)` —— 那是假的逆变换：真实链路是
 # canvas.scale(2) → translate(STAGE_X) → scale(2/3·innerScale)，只在画布正中
@@ -1140,7 +1145,7 @@ ck("定位线是轨道上的小竖线（gazeTick），不是准星上的十字",
    "canvas.drawLine(x, cy - half, x, cy + half, cursorLine)" in _fn(_lay18, "gazeTick") and
    # 2026-12-21：竖线只在「悬停/充能」两态出现（trackGaze 的第二个返回值），
    # 不再是 `gazeAtSeek` 那种顺手画一条；调用点仍是设置页轨道这一处。
-   "gaze.second?.let { gazeTick(it, cy, 8f) }" in _slider5 and
+   "tickX?.let { gazeTick(it, cy, 10f) }" in _slider5 and
    "cursorLine" not in _cur5)
 # 2.5.5-alpha6：线的颜色必须与钮**反相**（钮暗档白 / 亮档墨），否则白压白、墨压墨，
 # 两档都是零对比 —— 这正是「加了线也看不出来」。
@@ -1159,7 +1164,7 @@ ck("四条轨道的定位线按「钮半径 + 2.5 画布像素」定长",
    "adjTickX?.let { gazeTick(it, knobCy, knobR) }" in _fn(_lay18, "drawIpdCapsule") and
    "canvas.drawRoundRect(RectF(mkX - 2f, mkTop, mkX + 2f, mkTop + mkH), 1f, 1f, fill)" in _fn(_lay18, "drawConsole") and
    "gazeTick(gazeAtSeek" not in _fn(_lay18, "drawConsole") and
-   "gaze.second?.let { gazeTick(it, cy, 8f) }" in _slider5 and
+   "tickX?.let { gazeTick(it, cy, 10f) }" in _slider5 and
    "val half = knobRadius + 2.5f * k" in _fn(_lay18, "gazeTick"))
 ck("集合卡必须画出封面拼块（否则「海报完全无法识别」）",
    "val covers = stack.items.filter { it.posterPath.isNotBlank() }.take(4)" in _stack5 and
@@ -1283,7 +1288,8 @@ ck("两块说明带的渐变按文字落点给底（三段，亮封面上仍可�
    "floatArrayOf(0f, 0.5f, 1f)" in _fn(_lay18, "wallCaption") and
    "0xC8000000" in _fn(_lay18, "wallCaption"))
 ck("开关的「开」跟主题强调色走，不再钉 iOS 蓝",
-   "VrTheme.AccentFill else VrTheme.onLight(0xFF3A3A40" in _fn(_lay18, "setSwitch") and
+   # 2.10.2：靶子从 `setSwitch`（已删）换成活的 `uiopsSwitch`。
+   "VrTheme.AccentFill else VrTheme.onLight(" in _fn(_lay18, "uiopsSwitch") and
    "SWITCH_ON" not in _lay18)
 ck("设置左栏四页；行内控件按内容宽排（整宽 / 双栏等高 / 半宽成对，按钮不凑长度）",
    # 2.9.3：三页 → 四页（手势独立成页）。每页的行都是**整宽单栏**或**双栏等高**，
@@ -1526,6 +1532,48 @@ ck("复位倒计时卡形态锁定：360×317、横向居中、环 r66/描边 10
    "ring.strokeWidth = 10f" in _a and
    "canvas.drawArc(oval, -90f, 360f * ratio, false, ring)" in _a,
    f"卡 {_aw}×{_ah} 心 {_acx}")
+
+# ── 2.10.2 · 批二 D2：佩戴确认屏 + 设置页只剩四条活路径 ──────────────
+_arm = _fn(_lay18, "drawArmPrompt")
+_arm_v = re.search(r"fill\.color = (0x[0-9A-Fa-f]{8})\.toInt\(\)\n\s*canvas\.drawRect", _arm)
+ck("佩戴确认屏：恒定暗幕 0xB30B0C10 + 环 r37/描边 2/内点 7.2，圆心横向居中",
+   _arm_v is not None and _arm_v.group(1).upper() == "0XB30B0C10" and
+   "val cx = W / 2f" in _arm and
+   "val cy = 226f" in _arm and
+   "canvas.drawCircle(cx, cy, 37f, ring)" in _arm and
+   "ring.strokeWidth = 2f" in _arm and
+   "canvas.drawCircle(cx, cy, 7.2f, fill)" in _arm,
+   (_arm_v.group(1) if _arm_v else "无蒙层色"))
+
+ck("佩戴确认屏两句文案逐字（动作在前、预告在后）",
+   '"按触发键开始"' in _arm and '"之后用视线选择 · 停留确认"' in _arm)
+
+ck("佩戴确认屏两行基线按 lineH 递推（抬字阶不会叠行）",
+   "val h1 = VrType.lineH(VrType.HEAD)" in _arm and
+   "val base1 = cy + 37f + h1 * 0.62f" in _arm and
+   "base1 + VrType.lineH(VrType.TITLE)" in _arm)
+
+# 2.10.2：binding / gesture 两份稿描述的页面已由「外观 + 手势」两页取代，
+# 旧的两个页函数（settingsGesturePage / settingsBindingPage）不可达，本轮删掉 98 行。
+# 判据守两件事：分派仍是四条活路径；旧函数不许以任何形式回来（回来就是「同一套设计
+# 两套规则」，且对账会读到死代码）。
+ck("设置页只有四条活路径，旧两页函数不许回来",
+   all(s in _lay18 for s in (
+       "1 -> settingsScreenPage(state)",
+       "2 -> settingsUiPage(state)",
+       "3 -> settingsHandPage(state)",
+       "else -> settingsHomePage(state)")) and
+   "settingsGesturePage" not in _lay18 and
+   "settingsBindingPage" not in _lay18 and
+   "private fun setSlider(" not in _lay18 and
+   "private fun setChips(" not in _lay18 and
+   "private fun setSwitch(" not in _lay18)
+
+# 2.10.2：钮径 2.9.2 抬到 10 之后，三条轨道的刻痕长度参数还留在 8 ——
+# `half = knobRadius + 2.5` 只有 10.5，比钮半径 10 多 0.5，整根藏进钮里。
+ck("三条轨道的刻痕长度 = 钮半径 10（刻痕不许被钮吞掉）",
+   _lay18.count("tickX?.let { gazeTick(it, cy, 10f) }") == 3 and
+   "tickX?.let { gazeTick(it, cy, 8f) }" not in _lay18)
 
 # ── 汇总 ────────────────────────────────────────────────────────────────
 print("\n── 判定 ──")

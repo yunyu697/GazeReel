@@ -6552,189 +6552,6 @@ class VrUiLayer(
         mediumLabel(titles[page.coerceIn(0, titles.size - 1)], SET_SIDE + SET_PAD, 62f,VrType.TITLE, C_TEXT)
     }
 
-    private fun setRowBase(rect: RectF, title: String, trk: Boolean = false) {
-        VisionShape.drawMatte(
-            canvas, rect, 18f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
-            VrTheme.onLight(0x1A000000, 0x14000000)
-        )
-        label(
-            title, rect.left + 24f,
-            baseY(if (trk) rect.top + 37f else rect.centerY(), VrType.BODY), VrType.BODY, C_TEXT
-        )
-    }
-
-    private fun setValue(rect: RectF, text: String, trk: Boolean = false, color: Int = C_MUTED) {
-        label(
-            text, rect.right - 24f,
-            baseY(if (trk) rect.top + 37f else rect.centerY(), VrType.BODY), VrType.BODY,
-            color, Paint.Align.RIGHT
-        )
-    }
-
-    /**
-     * 2.5.5-alpha8：开关的「开」必须跟**主题强调色**走。
-     *
-     * 原来这里钉的是 iOS 蓝 `#3478F6`：整套界面里唯一一处蓝色，换主题（青 / 琥珀 / 靛蓝）
-     * 也不跟着变，旁边所有「选中」都是白色实心块 —— 同一屏里两套「开」的语言。
-     * 现在开 = `AccentFill` 轨道 + `OnAccent` 钮（与分段控件、格式格、柜卡同一套），
-     * 关 = 深轨道 + 白钮。
-     */
-    private fun setSwitch(rect: RectF, on: Boolean) {
-        val w = 52f
-        val h = 30f
-        val left = rect.right - 24f - w
-        val top = rect.centerY() - h / 2f
-        fill.color = if (on) VrTheme.AccentFill else VrTheme.onLight(0xFF3A3A40, 0xFFCFD4DC)
-        canvas.drawRoundRect(RectF(left, top, left + w, top + h), h / 2f, h / 2f, fill)
-        fill.color = if (on) VrTheme.OnAccent else 0xFFFFFFFF.toInt()
-        canvas.drawCircle(if (on) left + 37f else left + 15f, rect.centerY(), 12.5f, fill)
-    }
-
-    /**
-     * 稿 `.chips`：右端平铺，高 30、padding 0 14、圆角 100。
-     *
-     * 令牌（`GazeReel-界面.html` 原文）：
-     *   未选中 · 暗 `background:rgba(0,0,0,.22)` / 亮 `rgba(10,14,22,.06)`，
-     *            外加 `box-shadow:inset 0 0 0 1px` —— 暗 `rgba(255,255,255,.12)` / 亮 `rgba(10,14,22,.10)`
-     *   选中   · `background:var(--gp-sel)`（两档都是 #fff）+ `color:var(--gp-sel-fg)` + 600 字重
-     *
-     * 2.5.2-alpha32：原来**未选中根本不画底**（`CARD_FACE` + 一点点 lift，压在近白卡上等于没有），
-     * 选中又是一块更白的元。于是「投影模式」「幕面」「环境」「主题」这些行在亮档下
-     * 所有选项看着一模一样 —— 用户分不出当前选的是哪一档。修法是补回未选中的
-     * 薄底 + 1px 内描边，让选中那块纯白**空出来**（白对灰，边界不用画也看得见）。
-     */
-    private fun setChips(
-        rect: RectF,
-        items: List<String>,
-        selected: Int,
-        ids: List<String>? = null,
-        actions: List<VrAction>? = null,
-        rightInset: Float = 24f
-    ) {
-        if (items.isEmpty()) return
-        val gap = 6f
-        val widths = items.map { sChip.measureText(it) + 28f }
-        val total = widths.sum() + gap * (items.size - 1)
-        var x = rect.right - rightInset - total
-        val top = rect.centerY() - 15f
-        items.forEachIndexed { i, text ->
-            val pill = RectF(x, top, x + widths[i], top + 30f)
-            val on = i == selected
-            if (on) {
-                fill.color = 0xFFFFFFFF.toInt()
-                canvas.drawRoundRect(pill, 15f, 15f, fill)
-            } else {
-                // 暗 rgba(0,0,0,.22) / 亮 rgba(10,14,22,.06)
-                fill.color = VrTheme.onLight(0x38000000, 0x0F0A0E16)
-                canvas.drawRoundRect(pill, 15f, 15f, fill)
-                // `inset 0 0 0 1px`：暗 rgba(255,255,255,.12) / 亮 rgba(10,14,22,.10)
-                fill.style = Paint.Style.STROKE
-                fill.strokeWidth = 1f
-                fill.color = VrTheme.onLight(0x1FFFFFFF, 0x1A0A0E16)
-                canvas.drawRoundRect(
-                    RectF(pill.left + 0.5f, pill.top + 0.5f, pill.right - 0.5f, pill.bottom - 0.5f),
-                    14.5f, 14.5f, fill
-                )
-                fill.style = Paint.Style.FILL
-                fill.strokeWidth = 0f
-            }
-            sChip.color = if (on) 0xFF14161B.toInt() else VrTheme.onLight(0xE0FFFFFF, 0xCC0E0F14)
-            sChip.typeface = Typeface.create(
-                "sans-serif-medium", if (on) Typeface.BOLD else Typeface.NORMAL
-            )
-            canvas.drawText(text, pill.centerX(), baseY(pill.centerY(), sChip.textSize), sChip)
-            if (ids != null && actions != null && i < actions.size) {
-                addHit(ids[i], text, pill, actions[i], lift = RectF(pill), liftRadius = 15f)
-            }
-            x += widths[i] + gap
-        }
-    }
-
-    /**
-     * 稿 `.srow.trk`：轨压底 14、h6、钮 16。颜色一律取令牌，不再手写近似值。
-     *
-     * `.rail`         background `--gp-track`：暗 rgba(255,255,255,.16) / 亮 rgba(10,14,22,.14)
-     * `.rail i`       background `--gp-sel`：两档都是 #fff（亮档白压在灰轨上，比灰亮）
-     * `.rail u`       background `--gp-hi` ：暗 rgba(255,255,255,.30) / 亮 rgba(255,255,255,.92)
-     * `.rail b`       16px #fff + `box-shadow:0 2px 7px rgba(0,0,0,.34)`
-     */
-    private fun setSlider(rect: RectF, fraction: Float, ticks: Int = 0, key: String? = null) {
-        val l = rect.left + 24f
-        val r = rect.right - 24f
-        val cy = rect.bottom - 14f - 3f
-        fill.color = VrTheme.onLight(0x29FFFFFF, 0x240A0E16)
-        canvas.drawRoundRect(RectF(l, cy - 3f, r, cy + 3f), 3f, 3f, fill)
-        val w = (r - l) * fraction.coerceIn(0f, 1f)
-        // 2026-12-21：这一行原来写「视线一压轨道，钮就搬到视线点」（现场读到的
-        // `fillTo = gazeX ?: 值`）。用户报的是「滑块被搬走 / 中断后不回位」，
-        // 所以改走 [trackGaze] 三态：悬停只画竖线（分档吸附到最近一档），
-        // 充能才搬钮，完成停在落点，中断回值位置。
-        val id = if (key != null) "trk_$key" else null
-        val hovering = id != null && activeGazeTargetId == id
-        val hoverX = if (hovering) {
-            gazeLocalX()?.let { snapTrackX(it.coerceIn(l, r), l, r, ticks) }
-        } else null
-        val lit = id != null && gazeDoneId == id &&
-            gazeFrameNow - gazeDoneAt < GAZE_HOLD_MS + GAZE_FADE_MS
-        val gaze = if (id != null) {
-            trackGaze(id, l + w, hoverX, if (hovering) gazeHoldProgress else 0f, lit)
-        } else {
-            Triple(l + w, null, 0f)
-        }
-        val fillTo = gaze.first
-        // 凝视定位线：与浮条/瞳距同一条（`gazeTick`），画在填充与钮之前。
-        gaze.second?.let { gazeTick(it, cy, 8f) }
-        if (gaze.third > 0f) {
-            fill.color = VrTheme.onLight(0x33FFFFFFL, 0x26000000L)
-            canvas.drawCircle(fillTo, cy, 8f + gaze.third * 7f, fill)
-        }
-        if (fillTo - l > 0f) {
-            fill.color = 0xFFFFFFFF.toInt()
-            canvas.drawRoundRect(RectF(l, cy - 3f, fillTo, cy + 3f), 3f, 3f, fill)
-        }
-        if (ticks > 1) {
-            // 原来亮档把刻度画成 `.33` 黑：白轨上两道深灰竖线，把一条轨道切成三段，
-            // 看着像断痕。稿里刻度是**白**（`.92`），亮档本来就该几乎看不见。
-            fill.color = VrTheme.onLight(0x73FFFFFF, 0xEBFFFFFF)
-            for (i in 0 until ticks) {
-                val x = l + (r - l) * i / (ticks - 1)
-                canvas.drawRect(x - 0.75f, cy - 3f, x + 0.75f, cy + 3f, fill)
-            }
-        }
-        // 钮：16px 白圆 + `0 2px 7px rgba(0,0,0,.34)`。
-        // 2.5.2-alpha32：这里原来是一颗**平铺白圆、没有投影**的钮，亮档下等于隐形，
-        // 于是「银幕张角 40°」那一行只剩一根 3px 灰线 —— 用户说的「鬼样子」根在这里，
-        // 不是布局，也不是档位算错。同一处 `setSlider` 管着设置页每一行轨道
-        // （银幕张角 / 播放倍速 / 凝视时长 / 界面大小 / 快退步长 / 复位倒计时 /
-        // 画面缩放 / 鱼眼张角 / 鱼眼画面圆），所以改这一处就是整类修复。
-        knobShadow.color = 0xFFFFFFFF.toInt()
-        knobShadow.setShadowLayer(7f, 0f, 2f, 0x57000000)
-        canvas.drawCircle(fillTo, cy, 8f, knobShadow)
-        knobShadow.clearShadowLayer()
-        // `.ipdknob` 同款内描边 `inset 0 0 0 1.5px rgba(0,0,0,.10)`：给白钮一道硬边，
-        // 亮档白底上投影只有半圈时也能立住（投影会被卡面渐变吃掉一部分）。
-        fill.style = Paint.Style.STROKE
-        fill.strokeWidth = 1.5f
-        fill.color = 0x1A000000
-        canvas.drawCircle(fillTo, cy, 7.25f, fill)
-        fill.style = Paint.Style.FILL
-        fill.strokeWidth = 0f
-
-        // 2.5.2-alpha33：**这一行轨道自己就是控件**。
-        //
-        // 命中带取「行底 34px × 整宽」（轨在 bottom−17，上下各留 17），值范围用
-        // 画轨的同两个端点 l / r 过一次 canvasX 后随动作发布 —— 与进度条同一个
-        // 契约：看到的准星 x 就是落档位置。alpha32 之前这里只有「凝视整行 →
-        // 弹出浮条 → 再在浮条上凝视」，多一层中转，用户看到的就是
-        // 「滑块只能显示、不能拖」。
-        if (key != null) {
-            addHit(
-                "trk_$key", "凝视轨道落档",
-                RectF(l - 24f, rect.bottom - 34f, r + 24f, rect.bottom - 4f),
-                VrAction.TrackAt(key, canvasX(l), canvasX(r))
-            )
-        }
-    }
 
     /** 居中的动作条（稿 `.srow.act`：`justify-self:center;width:360`，只有文字）。 */
     /**
@@ -6908,7 +6725,7 @@ class VrUiLayer(
      * 量程轨道行：左端点小字 · 轨 · 右端点小字。稿 `.r.split-bar`。
      *
      * 轨高 4 / 圆角 2 / 底 16% 白 / 填充纯白 / 钮 20；端点 12.5 号灰。
-     * 命中与 `setSlider` 同一契约 —— `trk_<key>` + [VrAction.TrackAt]（带画轨两端），
+     * 命中与 [uiopsRailAt] 同一契约 —— `trk_<key>` + [VrAction.TrackAt]（带画轨两端），
      * 协调器按准星 x 换算比例再按档位表吸附：看到的准星落点就是落到的档。
      */
     private fun uiopsBarRow(
@@ -6933,7 +6750,7 @@ class VrUiLayer(
         val gazeX = gazeLocalX()
             ?.takeIf { activeGazeTargetId == "trk_$key" }
             ?.coerceIn(l, r)
-        // 2026-12-21：同 [setSlider]，改走 [trackGaze] 三态 —— 悬停只画线
+        // 2026-12-21：同 [uiopsRailAt]，改走 [trackGaze] 三态 —— 悬停只画线
         // （分档轨道吸附到最近一档），充能才搬钮，中断回值位置。
         val hoverBar = gazeX?.let { snapTrackX(it, l, r, ticks) }
         val litBar = gazeDoneId == "trk_$key" &&
@@ -6943,7 +6760,9 @@ class VrUiLayer(
             if (gazeX != null) gazeHoldProgress else 0f, litBar
         )
         val fillTo = knobX
-        tickX?.let { gazeTick(it, cy, 8f) }
+        // 2.10.2：钮径 2.9.2 抬到 10 之后这三处仍传 8 —— `half = knobRadius + 2.5` 只有
+        // 10.5，比钮半径 10 只多 0.5 画布像素，刻痕整根藏在钮里，等于没画。按钮半径传。
+        tickX?.let { gazeTick(it, cy, 10f) }
         if (p > 0f) {
             fill.color = VrTheme.onLight(0x33FFFFFFL, 0x26000000L)
             canvas.drawCircle(fillTo, cy, 10f + p * 9f, fill)
@@ -7024,7 +6843,9 @@ class VrUiLayer(
             id, l + (r - l) * fraction.coerceIn(0f, 1f), hoverX,
             if (gazeX != null) gazeHoldProgress else 0f, lit
         )
-        tickX?.let { gazeTick(it, cy, 8f) }
+        // 2.10.2：钮径 2.9.2 抬到 10 之后这三处仍传 8 —— `half = knobRadius + 2.5` 只有
+        // 10.5，比钮半径 10 只多 0.5 画布像素，刻痕整根藏在钮里，等于没画。按钮半径传。
+        tickX?.let { gazeTick(it, cy, 10f) }
         if (p > 0f) {
             fill.color = VrTheme.onLight(0x33FFFFFFL, 0x26000000L)
             canvas.drawCircle(knobX, cy, 10f + p * 9f, fill)
@@ -7036,6 +6857,13 @@ class VrUiLayer(
         // 2.9.2 修：刻痕跨在「已充能的白段」上时必须换深色，否则白底白痕等于没画 ——
         // 首轮机侧图六档只数得出右半边的三个，用户看到的仍是「没档位」。
         drawRailTicks(l, r, cy, knobX, ticks)
+        // 2.10.2：稿 `.rail b` 是「16px 白圆 + `0 2px 7px rgba(0,0,0,.34)`」。这条活路径
+        // 从 [uiopsRailRow] 接手时把投影丢了，亮档近白卡面上白圆只剩一圈 10% 内描边，
+        // 与用户报过的「银幕张角那行像一根分隔线」是同一件事。投影补回，内描边继续兜边。
+        knobShadow.color = 0xFFFFFFFF.toInt()
+        knobShadow.setShadowLayer(7f, 0f, 2f, 0x57000000)
+        canvas.drawCircle(knobX, cy, 10f, knobShadow)
+        knobShadow.clearShadowLayer()
         fill.color = 0xFFFFFFFF.toInt()
         canvas.drawCircle(knobX, cy, 10f, fill)
         fill.style = Paint.Style.STROKE
@@ -7147,7 +6975,7 @@ class VrUiLayer(
         val gazeX = gazeLocalX()
             ?.takeIf { activeGazeTargetId == "trk_$key" }
             ?.coerceIn(l, r)
-        // 2026-12-21：同 [setSlider]，改走 [trackGaze] 三态。
+        // 2026-12-21：同 [uiopsRailAt]，改走 [trackGaze] 三态。
         val litInline = gazeDoneId == "trk_$key" &&
             gazeFrameNow - gazeDoneAt < GAZE_HOLD_MS + GAZE_FADE_MS
         val (knobX, tickX, p) = trackGaze(
@@ -7156,7 +6984,9 @@ class VrUiLayer(
             if (gazeX != null) gazeHoldProgress else 0f, litInline
         )
         val fillTo = knobX
-        tickX?.let { gazeTick(it, cy, 8f) }
+        // 2.10.2：钮径 2.9.2 抬到 10 之后这三处仍传 8 —— `half = knobRadius + 2.5` 只有
+        // 10.5，比钮半径 10 只多 0.5 画布像素，刻痕整根藏在钮里，等于没画。按钮半径传。
+        tickX?.let { gazeTick(it, cy, 10f) }
         if (p > 0f) {
             fill.color = VrTheme.onLight(0x33FFFFFFL, 0x26000000L)
             canvas.drawCircle(fillTo, cy, 10f + p * 9f, fill)
@@ -7385,104 +7215,6 @@ class VrUiLayer(
         )
     }
 
-    // ── 页 2 · 界面与手势（稿 `.pg2`：7 项 + 主题 wide）──────────────────
-    private fun settingsGesturePage(state: VrUiState) {
-        val s = state.settings
-        val ui = setRow(0, 0)
-        setRowBase(ui, "界面大小", trk = true)
-        setValue(ui, VrSettings.uiScaleLabel(s.uiScalePercent), trk = true)
-        val uiSteps = VrSettings.indexedSteps("uiScale") ?: intArrayOf(s.uiScalePercent)
-        setSlider(ui, VrSettings.indexFraction(uiSteps, s.uiScalePercent), uiSteps.size, key = "uiScale")
-        addHit("setUi0", "界面大小", ui, VrAction.OpenAdjust("uiScale"),
-            lift = RectF(ui), liftRadius = 18f)
-
-        val seek = setRow(1, 0)
-        setRowBase(seek, "快退 / 快进步长", trk = true)
-        setValue(seek, VrSettings.seekStepLabel(s.seekStepSeconds), trk = true)
-        val seekSteps = VrSettings.indexedSteps("seekStep") ?: intArrayOf(s.seekStepSeconds)
-        setSlider(seek, VrSettings.indexFraction(seekSteps, s.seekStepSeconds), seekSteps.size, key = "seekStep")
-        addHit("setUi1", "快退 / 快进步长", seek, VrAction.OpenAdjust("seekStep"),
-            lift = RectF(seek), liftRadius = 18f)
-
-        val align = setRow(0, 1)
-        setRowBase(align, "复位倒计时", trk = true)
-        setValue(align, "${VrSettings.alignSeconds(s.alignCountdownMs)} 秒", trk = true)
-        val alignSteps = VrSettings.ALIGN_STEPS_MS
-        val alignIdx = alignSteps.indexOfFirst { it == s.alignCountdownMs }.coerceAtLeast(0)
-        setSlider(
-            align,
-            alignIdx.toFloat() / (alignSteps.size - 1).toFloat(),
-            alignSteps.size,
-            key = "alignCount"
-        )
-        addHit("setUi2", "复位倒计时", align, VrAction.Adjust("alignCount", 1),
-            lift = RectF(align), liftRadius = 18f)
-
-        val shake = setRow(1, 1)
-        setRowBase(shake, "摇头翻页")
-        setSwitch(shake, s.shakePage)
-        addHit("setUi3", "摇头翻页", shake, VrAction.ToggleOption("shakePage"),
-            lift = RectF(shake), liftRadius = 18f)
-
-        val nod = setRow(0, 2)
-        setRowBase(nod, "头部动作 · 播放/暂停")
-        setSwitch(nod, s.nodPlay)
-        addHit("setUi4", "头部动作 · 播放/暂停", nod, VrAction.ToggleOption("nodPlay"),
-            lift = RectF(nod), liftRadius = 18f)
-
-        val nodFmt = setRow(1, 2)
-        setRowBase(nodFmt, "头部动作 · 确认建议格式")
-        setSwitch(nodFmt, s.nodConfirmFormat)
-        addHit("setUi5", "头部动作 · 确认建议格式", nodFmt, VrAction.ToggleOption("nodConfirmFormat"),
-            lift = RectF(nodFmt), liftRadius = 18f)
-
-        // 主题四段：稿是「中性 / 青 / 琥珀 / 靛蓝」四选一，点哪套是哪套（SetTheme）。
-        val theme = setRow(0, 3, span = 2)
-        setRowBase(theme, "主题")
-        val names = com.gazereel.vr.ui.ThemeStore.ids.map { com.gazereel.vr.ui.ThemeStore.labelOf(it) }
-        val cur = names.indexOf(com.gazereel.vr.ui.ThemeStore.labelOf(state.themeId))
-        setChips(
-            theme, names, if (cur < 0) 0 else cur,
-            ids = com.gazereel.vr.ui.ThemeStore.ids.map { "thm$it" },
-            actions = com.gazereel.vr.ui.ThemeStore.ids.map { VrAction.SetTheme(it) }
-        )
-    }
-
-    // ── 页 3 · 触发键（稿 `.pg3`：单击 / 双击各 4 段，长按 6 段）────────
-    private fun settingsBindingPage(state: VrUiState) {
-        val s = state.settings
-        val clickNames = listOf("切换控制台", "播放 / 暂停", "视角复位", "打开设置")
-        val click = setRow(0, 0, span = 2)
-        setRowBase(click, "单击")
-        val cIdx = clickNames.indexOf(s.clickBinding.label).coerceAtLeast(0)
-        setChips (
-            click, clickNames, cIdx,
-            ids = clickNames.indices.map { "clk$it" },
-            actions = clickNames.indices.map { VrAction.CycleBinding("click") }
-        )
-
-        val dbl = setRow(0, 1, span = 2)
-        setRowBase(dbl, "双击")
-        val dIdx = clickNames.indexOf(s.doubleBinding.label).coerceAtLeast(0)
-        setChips(
-            dbl, clickNames, dIdx,
-            ids = clickNames.indices.map { "dbl$it" },
-            actions = clickNames.indices.map { VrAction.CycleBinding("double") }
-        )
-
-        // 长按 = 返回进入点，是页面规则不是偏好：整行只读。
-        //
-        // alpha10 先试过把 6 段排成两行 chip，用户判「非常丑」—— 丑的不是两行本身，
-        // 是**控件语义错配**：这一屏里 chip = 可切换的段选（单击 / 双击 / 主题 / 环境），
-        // 而长按根本不能选，列 6 枚出来等于画了 6 个按不动的假按钮，排两行只会更明显。
-        // 现在按只读行的语法走：右侧一句说明，与「空间音频 · 本机不支持」同一写法
-        //（设置浮层版 `.pg3` 本来就是「返回进入点 · 固定」）。
-        val lng = setRow(0, 2, span = 2)
-        setRowBase(lng, "长按")
-        setValue(lng, "返回进入点 · 固定")
-
-        setAction(setRow(0, 3, span = 2), "恢复默认", "setBindReset", VrAction.ResetBindings)
-    }
 
     // ── 页 2 · 外观（稿 `visionos-uiops-sample.html`）──────────────────
     /**

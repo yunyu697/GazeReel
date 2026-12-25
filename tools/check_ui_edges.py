@@ -281,9 +281,12 @@ def static_checks():
     #
     # 判据不是「画没画钮」，而是「钮有没有投影」：一颗过 `setShadowLayer` 的钮
     # 在亮档也立得住，只画 `drawCircle` 的白圆立不住。同一函数管着设置页全部轨道行。
-    slider = func_body(strip_comments(open(src_path(), encoding="utf-8").read()), "setSlider")
+    #
+    # 2.10.2：靶子从 `setSlider`（随两页合并变成不可达，已删）换成活的 `uiopsRailAt`。
+    # 换靶当时是红的 —— 活路径接手时把投影丢了，本轮按稿 `.rail b` 补回。
+    slider = func_body(strip_comments(open(src_path(), encoding="utf-8").read()), "uiopsRailAt")
     has_shadow = "setShadowLayer" in slider
-    knob_uses_shadow = "drawCircle" in slider and "knobShadow" in slider
+    knob_uses_shadow = "drawCircle(knobX, cy, 10f, knobShadow)" in slider
     ok9 = has_shadow and knob_uses_shadow
     out.append((ok9, "S9", "滑轨钮走投影画笔 = %s（setShadowLayer=%s / knobShadow=%s）"
                 % (ok9, has_shadow, knob_uses_shadow)))
@@ -291,9 +294,10 @@ def static_checks():
     # S10 「选中态必须看得见」：稿 `.chips button` 未选中是 6% 暗底 + `inset 0 0 0 1px` 描边，
     # 选中才是纯白。少了这道描边，亮档下所有选项都是「近白底 + 深字」，选中那块纯白
     # 压在同色卡纸上分不出来（投影模式 / 幕面 / 环境 / 主题 四行一起瞎）。
-    # 判据：`setChips` 里必须给未选中格子画一圈 STROKE。
-    chips = func_body(strip_comments(open(src_path(), encoding="utf-8").read()), "setChips")
-    ok10 = "Paint.Style.STROKE" in chips and "strokeWidth" in chips
+    # 判据：段选里必须给未选中格子画一圈 STROKE。
+    # 2.10.2：靶子从 `setChips`（已删）换成活的 [uiopsSegs]。
+    chips = func_body(strip_comments(open(src_path(), encoding="utf-8").read()), "uiopsSegs")
+    ok10 = "Paint.Style.STROKE" in chips and "strokeWidth = 1f" in chips
     out.append((ok10, "S10", "chips 未选中描边 = %s" % ok10))
 
     # S11 「命中与落值必须是同一个落点」：滑块「看得见、点不对」的结构性根因。
