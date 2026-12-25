@@ -2262,13 +2262,9 @@ class VrCoordinator(
      * 音量按 0/11/22…/100 吸档，亮度按 10…100 吸档。
      */
     /**
-     * 2026-12-10：稿 1288 —— 条上凝视**原地停 1.2s 才落值**。
-     *
-     * 原来这条链路是「确认即落档」（`SetAdjust` 直接写设置），用户看到的是
-     * 「准星刚压上去值就变了」，而且读数没有预览阶段。现在确认只送 [previewAdjust]
-     * 的预览位置：浮条开着、滑块吸附、读数跟着准星走，停满本常量才写设置。
+     * 2026-12-10 的「原地停 1.2s 才落值」已在 2026-12-12 撤销（改成与进度条同一个契约：
+     * 停一次就落档），2.10.3 把剩下的常量与两段式判定一并删净。
      */
-    private val ADJUST_COMMIT_MS = 1_200L
 
     /** 进度条同一位置的落值最短间隔：窄于这个窗口的「原地复确认」直接丢掉。 */
     private val SEEK_STICKY_MS = 5_000L
@@ -2366,41 +2362,16 @@ class VrCoordinator(
     }
 
     /**
-     * 稿 1288 的第一段：**读数即预览**。
+     * 2.10.3：**两段式预览整段删除**（`previewAdjust` + `pendingAdjust` + [ADJUST_COMMIT_MS]）。
      *
-     * 条上确认只到这里：浮条画成「预览」读数、滑块吸附到准星位置、值一个都不写。
-     * 同一档内（fraction 变化 < 4%）继续计时，换点则重新计时 —— 稿的原话是
-     * 「凝视一开始滑块立刻吸附到目标档，再在原地充能」「换点重新计时」。
-     * 真正的落值在 [tick] 里按 [ADJUST_COMMIT_MS] 判定。
+     * 2026-12-12 已经把 `PreviewAdjust` 改成直接落值（「与进度条同一个契约」：停一次就落），
+     * 但那条老路径的两个半边都留在文件里：`previewAdjust` 此后没有一处调用，
+     * `pendingAdjust` 永远为 null，`tick` 里那段判定也就永远不会进去。
+     *
+     * 留着比删掉危险：它写着「停 1.2 秒落值 · 换点重新计时」这句界面文案，
+     * 下次谁照着它对账，就会把一个已经不存在的行为当现状抄走 —— 台账 DT-2249
+     * 记的正是这一类（门禁与对账都钉在不可达的代码上）。
      */
-    private fun previewAdjust(key: String, fraction: Float) {
-        val f = fraction.coerceIn(0f, 1f)
-        val now = SystemClock.elapsedRealtime()
-        val prev = pendingAdjust
-        if (prev != null && prev.first == key && Math.abs(prev.second - f) < 0.04f) return
-        pendingAdjust = Triple(key, f, now)
-        val percent = Math.round(f * 100f)
-        val detail = when (key) {
-            "volume" -> if (percent == 0) "静音"
-            else VrSettings.levelLabel(VrSettings.stepOf(VrSettings.VOLUME_STEPS, percent))
-            else -> VrSettings.brightnessLabel(VrSettings.brightnessStep(percent))
-        }
-        uiState = uiState.copy(
-            feedback = AdjustFeedback(
-                key = key,
-                label = if (key == "volume") "音量" else "亮度",
-                detail = "$detail · 预览",
-                steps = 10,
-                fraction = f,
-                untilMs = now + ADJUST_ACTIVE_MS,
-                hint = "停 1.2 秒落值 · 换点重新计时"
-            )
-        )
-        RunLog.append("ui", "浮条预览 ← $key ${"%.2f".format(f)}")
-    }
-
-    /** 正在预览、还没落值的那一格；null = 没有待落值的预览。 */
-    private var pendingAdjust: Triple<String, Float, Long>? = null
 
     /** 上一次真的落过的进度条位置与时刻，用来掐掉「原地复确认」的连环跳。 */
     private var lastSeekFraction = -1f
@@ -3311,26 +3282,8 @@ class VrCoordinator(
             adjustHovered = false
         }
 
-        // 2026-12-10 / 稿 1288：预览停满 1.2s 才落值；准星明确移到浮条以外就作废
-        // （「换点重新计时」由 [previewAdjust] 处理；「离开」在这里作废）。
-        pendingAdjust?.let { pending ->
-            val key = pending.first
-            val fraction = pending.second
-            val at = pending.third
-            val fb = uiState.feedback
-            val leftThePill = hoverId != null && !hoverId.startsWith("adj")
-            when {
-                fb == null || fb.key != key -> pendingAdjust = null
-                leftThePill -> {
-                    pendingAdjust = null
-                    RunLog.append("ui", "浮条预览作废 ← $key（准星已离开浮条）")
-                }
-                now - at >= ADJUST_COMMIT_MS -> {
-                    pendingAdjust = null
-                    setAdjustGaze(key, fraction)
-                }
-            }
-        }
+        // 2.10.3：两段式预览（停 1.2 秒才落值）已整段删除 —— 见 `previewAdjust` 处的说明。
+        // 这里原来那段 `pendingAdjust?.let {...}` 永远进不去（该字段无写入点）。
 
         val current = uiState
         if (!current.ipdTuning &&

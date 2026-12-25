@@ -609,7 +609,17 @@ class VrRenderer(
                 "环境 → ${env.label} · ${PanoSky.labelOf(Environment.panoFor(env, settings.current.panoIndex))}"
             )
         }
-        dimMix += ((if (state.playing) 1f else 0f) - dimMix) * 0.12f
+        // 2.10.3：**暗场的判据是「用户的播放意图」，不是「画面这一刻有没有在走」**。
+        //
+        // 原来取 `state.playing`（ExoPlayer 的 isPlaying）。它每次 seek 都会短暂变 false
+        // —— `seekTo` 要重新填缓冲，`isPlaying` 跟着抖一下。而 dimMix 每帧插值 0.12，
+        // 抖动会被放大成一段可见的过渡：2D 银幕背后那张全景底先亮回来再暗下去，
+        // 用户看到的就是「调进度条时背景亮度会闪」。
+        //
+        // 缓冲不是暂停：用户按了播放，意图就没变。`wantPlay` 恰好是这个语义
+        // （19:2x 就为这件事从 `playing` 里分出来的），而拖动进度条全程它都是 true
+        // —— 闪的源头被掐掉，暂停/播完仍照常亮回来。
+        dimMix += ((if (state.wantPlay) 1f else 0f) - dimMix) * 0.12f
         // 2.5.2-alpha15：大张角时环境再压一档。
         //
         // 中心回到眼高后，60°/70° 的画面下沿必然低过全景图里的地平线（几何必然，
@@ -753,10 +763,20 @@ class VrRenderer(
                             program.uniform("uEyeRegion"), 1,
                             state.format.eyeTextureRegion(eye).toFloatArray(), 0
                         )
-                        // 70% 为 1.0 基准；10~100% 映射到约 0.14~1.43 倍，UI 层不受影响。
+                        // UI 层不吃这个系数（它画在同一张画布上，但只由窗口背光影响）。
+                        // 2.10.3：**画面亮度读 VR 自己那一档**（`vrBrightness`），不是手机页的 App 亮度。
+                        //
+                        // 这里原来读 `settings.brightness` —— 那是手机端「App 亮度」那条滑块的值。
+                        // 2.9.11 把 VR 内的亮度拆成独立一档 `vrBrightness`（进 VR 即接管窗口），
+                        // 而着色器这一行没跟着改：VR 里拖亮度条，只有窗口背光在变，
+                        // **画面的增益纹丝不动**。背光压低只让整屏变灰，高光区的绝对亮度几乎不掉，
+                        // 用户的原话是「UI 能看到明显亮度变化，但视频画面的亮度变化很小」。
+                        //
+                        // 基准取 100（VR 亮度档的满档）：100 → 1.0 不改色，调暗按比例落到 0.20，
+                        // 调亮封顶 1.20（再高就只剩过曝的白）。
                         GLES20.glUniform1f(
                             program.uniform("uBrightness"),
-                            (settings.current.brightness / 70f).coerceIn(0.14f, 1.45f)
+                            (settings.current.vrBrightness / 100f).coerceIn(0.20f, 1.20f)
                         )
                         // alpha11：圆角半径（米）+ 幕面尺寸（米）。球面 / 180 / 鱼眼没有幕面，
                         // screenWidthM 是 0 —— 着色器见到 0 就整段跳过，不吃任何分支。

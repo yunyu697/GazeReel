@@ -1237,13 +1237,31 @@ class VrActivity : AppCompatActivity() {
             // 2.9.10：VR 里的亮度条必须是**真的**——改的是本窗口亮度。
             // 2.9.11：`null` 只在退出 VR 时下发（交还系统）；VR 期间按 `vrBrightness` 钉住。
             applyWindowBrightness = { percent ->
-                val lp = window.attributes
-                lp.screenBrightness = if (percent == null) {
-                    android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                } else {
-                    (percent / 100f).coerceIn(0.05f, 1f)
+                // `onStop` / `onDestroy` 也会来交还一次，那时窗口可能已经 detach ——
+                // 拿不到就跳过，别为一个亮度把退出路径炸出 BadTokenException。
+                runCatching {
+                    val lp = window.attributes
+                    val next = if (percent == null) {
+                        android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    } else {
+                        (percent / 100f).coerceIn(0.05f, 1f)
+                    }
+                    val changed = lp.screenBrightness != next
+                    lp.screenBrightness = next
+                    // 2.10.3：显式走 `setAttributes`，别只依赖属性赋值的投影 ——
+                    // 这一条是「退出后屏幕还按 VR 档亮着」唯一能一眼看到落地的证据。
+                    window.setAttributes(lp)
+                    if (changed) {
+                        RunLog.append(
+                            "ui",
+                            if (percent == null) {
+                                "窗口亮度 → 交还系统（BRIGHTNESS_OVERRIDE_NONE）"
+                            } else {
+                                "窗口亮度 → ${percent}%（VR 内接管）"
+                            }
+                        )
+                    }
                 }
-                window.attributes = lp
             }
         )
         // 同 `gaze:x;y`：`arm:1` 在 onCreate 里就下发，那时 coordinator 还没建。
@@ -1484,6 +1502,21 @@ class VrActivity : AppCompatActivity() {
         // alpha11：挂起中的单击不能在后台落地，否则回来时凭空执行一次控件动作。
         cancelPendingTap()
         super.onPause()
+    }
+
+    /**
+     * 2.10.3：**交还亮度的兜底点**。
+     *
+     * `onPause` 是主路径，但它有两条漏网：① Activity 被直接 finish（返回键连按两次、
+     * 系统回收）时，窗口还没销毁、`onPause` 之后仍有若干帧在合成，这一帧若沿用接管值
+     * 就是用户说的「退出 VR 后亮度没被系统接管」；② 某些机型 `onPause` 与窗口移除
+     * 之间有延迟，属性改了但没走完一次 relayout。
+     *
+     * 所以 `onStop` / `onDestroy` 各再交还一次（幂等：值相同就不写、也不打日志）。
+     */
+    override fun onStop() {
+        if (::coordinator.isInitialized) coordinator.releaseWindowBrightness()
+        super.onStop()
     }
 
     /**
@@ -1755,6 +1788,8 @@ class VrActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        // 2.10.3：交还亮度的最后一道（与 `onPause` / `onStop` 幂等：值相同不写、不打日志）。
+        if (::coordinator.isInitialized) coordinator.releaseWindowBrightness()
         handler.removeCallbacks(tick)
         handler.removeCallbacks(longPress)
         cancelPendingTap()

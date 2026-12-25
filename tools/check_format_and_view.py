@@ -793,11 +793,45 @@ ck("影院全景已去掉自带的银幕（VR 画面本身就是那块幕）",
    # 这里只确认那份资产就是在用的那一份，别换回旧图。
    (ROOT / "app/src/main/assets/pano/pano_cinema.jpg").stat().st_size > 900_000,
    "去幕后的成品比原图大（原 838,146 B）")
-ck("播放压暗到 40%，且判据只有「播放中」",
+ck("播放压暗到 40%，判据是「播放意图」而不是「画面在走」",
    # 2.5.2-alpha13：压暗从视频着色器搬到**全景球面**着色器（视频本身不该被压，会被
    # 当成「片子变暗」）；uDim 的下限 0.05 与 coerce 也在 PanoSky 里。判据据此改址。
-   "1f - 0.60f * dimMix" in rend and "(if (state.playing) 1f else 0f)" in rend and
+   #
+   # 2.10.3：判据从 `state.playing` 换成 `state.wantPlay`。前者取 ExoPlayer 的 isPlaying，
+   # 每次 seek 重填缓冲都会抖一下 false，被 dimMix 的 0.12 插值放大成「调进度条时
+   # 全景背景亮度闪」。这条断言必须钉**意图**，否则下一次又会退回会闪的写法。
+   "1f - 0.60f * dimMix" in rend and "(if (state.wantPlay) 1f else 0f)" in rend and
    "uniform float uDim;" in pano and "dim.coerceIn(0.05f, 1f)" in pano)
+ck("压暗判据不许退回 state.playing（seek 抖 buffer 会闪）",
+   "(if (state.playing) 1f else 0f)" not in rend)
+ck("画面亮度吃 VR 自己那一档，不吃手机页的 App 亮度",
+   # 2.10.3：2.9.11 把 VR 亮度拆成 `vrBrightness` 后，着色器这一行没跟着换，
+   # 结果是「VR 里拖亮度条只有背光动、画面纹丝不动」。这条断言把两件事钉死：
+   # ①读的是 vrBrightness；②基准是 100（与 VR 档满档对齐），不是手机页的 70。
+   "settings.current.vrBrightness / 100f" in rend and
+   "settings.current.brightness / 70f" not in rend)
+#
+# 2.10.3：浮条与进度条的命中打架。命中表「先来先得」且 seekBar 先注册，
+# 浮条命中矩形原来探到 `56f + 34f`（画布 y 544），与进度条带（496..552）重叠 48 高
+# —— 凝视落在浮条下沿会被判成拖进度，浮条同时因 activeGazeTargetId 换了而在 600ms 后
+# 收起，用户体感就是「有时无法连续操作、有时被进度条干扰」。
+# 断言：①`top = true`（浮条画在控制台上层，命中必须与视觉一致）；
+# ②下沿收到 `56f + 2f`，不再侵入进度条带。
+_adj_hit = re.search(r'addHit\(\s*"adjTrack".*?\n\s*\)', txt["layer"], re.S)
+ck("浮条命中压过进度条，且不侵入进度条带",
+   _adj_hit is not None and
+   "top = true" in _adj_hit.group(0) and
+   "56f + 2f" in _adj_hit.group(0) and
+   "56f + 34f" not in _adj_hit.group(0),
+   "抓不到 adjTrack 的 addHit 或它退回了默认命中序")
+ck("两段式预览（停 1.2s 落值）的死代码不许回来",
+   # 2026-12-12 已改成「停一次就落档」，但 previewAdjust / pendingAdjust /
+   # ADJUST_COMMIT_MS 三个半边一直留着：没有调用者的函数、永远为 null 的字段、
+   # 永远进不去的 tick 分支。留着最坏 —— 它写着「停 1.2 秒落值 · 换点重新计时」
+   # 这句界面文案，下次对账会把已不存在的行为当现状抄走（DT-2249 同型）。
+   "private fun previewAdjust(" not in coord and
+   "private var pendingAdjust" not in coord and
+   "ADJUST_COMMIT_MS = 1_200L" not in coord)
 ck("大张角再压一档（70°→0.70 / 60°→0.78）",
    "val spanDim = when {" in rend and "70 ->" in rend and "0.70f" in rend and "0.78f" in rend)
 ck("环境有持久化 key，越界夹回合法档",
