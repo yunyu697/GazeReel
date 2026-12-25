@@ -7,7 +7,8 @@
   /* 2.9.3 版式总收的稿面。数值一律取自代码常量，不从旧稿沿用：
      SET_W 1280 / SET_H 720 / SET_R 46 / SET_SIDE 260 / SET_PAD 36 / SET_COL 466 / SET_COL_GAP 16
      UIO_TOP 116 / UIO_ROW_H 92（双栏） / UIO_ROW_H_UI 108（单栏） / UIO_INSET 28
-     UIO_SEG_H 44 / UIO_SEG_W 220 / VrType CAP 20 · SMALL 24 · BODY 28 · TITLE 36 · HEAD 48 */
+     UIO_SEG_H 44 / UIO_SEG_W 220（**内容宽上限**，2.9.7 起不铺满）/ SET_RAIL_IN 24
+     VrType CAP 20 · SMALL 24 · BODY 28 · TITLE 36 · HEAD 48 */
   :root{
     --paper:#0d0e10; --ink:#fff; --ink2:#c9ccd2; --ink3:#9aa0a6; --ink4:#6f757c;
     --panel:rgba(30,33,40,.90); --group:rgba(255,255,255,.075);
@@ -37,13 +38,13 @@
   /* 2.9.4：左栏导航在「标题块下沿 74」与「完成上沿 634」之间居中 —— 与片库左栏同一条规则。
      旧稿写 top:50% 是拿整条 720 的轨当中线（心 360），码里是死值，两边都对不上；
      现在稿与码用同一个带区，加减行都不会再跑偏。 */
-  .nav{ position:absolute; left:14px; right:14px; top:74px; bottom:86px;
+  .nav{ position:absolute; left:24px; right:24px; top:74px; bottom:86px;
     display:flex; flex-direction:column; justify-content:center; }
   .nav a{ display:flex; align-items:center; height:60px; padding:0 20px; border-radius:16px;
     font-size:var(--body); color:var(--ink2); margin-bottom:4px; }
   .nav a:last-child{ margin-bottom:0; }
   .nav a.on{ background:rgba(255,255,255,.14); color:#fff; box-shadow:inset 0 0 0 1px rgba(255,255,255,.08); }
-  .rail .done{ position:absolute; left:22px; right:22px; bottom:30px; height:56px; border-radius:16px;
+  .rail .done{ position:absolute; left:24px; right:24px; bottom:30px; height:56px; border-radius:16px;
     background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);
     display:flex; align-items:center; justify-content:center; font-size:var(--body); }
 
@@ -87,14 +88,15 @@
 .r.bar .track u{ position:absolute; top:-7.5px; width:20px; height:20px; margin-left:-10px;
     border-radius:50%; background:#fff; box-shadow:0 2px 7px rgba(0,0,0,.34); }
 
-  /* 段选：一个容器，段宽 (可用宽 − 缝)/n，上限 220；段 44 高、胶囊全圆角、文字恒 28 */
-  .segs{ margin-left:auto; display:flex; gap:8px; }
-  .seg{ height:44px; min-width:220px; padding:0 26px; border-radius:22px;
+  /* 2.9.7 段选：**宽由内容算**（量宽 + 两侧各 34，夹在 96..220）；组紧跟标签，不铺满行。
+     用户原话「按钮不要强行凑长度做成又长又空的按钮」—— 均分铺满在外观页半宽行里
+     还把「明暗」压到「主题」上（重叠）。段 44 高、胶囊全圆角、文字恒 28。 */
+  .segs{ margin-left:16px; display:flex; gap:8px; }
+  .seg{ height:44px; min-width:96px; padding:0 34px; border-radius:22px;
     display:flex; align-items:center; justify-content:center;
     font-size:var(--body); color:#c9ccd2; background:rgba(255,255,255,.05);
     box-shadow:inset 0 0 0 1px rgba(255,255,255,.08); }
   .seg.on{ background:#f5f5f7; color:#14161a; box-shadow:none; }
-  .seg.wide{ min-width:0; flex:1 1 auto; }
 
   .sw{ margin-left:auto; position:relative; width:51px; height:31px; border-radius:16px;
     background:rgba(255,255,255,.22); flex:0 0 auto; }
@@ -191,7 +193,7 @@
         <div class="r ui"><span class="k">投影模式</span>
           <span class="segs"><span class="seg on">2D 银幕</span><span class="seg">球面</span><span class="seg">鱼眼</span></span></div>
         <div class="r ui"><span class="k">场景</span>
-          <span class="segs"><span class="seg wide">起居厅</span><span class="seg wide on">放映厅</span><span class="seg wide">夜露天台</span><span class="seg wide">暗室</span></span></div>
+          <span class="segs"><span class="seg">起居厅</span><span class="seg on">放映厅</span><span class="seg">夜露天台</span><span class="seg">暗室</span></span></div>
         <div class="r ui"><span class="k">银幕形状</span>
           <span class="segs"><span class="seg on">平面</span><span class="seg">曲面</span></span></div>
         <div class="r bar tall">
@@ -268,9 +270,9 @@
         <div class="r ui"><span class="k">点头 · 播放/暂停</span><span class="sw on"></span></div>
         <div class="r ui"><span class="k">点头 · 确认建议格式</span><span class="sw on"></span></div>
         <div class="r ui"><span class="k">单击</span>
-          <span class="segs"><span class="seg wide on">控制台</span><span class="seg wide">播放</span><span class="seg wide">重定</span><span class="seg wide">设置</span></span></div>
+          <span class="segs"><span class="seg on">控制台</span><span class="seg">播放</span><span class="seg">重定</span><span class="seg">设置</span></span></div>
         <div class="r ui"><span class="k">双击</span>
-          <span class="segs"><span class="seg wide">控制台</span><span class="seg wide">播放</span><span class="seg wide on">重定</span><span class="seg wide">设置</span></span></div>
+          <span class="segs"><span class="seg">控制台</span><span class="seg">播放</span><span class="seg on">重定</span><span class="seg">设置</span></span></div>
       </div>
     </div>
   </div>

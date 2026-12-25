@@ -1074,18 +1074,16 @@ ck("分档控件是一个容器：两行段组都走同一个 uiopsSegs（不是
    re.search(r'button\(\s*"', _body19) is None and
    _seg19i >= 0 and "canvas.drawRoundRect(pill, radius, radius, fill)" in _segbody19 and
    "val radius = UIO_SEG_H / 2f" in _segbody19)
-ck("容器与段几何同源：段宽由容器宽减内距与缝推出，选中段披白底 + 深字",
-   # 稿 `.segs`：段组紧跟标签右排（startX = 行内距 + 标签实测宽 + 16），段宽 112、缝 8；
-   # 设置页那种靠右排布走 startX = null 的默认推导（rect.right - 内距 - 总宽）。
-   # 2.7.1-alpha22：紧排的组要把末枚收到容器的右内距上，所以段宽改由 endX 反推
-   # （112 退化成上限）。钉「按可用宽重算」而不是钉死 112 —— 钉死的那条正是 592 的成因。
+ck("容器与段几何同源：段宽由标签实测宽推出，组不铺满行、选中段披白底 + 深字",
+   # 稿 `.segs`：组紧跟标签右排（startX = 行内距 + 标签实测宽 + 16），缝 8。
+   # 2.9.7 起段宽**由内容算**（量宽 + 两侧各 34，夹在 96..220），endX 只当截断上限：
+   # 旧的「(可用宽 − 缝)/n 均分 + 右对齐到 endX」在 2.9.6 的外观页半宽行把「明暗」压到
+   # 「主题」上（重叠），也是「又长又空」胶囊的成因 —— 那条判据连同实现一起删掉。
    ", startX = row.left + FLT_IN + keyW + 16f" in _body19 and
    "private val FLT_SEG_W = 112f" in _lay18 and
    "endX = row.right - FLT_IN" in _body19 and
-   "(endX - startX - gap * (items.size - 1)) / items.size" in _segbody19 and
-   "val w = avail.coerceAtMost(segW)" in _segbody19 and
-   "startX != null && endX != null && w < avail -> endX - total" in _segbody19 and
-   "val total = w * items.size + gap * (items.size - 1)" in _segbody19 and
+   "sChip.measureText(it) + UIO_SEG_PAD_X * 2f" in _segbody19 and
+   "coerceIn(UIO_SEG_MIN_W, segW)" in _segbody19 and
    "sChip.color = if (on) 0xFF14161A.toInt()" in _segbody19)
 ck("tokens.json 的 examples 必须列满 12 帧（只登记宽度不算读过 examples）",
    len(_fr19) == 12 and "Sidebar and Table" in _fr19 and "Home View" in _fr19 and
@@ -1286,7 +1284,7 @@ ck("两块说明带的渐变按文字落点给底（三段，亮封面上仍可�
 ck("开关的「开」跟主题强调色走，不再钉 iOS 蓝",
    "VrTheme.AccentFill else VrTheme.onLight(0xFF3A3A40" in _fn(_lay18, "setSwitch") and
    "SWITCH_ON" not in _lay18)
-ck("设置左栏四页；行内控件按可用宽铺开（整宽 / 双栏等高 / 半宽成对，不留豁口）",
+ck("设置左栏四页；行内控件按内容宽排（整宽 / 双栏等高 / 半宽成对，按钮不凑长度）",
    # 2.9.3：三页 → 四页（手势独立成页）。每页的行都是**整宽单栏**或**双栏等高**，
    # 段组按可用宽铺开；四枚候选（单击/双击）留在整宽行里，字号不再为此降档。
    # 2.9.5：页名收成两字（播放 / 画面 / 外观 / 手势），且词表只许有一份 ——
@@ -1303,6 +1301,31 @@ ck("设置左栏四页；行内控件按可用宽铺开（整宽 / 双栏等高 
     "uiopsPair(" in _fn(_lay18, "settingsUiPage") and
    # 段选按宽度静默降档正是「同一行标签 28、选项 20」的病根，从此不许再出现。
    "sChip.textSize = if (" not in _segbody19)
+
+ck("段选宽由内容算：不许按行宽均分、不许右对齐压到标签上",
+   # 2.9.7 用户原图：外观页「明暗」那组两枚 220 + 缝 8 = 448 顶死半宽行右缘，
+   # 起点只剩 68，直接压到「主题」上（重叠）。病根是「按可用宽均分 + 右对齐」两条叠在一起，
+   # 再叠一层上限 220 —— 两字标签的胶囊被撑成又长又空的一块。
+   # 现在：量宽 + 两侧各 UIO_SEG_PAD_X，夹在 UIO_SEG_MIN_W..segW，组跟着标签往右排。
+   # 反证：把 `sChip.measureText(it)` 换回 `(endX - startX) / items.size`，本项立刻红。
+   "UIO_SEG_MIN_W = 96f" in _lay18 and
+   "UIO_SEG_PAD_X = 34f" in _lay18 and
+   "sChip.measureText(it)" in _segbody19 and
+   "/ items.size" not in _segbody19 and
+   "endX - startX" not in _segbody19 and
+   # 段组右对齐（`else -> rect.right - UIO_INSET - total`）只剩「无标签行」这一支，
+   # 它不再参与标签行；标签行起点只由 startX 决定。
+   "startX ?: (limit - ws.sum() - inner)" in _segbody19)
+
+ck("左栏内边距与内容区同一条：标题 36 / 导航与完成 24",
+   # 2.9.7：左栏原来是死值 14（照 2.9.4 稿的 `.nav{left:14}` 抄的，只对居中没看边距），
+   # 14/1280 只有 1.1% —— 用户原话「面板和左侧栏完全没边距了」。
+   # 现在导航行与完成键都从 SET_RAIL_IN 起，标题用 36（与内容区左边距 SET_PAD 同档）。
+   "private val SET_RAIL_IN = 24f" in _lay18 and
+   'mediumLabel("设置", 36f, 62f' in _fn(_lay18, "settingsRail") and
+   "RectF(SET_RAIL_IN, top, SET_SIDE - SET_RAIL_IN, top + rowH)" in _fn(_lay18, "settingsRail") and
+   "SET_RAIL_IN, SET_DONE_TOP, SET_SIDE - SET_RAIL_IN" in _fn(_lay18, "settingsRail") and
+   "RectF(14f, top, SET_SIDE - 14f" not in _lay18)
 
 _pg_names = re.findall(
     r'"([^"]+)"', re.search(r'private val SET_PAGES = arrayOf\((.*?)\)', _lay18, re.S).group(1))

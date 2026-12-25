@@ -5737,7 +5737,6 @@ class VrUiLayer(
                     VrAction.SetFormat(cur.copy(layout = StereoLayout.SBS)),
                     VrAction.SetFormat(cur.copy(layout = StereoLayout.TAB))
                 ),
-                segW = 98f,
                 startX = 32f + 96f
             )
             small.textSize = VrType.BODY
@@ -6416,6 +6415,13 @@ class VrUiLayer(
     private val SET_SIDE = 260f
     private val SET_NAV = 92f
     private val SET_PAD = 36f
+    /**
+     * 2.9.7：左栏内边距。原来这里是死值 14（照 2.9.4 那份稿的 `.nav{left:14}` 抄的，
+     * 当时只对「居中」没看边距），14 / 1280 的面板上只有 1.1% —— 用户的原话是
+     * 「面板和左侧栏完全没边距」。现在统一到 24，标题用到 36（与内容区左边距同档），
+     * 于是左栏文字、选中底、完成键三者左缘对齐，离面板边留出一条呼吸。
+     */
+    private val SET_RAIL_IN = 24f
     /** 2.9.4：左栏「完成」按钮上沿，同时是左栏导航的带区下边界（见 [settingsRail]）。 */
     private val SET_DONE_TOP = 634f
     private val SET_COL = 466f
@@ -6425,7 +6431,7 @@ class VrUiLayer(
     /**
      * 2.9.5：设置四页的**唯一**词表 —— 左栏导航与页标题共用这一份。
      * 之前两处各写一遍 `arrayOf(...)`，改词要改两行，漏一处就变成「左栏叫 A、标题叫 B」。
-     * 词长按两字收：左栏一行 232 宽（14..246）、文字起点 30、右侧留 16，BODY 28 号下可用
+     * 词长按两字收：左栏一行 212 宽（24..236）、文字起点 44、右侧留 20，BODY 28 号下可用
      * 200px（≈7 字），原先 5 字只占 140、四行长短参差显得松；两字既留白又等宽。
      * 首字全不同（播 / 画 / 外 / 手）：原来「画面」「界面」都收在「X 面」，28 号扫读易认错。
      */
@@ -6497,7 +6503,7 @@ class VrUiLayer(
     private fun settingsRail(page: Int) {
         // 2.8.10：页面标题统一到 [VrType.HEAD]，与片库那个「片库」同级；右侧分区标题仍是
         // TITLE。两页基线都落 62，所以标题左右并排时是同一行，只差字号。
-        mediumLabel("设置", 22f, 62f, VrType.HEAD, C_TEXT)
+        mediumLabel("设置", 36f, 62f, VrType.HEAD, C_TEXT)
         val labels = SET_PAGES
         val cur = page.coerceIn(0, labels.size - 1)
         // 2.9.4：左栏导航**在页眉与页脚之间居中**，与片库左栏同一条规则 —— 上一版这里
@@ -6514,7 +6520,7 @@ class VrUiLayer(
         val first = (bandTop + bandBottom) / 2f - ((labels.size - 1) * step + rowH) / 2f
         for (i in labels.indices) {
             val top = first + i * step
-            val r = RectF(14f, top, SET_SIDE - 14f, top + rowH)
+            val r = RectF(SET_RAIL_IN, top, SET_SIDE - SET_RAIL_IN, top + rowH)
             if (i == cur) {
                 VisionShape.drawMatte(
                     canvas, r, 18f, VrTheme.CARD_LIFT, 0,
@@ -6522,13 +6528,15 @@ class VrUiLayer(
                 )
             }
             label(
-                labels[i], r.left + 16f, baseY(r.centerY(), VrType.BODY), VrType.BODY,
+                labels[i], r.left + 20f, baseY(r.centerY(), VrType.BODY), VrType.BODY,
                 if (i == cur) C_TEXT else C_MUTED
             )
             addHit("setRail$i", labels[i], r, VrAction.SettingsPage(i),
                 lift = RectF(r), liftRadius = 18f)
         }
-        val done = RectF(18f, SET_DONE_TOP, 248f, SET_DONE_TOP + 56f)
+        val done = RectF(
+            SET_RAIL_IN, SET_DONE_TOP, SET_SIDE - SET_RAIL_IN, SET_DONE_TOP + 56f
+        )
         VisionShape.drawMatte(
             canvas, done, 18f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
             VrTheme.onLight(0x1A000000, 0x14000000)
@@ -7513,6 +7521,10 @@ class VrUiLayer(
     private val UIO_ROW_H_UI = 108f
     private val UIO_TOP = 116f
     private val UIO_SEG_W = 220f
+    /** 2.9.7：段宽由内容算 —— 量宽 + 两侧各 [UIO_SEG_PAD_X]，夹在 [UIO_SEG_MIN_W]..[UIO_SEG_W]。 */
+    private val UIO_SEG_MIN_W = 96f
+    private val UIO_SEG_PAD_X = 34f
+    private val UIO_SEG_GAP = 8f
     private val UIO_SEG_H = 44f
     private val UIO_INSET = 28f
 
@@ -7554,7 +7566,19 @@ class VrUiLayer(
         label(text, rect.left + UIO_INSET, baseY(rect.centerY(), VrType.BODY), VrType.BODY, C_TEXT)
     }
 
-    /** 段选：宽固定（默认 98）、高 40、半径 20、缝 8、右对齐到行内边距。 */
+    /**
+     * 段选：**宽由文字算**，组紧跟标签一枚接一枚往右排。
+     *
+     * 2.9.7（用户原话：**「按钮不要强行凑长度做成又长又空的按钮」**）：
+     * 段宽 = 量宽 + 两侧各 [UIO_SEG_PAD_X]，夹在 [UIO_SEG_MIN_W]..[segW]；组从 [startX]
+     * （标签右缘 + 20）起排，右缘不越 [endX]（默认行右内距）。
+     *
+     * 之前是「按可用宽均分（上限 220）」，一口气犯了两条：
+     * ① 两字标签的胶囊被撑到 220 —— 半宽行里两枚就吃掉 448，胶囊里空出大半，像没做完的占位块；
+     * ② 均分再叠加「右对齐到右缘」：2.9.6 外观页「明暗」两枚 220 + 缝 8 = 448 顶到半宽行右缘，
+     *    起点只剩 68，直接压到「主题」上（机侧图实拍重叠，用户原图）。
+     * 内容宽天生避开这两条：胶囊贴着字、组永远在标签右边、离右缘还有富余。
+     */
     private fun uiopsSegs(
         rect: RectF,
         items: List<String>,
@@ -7564,38 +7588,32 @@ class VrUiLayer(
         segW: Float = UIO_SEG_W,
         startX: Float? = null,
         // 缝可调：默认 8。
-        gap: Float = 8f,
+        gap: Float = UIO_SEG_GAP,
         /**
-         * 段组**铺到这条右缘为止**：给了它，段宽就按可用宽重算（[segW] 退化成上限）。
-         *
-         * 为什么需要：固定段宽 + 固定起点只能保证左端，右端会随标签字数漂。
-         * 2026-12-23 取证实测筛选浮层——`时间`/`长度` 两行 4×112+3×8 = 472，
-         * 起点 120（= 行左 32 + 24 + 标签宽 48 + 16）⇒ 末枚右缘 592，
-         * 而同一容器其它行都收在 584（608 − 24）。差 8 就是「末枚贴死分组右缘」。
+         * 组**不许越过的右缘**（不是「铺到哪」）。给了它只是截断保护：
+         * 以前它是「铺满到这条线」的指令，那是胶囊变胖的源头，2.9.7 起没有这层含义。
          */
         endX: Float? = null
     ) {
         if (items.isEmpty()) return
-        val avail = if (endX != null && startX != null) {
-            (endX - startX - gap * (items.size - 1)) / items.size
-        } else segW
-        val w = avail.coerceAtMost(segW)
-        val total = w * items.size + gap * (items.size - 1)
-        // 28:2x：段组有两个合法位置 —— 设置页的行内控件一律靠右（startX = null），
-        // 筛选浮层的段组是**紧跟标签**往右排（稿 `.segs{margin-left:16}`）。
-        // 同一个控件两种排布，用参数表达，不另写一个「长得差不多」的实现。
-        //
-        // 2.9.3：给了 [endX] 又撞上 [segW] 上限（例如 2 枚选项铺满一行会宽得离谱）时，
-        // **整个段组仍然靠右**：段宽被上限截住，右缘不能跟着往左漂，否则同一页里
-        // 「外观」收在 1140、「快退」收在 1575，右缘参差看着像没对齐。
-        var x = when {
-            startX != null && endX != null && w < avail -> endX - total
-            startX != null -> startX
-            else -> rect.right - UIO_INSET - total
+        val limit = endX ?: (rect.right - UIO_INSET)
+        // 量宽按当前字号来（字号档一调，胶囊跟着变宽变窄，不会先截字）。
+        sChip.textSize = VrType.BODY
+        var ws = items.map {
+            (sChip.measureText(it) + UIO_SEG_PAD_X * 2f).coerceIn(UIO_SEG_MIN_W, segW)
+        }
+        val inner = gap * (items.size - 1)
+        var x = startX ?: (limit - ws.sum() - inner)
+        // 溢出保护：整组按剩余宽等比收窄（最坏情况每枚 40，交给 ellipsize 截字）。
+        val room = limit - x - inner
+        if (room > 0f && ws.sum() > room) {
+            val total = ws.sum()
+            ws = ws.map { it * room / total }
         }
         val top = rect.centerY() - UIO_SEG_H / 2f
         val radius = UIO_SEG_H / 2f
         items.forEachIndexed { i, text ->
+            val w = ws[i]
             val pill = RectF(x, top, x + w, top + UIO_SEG_H)
             val on = i == selected
             if (on) {
@@ -7618,10 +7636,7 @@ class VrUiLayer(
             sChip.typeface = Typeface.create(
                 "sans-serif-medium", if (on) Typeface.BOLD else Typeface.NORMAL
             )
-            // 2.9.3：段选文字**只走 BODY 28**，不再按宽度降档。
-            // 定宽 98 时代 4 个字一贴边就退到 CAP 20，同一行里标签 28、选项 20 ——
-            // 用户点的「字号分配不合理」就是这条分支。现在段组按可用宽铺开
-            // （见 [uiopsSegsAfterKey] 与 [endX]），真放不下就截字，字号不动。
+            // 2.9.3：段选文字**只走 BODY 28**，不再按宽度降档（那是「标签 28 / 选项 20」的病根）。
             sChip.textSize = VrType.BODY
             canvas.drawText(
                 ellipsize(text, w - 20f, sChip), pill.centerX(),
@@ -7636,11 +7651,12 @@ class VrUiLayer(
     }
 
     /**
-     * 「标签 + 段选」同一行：段组从标签右缘 20 起、铺到行右内距。
+     * 「标签 + 段选」同一行：段组从标签右缘 20 起，**跟着标签往右排**。
      *
-     * 段宽按可用宽均分（上限 [UIO_SEG_W]），因为 2.9.3 起段选文字一律走 [VrType.BODY]：
-     * 定宽时代 4 个字一贴边就得把字号降一档，于是「标签 28 / 选项 20」并排 —— 读起来
-     * 像两套界面。铺宽之后 1180 的整宽行放 4 枚各有 198，字号不用让步。
+     * 2.9.7：段宽回到内容宽（见 [uiopsSegs]），[uiopsSegs] 的 endX 降级成「不许越过的右缘」。
+     * 演进史值得记一笔：定宽 98/112 → 4 个字贴边要降字号（「标签 28 / 选项 20」）；
+     * 2.9.3 改成「按可用宽均分」解决降档，却换来了「胶囊太胖」—— 用户判词是「又长又空」，
+     * 而且均分 + 右对齐在外观页半宽行直接压出了重叠。内容宽同时收掉两头。
      */
     private fun uiopsSegsAfterKey(
         rect: RectF,
