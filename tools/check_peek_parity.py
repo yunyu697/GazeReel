@@ -107,10 +107,22 @@ def main():
         # 稿 `.peek` 现在是 26 圆角，实现取 28（见 VrUiLayer 523：28 更贴合浮条厚度，26 会糊）。
     # 这是登记过的偏离，判据锁实现值，不跟着稿的 26 判红。
     ("胶囊圆角 28（稿 26，实现取 28 已登记）", "28f" in body, True),
-        ("轨道左 16 (§.pk-trk left)", px(trk.get("left", "0")) == 16, "RectF(16f, 24f, 224f, 32f)" in body),
-        ("轨道上 24 (§.pk-trk top)", px(trk.get("top", "0")) == 24, "RectF(16f, 24f, 224f, 32f)" in body),
-        ("轨道长 208 (§.pk-trk width)", px(trk.get("width", "0")) == 208,
-         px(trk.get("width", "0")) == 224 - 16),
+        ("轨道左 16 (§.pk-trk left)", px(trk.get("left", "0")) == 16,
+         "RectF(PEEK_TRACK_L, 24f, PEEK_TRACK_R, 32f)" in body),
+        ("轨道上 24 (§.pk-trk top)", px(trk.get("top", "0")) == 24,
+         "RectF(PEEK_TRACK_L, 24f, PEEK_TRACK_R, 32f)" in body),
+        # 2.10.4：稿 208 宽（16..224），实现收到 176（16..192）——**登记过的偏离**。
+        #
+        # 起因是用户报的「调到 100 时数值会和轨道重叠」：读数右对齐 264（`.pk-val{right:16}`），
+        # VrType.BODY 下「100」约 50 宽 → 左缘 ≈ 214，而轨道画到 224；100% 时滑块右缘更到 234。
+        # 让位量按 `264 − 50 − 10（滑块半径）− 12（间隙）= 192` 反解，不拍脑袋。
+        #
+        # 这条判据锁的是**登记值**，不是稿值：稿再改不会判红，实现被改回 224 会立刻红。
+        # 顺着也修掉旧写法的假绿 —— 原来 code_ok 写的是 `稿宽 == 224 - 16`（208 == 208），
+        # 恒真，等于根本没查代码。
+        ("轨道右端 192（稿 224 / 宽 208，三位数让位 32 已登记）",
+         px(trk.get("left", "0")) == 16 and px(trk.get("width", "0")) == 208,
+         "private val PEEK_TRACK_R = 192f" in src),
         ("轨道厚 8 (§.pk-trk height)", px(trk.get("height", "0")) == 8,
          px(trk.get("height", "0")) == 32 - 24),
         ("轨道圆角 4 (§.pk-trk radius)", px(trk.get("border-radius", "0")) == 4, "4f, 4f" in body),
@@ -138,7 +150,14 @@ def main():
        # 判据从「等于 492」改成「等于 hover 浮条底 + 明确不许回到旧写法」。
        "pillBottom = if (isIpd) 692f else PEEK_TOP + PEEK_H" in src and
        "PROG_T - 12f" not in src)
-    ck("命中区向下只探 10（稿探 34 会抢进度条）", "56f + 10f" in body)
+    # 2.10.4：这条判据原来查的是 `"56f + 10f" in body` —— 而 body 里那处 `56f + 10f`
+    # 是胶囊投影（`RectF(0f, 10f, 280f, 56f + 10f)`），不是命中矩形，所以它一直在假绿：
+    # 命中下沿早就从 34 收到 10、2.10.3 又收到 2，判据一次都没红过。
+    # 现在按 addHit 整段抓，锚的是真正的命中矩形。
+    _adj_hit = re.search(r'addHit\(\s*"adjTrack".*?\n\s*\)', body, re.S)
+    ck("命中下沿只探 2（稿 34 会抢进度条；2.10.3 起整条进度条让位）",
+       _adj_hit is not None and "56f + 2f" in _adj_hit.group(0)
+       and "56f + 34f" not in _adj_hit.group(0))
     ck("浮条按按钮心锚定（264 / 344），不按画布中心",
        "LUM_BTN_X" in src and "VOL_BTN_X" in src and
        "pillLeft = anchorX - pillW / 2f" in src)

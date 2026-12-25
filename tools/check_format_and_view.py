@@ -832,6 +832,40 @@ ck("两段式预览（停 1.2s 落值）的死代码不许回来",
    "private fun previewAdjust(" not in coord and
    "private var pendingAdjust" not in coord and
    "ADJUST_COMMIT_MS = 1_200L" not in coord)
+#
+# ── 2.10.4：浮条与进度条的关系（用户定的四条规则，逐条钉住）──────────────
+#
+# 规则①「浮条显示时进度条不显示」：显示层分开，既解决重叠也解决干扰。
+#   判据要同时看住**画**与**命中**两件事 —— 只让画退场、命中还留着，
+#   就是「看不见的东西仍然抢落点」，用户报的「被进度条干扰」会原样复现。
+ck("浮条在场 → 进度轨/滑块/定位线整条不画",
+   txt["layer"].count("if (!peekShown) {") >= 2)
+ck("浮条在场 → seekBar 连命中也不注册（看不见的东西不许抢落点）",
+   re.search(r'if \(!peekShown\) \{\s*addHit\("seekBar"', txt["layer"]) is not None)
+ck("seekBar 的注册不许退回无条件",
+   re.search(r'^\s{8}addHit\("seekBar"', txt["layer"], re.M) is None)
+#
+# 规则②「准星在浮条上就不隐藏，隐藏过程中拉回也算」。
+ck("准星压在音量/亮度键上就开浮条（不等 150ms 悬停阈值）",
+   "visible = now - peekSinceAt >= PEEK_HOVER_MS" not in txt["layer"] and
+   "PEEK_HOVER_MS" in txt["layer"])
+ck("收起途中被拉回要能恢复（用 peekDrawKey 认身份，不是要求 peekKey 还在）",
+   "val keep = peekKey ?: peekDrawKey" in txt["layer"])
+#
+# 规则③「只有其它按钮触发了充能才隐藏浮条」。
+ck("其它目标**充能**才收浮条；只是飘过去不收，离开所有目标才按 600ms 收",
+   "val chargingElsewhere =" in txt["layer"] and
+   "activeGazeTargetId != null && gazeHoldProgress > 0.001f" in txt["layer"])
+#
+# 规则④「音量/亮度互斥：指谁显示谁」。
+ck("两条浮条互斥：异键时落值浮条让位给悬停浮条",
+   "peekDrawKey != feedback.key" in txt["layer"] and
+   "hoverKeyNow == feedbackKey" in txt["layer"])
+ck("音量/亮度键不做充能表现（只有蓝轮廓）",
+   "peekOnly = true" in txt["layer"] and
+   "val chargeShown = !peekOnly" in txt["layer"] and
+   "if (chargeShown && (power > 0.001f || done))" in txt["layer"])
+
 ck("大张角再压一档（70°→0.70 / 60°→0.78）",
    "val spanDim = when {" in rend and "70 ->" in rend and "0.70f" in rend and "0.78f" in rend)
 ck("环境有持久化 key，越界夹回合法档",
