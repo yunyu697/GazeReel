@@ -44,6 +44,7 @@ FILES = {
     "poster": SRC / "data/PosterRepository.kt",
     "retry": SRC / "data/PosterRetryStore.kt",
     "smb": SRC / "data/SmbSessionPool.kt",
+    "cline": SRC / "render/CenterLineView.kt",
     "readme": ROOT / "README.md",
 }
 txt = {k: v.read_text(encoding="utf-8") for k, v in FILES.items()}
@@ -1488,6 +1489,43 @@ ck("VR 亮度是独立一档：默认满档、进 VR 接管、离开即交还",
    "fun releaseWindowBrightness()" in coord and
    "coordinator.reapplyWindowBrightness()" in txt["activity"] and
    "coordinator.releaseWindowBrightness()" in txt["activity"])
+
+# ── 2.10.1（批二 D1）：三稿对账入册后，把「改了就不算实现对稿」的数钉住 ──────
+# 逐项读数与出处见 docs/design/parity-D1.md。这里刻意**不钉字号数值**：三稿是
+# CSS 空间（1280 页宽、正文 20/25/32px），实现是令牌空间（20/24/28/36/48/72），
+# 两者换算口径还在裁决（见对账表第五节），钉数字等于把未裁决的口径写死。
+# 钉的是几何与形态 —— 它们才是「看一眼就知道对不对」的部分。
+_cl = txt["cline"]
+ck("中心线按 centerline 稿：软垫 9px/55%、白线 3px/94%、上 30% 到距底 3.5%、圆头",
+   "strokeWidth = 9f" in _cl and "alpha = 140" in _cl and
+   "strokeWidth = 3f" in _cl and "alpha = 240" in _cl and
+   "val x = width / 2f" in _cl and
+   "val top = h * 0.30f" in _cl and
+   "val bottom = h - h * 0.035f" in _cl and
+   "Paint.Cap.ROUND" in _cl)
+_ipd = _fn(_lay18, "drawIpdCapsule")
+ck("瞳距胶囊按 ipd 稿同值：628×144 且底 692、轨道 156..472×24..32、四键 44 步 56、完成键 44 贴右 28",
+   "val pillW = if (isIpd) 628f else 280f" in _lay18 and
+   "val pillH = if (isIpd) 144f else 56f" in _lay18 and
+   "val pillBottom = if (isIpd) 692f else PEEK_TOP + PEEK_H" in _lay18 and
+   "val track = RectF(156f, 24f, 472f, 32f)" in _ipd and
+   all(f"RectF({x}f, 84f, {x + 44}f, 128f)" in _ipd for x in (208, 264, 320, 376)) and
+   "val done = RectF(556f, 84f, 600f, 128f)" in _ipd)
+# align 稿：卡 450×396 @(415,220)，画布 = 稿 × DS(0.8) → 360×316.8，横向落在画布中轴。
+_a = _fn(_lay18, "drawAlignCountdown")
+_m = re.search(r"val card = RectF\(([\d.]+)f, ([\d.]+)f, ([\d.]+)f, ([\d.]+)f\)", _a)
+_aw = _ah = _acx = None
+if _m:
+    _l, _t, _r, _b = (float(_m.group(i)) for i in range(1, 5))
+    _aw, _ah, _acx = _r - _l, _b - _t, (_l + _r) / 2.0
+ck("复位倒计时卡形态锁定：360×317、横向居中、环 r66/描边 10、弧从 12 点顺时针",
+   _aw is not None and abs(_aw - 360) <= 1 and abs(_ah - 317) <= 1 and
+   abs(_acx - 512.0) <= 1 and
+   "val radius = 66f" in _a and
+   "stroke.strokeWidth = 10f" in _a and
+   "ring.strokeWidth = 10f" in _a and
+   "canvas.drawArc(oval, -90f, 360f * ratio, false, ring)" in _a,
+   f"卡 {_aw}×{_ah} 心 {_acx}")
 
 # ── 汇总 ────────────────────────────────────────────────────────────────
 print("\n── 判定 ──")

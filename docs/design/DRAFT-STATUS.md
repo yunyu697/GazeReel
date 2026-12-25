@@ -36,17 +36,17 @@ guardSince: 7c9b168
 | `_verify_proj.html` | 辅助 | 一次性投影校验页，不上屏 |
 | `overlay-actions-draft.html` | 参考·已取代 | 浮层动作钮已被 `fltPill` 单通道取代（2.7.0-rc2 删 `ovCol/ovAct`） |
 | `phone-ui.html` | 定稿·已实现（O 屏 2.9.10 补：亮度卡三行——跟随系统亮度开关 / App 亮度 / 音量；跟随时 App 亮度轨道 `.slw.off` 置灰只读。2.10.0 补：caption 改写四条——亮度分两处（本页只管手机界面，VR 内亮度在控制台、进 VR 默认满档）、跟随置灰、关掉跟随以系统此刻亮度作起点、音量双向订阅） | `SetupActivity.kt`（27 屏未逐屏核对，见下方「未核对」说明） |
-| `visionos-align-sample.html` | 未核对 | — |
+| `visionos-align-sample.html` | 已对账（2.10.1，逐项读数见 `parity-D1.md` §一：环/描边/弧/数字/三行逐项同值；差异 D1-a 卡尺寸倍率、D1-c 状态行措辞） | VrUiLayer.kt:4240–4295 |
 | `visionos-armed-sample.html` | 未核对 | — |
 | `visionos-binding-sample.html` | 未核对 | — |
 | `visionos-cabinets-sample.html` | 定稿·已实现 | VrAction.kt:249、VrUiLayer.kt:4152… |
-| `visionos-centerline-sample.html` | 未核对 | — |
+| `visionos-centerline-sample.html` | 已对账（2.10.1，`parity-D1.md` §二：九个可量项全部同值或 ≤0.1%，含 30%/96.5% 两端与 9/3 双层） | CenterLineView.kt:36–62 |
 | `visionos-controls-draft-v1.html` | 参考·已取代 | 控制台总草稿，已被各分稿（cabinets/fatal/filter/format/toast…）取代 |
 | `visionos-fatal-sample.html` | 定稿·已实现 | VrUiLayer.kt:1603、VrUiLayer.kt:1650 |
 | `visionos-filter-sample.html` | 定稿·已实现 | VrUiLayer.kt:3280、VrUiLayer.kt:3344 |
 | `visionos-format-sample.html` | 定稿·已实现 | VrUiLayer.kt:98、VrUiLayer.kt:5384… |
 | `visionos-gesture-sample.html` | 未核对 | — |
-| `visionos-ipd-sample.html` | 未核对 | — |
+| `visionos-ipd-sample.html` | 已对账（2.10.1，`parity-D1.md` §三：胶囊/轨道/四键/完成键/滑块/充能/范围逐项同值；差异 D1-b 舞台倍率、D1-d 圆角、D1-e 四个号偏小 25–45%） | VrUiLayer.kt:1929–2576 |
 | `visionos-lib-photo.html` | 未核对 | — |
 | `visionos-lib-placeholder.html` | 未核对 | — |
 | `visionos-libmenu-sample.html` | 定稿·已实现 | VrUiLayer.kt:2909 |
