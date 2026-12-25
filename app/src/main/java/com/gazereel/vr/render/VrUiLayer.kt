@@ -207,6 +207,9 @@ class VrUiLayer(
     // 原来这里是 824/1280=0.64375 加一个垂直居中量，那正是「同为 20px、片库却比
     // 设置页小 1.6 倍」的来源。
     private val LIB_S = UiGrid.DS
+    /** 2.9.4：片库左栏导航的带区（页眉下沿 → 页脚分线），居中算式见 [drawLibraryRail]。 */
+    private val LIB_RAIL_TOP = 92f
+    private val LIB_RAIL_BOTTOM = 616f
     /** 片库面板占画布的比例：2.8.9 起 0.85（原为稿面的 2/3）。 */
     // 为什么不再是 2/3：那是**桌面稿**的版面比例（1920 舞台上放 1280 的窗口），
     // 搬进 VR 之后换算成角度才发现代价全落在字号上 —— 1280 设计宽只铺到 53°，
@@ -3809,11 +3812,12 @@ class VrUiLayer(
             VrTheme.onLight(0x61FFFFFF, 0x610A0E16)
         )
 
-        // 稿 `.rail{margin:auto 0}` 在 `.sh`(92) 与 `.foot`(628) 之间，实测落点 y=206：
-        // 5 × 56 + 4 × 3 = 292 → 206..498。不再按 92..616 反推（差 2px）。
-        // 2.8.9：行高 56 → 68、行距 59 → 74（导航文字抬到 [LIB_FS_NAV] 之后，
-        // 56 的行只比字高 24px，四行挤成一片；行距按 68/74 重排，末行底 496 仍不碰 616 的分隔线）。
-        val first = 206f
+        // 稿 `.rail{margin:auto 0}`：左栏在页眉下沿（92）与页脚分线（616）之间居中。
+        // 2.9.4 起**不再写死落点**，改成与设置页左栏共用的同一条算式（带区心 − 组高/2）：
+        //   组高 = (4 − 1) × 74 + 68 = 290，带心 (92 + 616) / 2 = 354 → 首行 209，末行底 499。
+        // 旧值 206 是稿面五行的落点（5 × 56 + 4 × 3 = 292 → 206..498），四行之后就该回 209；
+        // 差 3px 肉眼无感，但判据要能量出「两页同一条规则」。
+        val first = (LIB_RAIL_TOP + LIB_RAIL_BOTTOM) / 2f - ((4 - 1) * 74f + 68f) / 2f
         railItem(
             "railCabinets", "切换片库", "cabinets", VrAction.OpenCabinets, first,
             enabled = state.cabinets.size > 2
@@ -6406,6 +6410,8 @@ class VrUiLayer(
     private val SET_SIDE = 260f
     private val SET_NAV = 92f
     private val SET_PAD = 36f
+    /** 2.9.4：左栏「完成」按钮上沿，同时是左栏导航的带区下边界（见 [settingsRail]）。 */
+    private val SET_DONE_TOP = 634f
     private val SET_COL = 466f
     private val SET_COL_GAP = 16f
     private val SET_ROW_H = 82f
@@ -6480,13 +6486,21 @@ class VrUiLayer(
         mediumLabel("设置", 22f, 62f, VrType.HEAD, C_TEXT)
         val labels = arrayOf("字幕与播放", "画面与环境", "界面与操作", "手势与光标")
         val cur = page.coerceIn(0, labels.size - 1)
+        // 2.9.4：左栏导航**在页眉与页脚之间居中**，与片库左栏同一条规则 —— 上一版这里
+        // 是死值 `290f + i * 64f`（三页时代的落点），2.9.3 拆成四页后新行往下接，
+        // 组中心沉到 416，比带心低 62：行距对了、整块位置却偏下，正是「同一套设计
+        // 两套规则」留下的疤。现在按带区算，加减行也不会再跑偏。
+        //   带区：标题块下沿 74 → 「完成」上沿 634，心 354
+        //   组高：(4 − 1) × 64 + 60 = 252 → 首行 354 − 126 = 228，末行底 480，
+        //   与标题、与「完成」各留 154，上下对称。
+        val bandTop = 74f
+        val bandBottom = SET_DONE_TOP
+        val rowH = 60f
+        val step = 64f
+        val first = (bandTop + bandBottom) / 2f - ((labels.size - 1) * step + rowH) / 2f
         for (i in labels.indices) {
-            // 2.8.9：行高 56 → 64、行距 59 → 68。BODY 抬到 32 之后，56 的行只比字高
-            // 14px，选中态的胶囊几乎贴着字；三行重排后末行底 = 290 + 2×68 + 64 = 490，
-            // 与底部「完成」按钮（634 起）之间仍是空的，不挤。
-            // 2.8.10：BODY 回落到 28，行高跟着 64 → 60、步距 68 → 64（末行底 478）。
-            val top = 290f + i * 64f
-            val r = RectF(14f, top, SET_SIDE - 14f, top + 60f)
+            val top = first + i * step
+            val r = RectF(14f, top, SET_SIDE - 14f, top + rowH)
             if (i == cur) {
                 VisionShape.drawMatte(
                     canvas, r, 18f, VrTheme.CARD_LIFT, 0,
@@ -6500,7 +6514,7 @@ class VrUiLayer(
             addHit("setRail$i", labels[i], r, VrAction.SettingsPage(i),
                 lift = RectF(r), liftRadius = 18f)
         }
-        val done = RectF(18f, 634f, 248f, 690f)
+        val done = RectF(18f, SET_DONE_TOP, 248f, SET_DONE_TOP + 56f)
         VisionShape.drawMatte(
             canvas, done, 18f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
             VrTheme.onLight(0x1A000000, 0x14000000)

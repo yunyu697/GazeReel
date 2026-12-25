@@ -34,9 +34,14 @@
   .rail{ position:absolute; inset:0 auto 0 0; width:260px; background:var(--side);
     border-right:1px solid rgba(255,255,255,.06); }
   .rail h2{ position:absolute; left:36px; top:44px; margin:0; font-size:var(--head); font-weight:600; }
-  .nav{ position:absolute; left:14px; right:14px; top:50%; transform:translateY(-50%); }
-  .nav a{ display:flex; align-items:center; height:64px; padding:0 20px; border-radius:16px;
-    font-size:var(--body); color:var(--ink2); margin-bottom:6px; }
+  /* 2.9.4：左栏导航在「标题块下沿 74」与「完成上沿 634」之间居中 —— 与片库左栏同一条规则。
+     旧稿写 top:50% 是拿整条 720 的轨当中线（心 360），码里是死值，两边都对不上；
+     现在稿与码用同一个带区，加减行都不会再跑偏。 */
+  .nav{ position:absolute; left:14px; right:14px; top:74px; bottom:86px;
+    display:flex; flex-direction:column; justify-content:center; }
+  .nav a{ display:flex; align-items:center; height:60px; padding:0 20px; border-radius:16px;
+    font-size:var(--body); color:var(--ink2); margin-bottom:4px; }
+  .nav a:last-child{ margin-bottom:0; }
   .nav a.on{ background:rgba(255,255,255,.14); color:#fff; box-shadow:inset 0 0 0 1px rgba(255,255,255,.08); }
   .rail .done{ position:absolute; left:22px; right:22px; bottom:30px; height:56px; border-radius:16px;
     background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);

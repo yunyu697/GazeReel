@@ -936,12 +936,12 @@ ck("两行档位收在同一个分组容器里：时间 / 长度，排序退出�
    '"长度", LibraryFilter.LENGTH_LABELS' in _lay18 and
    'val groupTop = 108f' in _lay18 and
    "uiopsBoxOf(RectF(FLT_PAD, groupTop, FLT_W - FLT_PAD, groupTop + FLT_ROW_H * 2f))" in _lay18)
-ck("左栏四行（切换片库/全部片源/设置/退出）：行高 68、步距 74，落点由 first=206 推出",
-   # 稿 `.rail{margin:auto 0}` 在 `.sh`(92) 与 `.foot`(628) 之间，实测落点 y=206：
-   # 4 × 56 + 3 × 3 = 233 → 206..439。2.5.4-alpha1 把「筛选」搬到头行芯片，左栏回到 4 项。
+ck("左栏四行（切换片库/全部影片/设置/退出）：行高 68、步距 74，落点由带区居中算出",
+   # 稿 `.rail{margin:auto 0}` 在 `.sh`(92) 与 `.foot`(616) 之间。2.9.4：落点不再写死 206
+   # （那是稿面五行的值），改成 (带心 354 − 组高 290/2) = 209，与设置页左栏同一条规则。
    # 2.8.9：VR 正文抬到 BODY 32 后 56 的行只比字高 24px，四行挤成一片；行高改 68、
    # 步距改 74（末行底 496，仍不碰 616 的分隔线），这里是跟着改而不是放宽。
-   "val first = 206f" in _lay18 and
+   "val first = (LIB_RAIL_TOP + LIB_RAIL_BOTTOM) / 2f - ((4 - 1) * 74f + 68f) / 2f" in _lay18 and
    "first + 74f" in _lay18 and
    "first + 148f" in _lay18 and
    "first + 222f" in _lay18 and
@@ -1294,6 +1294,53 @@ ck("设置左栏四页、行内控件一律整宽（不再有半宽行留豁口�
    # 段选按宽度静默降档正是「同一行标签 28、选项 20」的病根，从此不许再出现。
    "sChip.textSize = if (" not in _segbody19)
 
+ck("左栏导航两页共用同一条居中规则（带区心 − 组高/2，不再写死落点）",
+   # 2.9.4：片库与设置左栏一律「在页眉与页脚之间居中」。上一版设置页是死值
+   # `290f + i * 64f`（三页时代的落点），2.9.3 拆成四页后新行往下接，组心沉到 416、
+   # 比带心 354 低 62 —— 同一套设计两套规则。现在两页都从带区算，加减行不会再跑偏。
+   # 反证：把 `val top = 290f + i * 64f` 放回去 / 把片库写回 `val first = 206f`，本项立刻红。
+   "val first = (bandTop + bandBottom) / 2f - ((labels.size - 1) * step + rowH) / 2f"
+   in _fn(_lay18, "settingsRail") and
+   "val bandTop = 74f" in _fn(_lay18, "settingsRail") and
+   "val bandBottom = SET_DONE_TOP" in _fn(_lay18, "settingsRail") and
+   "val SET_DONE_TOP = 634f" in _lay18 and
+   "val top = 290f + i * 64f" not in _fn(_lay18, "settingsRail") and
+   "val first = (LIB_RAIL_TOP + LIB_RAIL_BOTTOM) / 2f - ((4 - 1) * 74f + 68f) / 2f"
+   in _fn(_lay18, "drawLibraryRail") and
+   "val LIB_RAIL_TOP = 92f" in _lay18 and
+   "val LIB_RAIL_BOTTOM = 616f" in _lay18 and
+   "val first = 206f" not in _fn(_lay18, "drawLibraryRail"))
+def _rail_first(top, bottom, n, h, step):
+    return (top + bottom) / 2.0 - ((n - 1) * step + h) / 2.0
+
+# 从源码常数复算落点：算式在、常数被改小改大时上面那条仍可能是绿的，这条不会。
+_sr = _fn(_lay18, "settingsRail")
+_lr = _fn(_lay18, "drawLibraryRail")
+def _num_in(src, pat, default=None):
+    m = re.search(pat, src)
+    return float(m.group(1)) if m else default
+_s_top = _num_in(_lay18, r"val SET_DONE_TOP = ([\d.]+)f")
+_s_band = _num_in(_sr, r"val bandTop = ([\d.]+)f")
+_s_h = _num_in(_sr, r"val rowH = ([\d.]+)f")
+_s_step = _num_in(_sr, r"val step = ([\d.]+)f")
+_l_top = _num_in(_lay18, r"val LIB_RAIL_TOP = ([\d.]+)f")
+_l_bot = _num_in(_lay18, r"val LIB_RAIL_BOTTOM = ([\d.]+)f")
+_s_n = 4   # 左栏四页（另一条判据钉着），片库四行
+_s_first = _rail_first(_s_band, _s_top, _s_n, _s_h, _s_step)
+_l_first = _rail_first(_l_top, _l_bot, 4, 68, 74)
+ck("两页左栏组心都落在带心（按源码常数复算，容差 2px）",
+   #   设置：带 74..634（心 354），4 行 × 60、步 64 → 组高 252 → 首行 228 → 心 354
+   #   片库：带 92..616（心 354），4 行 × 68、步 74 → 组高 290 → 首行 209 → 心 354
+   # 组心算法：首行 + (组高 − 行高)/2；同时要求整组仍在带区内（不压标题、不压完成键）。
+   _s_top is not None and _s_band is not None and _s_h is not None and _s_step is not None and
+   _l_top is not None and _l_bot is not None and
+   abs((_s_first + ((_s_n - 1) * _s_step + _s_h) / 2.0) - (_s_band + _s_top) / 2.0) <= 2 and
+   abs((_l_first + ((4 - 1) * 74 + 68) / 2.0) - (_l_top + _l_bot) / 2.0) <= 2 and
+   _s_first >= _s_band - 0.5 and
+   _s_first + (_s_n - 1) * _s_step + _s_h <= _s_top + 0.5 and
+   _l_first >= _l_top - 0.5 and
+   _l_first + 3 * 74 + 68 <= _l_bot + 0.5,
+   f"设置首行={_s_first:.0f}（带 {_s_band:.0f}..{_s_top:.0f}）、片库首行={_l_first:.0f}（带 {_l_top:.0f}..{_l_bot:.0f}）")
 # ── 汇总 ────────────────────────────────────────────────────────────────
 print("\n── 判定 ──")
 bad = 0
