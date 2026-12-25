@@ -36,21 +36,25 @@
   .pageno{ position:absolute; left:0; right:0; top:37px; text-align:center;
     font-size:16px; color:rgba(255,255,255,.52); }
 
+  /* 2.9.2：3 列卡片 → 双列列表。572 = 2×278 + 16；行 74 高 + 10 缝；
+     「字太大、很挤」的根因是 180 宽的卡放不下柜名，只好折两行再叠一行详情 ——
+     列表行把文字收成「一主一副」两行，长名走省略号不折行。 */
   .grid{ position:absolute; left:var(--pad); top:86px; width:572px;
-    display:grid; grid-template-columns:repeat(3,180px); gap:16px; }
+    display:grid; grid-template-columns:repeat(2,278px); gap:10px 16px; }
 
-  .cab{ position:relative; height:100px; border-radius:16px;
+  .cab{ position:relative; height:74px; border-radius:14px; padding:0 20px;
     background:var(--card); box-shadow:inset 0 0 0 1px var(--card-edge);
-    display:flex; flex-direction:column; align-items:center; justify-content:center; }
-  .cab .n{ font-size:20px; font-weight:600; line-height:26px; }
-  .cab .d{ margin-top:4px; font-size:16px; color:#8b9098; }
+    display:flex; flex-direction:column; align-items:flex-start; justify-content:center; }
+  .cab .n{ font-size:24px; font-weight:600; line-height:26px; max-width:238px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cab .d{ margin-top:4px; font-size:20px; line-height:22px; color:#8b9098; }
 
   .cab.on{ background:#f5f5f7; box-shadow:none; }
   .cab.on .n{ color:#14161a; }
   .cab.on .d{ color:rgba(0,0,0,.52); }
 
-  /* 翻页：悬浮在面板左右两侧，竖直对齐栅格中心 */
-  .flip{ position:absolute; top:228px; width:48px; height:48px; border-radius:24px;
+  /* 翻页：悬浮在面板左右两侧，竖直对齐栅格中心（86 + 326/2 − 24 = 225） */
+  .flip{ position:absolute; top:225px; width:48px; height:48px; border-radius:24px;
     display:flex; align-items:center; justify-content:center;
     background:rgba(34,37,44,.97);
     box-shadow:0 10px 28px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.10); }
@@ -60,7 +64,8 @@
   .flip.off{ background:rgba(28,31,37,.9); box-shadow:inset 0 0 0 1px rgba(255,255,255,.05); }
   .flip.off svg path{ stroke:rgba(255,255,255,.22); }
 
-  .acts{ position:absolute; left:50%; transform:translateX(-50%); top:446px; display:flex; gap:16px; }
+  /* 底钮：86 + 326 + 28 = 440；板高 = 440 + 56 + 32 = 528 */
+  .acts{ position:absolute; left:50%; transform:translateX(-50%); top:440px; display:flex; gap:16px; }
   .btn{ height:56px; padding:0 34px; border-radius:28px; display:flex; align-items:center;
     font-size:18px; color:#fff; background:rgba(255,255,255,.10);
     box-shadow:inset 0 0 0 1px var(--edge); }
@@ -71,7 +76,7 @@
   <div class="ghost"><i></i></div>
 
   <div class="wrap">
-    <div class="sheet" style="height:534px">
+    <div class="sheet" style="height:528px">
       <div class="head"><h2>切换片库</h2></div>
       <div class="pageno">1 / 2</div>
 
@@ -99,9 +104,6 @@
         </div>
         <div class="cab">
           <div class="n">客厅盒子</div><div class="d">18 部</div>
-        </div>
-        <div class="cab">
-          <div class="n">移动硬盘</div><div class="d">老片 · 203 部</div>
         </div>
       </div>
 

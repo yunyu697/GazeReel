@@ -1125,6 +1125,21 @@ class VrActivity : AppCompatActivity() {
             uiLayer.debugHold = it
             RunLog.append(this, "debug", "取证 hold:$it（uiLayer 建好即挂）")
         }
+        // 2.9.2：`cabdemo:1` —— 切换片库改成双列列表后要用真实行来拍，
+        // 可模拟器片库恒空、没有柜子可画（空态那条分支只有一块 316 高的提示板）。
+        // 这里塞一组**仅取证件用**的假柜子（含超长柜名，用来核省略号），
+        // 只在 debuggable 包生效，不影响任何真实数据路径。
+        runCatching {
+            intent?.getStringExtra(DEBUG_OVERLAY)
+                ?.split('|', ',')
+                ?.map { it.trim() }
+                ?.firstOrNull { it.substringBefore(':', it) == "cabdemo" }
+                ?.substringAfter(':', "")
+                ?.toIntOrNull()
+        }.getOrNull()?.let { n ->
+            uiLayer.debugCabinets = com.gazereel.vr.ui.demoCabinets(n)
+            RunLog.append(this, "debug", "取证 cabdemo:$n（切换片库假柜子 $n 个）")
+        }
         if (intent?.getBooleanExtra("dumpui", false) == true) {
             val delay = intent.getIntExtra("dumpdelay", 15000).toLong()
             com.gazereel.vr.render.UiDump.arm(

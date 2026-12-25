@@ -1247,17 +1247,21 @@ ck("浮层头行不再有说明行（标题下 62 那条灰字入口已删）",
    # 旧写法：右对齐挤在标题同一行（40）或挂在板底。
    "UiGrid.SHEET_W - OV_PAD, ovBase(40f, 15f)" not in _lay18)
 ck("切换片库板高跟内容走（不再钉死 640 留下 180 的空白）",
-   # 2.7.0：3 列柜卡栅格按行数推板高，一行时不留空白。
-   "val rows = ((cabinets.size + 2) / 3).coerceAtLeast(1)" in _fn(_lay18, "drawCabinets") and
-   "val gridH = rows * CAB_CELL_H + (rows - 1) * CAB_GAP" in _fn(_lay18, "drawCabinets") and
+   # 2.7.0：柜子栅格按行数推板高，一行时不留空白。
+   # 2.9.2：3 列卡片 → 双列列表，行数与列数都改成从 CAB_COLS 求，判据跟着改口径
+   # （断言的是「板高由行数算出来」这条规则，不再钉死 2/3 这两个旧常数）。
+   "val rows = ((cabinets.size + CAB_COLS - 1) / CAB_COLS).coerceAtLeast(1)"
+   in _fn(_lay18, "drawCabinets") and
+   "val gridH = rows * CAB_CELL_H + (rows - 1) * CAB_GAP_Y" in _fn(_lay18, "drawCabinets") and
    "val cabH = actTop + 56f + CAB_PAD" in _fn(_lay18, "drawCabinets") and
    "h = cabH" in _fn(_lay18, "drawCabinets"))
-ck("柜卡选中与全应用同一套（白胶囊底 + 深字，选中即「正在这柜」）",
+ck("柜子一行选中与全应用同一套（白胶囊底 + 深字，选中即「正在这柜」）",
    # 2.7.0：选中态统一成 0xFFF5F5F7 实底 + 0xFF14161A 深字（与 uiopsSegs 同一套），
    # 「正在看」角标随之下线 —— 切库即「在这一柜」，选中态本身就是答案。
-   "fill.color = 0xFFF5F5F7.toInt()" in _fn(_lay18, "cabinetCard") and
-   "val ink = if (selected) 0xFF14161A.toInt() else C_TEXT" in _fn(_lay18, "cabinetCard") and
-   "0x30FFFFFF, 0xFFFFFFFF" not in _fn(_lay18, "cabinetCard"))
+   # 2.9.2：卡改列表行，函数随之改名 cabinetRow，口径不变。
+   "fill.color = 0xFFF5F5F7.toInt()" in _fn(_lay18, "cabinetRow") and
+   "val ink = if (selected) 0xFF14161A.toInt() else C_TEXT" in _fn(_lay18, "cabinetRow") and
+   "0x30FFFFFF, 0xFFFFFFFF" not in _fn(_lay18, "cabinetRow"))
 ck("海报墙说明带只有一个实现 wallCaption（片名 −32 / 副行 −12）",
    "private fun wallCaption(" in _lay18 and
    "wallCaption(" in _fn(_lay18, "wallCard") and

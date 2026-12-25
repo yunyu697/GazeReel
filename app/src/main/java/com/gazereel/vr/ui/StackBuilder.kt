@@ -37,10 +37,37 @@ data class Cabinet(
 /**
  * 「切换片库」一页几个柜子。
  *
- * 9 是稿的栅格算出来的、不是偏好：板宽 636 − 两侧 32 = 572，正好 3×180 + 2×16。
- * 渲染层（排格子）与协调器（算总页数、夹页码）都读这一个数，避免两边各写一个 9。
+ * 8 是双列列表的栅格算出来的、不是偏好：板宽 636 − 两侧 32 = 572，正好 2×278 + 16，
+ * 竖着排 4 行（74 高 + 10 缝）= 326，加页眉 86、底钮 84、内距 32 = 528。
+ * 2.9.2 之前是 3 列卡片、9 个一页；用户判「字太大、很挤，应该做成双列列表」。
+ * 渲染层（排格子）与协调器（算总页数、夹页码）都读这一个数，避免两边各写一个。
  */
-const val CABINETS_PER_PAGE = 9
+const val CABINETS_PER_PAGE = 8
+
+/**
+ * 取证件用的假柜子（`cabdemo:<n>`）。只在 debuggable 包、只走 [VrUiLayer.debugCabinets]，
+ * 不参与真实数据路径。名字故意长短混排：最后两组是长柜名 + 长详情，
+ * 用来核「一行主文超宽走省略号、不折行」。数量取 8 的两种余数（满页 / 半页）看末行居中。
+ */
+fun demoCabinets(count: Int): List<Cabinet> {
+    val names = listOf(
+        "全部片库" to "",
+        "NAS 家庭影库" to "NAS",
+        "旁路机 · 移动硬盘" to "USB",
+        "笔记本共享的 2024 年纪录片合集（备份）" to "SMB",
+        "客厅电视盒" to "DLNA",
+        "云盘直连" to "WEBDAV",
+        "旧手机热点共享" to "HTTP",
+        "存档 · 蓝光原盘（仅可视化核对用）" to "SMB"
+    )
+    return (0 until count.coerceIn(1, names.size)).map { i ->
+        val (name, chip) = names[i]
+        // sourceId 用 9000+ 的假号，跟真实源 id 不可能撞上（真实源是数据库主键，从 1 起）。
+        // 第 0 条是「全部片库」聚合档，它的真实 id 就是 0（`VrUiState.cabinet` 的默认值），
+        // 所以这里照实写 0 —— 选中态（白底深字）才有图可拍，不然整页全是不选中态。
+        Cabinet(if (i == 0) 0L else 9_000L + i, name, 24 - i * 3, chip)
+    }
+}
 
 object StackBuilder {
 

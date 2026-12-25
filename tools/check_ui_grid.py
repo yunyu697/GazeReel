@@ -149,7 +149,7 @@ def main():
     print("\n── 二、浮层不许裸坐标 ──")
     overlays = ["drawSettings", "drawFilter", "drawFormat", "drawCabinets",
                 "drawSubtitleTracks", "drawSubtitleStyle",
-                "drawMessage", "drawPosturePrompt", "drawAdjustFeedback", "cabinetCard"]
+                "drawMessage", "drawPosturePrompt", "drawAdjustFeedback", "cabinetRow"]
     literal_rect = re.compile(
         r"RectF\(\s*-?\d+(?:\.\d+)?f\s*,\s*-?\d+(?:\.\d+)?f\s*,"
         r"\s*-?\d+(?:\.\d+)?f\s*,\s*-?\d+(?:\.\d+)?f\s*\)"

@@ -676,6 +676,14 @@ class VrUiLayer(
      */
     var debugHold: String? = null
 
+    /**
+     * 2.9.2：取证件 —— 只替换「切换片库」那层用的柜子列表（`cabdemo:<n>`）。
+     *
+     * 理由同上：模拟器片库恒空，空态只有一块提示板，双列列表的真实形态无从验证。
+     * 正常启动恒为 null，绘制读的是 `state.cabinets`，真实数据路径一行都不变。
+     */
+    var debugCabinets: List<com.gazereel.vr.ui.Cabinet>? = null
+
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     /**
      * 2.6.0：准星自己的 128×128 位图与画布（与 [bitmap] / [canvas] 分开）。
@@ -4343,19 +4351,26 @@ class VrUiLayer(
      * 为什么值得单独一层：用户手里有两台 NAS、一台 PC、一个手机，戴镜后不能取手机，
      * 想换个设备看只能退出 VR。这一层把「换设备」变成一次凝视。
      *
-     * 3 列 × 2 行 = 6 个目标，仍在「单屏 ≤9」以内。第一个固定是「全部片库」——
+     * 3 列 × 2 行 = 6 个目标（2.9.2 起是双列列表、一页 8 个），仍在「单屏 ≤9」以内。
+     * 第一个固定是「全部片库」——
      * 不选柜子的时候才是默认视图，用户永远有一条回到全部的近路。
      */
-    // 切换片库 = `visionos-cabinets-sample.html` 1:1：板 636×534、圆角 32、内距 32、
-    // 栅格 (32,86) 3 列 180 + 缝 16、卡 100 高圆角 16、底钮 56 高居中、翻页钮在板外两侧。
-    // 636 这个宽度不是随手取的：572 = 636 − 2×32 正好是 3×180 + 2×16，
-    // 所以「一页 9 个」是这条几何算出来的（见 `CABINETS_PER_PAGE`）。
+    // 切换片库 = 板 636、圆角 32、内距 32、底钮 56 高居中、翻页钮在板外两侧。
+    // 2.9.2：**3 列卡片 → 双列列表**。用户口径是「字体太大、显得很挤，文字又比较多，
+    // 应该做成双列列表」—— 180 宽的卡只装得下一行 28 号字，长柜名要折两行，第二行
+    // 再放「chip · N 部」，三行字压在 100 高的卡里，看着就是挤。
+    // 现在每格 278×74、双列，一行柜名（24 号，超宽省略）+ 一行详情（20 号），
+    // 一行一块、竖着排 — 这是列表该有的密度，也是文字多时的正确形态。
+    // 572 = 636 − 2×32 正好是 2×278 + 16，于是「一页 8 个」是这条几何算出来的
+    // （见 `CABINETS_PER_PAGE`）。
     private val CAB_W = 636f
     private val CAB_R = 32f
     private val CAB_PAD = 32f
-    private val CAB_CELL_W = 180f
-    private val CAB_CELL_H = 100f
+    private val CAB_COLS = 2
+    private val CAB_CELL_W = 278f
+    private val CAB_CELL_H = 74f
     private val CAB_GAP = 16f
+    private val CAB_GAP_Y = 10f
     private val CAB_GRID_T = 86f
     private val CAB_TITLE_TOP = 30f
 
@@ -4369,17 +4384,20 @@ class VrUiLayer(
      *    几何居中（不再靠字号凑基线），两枚共用同一条路径、只是镜像。
      */
     private fun drawCabinets(state: VrUiState) {
-        val pages = maxOf(1, (state.cabinets.size + CABINETS_PER_PAGE - 1) / CABINETS_PER_PAGE)
+        // 取证件：`cabdemo:<n>` 塞一组假柜子（见 `demoCabinets`），只在这条调试通道下生效。
+        // 模拟器片库恒空，没有它就只能拍到 316 高的空态板，双列列表的真实形态无从验证。
+        val all = debugCabinets ?: state.cabinets
+        val pages = maxOf(1, (all.size + CABINETS_PER_PAGE - 1) / CABINETS_PER_PAGE)
         val page = state.cabinetPage.coerceIn(0, pages - 1)
-        val cabinets = state.cabinets.drop(page * CABINETS_PER_PAGE).take(CABINETS_PER_PAGE)
+        val cabinets = all.drop(page * CABINETS_PER_PAGE).take(CABINETS_PER_PAGE)
 
         // 板高跟内容走（alpha8 那条决定，不许再钉死）：栅格只有一行时板就只留一行的高度。
-        // 三行时算出来正好是稿的 534：86 + 3×100 + 2×16 = 418 → 底钮 446 → 534。
-        val rows = ((cabinets.size + 2) / 3).coerceAtLeast(1)
-        val gridH = rows * CAB_CELL_H + (rows - 1) * CAB_GAP
+        // 双列四行时：86 + 4×74 + 3×10 = 412 → 底钮 440 → 528。
+        val rows = ((cabinets.size + CAB_COLS - 1) / CAB_COLS).coerceAtLeast(1)
+        val gridH = rows * CAB_CELL_H + (rows - 1) * CAB_GAP_Y
         val actTop = CAB_GRID_T + gridH + 28f
         val cabH = actTop + 56f + CAB_PAD
-        // 翻页钮竖直对齐栅格中心，也随行数走（三行时 = 稿的 228）。
+        // 翻页钮竖直对齐栅格中心，也随行数走。
         val flipTop = CAB_GRID_T + gridH / 2f - 24f
 
         if (cabinets.isEmpty()) {
@@ -4410,17 +4428,15 @@ class VrUiLayer(
             )
 
             for ((slot, cabinet) in cabinets.withIndex()) {
-                // 2026-12-23：末行不满 3 张时**整行居中**，不再一律贴左。
-                // 取证实测：只有 2 个片库时两张卡落在 32..212 / 228..408，
-                // 板宽 636 的右侧空出 196 —— 标题与底钮都是居中的，卡片贴左
-                // 读起来就是「右边缺一张」。三张时算式退化成原来的 32/228/424，一位不差。
-                val row = slot / 3
-                val inRow = minOf(3, cabinets.size - row * 3)
+                // 末行不满一整行时**整行居中**（2026-12-23 定的规则，双列同样适用）：
+                // 只有 1 个片库时那一块落在板宽正中，读起来不是「右边缺一块」。
+                val row = slot / CAB_COLS
+                val inRow = minOf(CAB_COLS, cabinets.size - row * CAB_COLS)
                 val innerW = CAB_W - CAB_PAD * 2
                 val rowW = inRow * CAB_CELL_W + (inRow - 1) * CAB_GAP
-                val x = CAB_PAD + (innerW - rowW) / 2f + (slot % 3) * (CAB_CELL_W + CAB_GAP)
-                val y = CAB_GRID_T + row * (CAB_CELL_H + CAB_GAP)
-                cabinetCard(cabinet, RectF(x, y, x + CAB_CELL_W, y + CAB_CELL_H),
+                val x = CAB_PAD + (innerW - rowW) / 2f + (slot % CAB_COLS) * (CAB_CELL_W + CAB_GAP)
+                val y = CAB_GRID_T + row * (CAB_CELL_H + CAB_GAP_Y)
+                cabinetRow(cabinet, RectF(x, y, x + CAB_CELL_W, y + CAB_CELL_H),
                     selected = cabinet.sourceId == state.cabinet)
             }
 
@@ -4488,41 +4504,43 @@ class VrUiLayer(
     }
 
     /**
-     * 稿 `.cab`：180×100、圆角 16、面 `rgba(255,255,255,.075)` + 1px 内描边；
-     * 柜名 20/600（行盒 26）、详情 16 灰（间距 4）；选中 = **白底 #f5f5f7 + 深字 #14161a**。
+     * 一行柜子（2.9.2 起是**列表行**，不再是 180×100 的卡）：278×74、圆角 14、
+     * 面 `CARD_FACE`；选中 = **白底 #f5f5f7 + 深字 #14161a**（与片库「全部片源」、
+     * 筛选段选同一套「浅面深字」语言）。
      *
-     * 选中不用 AccentFill 了：这一层是「我现在在哪个柜子里」，而稿把它画成白底——
-     * 与片库侧栏「全部片源」的选中、筛选段选的选中是同一套「浅面深字」语言。
-     * 原来的「正在看」小角标一并去掉：白底本身已经是最强的选中信号，再加徽标是两层语言。
+     * 字号：柜名 24（[VrType.SMALL]）、详情 20（[VrType.CAP]）。
+     * 上一版是 28 / 24 —— 用户在盒子里看的是「字太大、很挤」：一行柜名放不下就折两行，
+     * 再叠一行详情，100 高的卡里挤三行字。列表行换成一行主文 + 一行副文、字号各降一档，
+     * 长柜名走省略号（[ellipsize]）而不是折行 —— 列表里折行会让同一列的两行不等高。
      */
-    private fun cabinetCard(cabinet: Cabinet, rect: RectF, selected: Boolean) {
+    private fun cabinetRow(cabinet: Cabinet, rect: RectF, selected: Boolean) {
         addHit(
             "cabinet:${cabinet.sourceId}", cabinet.label, rect,
-            VrAction.SwitchCabinet(cabinet.sourceId)
+            VrAction.SwitchCabinet(cabinet.sourceId),
+            lift = RectF(rect), liftRadius = 14f
         )
         if (selected) {
             fill.color = 0xFFF5F5F7.toInt()
-            canvas.drawRoundRect(rect, 16f, 16f, fill)
+            canvas.drawRoundRect(rect, 14f, 14f, fill)
         } else {
             VisionShape.drawMatte(
-                canvas, rect, 16f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
+                canvas, rect, 14f, VrTheme.CARD_FACE, VrTheme.CARD_LIFT,
                 VrTheme.onLight(0x12FFFFFF, 0x10000000)
             )
         }
 
         val ink = if (selected) 0xFF14161A.toInt() else C_TEXT
         val dim = if (selected) 0x85000000.toInt() else C_DIM
-        val lines = wrapTwoLines(cabinet.label, rect.width() - 32f, VrType.BODY)
-        // 单行：整块（26 + 4 + 21）居中 → 名字基线 centerY−6、详情 +21。
-        // 双行：块高 77 → 名字两行 −18.5 / +7.5，详情 +33.5。两种都保持 26 / 4 的稿间距。
-        val nBase = if (lines.size > 1) rect.centerY() - 18.5f else rect.centerY() - 6f
-        lines.forEachIndexed { index, line ->
-            mediumLabel(line, rect.centerX(), nBase + index * 26f, VrType.BODY, ink, Paint.Align.CENTER)
-        }
+        val padL = 20f
+        val maxW = rect.width() - padL * 2
+        small.textSize = VrType.SMALL
+        label(ellipsize(cabinet.label, maxW, small), rect.left + padL, rect.centerY() - 6f,
+            VrType.SMALL, ink)
         val detail = if (cabinet.chip.isBlank()) "${cabinet.count} 部"
         else "${cabinet.chip} · ${cabinet.count} 部"
-        val dBase = if (lines.size > 1) rect.centerY() + 33.5f else rect.centerY() + 21f
-        label(detail, rect.centerX(), dBase, VrType.SMALL, dim, Paint.Align.CENTER)
+        small.textSize = VrType.CAP
+        label(ellipsize(detail, maxW, small), rect.left + padL, rect.centerY() + 18f,
+            VrType.CAP, dim)
     }
 
     /**
@@ -6606,7 +6624,7 @@ class VrUiLayer(
         if (ticks > 1) {
             // 原来亮档把刻度画成 `.33` 黑：白轨上两道深灰竖线，把一条轨道切成三段，
             // 看着像断痕。稿里刻度是**白**（`.92`），亮档本来就该几乎看不见。
-            fill.color = VrTheme.onLight(0x4DFFFFFF, 0xEBFFFFFF)
+            fill.color = VrTheme.onLight(0x73FFFFFF, 0xEBFFFFFF)
             for (i in 0 until ticks) {
                 val x = l + (r - l) * i / (ticks - 1)
                 canvas.drawRect(x - 0.75f, cy - 3f, x + 0.75f, cy + 3f, fill)
@@ -6864,7 +6882,7 @@ class VrUiLayer(
             canvas.drawRoundRect(RectF(l, cy - 2f, fillTo, cy + 2f), 2f, 2f, fill)
         }
         if (ticks > 1) {
-            fill.color = VrTheme.onLight(0x4DFFFFFF, 0xEBFFFFFF)
+            fill.color = VrTheme.onLight(0x73FFFFFF, 0xEBFFFFFF)
             for (i in 0 until ticks) {
                 val x = l + (r - l) * i / (ticks - 1)
                 canvas.drawRect(x - 0.75f, cy - 2f, x + 0.75f, cy + 2f, fill)
@@ -6887,6 +6905,134 @@ class VrUiLayer(
     }
 
     /**
+     * 轨道本体：给定左右端点与中线，画轨 + 档位刻度 + 钮，并注册「凝视落档」命中区。
+     *
+     * 2.9.2 抽出来：这一版把「界面大小 / 银幕张角 / 画面缩放」三处数值档位从段选改成
+     * 分档轨道，加上原有鱼眼两行，一共五处画同一条轨。口径照 [TrackGazeLogic] ——
+     * 悬停只画竖线（分档吸附到最近一档）、充能才搬钮、完成停在落点、中断回值位置。
+     *
+     * @return 准星当前会落到的档位序号（ticks ≤ 1 或没压着 → null），调用方拿它做读数预演。
+     */
+    /**
+     * 分档轨道的刻痕。**两段两色**：已充能那一段是白轨（浅主题是深轨），刻痕只有反过来
+     * 才看得见 —— 全用一种颜色时，2.9.2 首轮机侧图六档只数得出右半边三个。
+     *
+     * 抽成一处的理由：行内轨 [uiopsInlineBar] 与两段式轨 [uiopsRailAt] 是同一件东西的两种
+     * 摆法，刻痕各写一遍就必然有一天只改一边（本轮就是这样漏的）。
+     */
+    private fun drawRailTicks(l: Float, r: Float, cy: Float, knobX: Float, ticks: Int) {
+        if (ticks <= 1 || r <= l) return
+        for (i in 0 until ticks) {
+            val x = l + (r - l) * i / (ticks - 1)
+            fill.color = if (x < knobX - 0.5f) {
+                VrTheme.onLight(0x38000000, 0x38FFFFFF)
+            } else {
+                VrTheme.onLight(0x73FFFFFF, 0xEBFFFFFF)
+            }
+            canvas.drawRect(x - 1f, cy - 2.5f, x + 1f, cy + 2.5f, fill)
+        }
+    }
+
+    private fun uiopsRailAt(
+        l: Float,
+        r: Float,
+        cy: Float,
+        fraction: Float,
+        key: String,
+        ticks: Int
+    ): Int? {
+        val id = "trk_$key"
+        // 2.9.2：轨加厚到 5、刻度加宽到 2 —— 这几条是「有档位的量」，档位刻痕必须读得出来。
+        // 4 高 + 1.5 宽的刻度在头显里缩一档之后基本糊成一条线（实测 292 首图六档只剩三个亮点）。
+        fill.color = VrTheme.onLight(0x29FFFFFF, 0x240A0E16)
+        canvas.drawRoundRect(RectF(l, cy - 2.5f, r, cy + 2.5f), 2.5f, 2.5f, fill)
+        val gazeX = gazeLocalX()?.takeIf { activeGazeTargetId == id }?.coerceIn(l, r)
+        val hoverX = gazeX?.let { snapTrackX(it, l, r, ticks) }
+        val lit = gazeDoneId == id && gazeFrameNow - gazeDoneAt < GAZE_HOLD_MS + GAZE_FADE_MS
+        val (knobX, tickX, p) = trackGaze(
+            id, l + (r - l) * fraction.coerceIn(0f, 1f), hoverX,
+            if (gazeX != null) gazeHoldProgress else 0f, lit
+        )
+        tickX?.let { gazeTick(it, cy, 8f) }
+        if (p > 0f) {
+            fill.color = VrTheme.onLight(0x33FFFFFFL, 0x26000000L)
+            canvas.drawCircle(knobX, cy, 10f + p * 9f, fill)
+        }
+        if (knobX - l > 0f) {
+            fill.color = 0xFFFFFFFF.toInt()
+            canvas.drawRoundRect(RectF(l, cy - 2.5f, knobX, cy + 2.5f), 2.5f, 2.5f, fill)
+        }
+        // 2.9.2 修：刻痕跨在「已充能的白段」上时必须换深色，否则白底白痕等于没画 ——
+        // 首轮机侧图六档只数得出右半边的三个，用户看到的仍是「没档位」。
+        drawRailTicks(l, r, cy, knobX, ticks)
+        fill.color = 0xFFFFFFFF.toInt()
+        canvas.drawCircle(knobX, cy, 10f, fill)
+        fill.style = Paint.Style.STROKE
+        fill.strokeWidth = 1.5f
+        fill.color = 0x1A000000
+        canvas.drawCircle(knobX, cy, 9.25f, fill)
+        fill.style = Paint.Style.FILL
+        fill.strokeWidth = 0f
+        addHit(
+            id, "凝视轨道落档",
+            RectF(l - 24f, cy - 22f, r + 24f, cy + 22f),
+            VrAction.TrackAt(key, canvasX(l), canvasX(r))
+        )
+        if (ticks <= 1 || hoverX == null || r <= l) return null
+        return Math.round((hoverX - l) / (r - l) * (ticks - 1))
+    }
+
+    /**
+     * 两段式分档轨道（标签 + 读数在上，轨在下）：给**整宽单栏**那几页用。
+     *
+     * 为什么不在单栏页也用 [uiopsInlineBar] 的一行三段：那几行宽 980，标签压住轨的左端
+     * 之后「40° … 90°」这串档位就没有视觉起点，一条轨读起来像一条缝。上一下二把
+     * 「这一项 = 这个值」摆正，轨也拿回整行宽度，6 个档位才有地方站。
+     *
+     * [valueAt] 收到的是「准星这会儿会落到哪一档」（没压着传 null）——读数跟着准星预演，
+     * 而不是等松手才变：悬停只画竖线不动钮，读数先亮出落点档，否则用户看不出来这一轨有几档。
+     */
+    private fun uiopsRowBar(
+        rect: RectF,
+        keyText: String,
+        valueAt: (Int?) -> String,
+        fraction: Float,
+        key: String,
+        ticks: Int
+    ): Int? {
+        val hover = uiopsRailAt(
+            rect.left + UIO_INSET + RAIL_END, rect.right - UIO_INSET - RAIL_END,
+            rect.bottom - 16f, fraction, key, ticks
+        )
+        label(keyText, rect.left + UIO_INSET, rect.top + 30f, VrType.BODY, C_TEXT)
+        label(
+            valueAt(hover), rect.right - UIO_INSET, rect.top + 30f, VrType.BODY,
+            if (hover != null) C_TEXT else C_MUTED, Paint.Align.RIGHT
+        )
+        return hover
+    }
+
+    /**
+     * 独占一行的轨道（没有标签行）：给已经写成「标签行 + 控件行」的两段式页。
+     *
+     * @return 准星当前会落到的档位序号（没压着 → null），调用方拿它去预演上一行的读数。
+     */
+    private fun uiopsRailRow(rect: RectF, fraction: Float, key: String, ticks: Int): Int? =
+        uiopsRailAt(
+            rect.left + UIO_INSET + RAIL_END, rect.right - UIO_INSET - RAIL_END,
+            rect.centerY(), fraction, key, ticks
+        )
+
+    /**
+     * 轨道两端的让位：钮半径 10 + 2。
+     *
+     * 两端若直接齐平页内距，档位落在第一/最后一档时钮会压到卡片圆角上（实测「界面大小」
+     * 出厂 115% 就是第一档，钮半颗悬在卡片边缘外）。让 12 之后钮的最小/最大位置整颗都在面内，
+     * 而轨两端也只是往内收一格钮径 —— 读数与标签仍按原内距对齐。
+     */
+    private val RAIL_END = 12f
+
+    /**
      * 行内轨道（稿 v11 的 `.r.trk`）：**标签 + 轨道 + 值同一行**，行高 72。
      *
      * 与 [uiopsBarRow] 的区别：那个是「标题行 + 轨道行」两段式（稿 `.r.split-bar`，
@@ -6898,7 +7044,10 @@ class VrUiLayer(
         keyText: String,
         fraction: Float,
         value: String,
-        key: String
+        key: String,
+        // 2.9.2：分档轨道的档位数。>1 时准星吸附到最近一档并把刻度画出来，
+        // 与设置页其它轨道同一套算术（[TrackGazeLogic.snap]）。
+        ticks: Int = 0
     ) {
         label(keyText, rect.left + UIO_INSET, rect.centerY() + 7f, VrType.BODY, C_TEXT)
         label(value, rect.right - UIO_INSET, rect.centerY() + 7f, VrType.BODY, C_TEXT, Paint.Align.RIGHT)
@@ -6909,11 +7058,13 @@ class VrUiLayer(
         val kw = small.measureText(keyText)
         val vw = small.measureText(value)
         val l = rect.left + UIO_INSET + maxOf(104f, kw) + 20f
-        val r = rect.right - UIO_INSET - vw - 20f
+        // 右端再多让 8：滑块满档（鱼眼画面圆 100%）时钮右沿原来离读数只差 4，
+        // 机侧图上「钮贴着 100%」读起来像被裁掉一截。钮半径 10 + 读数前留 18。
+        val r = rect.right - UIO_INSET - vw - 28f
         val cy = rect.centerY()
 
         fill.color = VrTheme.onLight(0x29FFFFFF, 0x240A0E16)
-        canvas.drawRoundRect(RectF(l, cy - 2f, r, cy + 2f), 2f, 2f, fill)
+        canvas.drawRoundRect(RectF(l, cy - 2.5f, r, cy + 2.5f), 2.5f, 2.5f, fill)
         val gazeX = gazeLocalX()
             ?.takeIf { activeGazeTargetId == "trk_$key" }
             ?.coerceIn(l, r)
@@ -6921,7 +7072,8 @@ class VrUiLayer(
         val litInline = gazeDoneId == "trk_$key" &&
             gazeFrameNow - gazeDoneAt < GAZE_HOLD_MS + GAZE_FADE_MS
         val (knobX, tickX, p) = trackGaze(
-            "trk_$key", l + (r - l) * fraction.coerceIn(0f, 1f), gazeX,
+            "trk_$key", l + (r - l) * fraction.coerceIn(0f, 1f),
+            gazeX?.let { snapTrackX(it, l, r, ticks) },
             if (gazeX != null) gazeHoldProgress else 0f, litInline
         )
         val fillTo = knobX
@@ -6932,8 +7084,10 @@ class VrUiLayer(
         }
         if (fillTo - l > 0f) {
             fill.color = 0xFFFFFFFF.toInt()
-            canvas.drawRoundRect(RectF(l, cy - 2f, fillTo, cy + 2f), 2f, 2f, fill)
+            canvas.drawRoundRect(RectF(l, cy - 2.5f, fillTo, cy + 2.5f), 2.5f, 2.5f, fill)
         }
+        // 2.9.2：档位刻度。分档轨道必须让人**看见有几档**，否则「吸附」读起来像卡顿。
+        drawRailTicks(l, r, cy, knobX, ticks)
         fill.color = 0xFFFFFFFF.toInt()
         canvas.drawCircle(fillTo, cy, 10f, fill)
         fill.style = Paint.Style.STROKE
@@ -6993,12 +7147,9 @@ class VrUiLayer(
         val aspect = state.screenAspect()
         val spans = VrSettings.SCREEN_SPAN_STEPS
 
-        // 准星停在哪一档（只描边、未触发）→ 读数预演那一档。用同一帧的命中结果，
-        // 与 `setSlider` 画钮同一口径（addHit 已更新 activeGazeTargetId）。
+        // 准星停在哪一档（只描边、未触发）→ 读数预演那一档。2.9.2 起张角是分档轨道，
+        // 候选档由 `uiopsRowBar` 的返回值（吸附后的档位序号）给，不再找 `span<i>` 命中区。
         var hoverSpan = 0
-        for (i in spans.indices) {
-            if (activeGazeTargetId == "span$i") hoverSpan = spans[i]
-        }
 
         val readoutH = if (isPlane) 48f else 0f
         val rowCount = if (isSphere) 3 else 4
@@ -7051,16 +7202,18 @@ class VrUiLayer(
 
                 val rSpan = row(3)
                 uiopsHair(rSpan)
-                uiopsKey(rSpan, "银幕张角")
                 val spanIdx = spans.indexOfFirst { it == s.screenSpanDeg }.coerceAtLeast(0)
-                uiopsSegs(
-                    rSpan, spans.map { "$it°" }, spanIdx,
-                    ids = spans.indices.map { "span$it" },
-                    actions = spans.indices.map {
-                        VrAction.SetAdjust("screenSpan", it / (spans.size - 1).toFloat())
+                // 2.9.2：6 枚段选 → 分档轨道（用户口径：数值项要做成有档位的轨）。
+                // 准星压上去先出一条竖线停在会落到的那一档，下面读数行跟着预演那一档的尺寸。
+                hoverSpan = uiopsRowBar(
+                    rSpan, "银幕张角",
+                    { i ->
+                        VrSettings.screenSpanLabel(
+                            spans[(i ?: spanIdx).coerceIn(0, spans.lastIndex)]
+                        )
                     },
-                    segW = 112f
-                )
+                    spanIdx / (spans.size - 1f), "screenSpan", spans.size
+                )?.let { spans[it] } ?: 0
 
                 val shownSpan = if (hoverSpan > 0) hoverSpan else s.screenSpanDeg
                 val size = if (s.screenCurved) ProjectionMesh.curvedSize(shownSpan, aspect)
@@ -7090,16 +7243,17 @@ class VrUiLayer(
 
                 val rZoom = row(2)
                 uiopsHair(rZoom)
-                uiopsKey(rZoom, "画面缩放")
                 val steps = VrSettings.CONTENT_SCALE_STEPS
                 val idx = steps.indexOfFirst { it == s.contentScalePercent }.coerceAtLeast(0)
-                uiopsSegs(
-                    rZoom, steps.map { "$it%" }, idx,
-                    ids = steps.indices.map { "zm$it" },
-                    actions = steps.indices.map {
-                        VrAction.SetAdjust("contentZoom", it / (steps.size - 1).toFloat())
+                // 2.9.2：同上，6 档段选 → 分档轨道。
+                uiopsRowBar(
+                    rZoom, "画面缩放",
+                    { i ->
+                        VrSettings.contentScaleLabel(
+                            steps[(i ?: idx).coerceIn(0, steps.lastIndex)]
+                        )
                     },
-                    segW = 112f
+                    idx / (steps.size - 1f), "contentZoom", steps.size
                 )
             }
 
@@ -7117,7 +7271,8 @@ class VrUiLayer(
                     rFov, "鱼眼张角",
                     fovIdx / (fovSteps.size - 1).toFloat(),
                     VrSettings.fisheyeFovLabel(fovNow),
-                    "fisheyeFov"
+                    "fisheyeFov",
+                    fovSteps.size
                 )
 
                 val circleSteps = VrSettings.FISHEYE_CIRCLE_STEPS
@@ -7128,7 +7283,8 @@ class VrUiLayer(
                     rCircle, "鱼眼画面圆",
                     circleIdx / (circleSteps.size - 1).toFloat(),
                     VrSettings.fisheyeCircleLabel(circleNow),
-                    "fisheyeCircle"
+                    "fisheyeCircle",
+                    circleSteps.size
                 )
 
                 val rFull = row(3)
@@ -7467,23 +7623,23 @@ class VrUiLayer(
         // ── 左栏 ──
         val uiSteps = VrSettings.UI_SCALE_STEPS
         val uiIdx = uiSteps.indexOfFirst { it == s.uiScalePercent }.coerceAtLeast(0)
+        // 2.9.2：原来第 1 行是「6 枚只写数字的段选」（2.8.9 拆出来的临时方案，因为
+        // 6×98+5×8=628 塞不进 466）。段选写着数字却读不出「这是一条连续的量」，
+        // 用户判「数值项要做成分档轨道」—— 这一行的轨天然是 6 个档位，
+        // 吸附与刻度全部走 [uiopsRailAt]，与「银幕张角」「鱼眼张角」同一套算术。
+        // 先画轨拿到吸附档、再画上一行的读数：准星压上去读数就预演落点档，松手才真写。
+        val hoverUi = uiopsRow(left, 1, UIO_ROW_H_UI).let { r ->
+            uiopsRailRow(r, uiIdx / (uiSteps.size - 1f), "uiScale", uiSteps.size)
+        }
         uiopsRow(left, 0, UIO_ROW_H_UI).let { r ->
             uiopsKey(r, "界面大小")
-            // 2.8.9：读数挪到标签行右端 —— 下行 6 枚段选只写数字，"%" 在这里交代。
+            // 2.8.9：读数挪到标签行右端 —— 下行只画轨，"%" 在这里交代。
             label(
-                VrSettings.uiScaleLabel(s.uiScalePercent),
-                r.right - UIO_INSET, r.centerY() + 7f, VrType.BODY, C_MUTED, Paint.Align.RIGHT
-            )
-        }
-        uiopsRow(left, 1, UIO_ROW_H_UI).let { r ->
-            uiopsSegs(
-                r, uiSteps.map { it.toString() }, uiIdx,
-                uiSteps.indices.map { "uioUi$it" },
-                uiSteps.indices.map {
-                    VrAction.SetAdjust("uiScale", fractionOf(it, uiSteps.size))
-                },
-                startX = r.left + UIO_INSET,
-                endX = r.right - UIO_INSET
+                VrSettings.uiScaleLabel(
+                    uiSteps[(hoverUi ?: uiIdx).coerceIn(0, uiSteps.lastIndex)]
+                ),
+                r.right - UIO_INSET, r.centerY() + 7f, VrType.BODY,
+                if (hoverUi != null) C_TEXT else C_MUTED, Paint.Align.RIGHT
             )
         }
 
