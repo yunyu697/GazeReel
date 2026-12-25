@@ -6416,6 +6416,14 @@ class VrUiLayer(
     private val SET_COL_GAP = 16f
     private val SET_ROW_H = 82f
     private val SET_ROW_GAP = 8f
+    /**
+     * 2.9.5：设置四页的**唯一**词表 —— 左栏导航与页标题共用这一份。
+     * 之前两处各写一遍 `arrayOf(...)`，改词要改两行，漏一处就变成「左栏叫 A、标题叫 B」。
+     * 词长按两字收：左栏一行 232 宽（14..246）、文字起点 30、右侧留 16，BODY 28 号下可用
+     * 200px（≈7 字），原先 5 字只占 140、四行长短参差显得松；两字既留白又等宽。
+     * 首字全不同（播 / 画 / 外 / 手）：原来「画面」「界面」都收在「X 面」，28 号扫读易认错。
+     */
+    private val SET_PAGES = arrayOf("播放", "画面", "外观", "手势")
     private val sChip = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         textSize = VrType.SMALL
@@ -6474,7 +6482,7 @@ class VrUiLayer(
     }
 
     /**
-     * 稿 `visionos-uiops-sample.html`：左栏三页 —— 字幕与播放 / 画面与环境 / 界面与操作。
+     * 稿 `visionos-settings-293.html`：左栏四页 —— 播放 / 画面 / 外观 / 手势（词表见 [SET_PAGES]）。
      *
      * alpha9 及以前是四页（字幕与播放 / 画面 / 界面与手势 / 触发键）。用户判
      * 「界面与手势」和「触发键」是同一件事的两半，硬拆成两页只是让他多点一次，
@@ -6484,7 +6492,7 @@ class VrUiLayer(
         // 2.8.10：页面标题统一到 [VrType.HEAD]，与片库那个「片库」同级；右侧分区标题仍是
         // TITLE。两页基线都落 62，所以标题左右并排时是同一行，只差字号。
         mediumLabel("设置", 22f, 62f, VrType.HEAD, C_TEXT)
-        val labels = arrayOf("字幕与播放", "画面与环境", "界面与操作", "手势与光标")
+        val labels = SET_PAGES
         val cur = page.coerceIn(0, labels.size - 1)
         // 2.9.4：左栏导航**在页眉与页脚之间居中**，与片库左栏同一条规则 —— 上一版这里
         // 是死值 `290f + i * 64f`（三页时代的落点），2.9.3 拆成四页后新行往下接，
@@ -6525,7 +6533,7 @@ class VrUiLayer(
     }
 
     private fun settingsTitle(page: Int) {
-        val titles = arrayOf("字幕与播放", "画面与环境", "界面与操作", "手势与光标")
+        val titles = SET_PAGES
         mediumLabel(titles[page.coerceIn(0, titles.size - 1)], SET_SIDE + SET_PAD, 62f,VrType.TITLE, C_TEXT)
     }
 
@@ -6734,9 +6742,9 @@ class VrUiLayer(
         addHit(id, text, pill, action, lift = RectF(pill), liftRadius = 28f)
     }
 
-    // ── 页 0 · 字幕与播放（稿 `visionos-settings-sample.html`：6 + 5 项，两栏各 432）──
+    // ── 页 0 · 播放（稿 `visionos-settings-sample.html`：6 + 5 项，两栏各 432）──
     /**
-     * 与「界面与操作」共用同一套骨架：分组容器 + 行高 72 + 发丝线，两栏各 6 行（432）齐平。
+     * 与「外观」共用同一套骨架：分组容器 + 行高 72 + 发丝线，两栏各 6 行（432）齐平。
      *
      * 顺序按「改得有多勤」排（稿 `.foot` 的口径）：两栏前两行都是常改项，设一次就不动的沉到栏底。
      * 左＝字幕样式 · 播放倍速 · 音轨 · 连播下一集 · 空间音频 · 瞳距 IPD
@@ -7088,7 +7096,7 @@ class VrUiLayer(
      * 行内轨道（稿 v11 的 `.r.trk`）：**标签 + 轨道 + 值同一行**，行高 72。
      *
      * 与 [uiopsBarRow] 的区别：那个是「标题行 + 轨道行」两段式（稿 `.r.split-bar`，
-     * 用于字幕与播放的「凝视时长」）；这个是鱼眼档的三行，一屏要放四行，
+     * 用于播放的「凝视时长」）；这个是鱼眼档的三行，一屏要放四行，
      * 拆成两行就翻倍到 8 行。轨道自然排在标签与值之间，两端不贴边。
      */
     private fun uiopsInlineBar(
@@ -7160,11 +7168,11 @@ class VrUiLayer(
         )
     }
 
-    // ── 页 1 · 画面与环境（稿 `visionos-screen-sample.html` v10 + `-fisheye-` v11）──
+    // ── 页 1 · 画面（稿 `visionos-screen-sample.html` v10 + `-fisheye-` v11）──
     /**
      * 这一页是**单栏整宽**（948），不是两栏。
      *
-     * 两栏是给「项多、每项短」的页用的（字幕与播放、界面与操作）；这一页每行都是
+     * 两栏是给「项多、每项短」的页用的（播放、外观）；这一页每行都是
      * 「一个名字 + 一串段选」，劈成 466 之后 4 段的名字放不进去，只能缩字号或换行 ——
      * 两样都是用户点过名的毛病（「字号不协调」「极其不协调」）。所以按稿走单栏。
      *
@@ -7461,7 +7469,7 @@ class VrUiLayer(
         setAction(setRow(0, 3, span = 2), "恢复默认", "setBindReset", VrAction.ResetBindings)
     }
 
-    // ── 页 2 · 界面与操作（稿 `visionos-uiops-sample.html`）──────────────────
+    // ── 页 2 · 外观（稿 `visionos-uiops-sample.html`）──────────────────
     /**
      * 一页收下原来「界面与手势」和「触发键」两页（用户判：设在同一个功能里，拆两页只是多一次点击）。
      *
@@ -7490,7 +7498,7 @@ class VrUiLayer(
     private val UIO_ROW_H = 92f
 
     /**
-     * 3 号页（界面与操作）左栏的行高：64。
+     * 3 号页（外观）左栏的行高：64。
      *
      * 这一栏比别的页多一行（「界面大小」的 6 枚段选放不进一行，拆成「标签+读数」与
      * 「6 枚数字段选」两行），8 × 72 = 576 会把最后一行压出内容带（110–632）。
@@ -7517,7 +7525,7 @@ class VrUiLayer(
         RectF(left, UIO_TOP, left + SET_COL, UIO_TOP + UIO_ROW_H * rows)
     )
 
-    /** 同 [uiopsBox]，但容器矩形由调用方给 —— 整宽单栏（画面与环境）与带读数行的页要用。 */
+    /** 同 [uiopsBox]，但容器矩形由调用方给 —— 整宽单栏（画面）与带读数行的页要用。 */
     private fun uiopsBoxOf(rect: RectF) {
         VisionShape.drawMatte(
             canvas, rect, 22f,
@@ -7712,7 +7720,7 @@ class VrUiLayer(
     }
 
     /**
-     * 3 号页 · 界面与操作：**整宽单栏**（1180），一行一项。
+     * 3 号页 · 外观：**整宽单栏**（1180），一行一项。
      *
      * 2.9.3 重排：原来这一页是双栏，左栏 466 里塞 4 枚段选（主题 / 点击 / 双击），
      * `快退 / 快进步长`、`重定倒计时` 的段组只能掉到第二行 —— 左栏 8 行、右栏 7 行
@@ -7736,13 +7744,14 @@ class VrUiLayer(
             uiIdx / (uiSteps.size - 1f), "uiScale", uiSteps.size
         )
 
-        // ② 外观：明暗两档段选。
+        // ② 明暗：两档段选。行名不再叫「外观」—— 页名已经是「外观」，页里再有一行同名，
+        // 看着像重复渲染（2.9.5 随页名收两字一并改）；值仍是 夜间 / 日间。
         val looks = ThemeStore.looks
         val lookIdx = looks.indexOf(state.look).coerceAtLeast(0)
         uiopsRow(left, 1, UIO_ROW_H_UI, full).let { r ->
             uiopsHair(r)
             uiopsSegsAfterKey(
-                r, "外观", looks.map { ThemeStore.labelOfLook(it) }, lookIdx,
+                r, "明暗", looks.map { ThemeStore.labelOfLook(it) }, lookIdx,
                 looks.indices.map { "uioLook$it" },
                 looks.map { VrAction.SetLook(it) }
             )
@@ -7788,9 +7797,9 @@ class VrUiLayer(
     }
 
     /**
-     * 4 号页 · 手势与光标：三条开关 + 两个触发键候选，整宽单栏。
+     * 4 号页 · 手势：三条开关 + 两个触发键候选，整宽单栏。
      *
-     * 2.9.3 从「界面与操作」的右栏拆出来：单击 / 双击是**四枚候选**的段选，
+     * 2.9.3 从「外观」的右栏拆出来：单击 / 双击是**四枚候选**的段选，
      * 466 宽只装得下 98 一枚、只能把字号退到 CAP；整宽行里 4 枚各 198，
      * 28 号读得开。拆页之后 3 号页只剩值项、4 号页只剩手势，各自成组。
      */

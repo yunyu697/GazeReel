@@ -58,7 +58,7 @@ guardSince: 7c9b168
 | `visionos-screen-fisheye-sample.html` | 定稿·已实现 | VrUiLayer.kt:6694（码内以 `-fisheye-` 简写引用，全名未出现） |
 | `visionos-screen-sample.html` | 定稿·已实现 | VrUiLayer.kt:6694 |
 | `visionos-settings-sample.html` | 参考·已取代（行 72 / 三页 / 20 号字，2.9.3 起由 293 稿取代） | VrUiLayer.kt 旧骨架，仅历史对照 |
-| `visionos-settings-293.html` | 定稿·已实现（2.9.4 补：`.nav` 改为带区 74..634 居中，`.nav a` 60/间 4） | VrUiLayer.kt settingsHomePage / settingsScreenPage / settingsUiPage / settingsHandPage（行 92·108、段 44×220、基线 +0.05em）；左栏首行由带区算 228 |
+| `visionos-settings-293.html` | 定稿·已实现（2.9.4 补：`.nav` 改为带区 74..634 居中，`.nav a` 60/间 4；2.9.5 补：四页名收两字——播放 / 画面 / 外观 / 手势） | VrUiLayer.kt settingsHomePage / settingsScreenPage / settingsUiPage / settingsHandPage（行 92·108、段 44×220、基线 +0.05em）；左栏首行由带区算 228 |
 | `visionos-stack-detail-sample.html` | 定稿·已实现 | VrUiLayer.kt:2628 |
 | `visionos-subtitle-sample.html` | 定稿·已实现 | VrUiLayer.kt:5042、VrUiLayer.kt:5055 |
 | `visionos-subtitle-style-sample.html` | 定稿·已实现 | VrUiLayer.kt:5150 |

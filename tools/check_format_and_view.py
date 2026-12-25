@@ -1287,12 +1287,27 @@ ck("开关的「开」跟主题强调色走，不再钉 iOS 蓝",
    "VrTheme.AccentFill else VrTheme.onLight(0xFF3A3A40" in _fn(_lay18, "setSwitch") and
    "SWITCH_ON" not in _lay18)
 ck("设置左栏四页、行内控件一律整宽（不再有半宽行留豁口）",
-   # 2.9.3：三页 → 四页（手势与光标独立成页）。每页的行都是**整宽单栏**或**双栏等高**，
+   # 2.9.3：三页 → 四页（手势独立成页）。每页的行都是**整宽单栏**或**双栏等高**，
    # 段组按可用宽铺开；四枚候选（单击/双击）留在整宽行里，字号不再为此降档。
-   'val labels = arrayOf("字幕与播放", "画面与环境", "界面与操作", "手势与光标")' in _lay18 and
+   # 2.9.5：页名收成两字（播放 / 画面 / 外观 / 手势），且词表只许有一份 ——
+   # 左栏与页标题都引 [SET_PAGES]。第二份 `arrayOf("<页名>"...)` 就是
+   # 「左栏叫 A、标题叫 B」的病根（DT-2136 同族），本项红。
+   'private val SET_PAGES = arrayOf("播放", "画面", "外观", "手势")' in _lay18 and
+   "val labels = SET_PAGES" in _fn(_lay18, "settingsRail") and
+   "val titles = SET_PAGES" in _fn(_lay18, "settingsTitle") and
+   '"字幕与播放"' not in _lay18 and
+   '"界面与操作"' not in _lay18 and
    "uiopsSegsAfterKey(" in _fn(_lay18, "settingsHandPage") and
    # 段选按宽度静默降档正是「同一行标签 28、选项 20」的病根，从此不许再出现。
    "sChip.textSize = if (" not in _segbody19)
+
+_pg_names = re.findall(
+    r'"([^"]+)"', re.search(r'private val SET_PAGES = arrayOf\((.*?)\)', _lay18, re.S).group(1))
+_row_keys = set(re.findall(r'uiopsKey\(\w+, "([^"]+)"\)', _lay18)) |     set(re.findall(r'uiopsSegsAfterKey\(\s*r, "([^"]+)"', _lay18))
+ck("页名不与同页行名撞车（页叫「外观」、页里还有一行也叫「外观」＝看着像重复）",
+   # 2.9.5：页名收两字后，「外观」既是页名也是第 2 页的一行（夜间/日间），视觉上像重复渲染。
+   # 所以那一行改叫「明暗」。反证：把行名写回 "外观"，本项立刻红。
+   not (set(_pg_names) & _row_keys))
 
 ck("左栏导航两页共用同一条居中规则（带区心 − 组高/2，不再写死落点）",
    # 2.9.4：片库与设置左栏一律「在页眉与页脚之间居中」。上一版设置页是死值
