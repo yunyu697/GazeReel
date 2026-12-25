@@ -78,7 +78,13 @@
   .r.bar .track i{ position:absolute; left:0; top:0; height:5px; border-radius:2.5px; background:#fff; }
   .r.bar .track b{ position:absolute; top:-2.5px; width:2px; height:10px; margin-left:-1px;
     background:rgba(255,255,255,.45); }
-  .r.bar .track u{ position:absolute; top:-7.5px; width:20px; height:20px; margin-left:-10px;
+  /* 2.9.6：外观页「一行两项」——半宽成对，中间一条竖缝（上下各缩 16）。 */
+.r.pair{ padding:0; gap:16px; }
+.r.pair > *{ position:relative; width:466px; flex:0 0 auto; }
+.r.pair > * + *::before{ content:""; position:absolute; left:-8px; top:16px; bottom:16px;
+  width:1px; background:var(--hair); }
+.r.pair .cell-seg{ height:108px; display:flex; align-items:center; padding:0 28px; }
+.r.bar .track u{ position:absolute; top:-7.5px; width:20px; height:20px; margin-left:-10px;
     border-radius:50%; background:#fff; box-shadow:0 2px 7px rgba(0,0,0,.34); }
 
   /* 段选：一个容器，段宽 (可用宽 − 缝)/n，上限 220；段 44 高、胶囊全圆角、文字恒 28 */
@@ -200,7 +206,7 @@
     </div>
   </div>
 
-  <div class="cap-line">3 · 外观 —— 整宽单栏、行 108、5 行；段选一律 28 号、右缘齐平</div>
+  <div class="cap-line">3 · 外观 —— 量放两边、语义项各占一行；行 108、5 行（两对半宽：字号｜透明度、明暗｜主题）</div>
   <div class="panel">
     <div class="rail">
       <h2>设置</h2>
@@ -219,10 +225,22 @@
           <div class="lab">界面大小</div><div class="num">115%</div>
           <div class="track"><i style="width:0%"></i><b style="left:0"></b><b style="left:20%"></b><b style="left:40%"></b><b style="left:60%"></b><b style="left:80%"></b><b style="left:100%"></b><u style="left:0%"></u></div>
         </div>
-        <div class="r ui"><span class="k">明暗</span>
-          <span class="segs"><span class="seg on">夜间</span><span class="seg">日间</span></span></div>
-        <div class="r ui"><span class="k">主题</span>
-          <span class="dots"><i class="dot" style="background:#f5f5f7"></i><i class="dot" style="background:#4cc9d8"></i><i class="dot on" style="background:#e8a33d"></i><i class="dot" style="background:#6f7ce8"></i></span></div>
+        <div class="r ui pair">
+          <div class="r bar tall cell">
+            <div class="lab">字号</div><div class="num">100%</div>
+            <div class="track"><i style="width:33.3%"></i><b style="left:0"></b><b style="left:33.3%"></b><b style="left:66.6%"></b><b style="left:100%"></b><u style="left:33.3%"></u></div>
+          </div>
+          <div class="r bar tall cell">
+            <div class="lab">界面透明度</div><div class="num">100%</div>
+            <div class="track"><i style="width:0%"></i><b style="left:0"></b><b style="left:33.3%"></b><b style="left:66.6%"></b><b style="left:100%"></b><u style="left:0%"></u></div>
+          </div>
+        </div>
+        <div class="r ui pair">
+          <div class="cell-seg"><span class="k">明暗</span>
+            <span class="segs"><span class="seg on">夜间</span><span class="seg">日间</span></span></div>
+          <div class="cell-seg"><span class="k">主题</span>
+            <span class="dots"><i class="dot" style="background:#f5f5f7"></i><i class="dot" style="background:#4cc9d8"></i><i class="dot on" style="background:#e8a33d"></i><i class="dot" style="background:#6f7ce8"></i></span></div>
+        </div>
         <div class="r ui"><span class="k">快退 / 快进步长</span>
           <span class="segs"><span class="seg on">15 秒</span><span class="seg">30 秒</span><span class="seg">60 秒</span></span></div>
         <div class="r ui"><span class="k">重定倒计时</span>

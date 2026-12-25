@@ -1147,6 +1147,11 @@ class VrUiLayer(
             if (state.screen == VrScreen.PLAYER && state.overlay == VrOverlay.NONE)
                 VrTheme.MODE_DARK else state.look
         )
+
+        // 2.9.6：字号档与界面透明度档每帧落一次。两条都**从基准值重算**，不在上一帧的
+        // 结果上再乘一次 —— 档位来回拨不会漂；`VrTheme.uiAlpha` 是满档时 dim() 直接短路。
+        VrType.applyScale(state.settings.uiFontPercent)
+        VrTheme.uiAlpha = state.settings.uiOpacityPercent / 100f
         // alpha35：轨道每帧重算；控制台收起时归零，避免拿上一帧的旧轨道换算。
         pendingSeekLeft = 0f
         pendingSeekRight = 0f
@@ -2745,7 +2750,8 @@ class VrUiLayer(
         // 「圆角外露黑直角」（转储实测：弧外 α94~106，弧内 α245，一步 150 的台阶）。
         canvas.save()
         canvas.clipPath(VisionShape.path(1280f, 720f, 46f))
-        fill.color = VrTheme.onLight(0x4D04060A, 0x140A0E16)
+        // 2.9.6：左栏也是「面」，跟透明度档；右缘那条 1px 分隔线本身不乘（它是发丝线）。
+        fill.color = VrTheme.dim(VrTheme.onLight(0x4D04060A, 0x140A0E16))
         canvas.drawRect(0f, 0f, 260f, 720f, fill)
         fill.color = VrTheme.onLight(0x21FFFFFF, 0x1A0A0E16)
         canvas.drawRect(259f, 0f, 260f, 720f, fill)
@@ -6456,7 +6462,7 @@ class VrUiLayer(
         canvas.save()
         canvas.clipPath(VisionShape.path(SET_W, SET_H, SET_R))
         // 侧栏：稿 `--sidebg` 暗档 rgba(4,6,10,.30) / 亮档 rgba(236,238,243,.55)
-        fill.color = VrTheme.onLight(0x4D04060A, 0x8FECEEF3)
+        fill.color = VrTheme.dim(VrTheme.onLight(0x4D04060A, 0x8FECEEF3))
         canvas.drawRect(0f, 0f, SET_SIDE, SET_H, fill)
         fill.color = VrTheme.onLight(0x21FFFFFF, 0x1A0A0E16)
         canvas.drawRect(SET_SIDE - 1f, 0f, SET_SIDE, SET_H, fill)
@@ -7720,13 +7726,40 @@ class VrUiLayer(
     }
 
     /**
-     * 3 号页 · 外观：**整宽单栏**（1180），一行一项。
+     * 2.9.6：**一行两项**的半宽成对布局。
      *
-     * 2.9.3 重排：原来这一页是双栏，左栏 466 里塞 4 枚段选（主题 / 点击 / 双击），
-     * `快退 / 快进步长`、`重定倒计时` 的段组只能掉到第二行 —— 左栏 8 行、右栏 7 行
-     * 全是开关，一边挤成两层、一边空着。取舍之后：值项（有段选/轨道的）留这一页，
-     * 手势类开关行分到 4 号页；每行「标签 + 控件」同高，段选从标签右缘铺到行右内距，
-     * 标签与选项同一个字号（BODY 28）。
+     * 返回左、右两个矩形，中间一条竖缝（与行缝同色、上下各缩 16）。为什么不拆成两个容器：
+     * 外观页的格子节奏是「一张整宽卡、行间一条发丝线」，拆容器会在页中间开出两个圆角、
+     * 把 5 行切成 3+2 两块，看上去像两页拼在一起。
+     */
+    private fun uiopsPair(left: Float, index: Int, rowH: Float = UIO_ROW_H_UI): Pair<RectF, RectF> {
+        val top = UIO_TOP + rowH * index
+        val a = RectF(left, top, left + SET_COL, top + rowH)
+        val b = RectF(
+            left + SET_COL + SET_COL_GAP, top,
+            left + SET_COL * 2 + SET_COL_GAP, top + rowH
+        )
+        fill.color = VrTheme.onLight(0x1AFFFFFF, 0x140A0E16)
+        val sx = (a.right + b.left) / 2f
+        canvas.drawRect(sx - 0.5f, top + 16f, sx + 0.5f, top + rowH - 16f, fill)
+        return a to b
+    }
+
+    /**
+     * 3 号页 · 外观：**量放两边、语义项各占一行**。
+     *
+     * 2.9.3 这一页是整宽单栏 5 行（界面大小 / 明暗 / 主题 / 步长 / 倒计时），2.9.6 用户要
+     * 「字号调节」与「界面透明度调节」两项。纵向预算只有 540（108×5 占到 656，底下只剩 64），
+     * 再加两行要 764 —— 直接越过 720。所以不是「加两行」，是**把同一行的宽度用起来**：
+     *   ① 界面大小（整宽 · 6 档轨）
+     *   ② 字号 ｜ 界面透明度（半宽成对 · 各 4 档轨）
+     *   ③ 明暗 ｜ 主题（半宽成对 · 两枚段选 / 四个色点）
+     *   ④ 快退 / 快进步长（整宽 · 3 枚段选）
+     *   ⑤ 重定倒计时（整宽 · 3 枚段选）
+     * 仍是 5 行 540。④⑤ 不并半宽：半宽只剩 ~52px，`15 秒` 这种 4 字标签会先被截字。
+     *
+     * 行名「明暗」不叫「外观」：页名已经是「外观」，页里再有一行同名，看着像重复渲染
+     * （2.9.5 随页名收两字一并改）。
      */
     private fun settingsUiPage(state: VrUiState) {
         val s = state.settings
@@ -7744,27 +7777,40 @@ class VrUiLayer(
             uiIdx / (uiSteps.size - 1f), "uiScale", uiSteps.size
         )
 
-        // ② 明暗：两档段选。行名不再叫「外观」—— 页名已经是「外观」，页里再有一行同名，
-        // 看着像重复渲染（2.9.5 随页名收两字一并改）；值仍是 夜间 / 日间。
+        // ② 字号 ｜ 界面透明度：两条 4 档分档轨，半宽并排。
+        uiopsHair(uiopsRow(left, 1, UIO_ROW_H_UI, full))
+        val (fontRow, opacityRow) = uiopsPair(left, 1)
+
+        val fontSteps = VrSettings.UI_FONT_STEPS
+        val fontIdx = fontSteps.indexOfFirst { it == s.uiFontPercent }.coerceAtLeast(0)
+        uiopsRowBar(
+            fontRow, "字号",
+            { i -> VrSettings.uiFontLabel(fontSteps[(i ?: fontIdx).coerceIn(0, fontSteps.lastIndex)]) },
+            fontIdx / (fontSteps.size - 1f), "uiFont", fontSteps.size
+        )
+
+        val opaSteps = VrSettings.UI_OPACITY_STEPS
+        val opaIdx = opaSteps.indexOfFirst { it == s.uiOpacityPercent }.coerceAtLeast(0)
+        uiopsRowBar(
+            opacityRow, "界面透明度",
+            { i -> VrSettings.uiOpacityLabel(opaSteps[(i ?: opaIdx).coerceIn(0, opaSteps.lastIndex)]) },
+            opaIdx / (opaSteps.size - 1f), "uiOpacity", opaSteps.size
+        )
+
+        // ③ 明暗 ｜ 主题：一枚两档段选 + 四个色点，半宽各占一边。
+        uiopsHair(uiopsRow(left, 2, UIO_ROW_H_UI, full))
+        val (lookRow, themeRow) = uiopsPair(left, 2)
         val looks = ThemeStore.looks
         val lookIdx = looks.indexOf(state.look).coerceAtLeast(0)
-        uiopsRow(left, 1, UIO_ROW_H_UI, full).let { r ->
-            uiopsHair(r)
-            uiopsSegsAfterKey(
-                r, "明暗", looks.map { ThemeStore.labelOfLook(it) }, lookIdx,
-                looks.indices.map { "uioLook$it" },
-                looks.map { VrAction.SetLook(it) }
-            )
-        }
-
-        // ③ 主题：四色点。色点不带字，整宽行里右对齐即可。
+        uiopsSegsAfterKey(
+            lookRow, "明暗", looks.map { ThemeStore.labelOfLook(it) }, lookIdx,
+            looks.indices.map { "uioLook$it" },
+            looks.map { VrAction.SetLook(it) }
+        )
         val tids = ThemeStore.ids
         val tIdx = tids.indexOf(state.themeId).coerceAtLeast(0)
-        uiopsRow(left, 2, UIO_ROW_H_UI, full).let { r ->
-            uiopsHair(r)
-            uiopsKey(r, "主题")
-            uiopsDots(r, tids, tIdx, tids.map { "uioThm$it" }, tids.map { VrAction.SetTheme(it) })
-        }
+        uiopsKey(themeRow, "主题")
+        uiopsDots(themeRow, tids, tIdx, tids.map { "uioThm$it" }, tids.map { VrAction.SetTheme(it) })
 
         // ④ 快退 / 快进步长：3 档段选，一行放得下 28 号。
         val seekSteps = VrSettings.SEEK_STEP_CHOICES

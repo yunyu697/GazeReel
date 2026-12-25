@@ -257,7 +257,9 @@ object VisionShape {
 
         // 3) 面
         body.shader = null
-        body.color = veil
+        // 2.9.6：玻璃面也吃界面透明度档 —— 面板 / 浮条 / 胶囊是同一族「面」，
+        // 只有它们透，文字与描边不透（可读性底线见 VrTheme.uiAlpha）。
+        body.color = VrTheme.dim(veil)
         draw(canvas, rect, radius, body)
 
         canvas.save()
@@ -362,7 +364,8 @@ object VisionShape {
         val p = path(w, h, radius)
 
         body.shader = null
-        body.color = face
+        // 2.9.6：卡片底是「面」，跟着界面透明度档走（文字另画，不受影响）。
+        body.color = VrTheme.dim(face)
         draw(canvas, rect, radius, body)
 
         canvas.save()
@@ -371,13 +374,13 @@ object VisionShape {
 
         shade.shader = LinearGradient(
             0f, 0f, 0f, 10f,
-            liftTop, liftTop and 0x00FFFFFF, Shader.TileMode.CLAMP
+            VrTheme.dim(liftTop), VrTheme.dim(liftTop) and 0x00FFFFFF, Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, w, 10f, shade)
 
         shade.shader = LinearGradient(
             0f, h - 10f, 0f, h,
-            0x00000000, shadeBottom, Shader.TileMode.CLAMP
+            0x00000000, VrTheme.dim(shadeBottom), Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, h - 10f, w, h, shade)
         shade.shader = null

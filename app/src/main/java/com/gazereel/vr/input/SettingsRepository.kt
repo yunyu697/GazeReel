@@ -88,6 +88,15 @@ class SettingsRepository(context: Context) {
         // 旧值整体抬 25 个百分点并夹到上限（115→140、90→115），迁完打标记不再动，
         // 用户自己后来改的档位不会被反复覆盖。
         uiScalePercent = migrateUiScale(prefs),
+        // 2.9.6：字阶 / 界面透明度。读到的值一律**吸附到最近一档** —— 手改过 prefs、
+        // 或者以后删档，轨道位置都不会指到一个表里没有的值上（那会让滑块停在缝里）。
+        uiFontPercent = nearestStep(
+            prefs.getInt("ui_font_percent", VrSettings.UI_FONT_DEFAULT), VrSettings.UI_FONT_STEPS
+        ),
+        uiOpacityPercent = nearestStep(
+            prefs.getInt("ui_opacity_percent", VrSettings.UI_OPACITY_DEFAULT),
+            VrSettings.UI_OPACITY_STEPS
+        ),
         seekStepSeconds = prefs.getInt("seek_step_seconds", VrSettings.SEEK_STEP_DEFAULT)
             .takeIf { it in VrSettings.SEEK_STEP_CHOICES } ?: VrSettings.SEEK_STEP_DEFAULT,
         // 2.5.1-alpha10：档位从「宽度百分比」换成「等效横张角」，旧值必须迁移而不是丢弃。
@@ -165,6 +174,9 @@ class SettingsRepository(context: Context) {
         return next
     }
 
+    /** 2.9.6：档位吸附 —— [VrSettings.stepOf] 就是「最近一档」那张表，不另写一份。 */
+    private fun nearestStep(raw: Int, steps: IntArray): Int = steps[VrSettings.stepOf(steps, raw)]
+
     /**
      * 2.5.1-alpha10 迁移：老安装存的是 `screen_width_percent`（80~250）。
      * 新值优先；没有新值但**有旧值**时按等效横张角折算到最近一档；
@@ -221,6 +233,8 @@ class SettingsRepository(context: Context) {
             .putString("trigger_double", next.doubleBinding.name)
             .putString("trigger_long", next.longBinding.name)
             .putInt("ui_scale_percent", next.uiScalePercent)
+            .putInt("ui_font_percent", next.uiFontPercent)
+            .putInt("ui_opacity_percent", next.uiOpacityPercent)
             .putInt("seek_step_seconds", next.seekStepSeconds)
             .putInt("screen_span_deg", next.screenSpanDeg)
             .putBoolean("screen_curved", next.screenCurved)

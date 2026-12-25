@@ -58,23 +58,69 @@ object VrType {
      */
     const val U = 4f
 
+    /**
+     * 2.9.6：六档从 `const` 改成**每帧可重算的 var**，因为用户要多一个「字号」档。
+     *
+     * 为什么不把倍数乘在各绘制点上：那要改 90 多个 `textSize =`，漏一处就是「一行里两种字号」；
+     * 而所有绘制点本来就只认这六个名字，把乘法收进令牌，**一个入口**就位。
+     * 基准值仍是下面这六个 `_BASE` 常数（`check_ui_grid.py` 的四栅格/递增/下限判据照旧对它们生效），
+     * [applyScale] 每帧按档位从基准重算 —— 永远从基准算，不在上一帧的结果上再乘一次，
+     * 所以切档不会漂。
+     *
+     * 只乘这一层：片库卡片/海报/列表内部的 `LIB_FS_*` 不跟字号档（那几处用户明确说没问题），
+     * 于是「片库页的框也跟着变」这种连带破坏不会发生。
+     */
+    private const val CAP_BASE = 20f
+    private const val SMALL_BASE = 24f
+    private const val BODY_BASE = 28f
+    private const val TITLE_BASE = 36f
+    private const val HEAD_BASE = 48f
+    private const val NUM_BASE = 72f
+
     /** 角标 / 单位 / 时长 / 「正在看」这类短标。吃过 11、11.5、13。 */
-    const val CAP = 20f
+    var CAP = CAP_BASE
+        private set
 
     /** 说明行 / 表头 / 分组名 / 次级标签。吃过 14、15、17。 */
-    const val SMALL = 24f
+    var SMALL = SMALL_BASE
+        private set
 
     /** 正文 / 列表行 / 按钮文字 / 开关标签。吃过 18、19、20、21。 */
-    const val BODY = 28f
+    var BODY = BODY_BASE
+        private set
 
     /** 浮层标题 / 分区标题。吃过 22、25、26。 */
-    const val TITLE = 36f
+    var TITLE = TITLE_BASE
+        private set
 
     /** 页面大标题 / 片库标题。吃过 30、32、34。 */
-    const val HEAD = 48f
+    var HEAD = HEAD_BASE
+        private set
 
     /** 瞳距、音量这类大数字。吃过 58、60。 */
-    const val NUM = 72f
+    var NUM = NUM_BASE
+        private set
+
+    /** 当前字号档（百分比）。只给日志/取证读，绘制一律读上面那六个令牌。 */
+    var scalePercent = 100
+        private set
+
+    /**
+     * 落一次字号档。取值来自 `VrSettings.UI_FONT_STEPS`（95 / 100 / 110 / 120）。
+     *
+     * 取整到整像素：半像素字号在 VR 里字形会发虚（与「令牌取 4 的倍数」同一条理由，
+     * 只是这里由用户档位决定，保证落在整像素即可）。
+     */
+    fun applyScale(percent: Int) {
+        val k = percent.coerceIn(50, 200) / 100f
+        scalePercent = percent
+        CAP = Math.round(CAP_BASE * k).toFloat()
+        SMALL = Math.round(SMALL_BASE * k).toFloat()
+        BODY = Math.round(BODY_BASE * k).toFloat()
+        TITLE = Math.round(TITLE_BASE * k).toFloat()
+        HEAD = Math.round(HEAD_BASE * k).toFloat()
+        NUM = Math.round(NUM_BASE * k).toFloat()
+    }
 
     /**
      * 行高：1.4 × 字号，向上取 4 的倍数。

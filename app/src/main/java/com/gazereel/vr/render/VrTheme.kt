@@ -385,6 +385,23 @@ object VrTheme {
     /** 浮层实际用的底：真机热调覆盖不透明度，色相保持不变。 */
     fun floatVeil(base: Int): Int =
         GlassTune.floatAlpha?.let { (it shl 24) or (base and 0x00FFFFFF) } ?: base
+
+    /**
+     * 2.9.6：界面透明度档（1.00 / 0.92 / 0.84 / 0.76）。`VrUiLayer.render` 每帧从设置写入。
+     *
+     * 只乘「面」—— 面板 veil、卡片底、浮层底、左栏底。**文字 / 图标 / 描边一律不乘**：
+     * 字跟着一起透，76% 档在暗场景里白字就掉到 4.5:1 以下、戴镜读小字开始费劲 ——
+     * 那不是「透明」，那是「看不清」。所以这个倍数只出现在 [dim] 的调用点上，
+     * 而 [dim] 只被 drawMatte / 面板 / 底栏三类「面」调用。
+     */
+    var uiAlpha: Float = 1f
+
+    /** 把一个面色的 alpha 按当前透明度档缩一档。无色（alpha=0）与满档原样返回。 */
+    fun dim(color: Int): Int {
+        if (uiAlpha >= 0.999f) return color
+        val a = Math.round(((color ushr 24) and 0xFF) * uiAlpha).coerceIn(0, 0xFF)
+        return (a shl 24) or (color and 0x00FFFFFF)
+    }
     /** 设置卡片的哑光面，比面板再亮一档。 */
     var CARD_FACE = 0xFF28282D.toInt()
         private set

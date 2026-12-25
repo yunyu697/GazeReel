@@ -1286,7 +1286,7 @@ ck("两块说明带的渐变按文字落点给底（三段，亮封面上仍可�
 ck("开关的「开」跟主题强调色走，不再钉 iOS 蓝",
    "VrTheme.AccentFill else VrTheme.onLight(0xFF3A3A40" in _fn(_lay18, "setSwitch") and
    "SWITCH_ON" not in _lay18)
-ck("设置左栏四页、行内控件一律整宽（不再有半宽行留豁口）",
+ck("设置左栏四页；行内控件按可用宽铺开（整宽 / 双栏等高 / 半宽成对，不留豁口）",
    # 2.9.3：三页 → 四页（手势独立成页）。每页的行都是**整宽单栏**或**双栏等高**，
    # 段组按可用宽铺开；四枚候选（单击/双击）留在整宽行里，字号不再为此降档。
    # 2.9.5：页名收成两字（播放 / 画面 / 外观 / 手势），且词表只许有一份 ——
@@ -1298,6 +1298,9 @@ ck("设置左栏四页、行内控件一律整宽（不再有半宽行留豁口�
    '"字幕与播放"' not in _lay18 and
    '"界面与操作"' not in _lay18 and
    "uiopsSegsAfterKey(" in _fn(_lay18, "settingsHandPage") and
+    # 2.9.6：外观页出现「一行两项」的半宽成对（字号｜界面透明度、明暗｜主题），
+    # 它仍是同一张卡里的行，不是第二个容器 —— 页里只有 uiopsBoxOf 那一次底。
+    "uiopsPair(" in _fn(_lay18, "settingsUiPage") and
    # 段选按宽度静默降档正是「同一行标签 28、选项 20」的病根，从此不许再出现。
    "sChip.textSize = if (" not in _segbody19)
 
@@ -1308,6 +1311,58 @@ ck("页名不与同页行名撞车（页叫「外观」、页里还有一行也�
    # 2.9.5：页名收两字后，「外观」既是页名也是第 2 页的一行（夜间/日间），视觉上像重复渲染。
    # 所以那一行改叫「明暗」。反证：把行名写回 "外观"，本项立刻红。
    not (set(_pg_names) & _row_keys))
+
+# ── 2.9.6：字号档 / 界面透明度档 ──────────────────────────────────────
+_page26 = _fn(_lay18, "settingsUiPage")
+ck("字号与界面透明度走「有档位的量」那一条通道（分档轨 + 档位表只许一份）",
+   # 用户原话：「增加字号调节和界面透明度调节功能，注意调节的范围做成几档就可以了」。
+   # 两档都必须是分档轨（uiopsRowBar），不是段选、不是滑杆；档位表只在 VrSettings 里
+   # 定义一次，indexedSteps / indexedValueLabel / indexedValueOf / commitIndexed 四张
+   # 分派表都要挂上 —— 少挂一处就是「拖了轨道，值不动」。
+   'val UI_FONT_STEPS = intArrayOf(95, 100, 110, 120)' in _st18 and
+   'val UI_OPACITY_STEPS = intArrayOf(100, 92, 84, 76)' in _st18 and
+   '"uiFont" -> UI_FONT_STEPS' in _st18 and
+   '"uiOpacity" -> UI_OPACITY_STEPS' in _st18 and
+   '"uiFont" -> uiFontLabel(value)' in _st18 and
+   '"uiFont" -> s.uiFontPercent' in _ct18 and
+   '"uiOpacity" -> s.uiOpacityPercent' in _ct18 and
+   '"uiFont" -> cur.copy(uiFontPercent = value)' in _ct18 and
+   '"uiOpacity" -> cur.copy(uiOpacityPercent = value)' in _ct18 and
+   _page26.count('"uiFont", fontSteps.size') == 1 and
+   _page26.count('"uiOpacity", opaSteps.size') == 1)
+
+ck("外观页加两项不靠加行（预算仍是 108×5 = 540）",
+   # 纵向预算：UIO_TOP 116 + 540 = 656，底下只剩 64；再加两整行要 764，直接越过 720。
+   # 反证：把字号/透明度各拆成一整行，本项立刻红（且机侧图会压到「完成」按钮上）。
+   "UIO_TOP + UIO_ROW_H_UI * 5))" in _page26 and
+   _page26.count("uiopsPair(left,") == 2 and
+   _page26.count("uiopsRowBar(") == 3)
+
+ck("透明度只乘「面」，文字/图标不跟着透",
+   # 可读性底线：76% 档下面板透到能看见画面在动，白字必须仍是满不透明。
+   # 反证：在 label()/centerText() 里插一个 VrTheme.dim(...)，本项立刻红。
+   # dim 的合法落点只有「面」：VrUiLayer 的两处左栏底（片库 / 设置）+ VisionShape 的
+   # 卡片底与玻璃面，共 4 处；出现在别处就说明有非「面」的东西被透掉了。
+   len(re.findall(r"VrTheme\.dim\(", _lay18)) == 2 and
+   'VrTheme.dim(VrTheme.onLight(0x4D04060A, 0x140A0E16))' in _lay18 and
+   'VrTheme.dim(VrTheme.onLight(0x4D04060A, 0x8FECEEF3))' in _lay18 and
+   "VrTheme.dim(" not in _fn(_lay18, "label") and
+   "VrTheme.dim(" not in _fn(_lay18, "mediumLabel") and
+   "VrTheme.dim(" not in _fn(_lay18, "centerText"))
+
+ck("字号档只动令牌，片库卡片字号不跟随",
+   # 六档令牌由 VrType.applyScale 每帧从基准重算；片库卡片/海报/列表内部走 LIB_FS_*，
+   # 那一层不参与 —— 用户明确说过那几处的字号没问题。
+   _lay18.count("VrType.applyScale(state.settings.uiFontPercent)") == 1 and
+   # applyScale 只许动这六档（`= Math.round(...)` 恰好 6 处）：多一处就意味着
+   # 有别的字号（例如片库卡片的 LIB_FS_*）被卷进字号档 —— 用户说过那几处没问题。
+   (lambda body: bool(body) and body.count("= Math.round(") == 6)(
+       re.search(r"fun applyScale\(.*?\n    \}",
+                 (ROOT / "app/src/main/java/com/gazereel/vr/render/VrType.kt")
+                 .read_text(encoding="utf-8"), re.S) and
+       re.search(r"fun applyScale\(.*?\n    \}",
+                 (ROOT / "app/src/main/java/com/gazereel/vr/render/VrType.kt")
+                 .read_text(encoding="utf-8"), re.S).group(0)))
 
 ck("左栏导航两页共用同一条居中规则（带区心 − 组高/2，不再写死落点）",
    # 2.9.4：片库与设置左栏一律「在页眉与页脚之间居中」。上一版设置页是死值

@@ -257,6 +257,24 @@ data class VrSettings(
      */
     val uiScalePercent: Int = UI_SCALE_DEFAULT,
 
+    /**
+     * 2.9.6：**字阶档**（百分比）。与 [uiScalePercent] 是两个不同的题目，不要混：
+     * - 界面大小改的是「面板在眼前占多大」（物理尺寸整块缩放，命中跟着走）；
+     * - 字号改的是「同一块面板里，字相对占多大」（只乘 [com.gazereel.vr.render.VrType]
+     *   那六档令牌，行高/间距不动）。
+     *
+     * 为什么两件事都要有：面板推到 180% 时字确实大了，但边也被推出视场；反过来，只想让
+     * 字大一点而不想画面变挤，就只能动令牌。片库卡片/海报/列表内部的字走 `LIB_FS_*`，
+     * 不跟这一档 —— 那几处的字号是用户明确说过「没问题」的。
+     */
+    val uiFontPercent: Int = UI_FONT_DEFAULT,
+
+    /**
+     * 2.9.6：**界面透明度**（百分比）。只乘「面」的 alpha（面板 veil、卡片底、浮层底），
+     * 文字保持满不透明 —— 降到 76% 时背后画面能看见在动，白字仍按原对比读得到。
+     */
+    val uiOpacityPercent: Int = UI_OPACITY_DEFAULT,
+
     /** alpha43：控制台「前进 / 后退」一次跳多少秒。真机上 60 秒不一定合用。 */
     val seekStepSeconds: Int = SEEK_STEP_DEFAULT,
 
@@ -500,6 +518,31 @@ data class VrSettings(
         const val UI_SCALE_MIN = 115
         const val UI_SCALE_MAX = 180
 
+        // ── 2.9.6：字阶档 / 界面透明度档 ─────────────────────────────────
+        /**
+         * 字号档：**4 档、±20% 以内**。
+         *
+         * 用户原话「范围做成几档就可以了，范围太大了也没什么用」。上限 120% 不是随手截的：
+         * 设置页行高 108、段选胶囊 44，正文 28 × 120% = 34 在 44 高的胶囊里上下各留 5px，
+         * 再往上就到 36+，胶囊里的字会先贴边；要更大的字该动行高与胶囊，不是把倍数推上去。
+         * 95% 只给「嫌挤、想一屏多看一行」的人，不超过一档，避免把字缩回 2.8.8 之前的观感。
+         */
+        val UI_FONT_STEPS = intArrayOf(95, 100, 110, 120)
+        const val UI_FONT_DEFAULT = 100
+
+        /**
+         * 界面透明度档：**只做 100 / 92 / 84 / 76 四档，不连续**。
+         *
+         * 乘的是「面」的 alpha（面板 veil 与卡片底），**文字不跟着透** —— 这是可读性的底线：
+         * 面板 76% 时背后画面已经能看见在动，白字仍是满不透明度。76% 是实测下限：
+         * 再往下（例如 60%）暗场景里白字对比会掉到 3:1 附近，戴镜读小字开始费劲。
+         */
+        val UI_OPACITY_STEPS = intArrayOf(100, 92, 84, 76)
+        const val UI_OPACITY_DEFAULT = 100
+
+        fun uiFontLabel(percent: Int): String = "$percent%"
+        fun uiOpacityLabel(percent: Int): String = "$percent%"
+
         // ── alpha43：快进 / 快退步长 ─────────────────────────────────────
         /** 稿 `data-lv="15 秒;30 秒;60 秒"` 三档；5/120/300 是凑数档，已收掉。 */
         val SEEK_STEP_CHOICES = intArrayOf(15, 30, 60)
@@ -680,6 +723,8 @@ data class VrSettings(
             "fisheyeFov" -> FISHEYE_FOV_STEPS
             "fisheyeCircle" -> FISHEYE_CIRCLE_STEPS
             "uiScale" -> UI_SCALE_STEPS
+            "uiFont" -> UI_FONT_STEPS
+            "uiOpacity" -> UI_OPACITY_STEPS
             "seekStep" -> SEEK_STEP_CHOICES
             else -> null
         }
@@ -700,6 +745,8 @@ data class VrSettings(
             "fisheyeFov" -> fisheyeFovLabel(value)
             "fisheyeCircle" -> fisheyeCircleLabel(value)
             "uiScale" -> uiScaleLabel(value)
+            "uiFont" -> uiFontLabel(value)
+            "uiOpacity" -> uiOpacityLabel(value)
             "seekStep" -> seekStepLabel(value)
             else -> "$value"
         }

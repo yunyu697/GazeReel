@@ -33,11 +33,21 @@ def ck(name, cond, detail=""):
 
 
 def parse_consts(src):
-    """把 `const val X = 表达式` 折成数值；表达式里只允许四则运算与已解析的名字。"""
+    """把 `const val X = 表达式` 折成数值；表达式里只允许四则运算与已解析的名字。
+
+    2.9.6：字阶六档从 `const` 改成 `var NAME = NAME_BASE`（用户要「字号档」，令牌必须
+    每帧可重算），所以这里**也收 `var`**：判据要守的是「六档的基准值仍是那六个数」，
+    而不是「它必须写成 const」。派生写法（`var CAP = CAP_BASE`）靠上面的 out 表求解，
+    基准常数本身仍由 `const val CAP_BASE = 20f` 这类声明提供。
+    """
     out = {}
-    literal = re.compile(r"const val (\w+) = (.+)")
+    literal = re.compile(r"(?:const )?val (\w+) = (.+)")
+    derived = re.compile(r"var (\w+) = (\w+)")
     for line in src.splitlines():
-        m = literal.search(line.strip())
+        s = line.strip()
+        m = literal.search(s)
+        if not m:
+            m = derived.search(s)
         if not m:
             continue
         name, expr = m.group(1), m.group(2).strip()

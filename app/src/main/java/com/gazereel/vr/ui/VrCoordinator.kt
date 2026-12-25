@@ -2419,6 +2419,9 @@ class VrCoordinator(
         "fisheyeFov" -> uiState.format.fisheyeFovDeg ?: s.fisheyeFovDeg
         "fisheyeCircle" -> uiState.format.fisheyeCirclePercent ?: s.fisheyeCirclePercent
         "uiScale" -> s.uiScalePercent
+        // 2.9.6：字阶与界面透明度也是「有档位的量」，走同一条分档轨通道。
+        "uiFont" -> s.uiFontPercent
+        "uiOpacity" -> s.uiOpacityPercent
         "seekStep" -> s.seekStepSeconds
         else -> null
     }
@@ -2429,6 +2432,8 @@ class VrCoordinator(
         "fisheyeFov" -> "鱼眼张角"
         "fisheyeCircle" -> "鱼眼画面圆"
         "uiScale" -> "界面大小"
+        "uiFont" -> "字号"
+        "uiOpacity" -> "界面透明度"
         "seekStep" -> "快退/快进步长"
         else -> key
     }
@@ -2455,6 +2460,9 @@ class VrCoordinator(
             "fisheyeFov", "fisheyeCircle" ->
                 if (projection == Projection.FISHEYE) "凝视轨道直接落档 · 松眼即生效"
                 else "凝视轨道直接落档 · 当前不是鱼眼片，改了不生效"
+            // 2.9.6：这两档的边界要写清楚，否则「调了片库没变」会被当成坏了。
+            "uiFont" -> "凝视轨道直接落档 · 松眼即生效 · 片库卡片与海报的字不跟这档"
+            "uiOpacity" -> "凝视轨道直接落档 · 松眼即生效 · 只透面板与卡片底，文字不透"
             else -> "凝视轨道直接落档 · 松眼即生效"
         }
     }
@@ -2485,6 +2493,8 @@ class VrCoordinator(
             "screenSpan" -> cur.copy(screenSpanDeg = value)
             "contentZoom" -> cur.copy(contentScalePercent = value)
             "uiScale" -> cur.copy(uiScalePercent = value)
+            "uiFont" -> cur.copy(uiFontPercent = value)
+            "uiOpacity" -> cur.copy(uiOpacityPercent = value)
             "seekStep" -> cur.copy(seekStepSeconds = value)
             else -> return
         }
