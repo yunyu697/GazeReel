@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>GazeReel · 设置 · 2.9.3 版式总收（四页）</title>
+<style>
+  /* 2.9.3 版式总收的稿面。数值一律取自代码常量，不从旧稿沿用：
+     SET_W 1280 / SET_H 720 / SET_R 46 / SET_SIDE 260 / SET_PAD 36 / SET_COL 466 / SET_COL_GAP 16
+     UIO_TOP 116 / UIO_ROW_H 92（双栏） / UIO_ROW_H_UI 108（单栏） / UIO_INSET 28
+     UIO_SEG_H 44 / UIO_SEG_W 220 / VrType CAP 20 · SMALL 24 · BODY 28 · TITLE 36 · HEAD 48 */
+  :root{
+    --paper:#0d0e10; --ink:#fff; --ink2:#c9ccd2; --ink3:#9aa0a6; --ink4:#6f757c;
+    --panel:rgba(30,33,40,.90); --group:rgba(255,255,255,.075);
+    --group-edge:rgba(255,255,255,.09); --hair:rgba(255,255,255,.10);
+    --side:rgba(4,6,10,.30);
+    --cap:20px; --small:24px; --body:28px; --title:36px; --head:48px;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; background:var(--paper); color:var(--ink);
+    font-family:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC","Segoe UI",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased; }
+  .sheet{ width:1440px; margin:0 auto; padding:30px 30px 44px; }
+  .doc-head{ margin:0 0 20px; }
+  .doc-head h1{ font-size:26px; font-weight:600; margin:0 0 8px; }
+  .doc-head p{ font-size:13.5px; color:var(--ink3); margin:0 0 4px; line-height:1.7; }
+  .doc-head code{ color:var(--ink2); }
+
+  .cap-line{ font-size:13px; color:var(--ink4); margin:26px 0 10px; letter-spacing:.4px; }
+
+  /* ── 面板 ───────────────────────────────────────────── */
+  .panel{ position:relative; width:1280px; height:720px; border-radius:46px;
+    background:var(--panel); overflow:hidden;
+    box-shadow:0 26px 60px rgba(0,0,0,.5), inset 0 .5px 0 rgba(255,255,255,.07); }
+  .rail{ position:absolute; inset:0 auto 0 0; width:260px; background:var(--side);
+    border-right:1px solid rgba(255,255,255,.06); }
+  .rail h2{ position:absolute; left:36px; top:44px; margin:0; font-size:var(--head); font-weight:600; }
+  .nav{ position:absolute; left:14px; right:14px; top:50%; transform:translateY(-50%); }
+  .nav a{ display:flex; align-items:center; height:64px; padding:0 20px; border-radius:16px;
+    font-size:var(--body); color:var(--ink2); margin-bottom:6px; }
+  .nav a.on{ background:rgba(255,255,255,.14); color:#fff; box-shadow:inset 0 0 0 1px rgba(255,255,255,.08); }
+  .rail .done{ position:absolute; left:22px; right:22px; bottom:30px; height:56px; border-radius:16px;
+    background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);
+    display:flex; align-items:center; justify-content:center; font-size:var(--body); }
+
+  .content{ position:absolute; left:260px; right:36px; top:40px; }
+  .content h3{ font-size:var(--head); font-weight:600; margin:0 0 30px; }
+
+  /* ── 行与卡 ─────────────────────────────────────────── */
+  .cols{ display:flex; gap:16px; align-items:stretch; }
+  .col{ width:466px; display:flex; }
+  .group{ border-radius:22px; background:var(--group); box-shadow:inset 0 0 0 1px var(--group-edge);
+    overflow:hidden; width:100%; display:flex; flex-direction:column; }
+  .r{ position:relative; display:flex; align-items:center; min-height:92px; flex:1 1 auto; padding:0 28px; }
+  .r.ui{ height:108px; flex:0 0 auto; }
+  .r + .r{ box-shadow:inset 0 1px 0 var(--hair); }
+  .r .k{ font-size:var(--body); color:#fff; flex:0 0 auto; }
+  .r .v{ margin-left:auto; font-size:var(--body); color:var(--ink3); font-variant-numeric:tabular-nums; }
+  .r .v.strong{ color:#fff; }
+  .r .chev{ margin-left:8px; width:18px; height:18px; }
+  .r .chev path{ stroke:rgba(255,255,255,.42); fill:none; stroke-width:1.8;
+    stroke-linecap:round; stroke-linejoin:round; }
+
+  /* 两段式分档轨道：标签 + 读数在上（行高的 30%），轨在下（行高的 24% 处） */
+  .r.bar{ position:relative; display:block; height:92px; flex:1 1 auto; padding:0; }
+  .r.bar .lab{ position:absolute; left:28px; top:14px; font-size:var(--body); }
+  .r.bar .num{ position:absolute; right:28px; top:14px; font-size:var(--body); color:var(--ink3); font-variant-numeric:tabular-nums; }
+    font-variant-numeric:tabular-nums; }
+  .r.bar.tall{ height:108px; flex:0 0 auto; }
+  .r.bar.tall .lab, .r.bar.tall .num{ top:18px; }
+  .r.bar.tall .track{ top:80px; }
+  .r.bar .track{ position:absolute; left:40px; right:40px; top:67px; height:5px; border-radius:2.5px;
+    background:rgba(255,255,255,.16); }
+  .r.bar .track i{ position:absolute; left:0; top:0; height:5px; border-radius:2.5px; background:#fff; }
+  .r.bar .track b{ position:absolute; top:-2.5px; width:2px; height:10px; margin-left:-1px;
+    background:rgba(255,255,255,.45); }
+  .r.bar .track u{ position:absolute; top:-7.5px; width:20px; height:20px; margin-left:-10px;
+    border-radius:50%; background:#fff; box-shadow:0 2px 7px rgba(0,0,0,.34); }
+
+  /* 段选：一个容器，段宽 (可用宽 − 缝)/n，上限 220；段 44 高、胶囊全圆角、文字恒 28 */
+  .segs{ margin-left:auto; display:flex; gap:8px; }
+  .seg{ height:44px; min-width:220px; padding:0 26px; border-radius:22px;
+    display:flex; align-items:center; justify-content:center;
+    font-size:var(--body); color:#c9ccd2; background:rgba(255,255,255,.05);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.08); }
+  .seg.on{ background:#f5f5f7; color:#14161a; box-shadow:none; }
+  .seg.wide{ min-width:0; flex:1 1 auto; }
+
+  .sw{ margin-left:auto; position:relative; width:51px; height:31px; border-radius:16px;
+    background:rgba(255,255,255,.22); flex:0 0 auto; }
+  .sw::after{ content:""; position:absolute; top:2px; left:2px; width:27px; height:27px;
+    border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.28), inset 0 0 0 1px rgba(0,0,0,.12); }
+  .sw.on{ background:#e8a33d; }
+  .sw.on::after{ left:auto; right:2px; }
+
+  .dots{ margin-left:auto; display:flex; gap:22px; align-items:center; }
+  .dot{ width:34px; height:34px; border-radius:50%; }
+  .dot.on{ box-shadow:0 0 0 3px rgba(255,255,255,.85), 0 0 0 6px rgba(0,0,0,.25); }
+
+  .actbar{ display:flex; justify-content:center; }
+  .act{ height:56px; padding:0 28px; border-radius:16px; background:rgba(255,255,255,.10);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);
+    display:flex; align-items:center; justify-content:center; font-size:var(--body); }
+
+  /* ── 规格带 ─────────────────────────────────────────── */
+  .spec{ margin-top:26px; display:flex; gap:16px; }
+  .card{ flex:1 1 0; border-radius:18px; background:var(--group);
+    box-shadow:inset 0 0 0 1px var(--group-edge); padding:20px 22px; }
+  .card h4{ margin:0 0 12px; font-size:15px; font-weight:600; color:#fff; }
+  .card table{ width:100%; border-collapse:collapse; font-size:13px; color:var(--ink2); }
+  .card td{ padding:4px 0; vertical-align:top; }
+  .card td:first-child{ color:var(--ink4); width:44%; }
+  .ladder{ width:100%; border-collapse:collapse; }
+  .ladder td{ padding:7px 0; vertical-align:middle; }
+  .ladder td:first-child{ width:104px; font-size:12px; color:var(--ink4); }
+  .foot{ margin-top:22px; font-size:13px; color:var(--ink4); line-height:1.8; }
+  .foot b{ color:var(--ink3); font-weight:600; }
+</style>
+</head>
+<body>
+<div class="sheet">
+
+  <div class="doc-head">
+    <h1>设置 · 2.9.3 版式总收</h1>
+    <p>四页：字幕与播放 ／ 画面与环境 ／ 界面与操作 ／ 手势与光标。</p>
+    <p>这一版只改<b>版式</b>：字号阶梯、行距、文字在控件里的垂直位置、段选与轨道的位置。功能项与顺序没动，唯一的结构变化是手势从第 3 页拆出去单独成页 —— 四枚候选（单击/双击）在双栏 466 里放不下 28 号字，只能降字号，那正是「同一行标签 28、选项 20」的来源。</p>
+  </div>
+
+  <div class="cap-line">1 · 字幕与播放 —— 双栏、行 92、左右各 6 行齐平</div>
+  <div class="panel">
+    <div class="rail">
+      <h2>设置</h2>
+      <div class="nav">
+        <a class="on">字幕与播放</a>
+        <a>画面与环境</a>
+        <a>界面与操作</a>
+        <a>手势与光标</a>
+      </div>
+      <div class="done">完成</div>
+    </div>
+    <div class="content">
+      <h3>字幕与播放</h3>
+      <div class="cols">
+        <div class="col"><div class="group">
+          <div class="r"><span class="k">字幕样式</span><span class="v strong">中 · 白 · 半透</span><i class="chev"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M6.5 4 L11.5 9 L6.5 14"/></svg></i></div>
+          <div class="r"><span class="k">播放倍速</span><span class="v strong">1.0×</span></div>
+          <div class="r"><span class="k">音轨</span><span class="v">—</span></div>
+          <div class="r"><span class="k">连播下一集</span><span class="sw"></span></div>
+          <div class="r"><span class="k">空间音频</span><span class="v">本机不支持</span></div>
+          <div class="r"><span class="k">瞳距 IPD</span><span class="v strong">62.0 mm</span><i class="chev"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M6.5 4 L11.5 9 L6.5 14"/></svg></i></div>
+        </div></div>
+        <div class="col"><div class="group">
+          <div class="r bar">
+            <div class="lab">凝视时长</div><div class="num strong" style="color:#fff">900 ms</div>
+            <div class="track"><i style="width:62%"></i><b style="left:0"></b><b style="left:25%"></b><b style="left:50%"></b><b style="left:75%"></b><b style="left:100%"></b><u style="left:62%"></u></div>
+          </div>
+          <div class="r"><span class="k">虚拟光标</span><span class="sw on"></span></div>
+          <div class="r"><span class="k">控制台自动淡出</span><span class="sw on"></span></div>
+          <div class="r"><span class="k">锁定视角</span><span class="sw"></span></div>
+          <div class="r"><span class="k">上沿热区</span><span class="sw on"></span></div>
+        </div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cap-line">2 · 画面与环境 —— 整宽单栏、行 108；相机档 4 行 + 尺寸读数，动作带黏在卡底下方 20</div>
+  <div class="panel">
+    <div class="rail">
+      <h2>设置</h2>
+      <div class="nav">
+        <a>字幕与播放</a>
+        <a class="on">画面与环境</a>
+        <a>界面与操作</a>
+        <a>手势与光标</a>
+      </div>
+      <div class="done">完成</div>
+    </div>
+    <div class="content">
+      <h3>画面与环境</h3>
+      <div class="group" style="width:948px">
+        <div class="r ui"><span class="k">投影模式</span>
+          <span class="segs"><span class="seg on">2D 银幕</span><span class="seg">球面</span><span class="seg">鱼眼</span></span></div>
+        <div class="r ui"><span class="k">场景</span>
+          <span class="segs"><span class="seg wide">起居厅</span><span class="seg wide on">放映厅</span><span class="seg wide">夜露天台</span><span class="seg wide">暗室</span></span></div>
+        <div class="r ui"><span class="k">银幕形状</span>
+          <span class="segs"><span class="seg on">平面</span><span class="seg">曲面</span></span></div>
+        <div class="r bar tall">
+          <div class="lab">银幕张角</div><div class="num">60°</div>
+          <div class="track"><i style="width:40%"></i><b style="left:0"></b><b style="left:20%"></b><b style="left:40%"></b><b style="left:60%"></b><b style="left:80%"></b><b style="left:100%"></b><u style="left:40%"></u></div>
+        </div>
+        <div class="r ui" style="height:48px;justify-content:flex-end;background:transparent">
+          <span style="font-size:var(--body);color:#9aa0a6;font-variant-numeric:tabular-nums">5.8 × 3.2 m</span>
+        </div>
+      </div>
+      <div class="actbar" style="margin-top:20px"><span class="act">清除格式记忆</span></div>
+    </div>
+  </div>
+
+  <div class="cap-line">3 · 界面与操作 —— 整宽单栏、行 108、5 行；段选一律 28 号、右缘齐平</div>
+  <div class="panel">
+    <div class="rail">
+      <h2>设置</h2>
+      <div class="nav">
+        <a>字幕与播放</a>
+        <a>画面与环境</a>
+        <a class="on">界面与操作</a>
+        <a>手势与光标</a>
+      </div>
+      <div class="done">完成</div>
+    </div>
+    <div class="content">
+      <h3>界面与操作</h3>
+      <div class="group" style="width:948px">
+        <div class="r bar tall">
+          <div class="lab">界面大小</div><div class="num">115%</div>
+          <div class="track"><i style="width:0%"></i><b style="left:0"></b><b style="left:20%"></b><b style="left:40%"></b><b style="left:60%"></b><b style="left:80%"></b><b style="left:100%"></b><u style="left:0%"></u></div>
+        </div>
+        <div class="r ui"><span class="k">外观</span>
+          <span class="segs"><span class="seg on">夜间</span><span class="seg">日间</span></span></div>
+        <div class="r ui"><span class="k">主题</span>
+          <span class="dots"><i class="dot" style="background:#f5f5f7"></i><i class="dot" style="background:#4cc9d8"></i><i class="dot on" style="background:#e8a33d"></i><i class="dot" style="background:#6f7ce8"></i></span></div>
+        <div class="r ui"><span class="k">快退 / 快进步长</span>
+          <span class="segs"><span class="seg on">15 秒</span><span class="seg">30 秒</span><span class="seg">60 秒</span></span></div>
+        <div class="r ui"><span class="k">重定倒计时</span>
+          <span class="segs"><span class="seg on">3 秒</span><span class="seg">5 秒</span><span class="seg">8 秒</span></span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cap-line">4 · 手势与光标 —— 新增页；两枚四段选各占整行，不再为塞进双栏而缩字号</div>
+  <div class="panel">
+    <div class="rail">
+      <h2>设置</h2>
+      <div class="nav">
+        <a>字幕与播放</a>
+        <a>画面与环境</a>
+        <a>界面与操作</a>
+        <a class="on">手势与光标</a>
+      </div>
+      <div class="done">完成</div>
+    </div>
+    <div class="content">
+      <h3>手势与光标</h3>
+      <div class="group" style="width:948px">
+        <div class="r ui"><span class="k">摇头翻页</span><span class="sw on"></span></div>
+        <div class="r ui"><span class="k">点头 · 播放/暂停</span><span class="sw on"></span></div>
+        <div class="r ui"><span class="k">点头 · 确认建议格式</span><span class="sw on"></span></div>
+        <div class="r ui"><span class="k">单击</span>
+          <span class="segs"><span class="seg wide on">控制台</span><span class="seg wide">播放</span><span class="seg wide">重定</span><span class="seg wide">设置</span></span></div>
+        <div class="r ui"><span class="k">双击</span>
+          <span class="segs"><span class="seg wide">控制台</span><span class="seg wide">播放</span><span class="seg wide on">重定</span><span class="seg wide">设置</span></span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="spec">
+    <div class="card">
+      <h4>字号阶梯（VrType，只允许引用令牌）</h4>
+      <table class="ladder">
+        <tr><td>48 · HEAD</td><td style="font-size:48px;line-height:1.1">设置</td></tr>
+        <tr><td>36 · TITLE</td><td style="font-size:36px;line-height:1.1">画面与环境</td></tr>
+        <tr><td>28 · BODY</td><td style="font-size:28px;line-height:1.15">交互项与值同一档</td></tr>
+        <tr><td>24 · SMALL</td><td style="font-size:24px;line-height:1.2">说明</td></tr>
+        <tr><td>20 · CAP</td><td style="font-size:20px;line-height:1.2">角标</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <h4>行与控件</h4>
+      <table>
+        <tr><td>双栏行高</td><td>92（UIO_ROW_H）</td></tr>
+        <tr><td>单栏行高</td><td>108（UIO_ROW_H_UI）</td></tr>
+        <tr><td>行内距</td><td>28（UIO_INSET）</td></tr>
+        <tr><td>段高 / 段宽上限</td><td>44 / 220</td></tr>
+        <tr><td>段缝</td><td>8</td></tr>
+        <tr><td>轨道带位置</td><td>行高 30% 标签、76% 轨</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <h4>文字垂直位置</h4>
+      <table>
+        <tr><td>基线推导</td><td>cy − (ascent+descent)/2 + size×0.05</td></tr>
+        <tr><td>为什么不是 centerY+7</td><td>0.25em 的手算近似，CJK 墨迹中线更高</td></tr>
+        <tr><td>验收</td><td>逐控件量墨迹上下留白，±2px@2x</td></tr>
+        <tr><td>工具</td><td>tools/audit_text_center.py</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="foot">
+    <div><b>字号落差</b> 一页只允许两种：HEAD→BODY、BODY→CAP；行内 20/24/28 并排正是上一版「字号分配不合理」的形态。</div>
+    <div><b>为什么拆页</b> 单击/双击各四枚候选，双栏 466 减去标签与内距只剩约 300，四段各 75 放 28 号字必然省略。拆出手势页后每枚段宽 198、标签完整，字号不再降档。</div>
+    <div><b>为什么段选恒定 28</b> 同一行里标签 28、选项 20，读起来不是「小一号」，是「没对齐」。放不下只许省略号，不许改字号。</div>
+    <div><b>为什么轨分两段</b> 单栏行宽 948，标签压住轨左端之后档位没有起点；上一下二把「这一项＝这个值」摆正，轨拿回整行宽，六档才站得开。鱼眼页同步改成同一支，不再一行三段。</div>
+    <div><b>为什么动作带黏卡底</b> 球面档只有 3 行，卡收在 420 而按钮钉在 632，中间空 200 多像素，按钮像掉在页面上。黏住卡底后三种投影都不会分裂。</div>
+  </div>
+
+</div>
+</body>
+</html>

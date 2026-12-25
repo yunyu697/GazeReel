@@ -189,16 +189,18 @@ for path in list(JAVA.rglob("*.kt")):
 # 页函数也随之改名 sheetXxxPage → settingsXxxPage，页码分派仍写在 drawSettings 的 when 里，
 # 所以这里认「2 -> settingsGesturePage(state)」这条分派，不再认字面量比较）
 ui = text(UI)
-# 2026-12-20 重定基线：设置已收成三页（字幕与播放 / 画面与环境 / 界面与操作），
-# 原判据绑的是四页时代的 `2 -> settingsGesturePage(state)`，一直红着而红的不是包。
-# 现在按当前分派核：三页都必须在 when 里，且页码先 clamp（旧会话的 settingsPage=3 不至于落到 else）。
-three_pages = all(s in ui for s in (
+# 2026-12-25（2.9.3）重定基线：设置拆成四页 —— 值项（画面与环境 / 界面与操作）
+# 与手势（手势与光标）分家，因为「单击 / 双击」的四枚候选在双栏 466 里放不下 28 号字，
+# 只能降字号，用户点的「字号分配不合理、界面很挤」就是这条。
+# 判据按当前分派核：四页都要在 when 里，且页码先 clamp（旧会话的 settingsPage 不至于落到 else）。
+four_pages = all(s in ui for s in (
     "1 -> settingsScreenPage(state)",
     "2 -> settingsUiPage(state)",
+    "3 -> settingsHandPage(state)",
     "else -> settingsHomePage(state)",
 ))
-ok(three_pages, "VrUiLayer 设置分派不是三页（字幕与播放 / 画面与环境 / 界面与操作）")
-ok("state.settingsPage.coerceIn(0, 2)" in ui, "设置页码没有 clamp 到 0..2")
+ok(four_pages, "VrUiLayer 设置分派不是四页（字幕与播放 / 画面与环境 / 界面与操作 / 手势与光标）")
+ok("state.settingsPage.coerceIn(0, 3)" in ui, "设置页码没有 clamp 到 0..3")
 # 2.5.2-alpha18：点头播放/暂停、点头确认建议格式两张卡已并入第 1 页开关组（用户要求做减法），
 # 卡片文案随之消失；它们作为设置键仍在 VrCoordinator 里有分支，判据改在后面按 key 认。
 for card in ['"界面大小"', '"快退 / 快进步长"', '"重定倒计时"', '"摇头翻页"']:

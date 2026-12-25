@@ -1072,7 +1072,8 @@ ck("分档控件是一个容器：两行段组都走同一个 uiopsSegs（不是
    # 2.7.0：filterRow 下线，筛选两行改用设置页同一个分段控件 uiopsSegs。
    _fi19 >= 0 and "uiopsSegs(" in _body19 and
    re.search(r'button\(\s*"', _body19) is None and
-   _seg19i >= 0 and "canvas.drawRoundRect(pill, 20f, 20f, fill)" in _segbody19)
+   _seg19i >= 0 and "canvas.drawRoundRect(pill, radius, radius, fill)" in _segbody19 and
+   "val radius = UIO_SEG_H / 2f" in _segbody19)
 ck("容器与段几何同源：段宽由容器宽减内距与缝推出，选中段披白底 + 深字",
    # 稿 `.segs`：段组紧跟标签右排（startX = 行内距 + 标签实测宽 + 16），段宽 112、缝 8；
    # 设置页那种靠右排布走 startX = null 的默认推导（rect.right - 内距 - 总宽）。
@@ -1081,8 +1082,9 @@ ck("容器与段几何同源：段宽由容器宽减内距与缝推出，选中�
    ", startX = row.left + FLT_IN + keyW + 16f" in _body19 and
    "private val FLT_SEG_W = 112f" in _lay18 and
    "endX = row.right - FLT_IN" in _body19 and
-   "((endX - startX - gap * (items.size - 1)) / items.size).coerceAtMost(segW)" in _segbody19 and
-   "var x = startX ?: (rect.right - UIO_INSET - total)" in _segbody19 and
+   "(endX - startX - gap * (items.size - 1)) / items.size" in _segbody19 and
+   "val w = avail.coerceAtMost(segW)" in _segbody19 and
+   "startX != null && endX != null && w < avail -> endX - total" in _segbody19 and
    "val total = w * items.size + gap * (items.size - 1)" in _segbody19 and
    "sChip.color = if (on) 0xFF14161A.toInt()" in _segbody19)
 ck("tokens.json 的 examples 必须列满 12 帧（只登记宽度不算读过 examples）",
@@ -1284,12 +1286,13 @@ ck("两块说明带的渐变按文字落点给底（三段，亮封面上仍可�
 ck("开关的「开」跟主题强调色走，不再钉 iOS 蓝",
    "VrTheme.AccentFill else VrTheme.onLight(0xFF3A3A40" in _fn(_lay18, "setSwitch") and
    "SWITCH_ON" not in _lay18)
-ck("设置页左栏三页、跨栏行只留主题一项（不再有半宽行留豁口）",
-   # 2.7.0：左栏从四页（设置/画面/界面/按键）收成三页（字幕与播放 / 画面与环境 / 界面与操作），
-   # 主题这类「短控件」占满整行；其余行一律单栏，不许留半宽豁口。
-   'val labels = arrayOf("字幕与播放", "画面与环境", "界面与操作")' in _lay18 and
-   "val theme = setRow(0, 3, span = 2)" in _lay18 and
-   "setRow(0, 3, span = 2)" in _fn(_lay18, "settingsGesturePage"))
+ck("设置左栏四页、行内控件一律整宽（不再有半宽行留豁口）",
+   # 2.9.3：三页 → 四页（手势与光标独立成页）。每页的行都是**整宽单栏**或**双栏等高**，
+   # 段组按可用宽铺开；四枚候选（单击/双击）留在整宽行里，字号不再为此降档。
+   'val labels = arrayOf("字幕与播放", "画面与环境", "界面与操作", "手势与光标")' in _lay18 and
+   "uiopsSegsAfterKey(" in _fn(_lay18, "settingsHandPage") and
+   # 段选按宽度静默降档正是「同一行标签 28、选项 20」的病根，从此不许再出现。
+   "sChip.textSize = if (" not in _segbody19)
 
 # ── 汇总 ────────────────────────────────────────────────────────────────
 print("\n── 判定 ──")

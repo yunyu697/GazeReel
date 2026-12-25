@@ -65,6 +65,16 @@ object UiDump {
      */
     private const val BACKING = 0xFF101216.toInt()
 
+    /**
+     * 落盘 PNG 的同时要写的命中区（**画布像素**，与 PNG 同一坐标系）。
+     *
+     * 2.9.3 起挂上：文字是否落在行中线上、行高/内距是不是真按令牌排的，只能拿设计坐标
+     * 去量。截图上目测会反复出现「差 1–2px 算不算偏」的口水，而命中区是代码里的真值，
+     * 换算到画布像素之后，一张 PNG + 一个 JSON 就能把每一行的矩形与墨迹对齐对上。
+     */
+    @Volatile
+    var canvasRects: (() -> Map<String, android.graphics.RectF>)? = null
+
     fun maybeSave(bitmap: Bitmap) {
         val file = target ?: return
         if (SystemClock.elapsedRealtime() < dueAt) return
@@ -79,6 +89,14 @@ object UiDump {
                 flat.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
             flat.recycle()
+            // 命中区快照：同一帧、同一坐标系的 JSON，给「居中/行高」这类读数用。
+            val rects = canvasRects?.invoke()
+            if (rects != null) {
+                val json = File(file.parentFile, "ui-dump.json")
+                FileOutputStream(json).use { out ->
+                    out.write(rectsJson(rects).toByteArray(Charsets.UTF_8))
+                }
+            }
         }
         // 取证通道也要能被观测：落盘失败走 runCatching 静默，外面只会看到"文件没更新"。
         android.util.Log.w(
@@ -88,4 +106,24 @@ object UiDump {
                 " len=" + file.length()
         )
     }
+
+    /** 命中区 → JSON 数组（id + 四边，画布像素，保留 1 位小数）。 */
+    private fun rectsJson(rects: Map<String, android.graphics.RectF>): String {
+        val sb = StringBuilder("[")
+        var first = true
+        for ((id, r) in rects.toSortedMap()) {
+            if (!first) sb.append(',')
+            first = false
+            sb.append("{\"id\":\"").append(id)
+                .append("\",\"l\":").append(round1(r.left))
+                .append(",\"t\":").append(round1(r.top))
+                .append(",\"r\":").append(round1(r.right))
+                .append(",\"b\":").append(round1(r.bottom))
+                .append('}')
+        }
+        return sb.append(']').toString()
+    }
+
+    private fun round1(v: Float): String =
+        java.lang.String.format(java.util.Locale.US, "%.1f", v)
 }
