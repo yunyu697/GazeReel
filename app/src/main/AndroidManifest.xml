@@ -10,6 +10,14 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- PRD NET-06：前台服务持有 Wi-Fi / CPU 唤醒锁 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!--
+      2.10.5：退出 VR 后把「自动亮度」重新触发一次（写亮度模式 = 手动 → 自动）。
+      只写这一个模式开关，从不写 SCREEN_BRIGHTNESS 这个亮度种子值。
+      这是特殊权限，要在系统页面手动开；没开就跳过并写日志（见 VrActivity.restoreAutoBrightnessAfterVr）。
+    -->
+    <uses-permission
+        android:name="android.permission.WRITE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

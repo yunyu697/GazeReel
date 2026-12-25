@@ -181,13 +181,6 @@ data class VrSettings(
     val nodPlay: Boolean = true,
     val nodConfirmFormat: Boolean = true,
     /**
-     * 手机设置页「App 亮度」的档位值。
-     *
-     * 2.9.11 起这一份**只管手机界面**（设置对话框自己的窗口）。VR 里那份见 [vrBrightness]：
-     * 两处窗口的可见条件完全不同，共用一个值必然互相踩。
-     */
-    val brightness: Int = 70,
-    /**
      * 2.9.11：**VR 内亮度**，默认满档 100。
      *
      * 为什么不跟随系统：手机放进 Cardboard 后，环境光传感器被盒子挡住，系统自动亮度会把
@@ -197,15 +190,6 @@ data class VrSettings(
      * 而低亮度会使得 VR 内的体验非常不好」。
      */
     val vrBrightness: Int = VR_BRIGHTNESS_DEFAULT,
-    /**
-     * 2.9.10：**是否跟随系统亮度**（默认跟随）。
-     *
-     * 2.9.1 只在系统自动亮度时不接管窗口，但界面仍把「读数」画在那根滑块上 ——
-     * 于是出现「滑块 70%、屏幕 40%」「打开设置突然变亮」这类自相矛盾的画面。
-     * 把两件事拆成两个控件：跟随时本 App **完全不写**窗口亮度（`-1f` 交还系统），
-     * 关掉之后 [brightness] 才真正作用于本 App 窗口，退出即恢复系统值。
-     */
-    val followSystemBrightness: Boolean = true,
     val volume: Int = 75,
     /**
      * V2.33 / B13：瞳距的**唯一真相源**，单位是 0.5mm。

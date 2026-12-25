@@ -94,7 +94,9 @@ def main() -> int:
     need("H3h 坐标按视图原点换算，不按 rect 偏移",
          "-hit.ox" in src and "-hit.oy" in src and "hit.rect.left - hit.ox" not in src)
     # 命中区不止 ± 一族：滑块、分段页签、开关、小胶囊、明暗三段都得挂上。
-    pads = ("padTouchHeight(view.brightnessSlider)", "padTouchHeight(view.volumeSlider)",
+    # 2.10.5：手机页亮度控件整块删除，`view.brightnessSlider` 已不存在（判据里留着它会
+    # 永远缺一项、永远红 —— 假红和假绿一样要命），这里只钉仍然存在的音量滑块。
+    pads = ("padTouchHeight(view.volumeSlider)",
             "padTouchHeight(sw)", "padTouchHeight(tab)", "padTouchHeight(this)")
     lack = [p for p in pads if p not in src]
     need("H3i 滑块/页签/开关/胶囊/明暗三段都挂了扩区", not lack,

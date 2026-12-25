@@ -1144,89 +1144,9 @@
             android:textStyle="bold"
             android:textColor="?attr/gr_text" />
 
-        <!-- 2.9.10：亮度拆两条。先问「跟不跟随系统」，再谈 App 亮度 —— 一个控件既当读数
-             又当接管，自动亮度下必然出现「滑块 70%、屏幕 40%」这种自相矛盾的画面。 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/settings_brightness_follow"
-                android:textSize="16sp"
-                android:textColor="?attr/gr_text" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/brightnessFollow"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minWidth="0dp"
-                android:minHeight="0dp"
-                android:paddingStart="0dp"
-                android:paddingEnd="0dp"
-                app:useMaterialThemeColors="true" />
-        </LinearLayout>
-
-                <!-- 稿 O：连续值只留轨道、不配 ± 按钮；一个 .itm = 名+值一行，下面直接是轨道 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:clipToPadding="false"
-            android:orientation="vertical">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/settings_brightness"
-                    android:textSize="16sp"
-                    android:textStyle="bold"
-                    android:textColor="?attr/gr_text" />
-
-                <TextView
-                    android:id="@+id/brightnessValue"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:gravity="end"
-                    android:paddingEnd="3dp"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
-                    android:textColor="?attr/gr_text"
-                    tools:text="70%" />
-            </LinearLayout>
-
-            <com.google.android.material.slider.Slider
-                android:id="@+id/brightnessSlider"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="-3dp"
-                android:layout_marginTop="-8dp"
-                android:layout_marginEnd="-3dp"
-                android:layout_marginBottom="-18dp"
-                android:stepSize="1"
-                android:valueFrom="0"
-                android:valueTo="9"
-                app:haloColor="#2467E8F9"
-                app:haloRadius="4dp"
-                app:labelBehavior="gone"
-                app:thumbColor="?attr/gr_accent"
-                app:thumbRadius="9dp"
-                app:tickVisible="false"
-                app:trackColorActive="?attr/gr_accent"
-                app:trackColorInactive="?attr/gr_border"
-                app:trackHeight="4dp" />
-        </LinearLayout>
-
+        <!-- 2.10.5：手机页的「跟随系统亮度 / App 亮度」两块删掉了。
+             它们只作用于这个设置对话框自己的窗口，与 VR 内那一档亮度无关；
+             摆在这一页只会让人以为「这里调到 100，VR 里就亮了」。 -->
         <!-- 稿 O：连续值只留轨道、不配 ± 按钮；一个 .itm = 名+值一行，下面直接是轨道 -->
         <LinearLayout
             android:layout_width="match_parent"

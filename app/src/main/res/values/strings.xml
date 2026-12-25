@@ -115,9 +115,8 @@
     <string name="settings_gesture_confirm">头部动作 · 确认建议格式</string>
     <string name="settings_gesture_note">三项独立开关；全部关闭后仍可用凝视与触发键。</string>
     <string name="settings_play_title">播放与显示</string>
-    <string name="settings_brightness">App 亮度</string>
-    <string name="settings_brightness_follow">跟随系统亮度</string>
-    <string name="settings_brightness_following">跟随系统</string>
+    <!-- 2.10.5：settings_brightness / _follow / _following 三条随手机页亮度控件一起删。
+         手机界面亮度跟随系统，VR 内亮度在 VR 里调（那一档的浮条自有文案）。 -->
     <string name="settings_volume">音量</string>
     <string name="settings_subtitles">字幕</string>
     <string name="settings_autonext">自动连播</string>

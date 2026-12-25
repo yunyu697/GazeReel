@@ -1482,6 +1482,9 @@ class VrActivity : AppCompatActivity() {
             // 2.9.11：`onPause` 里把亮度交还了系统（退出后手机要跟着环境光），
             // 回到 VR 必须重新接管，否则来电/锁屏回来会停在系统给的亮度上。
             coordinator.reapplyWindowBrightness()
+            // 2.10.5：回到 VR 等于「又要接管窗口亮度了」，清掉退出时那次自动亮度触发标志 ——
+            // 否则第二次离开 VR 就不会再恢复自动亮度（用户会以为「又坏了」）。
+            autoBrightnessRestored = false
             handler.removeCallbacks(tick)
             handler.post(tick)
         }
@@ -1516,7 +1519,46 @@ class VrActivity : AppCompatActivity() {
      */
     override fun onStop() {
         if (::coordinator.isInitialized) coordinator.releaseWindowBrightness()
+        // 2.10.5：交还窗口亮度**不等于**屏幕会回到环境光对应的亮度 —— 自动亮度只在光感
+        // 回调到来时才重算，摘了盒子那几十秒屏幕会停在 VR 那一档。这里补一次「关掉再打开
+        // 自动亮度」，强制它重跑采样（见 SystemBrightness.restoreAutoMode）。
+        restoreAutoBrightnessAfterVr()
         super.onStop()
+    }
+
+    /** 2.10.5：本次离开 VR 是否已触发过自动亮度（同一 Activity 反复进后台只做一次）。 */
+    private var autoBrightnessRestored = false
+
+    /**
+     * 2.10.5：把「自动亮度」重新触发一次，每次离开 VR 只做一次。
+     *
+     * 幂等标志在 [onResume] 里清零：同一个 Activity 可能反复进后台（来电、锁屏），
+     * 每次回来都会重新接管窗口亮度，所以每次离开也该重新触发一次自动亮度。
+     *
+     * 没有 `WRITE_SETTINGS` 时什么都不做、只写一行日志 —— 不静默假装成功（DT 老账：
+     * 「改完没效果，日志也不说」，排障时最费时间的就是这种）。用户自己关掉了自动亮度
+     * 也不碰：那是他的选择，不该被我们这个「恢复」动作替他打开。
+     */
+    private fun restoreAutoBrightnessAfterVr() {
+        if (autoBrightnessRestored) return
+        autoBrightnessRestored = true
+        val systemBrightness = com.gazereel.vr.player.SystemBrightness(this)
+        if (!systemBrightness.canWrite()) {
+            RunLog.append(this, "ui", "自动亮度 → 未授权修改系统设置，退出后需手动触发一次")
+            return
+        }
+        if (!systemBrightness.isAutoMode()) {
+            RunLog.append(this, "ui", "自动亮度 → 当前是手动模式，不代改")
+            return
+        }
+        // 里面要睡 90ms（两次同值写入会被合并成一次空操作），不能在主线程做。
+        Thread {
+            val ok = systemBrightness.restoreAutoMode()
+            RunLog.append(
+                this, "ui",
+                if (ok) "自动亮度 → 已重新触发（退出 VR 后跟随环境光）" else "自动亮度 → 触发失败（写入被拒）"
+            )
+        }.start()
     }
 
     /**
@@ -1790,6 +1832,9 @@ class VrActivity : AppCompatActivity() {
     override fun onDestroy() {
         // 2.10.3：交还亮度的最后一道（与 `onPause` / `onStop` 幂等：值相同不写、不打日志）。
         if (::coordinator.isInitialized) coordinator.releaseWindowBrightness()
+        // 2.10.5：直接 finish / 被系统回收时可能不走 `onStop`，这里再兜一次自动亮度恢复
+        // （`autoBrightnessRestored` 保证同一次离开只触发一次）。
+        restoreAutoBrightnessAfterVr()
         handler.removeCallbacks(tick)
         handler.removeCallbacks(longPress)
         cancelPendingTap()

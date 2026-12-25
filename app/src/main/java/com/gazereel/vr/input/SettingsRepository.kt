@@ -47,9 +47,9 @@ class SettingsRepository(context: Context) {
         shakePage = prefs.getBoolean("gesture_shake_page", legacyGestures()),
         nodPlay = prefs.getBoolean("gesture_nod_play", legacyGestures()),
         nodConfirmFormat = prefs.getBoolean("gesture_nod_confirm", legacyGestures()),
-        brightness = prefs.getInt("brightness", 70),
-        // 2.9.10：默认跟随系统 —— 旧安装升级后不该突然出现「屏幕亮度被 App 钉住」。
-        followSystemBrightness = prefs.getBoolean("follow_system_brightness", true),
+        // 2.10.5：`brightness` / `follow_system_brightness` 两个 key 不再读 —— 手机设置页的
+        // 「App 亮度」与「跟随系统亮度」已删（它们只管设置对话框自己那个窗口）。
+        // VR 内亮度见 `vr_brightness`，手机界面亮度跟随系统。
         // 2.9.11：VR 内亮度独立一份，默认满档。盒子里环境光被挡、系统自动亮度会把屏幕压暗，
         // 而 VR 内没办法跳系统设置，所以这一档必须由 App 自己记住（见 VrSettings.vrBrightness）。
         vrBrightness = prefs.getInt("vr_brightness", VrSettings.VR_BRIGHTNESS_DEFAULT),
@@ -208,8 +208,21 @@ class SettingsRepository(context: Context) {
     }
 
     fun update(transform: (VrSettings) -> VrSettings): VrSettings {
-        val next = transform(current)
-        current = next
+        // 2.10.5：**先重读 prefs，再改、再写**。
+        //
+        // 原来这里是 `transform(current)` —— `current` 是本实例上一次见到的那份快照。
+        // 设置页和 VR 各有一个 SettingsRepository 实例（各自 new、各自 load），
+        // VR 里把 `vrBrightness` 调到 40 并落盘之后，回到设置页的那个实例手里还攥着
+        // 进 VR 之前的整份快照（vrBrightness = 100）；这一页只要动任何一项
+        // （哪怕只是开页时同步一次系统音量），`update` 就会把**整份**旧快照写回 prefs，
+        // 把刚调好的 VR 亮度悄悄改回 100 —— 用户看到的就是「VR 里的亮度没记住」。
+        //
+        // 修法不是「写完再同步另一个实例」（那只是把窗口缩小到一个时序），而是让写入
+        // 永远以磁盘上的最新值为基线：每次 update 先 load 一遍，`transform` 拿到的是
+        // 真实现状，没被这次改动的字段原样保持最新值。设置变更频率是「人手一下」，
+        // 多读几十个 key 的代价可以忽略。
+        current = transform(load())
+        val next = current
         prefs.edit()
             .putLong("gaze_ms_v2", next.gazeDurationMs)
             .putBoolean("auto_next", next.autoNext)
@@ -219,8 +232,6 @@ class SettingsRepository(context: Context) {
             .putBoolean("gesture_nod_confirm", next.nodConfirmFormat)
             // 迁移完成即删除旧总闸：留着会被以后「读不到新值就回落」的代码误读。
             .remove("gestures")
-            .putInt("brightness", next.brightness)
-            .putBoolean("follow_system_brightness", next.followSystemBrightness)
             .putInt("vr_brightness", next.vrBrightness)
             .putInt("volume", next.volume)
             .putInt("ipd_half_mm", next.ipdHalfMm)
@@ -262,6 +273,10 @@ class SettingsRepository(context: Context) {
             .putInt("playback_speed_index", next.speedIndex)
             .putInt("library_sort_index", next.librarySortIndex)
             .putInt("library_view", next.libraryView)
+            // 2.10.5：手机页的「App 亮度 / 跟随系统亮度」已删，这两个旧 key 一并清掉 ——
+            // 留着会被以后任何「读不到新值就回落」的代码误读（同 `screen_width_percent`）。
+            .remove("brightness")
+            .remove("follow_system_brightness")
             .apply()
         return next
     }

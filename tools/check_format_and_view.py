@@ -33,6 +33,8 @@ FILES = {
     "coordinator": SRC / "ui/VrCoordinator.kt",
     "activity": SRC / "ui/VrActivity.kt",
     "spatial": SRC / "player/SpatialAudio.kt",
+    "system_brightness": SRC / "player/SystemBrightness.kt",
+    "manifest": ROOT / "app/src/main/AndroidManifest.xml",
     "player": SRC / "player/PlayerController.kt",
     "snapshot": SRC / "ui/UiSnapshot.kt",
     "setup": SRC / "ui/SetupActivity.kt",
@@ -1521,27 +1523,70 @@ ck("recenter 的用户可见文案统一为「视角复位 / 复位倒计时」�
    '"视角复位"' in _lay_copy and '"复位倒计时"' in _lay_copy and
    "复位倒计时" in _str_copy)
 
-# 2.9.10：用户原话「亮度还是有问题，系统开了自动亮度，但打开 APP 设置会突然变亮」。
-# 根因是「读数」与「接管」压在同一根滑块上：自动亮度下那个百分数不是此刻亮度，
-# 而页面一露头又可能把窗口钉到某个值。判据钉的是「两件事必须分开」：
-# 跟随时**不写**窗口亮度（-1f 交还系统），关掉跟随才写；VR 里那根条也必须真的落到窗口。
-ck("手机页亮度拆成「跟随系统亮度」开关 + 「App 亮度」两条",
-   'android:id="@+id/brightnessFollow"' in dlg and
-   "@string/settings_brightness_follow" in dlg and
-   'view.brightnessFollow.setOnCheckedChangeListener' in setup and
-   'view.brightnessSlider.isEnabled = live' in setup)
-ck("跟随时把窗口亮度交还系统，且不再有「自动」假读数",
-   "BRIGHTNESS_OVERRIDE_NONE" in setup and
-   "BrightnessPolicy.overridesWindow(repo.current.followSystemBrightness)" in setup and
-   "showsAutoLabel" not in setup)
-ck("VR 内亮度条真的落到窗口（不只写 prefs）",
+# ── 2.10.5：手机页亮度控件删除 / VR 亮度记住 / 退出 VR 恢复自动亮度 ──────────
+#
+# 用户三条原话：
+#   ①「手机界面的亮度设置可以直接删掉，因为没什么用」；
+#   ②「VR 内的亮度设置需要持久化，也就是记忆上一次设置的亮度」；
+#   ③「退出 VR 之后还是保持了 VR 设置的亮度，要手动触发自动亮度才会根据环境调节」。
+#
+# ①：两个控件连同只服务于它们的 `BrightnessPolicy` 一起删。判据必须**双向** ——
+#    控件不许回来，替用户写窗口亮度的那段逻辑也不许回来。只删控件、留着逻辑，
+#    下一轮改版就会有人顺手把控件接回那几条函数（DT-2249 的同类：留着就会被人再抄一遍）。
+ck("手机页不再有「App 亮度 / 跟随系统亮度」控件（含配套的 BrightnessPolicy）",
+   "brightnessSlider" not in dlg and
+   "brightnessFollow" not in dlg and
+   "brightnessValue" not in dlg and
+   "settings_brightness" not in dlg and
+   "brightnessSlider" not in setup and
+   "brightnessFollow" not in setup and
+   "BrightnessPolicy" not in setup and
+   "object BrightnessPolicy" not in txt["system_brightness"] and
+   "followSystemBrightness" not in state and
+   'getBoolean("follow_system_brightness"' not in repo and
+   'putBoolean("follow_system_brightness"' not in repo)
+#
+# ②：VR 那一档必须**落盘 + 读回**，而且不能被另一个实例的旧快照覆盖。
+#    `update` 先 `load()` 是这条的根 —— 设置页与 VR 各有一个 SettingsRepository，
+#    旧写法 `transform(current)` 会让设置页把「进 VR 之前」的整份快照写回去，
+#    `vr_brightness` 被改回 100，用户看到的就是「VR 里的亮度没记住」。
+ck("VR 亮度落 prefs，且写入以磁盘最新值为基线（旧快照不许整份覆盖回去）",
+   'prefs.getInt("vr_brightness"' in repo and
+   'putInt("vr_brightness", next.vrBrightness)' in repo and
+   re.search(
+       r"fun update\(transform: \(VrSettings\) -> VrSettings\): VrSettings \{[\s\S]{0,900}current = transform\(load\(\)\)",
+       repo) is not None and
+   "current = transform(current)" not in repo)
+ck("VR 内亮度条真的落到窗口（不只写 prefs），且退出即交还",
    "applyWindowBrightness?.invoke(steps[lv])" in coord and
    "settings.update { it.copy(vrBrightness = steps[lv]) }" in coord and
    "applyWindowBrightness = { percent ->" in txt["activity"] and
    "BRIGHTNESS_OVERRIDE_NONE" in txt["activity"])
-ck("跟随系统为默认值（旧安装升级不被钉亮度）",
-   'followSystemBrightness = prefs.getBoolean("follow_system_brightness", true)' in repo and
-   "val followSystemBrightness: Boolean = true" in state)
+#
+# ③：撤掉窗口覆盖不等于屏幕回到环境光 —— 自动亮度只在光感回调到来时重算，
+#    所以要写一次「手动 → 自动」强制它重跑一遍采样。钉四件事：权限在 manifest 里、
+#    只在自动模式下做（用户自己关掉的不代开）、中间隔一次（两次同值写入会被合并成空操作）。
+ck("退出 VR 后重新触发自动亮度（写「手动 → 自动」，只在自动模式下、且要权限）",
+   "WRITE_SETTINGS" in txt["manifest"] and
+   "fun restoreAutoMode(): Boolean" in txt["system_brightness"] and
+   "SCREEN_BRIGHTNESS_MODE_MANUAL" in txt["system_brightness"] and
+   "SCREEN_BRIGHTNESS_MODE_AUTOMATIC" in txt["system_brightness"] and
+   "if (!isAutoMode()) return false" in txt["system_brightness"] and
+   "Settings.System.canWrite" in txt["system_brightness"] and
+   re.search(r"SCREEN_BRIGHTNESS_MODE_MANUAL\)[\s\S]{0,200}Thread\.sleep",
+             txt["system_brightness"]) is not None)
+ck("恢复自动亮度的调用点在交还窗口亮度之后，且同一次离开只做一次",
+   re.search(r"override fun onStop\(\) \{[\s\S]{0,260}restoreAutoBrightnessAfterVr\(\)",
+             txt["activity"]) is not None and
+   "if (autoBrightnessRestored) return" in txt["activity"] and
+   "autoBrightnessRestored = false" in txt["activity"])
+# ④ 用户报「浮条隐藏后进度条没有立刻出现，我不知道跟浮条隐藏的动画有没有关系」——
+#   有关。原来让位判据是 `peekA > 0`，而 `peekA` 是 90ms 指数衰减量，收起后还要
+#   在 0 以上拖 400ms 左右：浮条已淡到看不见，进度条却一直不回来。改成按「该不该在」
+#   判，淡出只剩 200ms 残影。
+ck("浮条收起后进度条立刻回来（让位按意图判，不按衰减量）",
+   "peekShown = suppress || visible || peekA > 0.30f" in txt["layer"] and
+   "peekShown = peekA > 0f || suppress" not in txt["layer"])
 
 # 2.9.11（批一 P1–P4）：三处口径。
 # P1 设置页开着时系统音量变了要推上来，否则又是「看的和听的不是一件事」；
@@ -1552,9 +1597,8 @@ ck("设置页开着时订阅系统音量，弹层收掉即注销",
    "volumeWatch.observe(this)" in setup and
    "settingsVolumeWatch?.stopObserving(this)" in setup and
    "音量 ← 系统" in setup)
-ck("关掉跟随时自动亮度也采纳系统读数（不再按 auto 分支拒掉）",
-   "BrightnessPolicy.adoptsSystemValue(sysBrightness)" in setup and
-   "adoptsSystemValue(autoMode" not in setup)
+# 2.10.5：原来这条断言「关掉跟随时自动亮度也采纳系统读数（BrightnessPolicy.adoptsSystemValue）」——
+# 那条路（手机页 App 亮度）已整个删除，判据随之删除，不再保留一条永远为假的期望。
 ck("VR 亮度是独立一档：默认满档、进 VR 接管、离开即交还",
    'vr_brightness' in repo and
    "VR_BRIGHTNESS_DEFAULT" in repo and

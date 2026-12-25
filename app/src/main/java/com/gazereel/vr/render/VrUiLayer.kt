@@ -2210,8 +2210,17 @@ class VrUiLayer(
         if (suppress) peekA = 0f
         val key = UiProbe.forceKey ?: holdKey ?: peekKey
         if (key != null) peekDrawKey = key
-        // 本帧结论：`peekA > 0` 或「落值浮条在场」→ 控制台整条进度条让位（不画、不收命中）。
-        peekShown = peekA > 0f || suppress
+        // 本帧结论：控制台那条进度条要不要让位（不画、也不收命中）。
+        //
+        // 2.10.5：判据从「`peekA > 0`」改成「浮条**该在**」。
+        // `peekA` 是 90ms 指数衰减量，收起之后它还要在 0 以上拖 400ms 左右 ——
+        // 这段时间浮条已经淡到看不见，进度条却一直不回来。用户的描述就是
+        // 「音量/亮度浮条隐藏后进度条没有立刻出现」，他猜得对：跟浮条隐藏的动画有关。
+        // 现在按意图判：`visible` 一落 false 就开始让位结束，`peekA` 只剩 200ms 的残影，
+        // 那时进度条已经在下面接上了。留 0.30 的门限是给这一段叠合留余量 ——
+        // 浮条底沿 510 与进度条带 496..552 有 14px 竖直交叠，浮条还很实的时候
+        // 就让进度条跳出来，会看到两条轨道叠着。
+        peekShown = suppress || visible || peekA > 0.30f
     }
 
     /**
