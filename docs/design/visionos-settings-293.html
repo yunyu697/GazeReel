@@ -88,10 +88,10 @@
 .r.bar .track u{ position:absolute; top:-7.5px; width:20px; height:20px; margin-left:-10px;
     border-radius:50%; background:#fff; box-shadow:0 2px 7px rgba(0,0,0,.34); }
 
-  /* 2.9.7 段选：**宽由内容算**（量宽 + 两侧各 34，夹在 96..220）；组紧跟标签，不铺满行。
+  /* 2.9.7 段选：**宽由内容算**（量宽 + 两侧各 34，夹在 96..220）；组靠右到行内距（与开关/读数/色点同一条），宽度不铺满。
      用户原话「按钮不要强行凑长度做成又长又空的按钮」—— 均分铺满在外观页半宽行里
      还把「明暗」压到「主题」上（重叠）。段 44 高、胶囊全圆角、文字恒 28。 */
-  .segs{ margin-left:16px; display:flex; gap:8px; }
+  .segs{ margin-left:auto; display:flex; gap:8px; }
   .seg{ height:44px; min-width:96px; padding:0 34px; border-radius:22px;
     display:flex; align-items:center; justify-content:center;
     font-size:var(--body); color:#c9ccd2; background:rgba(255,255,255,.05);

@@ -5737,7 +5737,7 @@ class VrUiLayer(
                     VrAction.SetFormat(cur.copy(layout = StereoLayout.SBS)),
                     VrAction.SetFormat(cur.copy(layout = StereoLayout.TAB))
                 ),
-                startX = 32f + 96f
+                startX = 32f + 96f, endX = FMT_W - 32f
             )
             small.textSize = VrType.BODY
             val bw = small.measureText("完成") + 68f
@@ -7569,6 +7569,7 @@ class VrUiLayer(
     /**
      * 段选：**宽由文字算**，组紧跟标签一枚接一枚往右排。
      *
+     * 对齐：整组靠右到行内距（与开关/读数/色点同一条），除非右对齐会压回标签。
      * 2.9.7（用户原话：**「按钮不要强行凑长度做成又长又空的按钮」**）：
      * 段宽 = 量宽 + 两侧各 [UIO_SEG_PAD_X]，夹在 [UIO_SEG_MIN_W]..[segW]；组从 [startX]
      * （标签右缘 + 20）起排，右缘不越 [endX]（默认行右内距）。
@@ -7603,9 +7604,17 @@ class VrUiLayer(
             (sChip.measureText(it) + UIO_SEG_PAD_X * 2f).coerceIn(UIO_SEG_MIN_W, segW)
         }
         val inner = gap * (items.size - 1)
-        var x = startX ?: (limit - ws.sum() - inner)
+        // 2.9.8：**整组统一右对齐到 limit**。开关、读数、色点本来就靠右，段选不跟它们对齐
+        // 就是用户看到的「有的左对齐有的右对齐」。宽度仍是内容宽 —— 右对齐不再变胖，
+        // 2.9.6 的重叠是「先撑到 220 再右对齐」，两件事叠在一起才会顶到标签。
+        var x = limit - ws.sum() - inner
+        // 唯一例外：标签长、组又宽，右对齐会压回标签上 —— 这时贴标签排，宁可收窄。
+        var room = limit - x - inner
+        if (startX != null && x < startX) {
+            x = startX
+            room = limit - x - inner
+        }
         // 溢出保护：整组按剩余宽等比收窄（最坏情况每枚 40，交给 ellipsize 截字）。
-        val room = limit - x - inner
         if (room > 0f && ws.sum() > room) {
             val total = ws.sum()
             ws = ws.map { it * room / total }
