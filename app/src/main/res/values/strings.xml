@@ -116,6 +116,7 @@
     <string name="settings_gesture_note">三项独立开关；全部关闭后仍可用凝视与触发键。</string>
     <string name="settings_play_title">播放与显示</string>
     <string name="settings_brightness">亮度</string>
+    <string name="settings_brightness_auto">自动</string>
     <string name="settings_volume">音量</string>
     <string name="settings_subtitles">字幕</string>
     <string name="settings_autonext">自动连播</string>
