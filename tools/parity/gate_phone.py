@@ -1,5 +1,11 @@
 # -*- coding: utf-8 -*-
-"""手机九屏交付门禁：三把锁，任何一把松了就不让提交。
+"""手机界面交付门禁：三把锁，任何一把松了就不让提交。
+
+3.0.0 起成对证据从「设置九屏」扩到 16 屏：九屏设置页 + 七屏弹层/流程屏
+（E 添加片库 / F 局域网设备 / G 手动输入地址 / H 选择文件夹 / I 片库详情 /
+J 删除确认 / U 局域网未发现）。扩容的起因是 `phone-ui.html` 有 31 个 cap、门禁只守 9 屏，
+剩下 22 屏从来没被任何东西看着；七屏靠 `-e page` 验收通道直达，先纳进来，
+其余（首页四态 / 更新四态 / 横屏四屏）逐屏归属见 `docs/design/parity-phone-27.md`。
 
 为什么要这个
 ------------
@@ -16,13 +22,13 @@
    「稿侧渲染 + 机侧采集」，拿不出图就通不过。
 
 3. **成对证据**（`phone-pairs.json` 里的每屏 `draft_sha256` / `device_sha256`）
-   九屏每屏记两张图的哈希。图被换掉、或代码变了图没重出，都会对不上。
+   16 屏每屏记两张图的哈希。图被换掉、或代码变了图没重出，都会对不上。
    DPP §7.7：只认稿侧渲染 + 机侧截图这两张原图。
 
 用法
 ----
     python tools/parity/gate_phone.py check     # 提交前跑，红则退出码 1
-    python tools/parity/gate_phone.py refresh   # 重出九屏 + 重算三份锁（需模拟器在线）
+    python tools/parity/gate_phone.py refresh   # 重出 16 屏 + 重算三份锁（需模拟器在线）
     python tools/parity/gate_phone.py refresh --no-device   # 只更新文案锁与指纹
 """
 import hashlib
@@ -45,7 +51,26 @@ CODE = [
     STRINGS,
 ]
 SHOTS = os.path.join(REPO, "output", "shots")
-TAGS = ["dir", "ap", "env", "head", "show", "uiop", "upd", "about", "log"]
+# 深色成对证据：九屏设置页 + 七屏弹层/流程屏（3.0.0 起）。
+# 七屏的顺序就是稿里 A…U 的顺序，便于对着 `parity-phone-27.md` 一行行核。
+TAGS = ["dir", "ap", "env", "head", "show", "uiop", "upd", "about", "log",
+        "a_home", "e_add", "f_lan", "g_manual", "h_folder", "i_detail", "j_delete", "u_lan_empty"]
+# 浅色只守设置九屏：七屏弹层的浅色档还没逐张审过，先别把没证据的屏塞进判据
+# （塞进去只会变成「缺图就红」的常态噪声）。这一条登记在 parity-phone-27.md。
+TAGS_LIGHT = ["dir", "ap", "env", "head", "show", "uiop", "upd", "about", "log"]
+# 稿侧渲染的切块锚点（`<!-- K -->` 这类注释；`X#2` 取第二次出现）。
+ANCHORS = [
+    ("dir", "<!-- K -->", "<!-- L -->"), ("ap", "<!-- L -->", "<!-- M -->"),
+    ("env", "<!-- M -->", "<!-- N -->"), ("head", "<!-- N -->", "<!-- O -->"),
+    ("show", "<!-- O -->", "<!-- P -->"), ("uiop", "<!-- P -->", "<!-- Q -->"),
+    ("upd", "<!-- Q -->", "<!-- Q2 -->"), ("about", "<!-- Q2 -->", "<!-- R -->"),
+    ("log", "<!-- R -->", "<!-- S -->"),
+    ("a_home", "<!-- A -->", "<!-- B -->"),
+    ("e_add", "<!-- E -->", "<!-- F -->"), ("f_lan", "<!-- F -->", "<!-- G -->"),
+    ("g_manual", "<!-- G -->", "<!-- H -->"), ("h_folder", "<!-- H -->", "<!-- I -->"),
+    ("i_detail", "<!-- I -->", "<!-- J -->"), ("j_delete", "<!-- J -->", "<!-- K -->"),
+    ("u_lan_empty", "<!-- U -->", "<!-- V -->"),
+]
 
 
 def sha(path):
@@ -85,7 +110,7 @@ def cmd_refresh(no_device=False):
     print("文案锁：%d 条 → %s" % (len(lines), LOCK))
 
     if not no_device:
-        print("重出九屏（机侧采集 + 稿侧渲染）…")
+        print("重出 16 屏（机侧采集 + 稿侧渲染）…")
         cp = subprocess.run([sys.executable, os.path.join(REPO, "tools", "parity",
                                                           "capture_phone_screens.py")], cwd=REPO)
         # 采不到图就不许写 pairs：否则会把上一轮的旧图哈希当成新证据，
@@ -93,12 +118,13 @@ def cmd_refresh(no_device=False):
         if cp.returncode != 0:
             print("红：机侧采集没采满九屏，pairs 不更新。先让模拟器停在设置目录页再跑。")
             return 1
-        anchors = [("dir", "<!-- K -->", "<!-- L -->"), ("ap", "<!-- L -->", "<!-- M -->"),
-                   ("env", "<!-- M -->", "<!-- N -->"), ("head", "<!-- N -->", "<!-- O -->"),
-                   ("show", "<!-- O -->", "<!-- P -->"), ("uiop", "<!-- P -->", "<!-- Q -->"),
-                   ("upd", "<!-- Q -->", "<!-- Q2 -->"), ("about", "<!-- Q2 -->", "<!-- R -->"),
-                   ("log", "<!-- R -->", "<!-- S -->")]
-        for tag, a, b in anchors:
+        # 3.0.0：七屏弹层/流程屏走 `-e page` 验收通道直达，同一把尺子（拿不到就不写 pairs）。
+        cd = subprocess.run([sys.executable, os.path.join(REPO, "tools", "parity",
+                                                          "capture_phone_direct.py")], cwd=REPO)
+        if cd.returncode != 0:
+            print("红：七屏直链没采齐，pairs 不更新。")
+            return 1
+        for tag, a, b in ANCHORS:
             subprocess.run([sys.executable, os.path.join(REPO, "tools", "parity",
                                                          "render_phone_cell.py"),
                             a, b, "draft_%s.png" % tag, "974", "2400"], cwd=REPO,
@@ -147,7 +173,7 @@ def cmd_check():
         return red + 1
     pairs = json.load(io.open(PAIRS, encoding="utf-8"))
     if pairs.get("code_fp") != code_fp():
-        print("红：界面代码变了，但 phone-pairs.json 没跟着更新——先重出九屏再提交")
+        print("红：界面代码变了，但 phone-pairs.json 没跟着更新——先重出 16 屏再提交")
         red += 1
     else:
         print("OK  界面码指纹一致")
@@ -164,13 +190,13 @@ def cmd_check():
             print("红：%s 的图与清单里的哈希不一致（换过图但没 refresh）" % t)
             red += 1
     if red == 0:
-        print("OK  九屏成对证据 %d 屏" % len(TAGS))
+        print("OK  成对证据 %d 屏" % len(TAGS))
     print("\n结果：%s" % ("全绿" if red == 0 else "%d 红" % red))
     return 1 if red else 0
 
 
 def cmd_write_light_pairs():
-    """浅色九屏的成对清单。
+    """浅色九屏的成对清单（七屏弹层浅色档未审，不进这条锁）。
 
     为什么单独一份：九屏证据一直是深色 + 界面大小 140% 采的，而默认主题是浅色。
     浅色从没进过门禁，于是「深色刚好、浅色看不见」的写法能一路绿灯（2.7.8 的
@@ -178,7 +204,7 @@ def cmd_write_light_pairs():
     s_light_<tag>.png（机侧）+ draft_light_<tag>.png（稿侧 light 渲染）。
     """
     pairs = {"code_fp": code_fp(), "look": "light", "screens": {}}
-    for t in TAGS:
+    for t in TAGS_LIGHT:
         d = os.path.join(SHOTS, "draft_light_%s.png" % t)
         m = os.path.join(SHOTS, "s_light_%s.png" % t)
         pairs["screens"][t] = {
@@ -187,9 +213,9 @@ def cmd_write_light_pairs():
         }
     io.open(PAIRS_LIGHT, "w", encoding="utf-8", newline="\n").write(
         json.dumps(pairs, ensure_ascii=False, indent=2) + "\n")
-    miss = [t for t in TAGS if not pairs["screens"][t]["draft_sha256"]
+    miss = [t for t in TAGS_LIGHT if not pairs["screens"][t]["draft_sha256"]
             or not pairs["screens"][t]["device_sha256"]]
-    print("浅色成对证据：%d 屏 → %s" % (len(TAGS) - len(miss), PAIRS_LIGHT))
+    print("浅色成对证据：%d 屏 → %s" % (len(TAGS_LIGHT) - len(miss), PAIRS_LIGHT))
     if miss:
         print("缺图：" + ", ".join(miss))
         return 1
@@ -208,7 +234,7 @@ def cmd_check_light():
         red += 1
     else:
         print("OK  浅色界面码指纹一致")
-    for t in TAGS:
+    for t in TAGS_LIGHT:
         rec = pairs["screens"].get(t) or {}
         d = os.path.join(SHOTS, "draft_light_%s.png" % t)
         m = os.path.join(SHOTS, "s_light_%s.png" % t)
@@ -220,7 +246,7 @@ def cmd_check_light():
             print("红：%s 的浅色图与清单里的哈希不一致（换过图但没 refresh-light）" % t)
             red += 1
     if red == 0:
-        print("OK  浅色九屏成对证据 %d 屏" % len(TAGS))
+        print("OK  浅色成对证据 %d 屏" % len(TAGS_LIGHT))
     print("\n结果：%s" % ("全绿" if red == 0 else "%d 红" % red))
     return 1 if red else 0
 

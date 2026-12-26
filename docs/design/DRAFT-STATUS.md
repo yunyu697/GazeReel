@@ -35,7 +35,7 @@ guardSince: 7c9b168
 |---|---|---|
 | `_verify_proj.html` | 辅助 | 一次性投影校验页，不上屏 |
 | `overlay-actions-draft.html` | 参考·已取代 | 浮层动作钮已被 `fltPill` 单通道取代（2.7.0-rc2 删 `ovCol/ovAct`） |
-| `phone-ui.html` | 定稿·已实现（O 屏 2.9.10 补：亮度卡三行——跟随系统亮度开关 / App 亮度 / 音量；跟随时 App 亮度轨道 `.slw.off` 置灰只读。2.10.0 补：caption 改写四条——亮度分两处（本页只管手机界面，VR 内亮度在控制台、进 VR 默认满档）、跟随置灰、关掉跟随以系统此刻亮度作起点、音量双向订阅） | `SetupActivity.kt`（27 屏未逐屏核对，见下方「未核对」说明） |
+| `phone-ui.html` | 定稿·已实现（O 屏 2.9.10 补：亮度卡三行——跟随系统亮度开关 / App 亮度 / 音量；跟随时 App 亮度轨道 `.slw.off` 置灰只读。2.10.0 补：caption 改写四条——亮度分两处（本页只管手机界面，VR 内亮度在控制台、进 VR 默认满档）、跟随置灰、关掉跟随以系统此刻亮度作起点、音量双向订阅。3.0.0 补：31 屏逐屏归属落到 `parity-phone-27.md`——assert 17 / stage 2 / gap 12，判据 `tools/check_phone_cover.py`；四屏首页态与四屏更新态是 gap（代码无该形态），横屏四屏是 gap（只有结构判据），见 TODO-09/10/11） | `SetupActivity.kt`（31 屏逐屏归属见 `parity-phone-27.md`） |
 | `visionos-align-sample.html` | 已对账（2.10.1，逐项读数见 `parity-D1.md` §一：环/描边/弧/数字/三行逐项同值；差异 D1-a 卡尺寸倍率、D1-c 状态行措辞） | VrUiLayer.kt:4240–4295 |
 | `visionos-armed-sample.html` | 已对账（2.10.2，`parity-D2.md` §一：环 r37/描边 2/内点 7.2 逐项同值；差异 5 条：柔光晕缺、环 22%→62%、字重字距、环到字间距 54→8、圆心 +11） | VrUiLayer.kt:1614–1648 |
 | `visionos-binding-sample.html` | 参考·已取代（2.9.3 并入「外观 + 手势」两页；由 `visionos-settings-293.html` 取代。2.10.2 对账见 `parity-D2.md` §二，旧渲染函数已删） | — |

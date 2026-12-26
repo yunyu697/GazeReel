@@ -128,7 +128,9 @@ done
 # 手机九屏的「数值对账」不在 tools/check_*.py 里（在 tools/parity/ 下，读机侧 dump），
 # 2026-12-24 之前这一层谁都没跑：量尺停在 12-21，稿改了两次，三屏卡高对着旧稿判 -19dp，
 # 发版一路绿灯。现在显式列进来，红就 FAIL。
-for f in tools/parity/check_phone_spec.py tools/parity/check_phone_parity.py; do
+# 3.0.0 起把 gate_phone（成对证据 17 屏 + 文案锁 + 界面码指纹）和 structure/controls
+# 两支也列进来 —— 它们之前同样只在人记得的时候手工跑。
+for f in tools/parity/gate_phone.py tools/parity/check_phone_spec.py tools/parity/check_phone_parity.py tools/parity/check_phone_structure.py tools/parity/check_phone_controls.py; do
     name=$(basename "$f")
     printf '  %-34s ' "$name"
     if python "$f" > /tmp/release-check.log 2>&1; then

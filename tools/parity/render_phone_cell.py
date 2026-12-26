@@ -2,6 +2,9 @@
 """渲染稿里任意 cell。用法：
    python render_cell.py <锚点起> <锚点止> <出图名> <宽> <高> [dark|light]
    加 light 时给 .scr 追加 light 类，出浅色档。
+
+锚点可以带 `#n` 取第 n 次出现：稿里 `<!-- X -->` 用了两次（「T2 横屏设置」与
+「X 更新·镜像展开」），按首现定位会把横屏设置渲染成更新页那张。见 `find()`。
 """
 import io, os, re, subprocess, sys
 
@@ -10,10 +13,22 @@ OUT = 'output/shots'
 start, end, name, w, h = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5])
 theme = sys.argv[6] if len(sys.argv) > 6 else 'dark'
 
+
+def find(hay, token, start=0):
+    """`X` 取首现；`X#2` 取第二次出现。找不到就抛 ValueError（不静默落到别的屏）。"""
+    nth = 1
+    if '#' in token:
+        token, n = token.split('#', 1)
+        nth = int(n)
+    i = start - 1
+    for _ in range(nth):
+        i = hay.index(token, i + 1)
+    return i
+
 html = io.open(SRC, encoding='utf-8').read()
 style = re.search(r'<style>(.*?)</style>', html, re.S).group(1)
-i = html.index(start)
-j = html.index(end, i)
+i = find(html, start)
+j = find(html, end, i + 1)
 chunk = html[i:j]
 a = chunk.index('<div class="scr')
 b = chunk.index('<div class="cap"')

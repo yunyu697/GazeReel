@@ -10,7 +10,7 @@
 
 ## 状态行
 
-待办 7 · 进行中 0 · 待验收 0 · 已完成 5 · 挂账 0
+待办 13 · 进行中 0 · 待验收 0 · 已完成 6 · 挂账 0
 
 ---
 
@@ -27,7 +27,14 @@
 |---|---|---|---|---|
 | TODO-03 | VR 字号倍率链统一：现在同一类文字在不同页面落在不同倍率（`stageApply ×0.68` / 复位卡 `×0.8` / 片库 `×1.0`），按「落屏角」（字高 ÷ 距眼距离）反解，让同类文字跨页同角 | `VrType.applyScale`（50–200 区间）+ 各处手写倍率；用户已就字号提过四轮、至今无版本被认可 | 正文 / 标题 / 说明三类文字在四个页面的落屏角差 ≤ 10%，判据进 `check_format_and_view.py` | 已完成 · 2.10.9（两族统一到 `UiGrid.STAGE = DS × 0.96 = 0.768`：舞台族走 `stageApply`，六个画布直绘层 30 处字号改走新增的 `VrType.canvas()`；族间差 47% → 30% → **0%**，BODY 28 两族都是 1.89°。判据 54 项在 `tools/check_type_angle.py`，口径页 `docs/design/type-angle.md`；直绘六层比 2.10.8 小 23%，按用户 2026-12-26 的「我需要统一」执行） |
 | TODO-07 | 片库令牌类的字号档不生效：`LIB_FS_NAV/CHROME/HEADLINE/SECTION/HINT` 是 `val`，类初始化时把 `VrType.BODY` 等快照走一次，之后 `applyScale` 改令牌它们不变 —— 用户拨字号档时片库导航/分区标题/空态不动 | `VrUiLayer.kt:281-285`（原 `private val LIB_FS_NAV = VrType.BODY`）；`VrType` 从 2.9.6 起是每帧 `var` | 五个名字改成 `get()`（每帧读当前令牌）；判据断言源码里不再有 `= VrType.` 的取值形态 | 已完成 · 2.10.8（五个全改 `get()`；判据 10 条双向断言） |
-| TODO-04 | 对账缺口收口：4 份稿仍标「未核对」（`lib-photo` / `lib-placeholder` / `library-views` / `posture`），`phone-ui.html` 27 屏只守了 9 屏 | `docs/design/DRAFT-STATUS.md:50/51/55/57`、`:38`；`tools/parity/gate_phone.py` 采集 9 屏 | `DRAFT-STATUS` 里「未核对」计数 = 0；`gate_phone.py` 采集屏数 9 → 27 且全绿 | 待开工 |
+| TODO-04 | 对账缺口收口：4 份稿仍标「未核对」（`lib-photo` / `lib-placeholder` / `library-views` / `posture`），`phone-ui.html` 27 屏只守了 9 屏 | `docs/design/DRAFT-STATUS.md:50/51/55/57`、`:38`；`tools/parity/gate_phone.py` 采集 9 屏 | `DRAFT-STATUS` 里「未核对」计数 = 0；`gate_phone.py` 采集屏数 9 → 27 且全绿 | 进行中 · 已拆为 TODO-08…11（2026-12-26 实测：`phone-ui.html` 共 31 个 cap；模拟器上 A 首屏主态与 E/F/G/H/I/J/U 七屏有 `-e page` 验收通道可直达，首页 B/C/D/Y 四态与更新态 V/W/X/AA 在代码里**没有对应形态**，属实现缺口而非取证缺口，故拆批） |
+
+| TODO-08 | 对账缺口 A 段（本批 3.0.0）：把有验收通道的八屏（A 首屏主态 / E 添加片库 / F 局域网设备 / G 手动输入地址 / H 选择文件夹 / I 片库详情 / J 删除确认 / U 局域网未发现）纳进 `gate_phone` 成对证据；修 `render_phone_cell.py` 锚点重名（稿里「T2 横屏设置」用了 `<!-- X -->`，与「X 更新·镜像展开」撞名，按首现定位会渲染错屏）；产出 31 个 cap 的逐屏归属表 | `SetupActivity.debugOpenPage`（`picker`/`lan:mock:scan`/`lan:empty`/`manual`/`dialog:folder`/`edit`/`dialog:delete`）；`phone-ui.html` 锚点序列实测 31 个、`X` 出现两次 | 成对证据 9 → 17 屏全绿；每个 cap 在 `docs/design/parity-phone-27.md` 有一行归属（assert / stage / gap） | 已完成 · 3.0.0（成对证据 9 → 17 屏全绿；新增 `capture_phone_direct.py` 八屏直链采集与 `dialog:delete` 通道；`render_phone_cell` 支持 `X#2` 修掉稿里锚点重名；新增 `check_phone_cover.py` 10 项，反证改标签 → 3 红、复原即绿；逐屏结论 assert 17 / stage 2 / gap 12 落在 `docs/design/parity-phone-27.md`；`gate_phone` / `structure` / `controls` 三支同时列进 release 门禁链，此前它们只在人记得时手工跑） |
+| TODO-09 | 首页四态缺形态：B「还没有片库」空态卡、C 52dp 重扫状态条（含「停止」与卡片同步变色）、D「连接失败 / 无响应 / 重试」错误条、Y 空片库卡的动作位——稿里有、代码里没有对应文案与渲染 | 稿 A/B/C/D/Y 区块；`strings.xml` 无「还没有片库 / 连接失败 / 无响应 / 重试」，`renderSources()` 2.7.3 明确「空库不再往列表里塞一行」与稿 B 现在的空态卡相反 | 四屏机侧图与稿一致，或按 `[稿→码]` 先改稿再改码，差异条数归零 | 待开工 |
+| TODO-10 | 更新页四屏：V 有新版 / W 下载中 / X 镜像展开 / AA 自定义地址——`-e page update` 只走真实检查，四态需补验收通道后再对稿 | `SetupActivity.setUpdate()` 状态机（AVAILABLE/DOWNLOADING + `offeredUpdate`/`updatePercent`）；`debugOpenPage` 目前只有 `update` 一个值 | 四屏可一条命令直达并成对入库 | 待开工 |
+| TODO-11 | 横屏四屏：T 横屏首屏 / T2 横屏·状态在顶栏 / T3 横屏空库 / T2 横屏设置——现在只有结构判据（`capture_landscape.py` + `check_landscape_fit.py`），没有像素对稿 | `capture_landscape.py` 头注「横屏没有稿」；稿里 4 个 `scr.land` 区块 | 四屏成对证据入库，横屏判据从结构升级为对稿 | 待开工 |
+| TODO-12 | 浅色九屏从来没采过：`gate_phone.py check-light` 要求 `s_light_*.png` / `draft_light_*.png`，但 `output/shots` 里一张都没有、也没入过库，这条锁从建立起就永远红、没人跑 | `gate_phone.py cmd_check_light`；`git ls-files output/shots` 无任何 `*light*` 文件 | 采齐浅色九屏（设置切浅色 + 逐屏采集 + 稿侧 light 渲染）后 `check-light` 真绿，并把它加进 release 门禁链 | 待开工 |
+| TODO-13 | 四份 VR 稿仍标「未核对」（`lib-photo` / `lib-placeholder` / `library-views` / `posture`）：代码里找不到按名引用，要么补引用与对账，要么按 `[稿→码]` 改稿 | `DRAFT-STATUS.md:50/51/55/57`；`check_draft_direction.py` 只校验每份稿有一行，不校验那一行写的是「已核对」 | 四行不再出现「未核对」，每份有逐项读数（对稿文档 §一/§二 那样的形态） | 待开工 |
 
 ## 三、记账（已知、有价值，但优先级低于上面）
 

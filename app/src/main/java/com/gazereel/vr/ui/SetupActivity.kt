@@ -5172,6 +5172,16 @@ class SetupActivity : AppCompatActivity() {
                     "把这一层收进片库之前，先确认下面这些子文件夹要不要一起展开",
                     listOf("电影", "剧集", "纪录片", "演唱会", "家庭录像")
                 ) {}
+                // dialog:delete —— 删除确认（稿 J）。平时只能沿「片库卡 › 更多操作 › 删除片库…」
+                // 点进来，那一路要连着命中两个可点元素，模拟器 input tap 会丢事件；
+                // 假对象只喂这一条入口，取消即无事发生（performDelete 在正按钮里）。
+                page == "dialog:delete" -> confirmDelete(
+                    SourceEntity(
+                        type = SourceType.SMB.name,
+                        address = "smb://192.168.1.10/VR/Movies",
+                        displayName = "VR"
+                    )
+                )
                 page == "update" -> checkUpdate()
                 page.startsWith("settings") -> {
                     val index = page.substringAfter(':', "-1").toIntOrNull() ?: -1
