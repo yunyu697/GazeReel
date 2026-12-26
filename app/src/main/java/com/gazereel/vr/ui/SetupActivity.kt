@@ -4975,8 +4975,16 @@ class SetupActivity : AppCompatActivity() {
             view.lumAutoValue.text = getString(
                 if (ok) R.string.settings_lum_auto_ok else R.string.settings_lum_auto_go
             )
-            // 已允许读成「状态」，去允许读成「按钮」，用不透明度分开。
-            view.lumAutoValue.alpha = if (ok) 0.55f else 1f
+            // 2.10.7：**没授权时这一格必须是强调色**。
+            //
+            // 2.10.6 只写了「去允许 / 已允许」，两个词同色同重，用户扫一眼不会觉得
+            // 「这里有个待办」。而这一行没点，退出 VR 后的亮度就回到 2.10.5 的行为
+            // （只写日志、不跟随环境光）—— 这才是用户真正在意的那个症状。
+            // 已允许时降成 muted：它变成状态，不再是个要点的东西。
+            view.lumAutoValue.setTextColor(
+                grColor(if (ok) R.attr.gr_muted else R.attr.gr_accent)
+            )
+            view.lumAutoValue.alpha = 1f
         }
         view.lumAutoRow.setOnClickListener {
             RunLog.append("ui", "亮度跟随环境光 → 跳系统「修改系统设置」授权")

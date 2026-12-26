@@ -1485,6 +1485,13 @@ class VrActivity : AppCompatActivity() {
             // 2.10.5：回到 VR 等于「又要接管窗口亮度了」，清掉退出时那次自动亮度触发标志 ——
             // 否则第二次离开 VR 就不会再恢复自动亮度（用户会以为「又坏了」）。
             autoBrightnessRestored = false
+            // 2.10.7：**没授权「修改系统设置」就在这里说一句**。
+            //
+            // 没有这个权限，退出 VR 时那次「重新触发自动亮度」只会写一行日志 ——
+            // 用户看到的仍然是「退出后亮度不跟随环境光」。而出口在手机设置页，
+            // 他若不知道有这件事，就永远不会去点。只在 VR 内提示、不跳系统设置
+            // （Cardboard 离开即退出 VR），与空间音频、所有文件访问那两条同一口径。
+            coordinator.hintBrightnessNeedsPhoneOnce()
             handler.removeCallbacks(tick)
             handler.post(tick)
         }

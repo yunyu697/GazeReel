@@ -1608,6 +1608,33 @@ ck("VR 亮度是独立一档：默认满档、进 VR 接管、离开即交还",
    "coordinator.reapplyWindowBrightness()" in txt["activity"] and
    "coordinator.releaseWindowBrightness()" in txt["activity"])
 
+# ── 2.10.7（批一）：亮度授权这件事必须「看得见」──────────────────────────────
+# 背景：2.10.6 补了手机页的授权出口，但「去允许 / 已允许」两个词同色同重，用户扫一眼
+# 不觉得这行有件事没做；而这一行没点，退出 VR 后的亮度就退回「只写日志、不跟随
+# 环境光」—— 那正是他反复报的症状。所以判据钉两处「可见性」：
+#   ① 手机页未授权时是**强调色**（靠文字色区分，不靠 alpha 半透明糊过去）；
+#   ② VR 内**只提示、不跳系统设置**（Cardboard 一离开就退出 VR），且只提示一次。
+ck("手机页亮度授权未授予时用强调色（不靠 alpha 区分，已授予降 muted）",
+   re.search(r"fun renderLumAuto\(\) \{[\s\S]{0,1400}?grColor\(if \(ok\) R\.attr\.gr_muted else R\.attr\.gr_accent\)",
+             setup) is not None and
+   re.search(r"fun renderLumAuto\(\) \{[\s\S]{0,1400}?lumAutoValue\.alpha = 1f", setup) is not None and
+   "lumAutoValue.alpha = 0." not in setup)
+_bright_hint = re.search(r"fun hintBrightnessNeedsPhoneOnce\(\) \{[\s\S]{0,900}?\n    \}", coord)
+ck("VR 内亮度未授权只提示、给的是手机侧路径，绝不跳系统设置",
+   _bright_hint is not None and
+   "SystemBrightness(ctx).canWrite()" in _bright_hint.group(0) and
+   "showMessage(" in _bright_hint.group(0) and
+   "修改系统设置" in _bright_hint.group(0) and
+   "startActivity" not in _bright_hint.group(0) and
+   "ACTION_" not in _bright_hint.group(0) and
+   "Intent(" not in _bright_hint.group(0))
+ck("亮度授权提示进 VR 即触发、且同一次会话只提示一次",
+   "brightnessHintShown" in coord and
+   "if (brightnessHintShown) return" in coord and
+   "coordinator.hintBrightnessNeedsPhoneOnce()" in txt["activity"] and
+   re.search(r"override fun onResume\(\) \{[\s\S]{0,1600}?coordinator\.hintBrightnessNeedsPhoneOnce\(\)",
+             txt["activity"]) is not None)
+
 # ── 2.10.1（批二 D1）：三稿对账入册后，把「改了就不算实现对稿」的数钉住 ──────
 # 逐项读数与出处见 docs/design/parity-D1.md。这里刻意**不钉字号数值**：三稿是
 # CSS 空间（1280 页宽、正文 20/25/32px），实现是令牌空间（20/24/28/36/48/72），

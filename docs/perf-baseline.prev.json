@@ -1,0 +1,70 @@
+{
+  "version": "2.10.6",
+  "device": "sdk_gphone64_x86_64",
+  "env": "emulator-swiftshader",
+  "captured_at": "2026-12-26T17:29:07+08:00",
+  "seconds": 25,
+  "samples": 3,
+  "scenes": {
+    "vr-idle": {
+      "fps": 3.1,
+      "frameMs": 320.4,
+      "cpuPercent": 111.0,
+      "raw": [
+        [
+          2.5,
+          406.0
+        ],
+        [
+          3.3,
+          306.6
+        ],
+        [
+          3.1,
+          320.4
+        ]
+      ]
+    },
+    "vr-console": {
+      "fps": 0.8,
+      "frameMs": 1203.4,
+      "cpuPercent": 104.0,
+      "raw": [
+        [
+          0.8,
+          1203.4
+        ],
+        [
+          0.5,
+          1981.7
+        ],
+        [
+          0.8,
+          1202.4
+        ]
+      ]
+    },
+    "vr-settings": {
+      "fps": 0.3,
+      "frameMs": 2902.0,
+      "cpuPercent": 132.0,
+      "raw": [
+        [
+          0.3,
+          2986.0
+        ],
+        [
+          0.5,
+          1911.8
+        ],
+        [
+          0.3,
+          2902.0
+        ]
+      ]
+    },
+    "phone-home": {
+      "cpuPercent": 0.0
+    }
+  }
+}

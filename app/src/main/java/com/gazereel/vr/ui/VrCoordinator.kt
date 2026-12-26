@@ -451,6 +451,32 @@ class VrCoordinator(
         showMessage("取出手机 · 设置 › 声音 › 空间音频", 3_200L)
     }
 
+    /** 2.10.7：「亮度跟随环境光」的提示每次进 VR 只发一次（不落盘，重开 App 再来一次）。 */
+    private var brightnessHintShown = false
+
+    /**
+     * 2.10.7：**「修改系统设置」没授权时说一句，仅此而已**。
+     *
+     * 退出 VR 时那次「重新触发自动亮度」需要 `WRITE_SETTINGS`；没有它，
+     * `SystemBrightness.restoreAutoMode()` 的第一道判断就 return，只留一行日志 ——
+     * 用户看到的现象与修复前完全一样（「退出后亮度不跟随环境光」）。
+     * 出口在手机设置页那行「亮度跟随环境光」，但**不知道有这件事就不会去点**。
+     *
+     * 所以这里只做两件事：记一条日志、在 VR 内给一句「取出手机去开」。
+     * 绝不 startActivity —— Cardboard 一离开就是退出 VR，为了开权限而替用户
+     * 退出，代价远大于这句话（与 [hintSoundNeedsPhone] / [hintAllFilesNeedsPhone]
+     * 同一口径）。已授权时静默返回，不留噪声。
+     */
+    fun hintBrightnessNeedsPhoneOnce() {
+        if (brightnessHintShown) return
+        brightnessHintShown = true
+        // `context` 为 null 是单测 / 预览构造：没有系统可读，也不该弹给人看。
+        val ctx = context ?: return
+        if (com.gazereel.vr.player.SystemBrightness(ctx).canWrite()) return
+        RunLog.append("ui", "亮度跟随环境光 · 未授予「修改系统设置」· 仅提示，不跳系统设置（离开即退出 VR）")
+        showMessage("取出手机 · 设置 › 修改系统设置：退出 VR 后亮度才会跟随环境光", 3_600L)
+    }
+
     /**
      * 2.5.0-alpha9：让用户自己挑一条字幕（SAF 单选）。
      *
