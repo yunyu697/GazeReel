@@ -225,6 +225,13 @@ class VrActivity : AppCompatActivity() {
          * 只认 debug 包（`BuildConfig.DEBUG`），正式包里这个 extra 读都不读。
          */
         const val DEBUG_OVERLAY = "gazereel.debug.overlay"
+
+        /**
+         * 2.10.10：遮住退出 VR 那次 toggle 的时长 —— 两次写之间的 90ms（见
+         * `SystemBrightness.restoreAutoMode`），外加自动采样落位的一道余量（约 4 帧）。
+         * 太短盖不住那两跳，太长屏幕迟迟不跟着环境光走。
+         */
+        const val AUTO_BRIGHTNESS_HOLD_MS = 260
     }
 
     /** 当前初始化阶段，崩溃时写进日志，用来定位是哪一步。 */
@@ -1482,6 +1489,9 @@ class VrActivity : AppCompatActivity() {
             // 2.9.11：`onPause` 里把亮度交还了系统（退出后手机要跟着环境光），
             // 回到 VR 必须重新接管，否则来电/锁屏回来会停在系统给的亮度上。
             coordinator.reapplyWindowBrightness()
+            // 2.10.10：回到 VR 时若还有一次押后的撤覆盖在排队，必须取消 —— 否则它会在
+            // 260ms 后把刚重新接管的亮度交还出去（来电挂断回来，屏幕当场变暗）。
+            cancelHeldRelease()
             // 2.10.5：回到 VR 等于「又要接管窗口亮度了」，清掉退出时那次自动亮度触发标志 ——
             // 否则第二次离开 VR 就不会再恢复自动亮度（用户会以为「又坏了」）。
             autoBrightnessRestored = false
@@ -1504,7 +1514,9 @@ class VrActivity : AppCompatActivity() {
             coordinator.onLeaveForeground()
             // 2.9.11：离开 VR 立刻把窗口亮度交还系统 —— 接管只在 VR 期间成立，
             // 摘了盒子看手机时，屏幕必须跟着环境光走。
-            coordinator.releaseWindowBrightness()
+            // 2.10.10：交还前先让自动亮度重跑一次采样，并在采样到位前继续用窗口覆盖
+            // 压着面板 —— 见 holdWindowThroughAutoBrightnessRestore()。
+            holdWindowThroughAutoBrightnessRestore()
         }
         if (::glView.isInitialized) glView.onPause()
         // 后台不再每 33ms 轮询头追与 UI，省电也避免状态在看不见时继续推进。
@@ -1525,10 +1537,14 @@ class VrActivity : AppCompatActivity() {
      * 所以 `onStop` / `onDestroy` 各再交还一次（幂等：值相同就不写、也不打日志）。
      */
     override fun onStop() {
+        // 2.10.10：押后的撤覆盖若还没到点，就地落地 —— 窗口这时已经不可见、覆盖本来
+        // 也不再生效，留一个挂着的 Runnable 只会让下次进来被它偷袭。
+        cancelHeldRelease()
         if (::coordinator.isInitialized) coordinator.releaseWindowBrightness()
         // 2.10.5：交还窗口亮度**不等于**屏幕会回到环境光对应的亮度 —— 自动亮度只在光感
         // 回调到来时才重算，摘了盒子那几十秒屏幕会停在 VR 那一档。这里补一次「关掉再打开
         // 自动亮度」，强制它重跑采样（见 SystemBrightness.restoreAutoMode）。
+        // 2.10.10：`onPause` 已触发过时这里返回 0，不重复 toggle。
         restoreAutoBrightnessAfterVr()
         super.onStop()
     }
@@ -1537,7 +1553,54 @@ class VrActivity : AppCompatActivity() {
     private var autoBrightnessRestored = false
 
     /**
+     * 2.10.10：**一次押后的「交还窗口亮度」**。
+     *
+     * `onPause` 原本立刻把窗口覆盖撤掉，`onStop` 再去 toggle 自动亮度，于是面板先掉回
+     * `SCREEN_BRIGHTNESS` 种子值、再被 toggle 弹两下（手动 / 自动）。三次跳变挤在肉眼
+     * 可见的几百毫秒里，用户的描述是「退出 VR 的亮度 toggle 会让屏幕闪一下」。
+     */
+    private var releaseHeld = false
+    private val releaseHold = Runnable {
+        releaseHeld = false
+        if (::coordinator.isInitialized) coordinator.releaseWindowBrightness()
+    }
+
+    /**
+     * 2.10.10：退出 VR 时把「撤覆盖」押后到自动亮度采样到位之后。
+     *
+     * toggle 本身躲不开：`AutomaticBrightnessController` 只在光感回调到来时才重算面板亮度，
+     * 摘了盒子那几十秒屏幕会停在 VR 那一档（2.10.5 的成因），逼它重跑采样只能靠
+     * 「手动 → 自动」这两次写。但**这两次写不必让用户看见**——`onPause` 那一刻窗口还没
+     * 退场，`window.screenBrightness` 仍压着面板，借这段重叠把 toggle 压到覆盖底下，
+     * 等自动值算出来再撤。用户只看到一次变化：VR 那一档 → 环境光对应的那一档。
+     *
+     * 不需要 toggle 的情形（没授权 / 用户自己关了自动亮度 / 本次已触发过）返回 0：
+     * 立刻撤覆盖——没有任何东西要遮，多押一段只会让屏幕更晚回到环境光。
+     */
+    private fun holdWindowThroughAutoBrightnessRestore() {
+        if (!::coordinator.isInitialized) return
+        val holdMs = restoreAutoBrightnessAfterVr()
+        if (holdMs <= 0) {
+            coordinator.releaseWindowBrightness()
+            return
+        }
+        handler.removeCallbacks(releaseHold)
+        releaseHeld = true
+        handler.postDelayed(releaseHold, holdMs.toLong())
+    }
+
+    /** 押后的撤覆盖若还在排队就取消（回到 VR 时要重新接管，不能被它撤掉）。 */
+    private fun cancelHeldRelease() {
+        if (!releaseHeld) return
+        handler.removeCallbacks(releaseHold)
+        releaseHeld = false
+    }
+
+    /**
      * 2.10.5：把「自动亮度」重新触发一次，每次离开 VR 只做一次。
+     *
+     * **返回需要遮住这段 toggle 的毫秒数**（2.10.10）：0 表示没触发、无需遮挡。
+     * 260 = 两次写之间的 90ms + 自动采样落位的一道余量（约 4 帧）。
      *
      * 幂等标志在 [onResume] 里清零：同一个 Activity 可能反复进后台（来电、锁屏），
      * 每次回来都会重新接管窗口亮度，所以每次离开也该重新触发一次自动亮度。
@@ -1546,17 +1609,17 @@ class VrActivity : AppCompatActivity() {
      * 「改完没效果，日志也不说」，排障时最费时间的就是这种）。用户自己关掉了自动亮度
      * 也不碰：那是他的选择，不该被我们这个「恢复」动作替他打开。
      */
-    private fun restoreAutoBrightnessAfterVr() {
-        if (autoBrightnessRestored) return
+    private fun restoreAutoBrightnessAfterVr(): Int {
+        if (autoBrightnessRestored) return 0
         autoBrightnessRestored = true
         val systemBrightness = com.gazereel.vr.player.SystemBrightness(this)
         if (!systemBrightness.canWrite()) {
             RunLog.append(this, "ui", "自动亮度 → 未授权修改系统设置，退出后需手动触发一次")
-            return
+            return 0
         }
         if (!systemBrightness.isAutoMode()) {
             RunLog.append(this, "ui", "自动亮度 → 当前是手动模式，不代改")
-            return
+            return 0
         }
         // 里面要睡 90ms（两次同值写入会被合并成一次空操作），不能在主线程做。
         Thread {
@@ -1566,6 +1629,7 @@ class VrActivity : AppCompatActivity() {
                 if (ok) "自动亮度 → 已重新触发（退出 VR 后跟随环境光）" else "自动亮度 → 触发失败（写入被拒）"
             )
         }.start()
+        return AUTO_BRIGHTNESS_HOLD_MS
     }
 
     /**
@@ -1837,6 +1901,8 @@ class VrActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        // 2.10.10：窗口要销毁了，押后的撤覆盖没有意义，先摘掉排队里的那一个。
+        cancelHeldRelease()
         // 2.10.3：交还亮度的最后一道（与 `onPause` / `onStop` 幂等：值相同不写、不打日志）。
         if (::coordinator.isInitialized) coordinator.releaseWindowBrightness()
         // 2.10.5：直接 finish / 被系统回收时可能不走 `onStop`，这里再兜一次自动亮度恢复

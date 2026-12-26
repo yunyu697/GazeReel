@@ -10,7 +10,7 @@
 
 ## 状态行
 
-待办 7 · 进行中 0 · 待验收 0 · 已完成 4 · 挂账 0
+待办 7 · 进行中 0 · 待验收 0 · 已完成 5 · 挂账 0
 
 ---
 
@@ -33,7 +33,7 @@
 
 | ID | 内容 | 依据（可复核） | 出口判据 | 状态 |
 |---|---|---|---|---|
-| TODO-05 | 退出 VR 的亮度 toggle 会让屏幕闪一下：`restoreAutoMode()` 写「手动 → 自动」，两次写值必然带动一次面板跳变。改成先判断「当前面板亮度与种子值差 > 阈值」才 toggle，否则直接交给系统 | `SystemBrightness.restoreAutoMode()`（`Thread.sleep(90)` 段）；调用点在 `VrActivity.onStop` 已避开 `onPause` | 机侧连续帧无可见白闪（退出 VR 录屏 3 次）；功能回读仍为「已恢复自动」 | 待开工 |
+| TODO-05 | 退出 VR 的亮度 toggle 会让屏幕闪一下：`restoreAutoMode()` 写「手动 → 自动」，两次写值必然带动一次面板跳变。改成先判断「当前面板亮度与种子值差 > 阈值」才 toggle，否则直接交给系统 | `SystemBrightness.restoreAutoMode()`（`Thread.sleep(90)` 段）；调用点在 `VrActivity.onStop` 已避开 `onPause` | 机侧连续帧无可见白闪（退出 VR 录屏 3 次）；功能回读仍为「已恢复自动」 | 已完成 · 2.10.10（不删 toggle、换顺序：`onPause` 先起 toggle 再押后 260ms 撤覆盖，把两跳压在窗口覆盖底下。机侧 3/3 次「自动亮度 → 已重新触发」早于「窗口亮度 → 交还系统」149/162/237ms，2.10.9 对照包是同向晚 968ms；`screen_brightness_mode` 3/3 = 1。模拟器无真实背光，录屏看不出面板亮度，故以时序 + 模式回读取证。判据 `tools/check_exit_brightness.py` 26 项 + 反证） |
 | TODO-06 | 浮条让位时序复核：退场已从 400ms 指数尾收到固定 200ms，但进度条判据仍是 `peekA > 0.30f`（瞬间出现）。建议给进度条一段 120ms 淡入，避免「浮条还在淡、进度条硬跳出来」 | `VrUiLayer.kt` `peekShown = suppress \|\| visible \|\| peekA > 0.30f`；2.10.6 起退场固定 200ms | 机侧逐帧：浮条与进度条无同帧双实影；若改为淡入需登记 `docs/design/parity-D2.md` 并经用户裁决 | 待开工 |
 
 ---

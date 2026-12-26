@@ -1575,10 +1575,19 @@ ck("退出 VR 后重新触发自动亮度（写「手动 → 自动」，只在�
    "Settings.System.canWrite" in txt["system_brightness"] and
    re.search(r"SCREEN_BRIGHTNESS_MODE_MANUAL\)[\s\S]{0,200}Thread\.sleep",
              txt["system_brightness"]) is not None)
-ck("恢复自动亮度的调用点在交还窗口亮度之后，且同一次离开只做一次",
-   re.search(r"override fun onStop\(\) \{[\s\S]{0,260}restoreAutoBrightnessAfterVr\(\)",
+# 2.10.10：顺序反过来了。原来（2.10.5）是「onPause 先撤窗口覆盖 → onStop 再 toggle
+#   自动亮度」，三次面板跳变（退到种子值 / 手动 / 自动）全落在肉眼可见的几百毫秒里，
+#   用户只说得出「闪一下」。现在 onPause 先把 toggle 起起来、覆盖继续压着，等采样
+#   落位再撤（细节与反证在 check_exit_brightness.py）。这里只守「先 toggle 后撤覆盖」
+#   与「同一次离开只做一次」这两条。
+ck("恢复自动亮度先于交还窗口亮度（2.10.10 押后撤覆盖），且同一次离开只做一次",
+   re.search(r"override fun onPause\(\)[\s\S]{0,900}?holdWindowThroughAutoBrightnessRestore\(\)",
              txt["activity"]) is not None and
-   "if (autoBrightnessRestored) return" in txt["activity"] and
+   "releaseWindowBrightness()" not in re.search(
+       r"override fun onPause\(\)[\s\S]{0,900}?super\.onPause\(\)", txt["activity"]).group(0) and
+   re.search(r"override fun onStop\(\) \{[\s\S]{0,700}restoreAutoBrightnessAfterVr\(\)",
+             txt["activity"]) is not None and
+   "if (autoBrightnessRestored) return 0" in txt["activity"] and
    "autoBrightnessRestored = false" in txt["activity"])
 # ④ 用户报「浮条隐藏后进度条没有立刻出现，我不知道跟浮条隐藏的动画有没有关系」——
 #   有关。原来让位判据是 `peekA > 0`，而 `peekA` 是 90ms 指数衰减量，收起后还要

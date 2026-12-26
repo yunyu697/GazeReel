@@ -9,6 +9,41 @@
 
 ---
 
+## 2.10.10 · 正式版（2026-12-26）
+
+**退出 VR 不再闪：把 toggle 压到窗口覆盖底下**
+
+2.10.5 为了让自动亮度在退出后真的重跑一次采样，写了「手动 → 90ms → 自动」两下 toggle。
+这手段躲不开，但当时的顺序是「onPause 先撤窗口覆盖 → onStop 再 toggle」，于是三次面板
+跳变（退到种子值 / 手动 / 自动）全落在肉眼可见的几百毫秒里 —— 用户只说得出「闪一下」。
+
+1. **换顺序，不删 toggle**：`onPause` 那一刻窗口还没退场，`window.screenBrightness` 仍压着
+   面板。借这段重叠先把 toggle 起起来，等自动采样落位（`AUTO_BRIGHTNESS_HOLD_MS = 260`）
+   再撤覆盖。用户只剩一次变化：VR 那一档 → 环境光那一档。
+2. **押后的撤覆盖统一收口**：新增 `holdWindowThroughAutoBrightnessRestore()` 与
+   `releaseHold`；`restoreAutoBrightnessAfterVr()` 改为返回「需要遮多久」（`Int`），
+   三个不用遮的早退分支（已触发 / 没授权 / 用户关了自动亮度）返回 0 立刻放行。
+   `onResume` / `onStop` / `onDestroy` 各 `cancelHeldRelease()`：回到 VR 要重新接管，
+   销毁不许留挂着的 Runnable；`onStop` 仍保留兜底。
+3. **新增判据 `tools/check_exit_brightness.py`（26 项）**：`onPause` 体内不许出现裸的
+   `releaseWindowBrightness()`、时长必须盖得住 90ms 睡眠且不超过 400ms、`releaseHold`
+   真的要撤覆盖、三个收尾点各取消一次。反证一条（onPause 改回裸调用）当场变红后复原。
+   `check_format_and_view` 里 2.10.5 那条旧顺序断言同步改为新口径，仍 322 项。
+
+机侧读数（模拟器 `emulator-5554`，自动亮度开、种子 60，退出 3 次）：
+
+| | 2.10.9（对照） | 2.10.10 |
+|---|---|---|
+| 「自动亮度 → 已重新触发」 | 11:59:15.940 | 11:57:53.609 |
+| 「窗口亮度 → 交还系统」 | 11:59:14.972（**早 968ms**） | 11:57:53.758（**晚 149ms**） |
+| 退出后 `screen_brightness_mode` | 1 | 1 |
+
+对照包用 Release 资产 `GazeReel-2.10.9.apk`（sha256 `a00cbfe9…`，与 2.10.9 发版记录一致）。
+模拟器没有真实背光，录屏看不出面板亮度，所以用「撤覆盖晚于 toggle 完成」的时序证据
+＋ 模式回读代替，不再用录屏抽帧冒充。
+
+---
+
 ## 2.10.9 · 正式版（2026-12-26）
 
 **全站只剩一个落屏角**
