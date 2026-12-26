@@ -663,6 +663,24 @@ class VrActivity : AppCompatActivity() {
                 "浮条探针 key=${UiProbe.forceKey} 档位=${UiProbe.forceFraction} 试算x=${UiProbe.adjX}"
             )
         }
+        // 3.0.1：`peektrace:1` —— 浮条与进度条交接的**逐帧采样**。
+        //
+        // 这两条带子在竖直方向叠 14px，「浮条还在淡、进度条已经整条拍上去」只在帧序列里
+        // 看得出来。截屏是一帧一张、也对不上时间；`RunLog.append` 又是文件 IO，每帧一条
+        // 会把渲染线程拖住（性能门禁 20%）。所以采样先攒内存，退场走完一次落盘，
+        // 格式 `[peekframe n=<行数>]` + 逐行 `t=.. a=.. p=.. shown=..`，
+        // 供 `tools/check_peek_timing.py` 判 `max(a×p)` 与两段的时长。
+        //
+        // 配合 `hold:<vol|lum>;<ms>` 用：驻留过期是**同一进程内**的状态切换，
+        // 能看到完整的「浮条 200ms 退 → 进度条 80ms 进」；两次 `am start` 会走
+        // onCreate 重来，浮条从 0 起，采不到交接。
+        tokens.firstOrNull { it.substringBefore(':', it) == "peektrace" }?.let { token ->
+            val on = token.substringAfter(':', "1").trim() != "0"
+            UiProbe.traceTiming = on
+            if (on) {
+                RunLog.append(this, "debug", "浮条交接逐帧采样：开")
+            }
+        }
         // 2.5.3-alpha2：`hold:<vol|lum>[,<ms>]` —— **硬件侧键那条路径**的取证通道。
         //
         // 侧键调音量时浮条只驻留 1.4s，转储那一帧必须正好落在窗口里，手掐时间要么早要么晚

@@ -68,6 +68,14 @@ object UiProbe {
     var forceKey: String? = null
     var forceFraction: Float? = null
     var adjX: Float? = null
+    /**
+     * 3.0.1：浮条与进度条交接的**逐帧采样**开关（`overlay` 里的 `peektrace:1`）。
+     *
+     * 这两条带子在同一个竖直区带里叠了 14px，「谁先出现、同时有多实」只在帧序列里
+     * 看得出来。截屏抽帧拍不到（一帧一张，也没法对齐时间），而 `RunLog.append`
+     * 是文件 IO，每帧一条会把渲染线程拖住 —— 所以这里是先攒内存、退场走完再一次落盘。
+     */
+    var traceTiming = false
 }
 
 /**
@@ -815,6 +823,39 @@ class VrUiLayer(
      * 两者本来就会重叠，靠收命中下沿只是绕，直接从显示层分开既不叠也不抢。
      */
     private var peekShown = false
+
+    /**
+     * 3.0.1：进度条的让位 / 接手**也是定长缓动**，不再是一条 `if`。
+     *
+     * 用户最初报「音量/亮度浮条隐藏后进度条没有立刻出现」，2.10.5 把判据从
+     * `peekA > 0` 换成「浮条该在」之后那条修好了；剩下的是反过来的一面 ——
+     * 浮条退场要 200ms，而进度条是**硬跳**出来的。两条带子在竖直方向叠 14px
+     * （进度条带 496..552，浮条 454..510），浮条还半实的时候整条进度轨连滑块一起
+     * 拍上去，看到的是一小段时间里两条轨同时半透 —— 这就是「闪」的另一半。
+     *
+     * 现在三件事：
+     *   ① 进度条有自己的 alpha [progressA]，进 80ms / 收 60ms，三段 ease-out，
+     *      与浮条同一族曲线（不是 .16s 渐隐那套）；
+     *   ② **浮条 alpha 降到 [PEEK_PROGRESS_GATE] 以下才开始进** —— 交叠窗口里
+     *      浮条已经淡到几乎看不见，实测 `a × p` 峰值远低于 0.10；
+     *   ③ **让位不做缓动，接手才缓动**：浮条哪怕只有一点点实，进度条这一帧就必须为 0。
+     *      收的那 60ms 一试就出问题 —— 侧键驻留是瞬间满值的，实测第一帧就
+     *      `a=1.000 p=1.000` 同时成立，两条轨全亮叠着，正好是要消灭的那种双实影。
+     *      用户抱怨的是它「硬跳出来」（接手），不是它消失，所以只有接手走 80ms。
+     *
+     * 命中语义**不跟着 alpha 走**：`seekBar` 仍然只在 `!peekShown` 时注册。
+     * 否则浮条在场的那一小段里会有一条「看得见一点、却已经收不到落点」的空档。
+     */
+    private var progressA = 1f
+    private var progressFromA = 1f
+    private var progressToA = 1f
+    private var progressMoveAt = 0L
+    /** 浮条淡到这个值以下，进度条才开始进（见 [progressA] 的 ②）。 */
+    /** 浮条淡到 `PEEK_PROGRESS_GATE` 以下，进度条才开始进（见 [progressA]）。 */
+    private val PEEK_PROGRESS_GATE = 0.15f
+    private val PROGRESS_IN_MS = 80f
+    /** 逐帧采样缓冲（只在 [UiProbe.traceTiming] 时填，退场走完一次落盘）。 */
+    private val peekTrace = ArrayList<String>(512)
 
     /**
      * 2.10.6：**只负责把浮条带出来的键**（音量 / 亮度）。
@@ -2313,6 +2354,42 @@ class VrUiLayer(
         // 留 0.30 的门限是给这一段叠合留余量 —— 浮条底沿 510 与进度条带 496..552 有
         // 14px 竖直交叠，浮条还很实的时候就让进度条跳出来，会看到两条轨道叠着。
         peekShown = suppress || visible || peekA > 0.30f
+
+        // —— 3.0.1：进度条的接手 / 让位（见 [progressA]）——
+        //
+        // 让位是**同帧的**：浮条只要有一点点实（`peekShown` 或 alpha 还在 gate 以上），
+        // 进度条这一帧就不许再有 alpha。淡出那 60ms 正是双实影的产地 —— 实测第一帧
+        // `a=1.000 p=1.000` 同时成立（侧键驻留是瞬间满值的），两条轨全亮叠着。
+        // 所以收不做缓动，只有「接手」才淡入：用户抱怨的是它硬跳出来，不是它消失。
+        if (peekShown || peekA > PEEK_PROGRESS_GATE) {
+            progressA = 0f
+            progressFromA = 0f
+            progressToA = 0f
+            progressMoveAt = 0L
+        } else {
+            if (progressToA != 1f) {
+                progressFromA = progressA
+                progressToA = 1f
+                progressMoveAt = now
+            }
+            val pt = if (progressMoveAt == 0L) 1f else ((now - progressMoveAt) / PROGRESS_IN_MS).coerceIn(0f, 1f)
+            val pk = 1f - (1f - pt) * (1f - pt) * (1f - pt)
+            progressA = progressFromA + (1f - progressFromA) * pk
+            if (progressA > 0.996f) progressA = 1f
+        }
+
+        if (UiProbe.traceTiming) {
+            peekTrace.add(
+                "t=$now a=${"%.3f".format(peekA)} p=${"%.3f".format(progressA)} " +
+                    "shown=${if (peekShown) 1 else 0} key=${peekDrawKey ?: peekKey ?: "-"} " +
+                    "screen=${state.screen.name}"
+            )
+            // 退场已经走完（浮条 0、进度条满）→ 一次落盘，不每帧碰文件。
+            if (peekTrace.size >= 512 || (!peekShown && peekA <= 0f && progressA >= 1f && peekTrace.size > 8)) {
+                RunLog.append("debug", "[peekframe n=${peekTrace.size}]\n" + peekTrace.joinToString("\n"))
+                peekTrace.clear()
+            }
+        }
     }
 
     /**
@@ -2890,6 +2967,17 @@ class VrUiLayer(
         if (gazeDoneId != null &&
             SystemClock.elapsedRealtime() - gazeDoneAt < GAZE_HOLD_MS + GAZE_FADE_MS
         ) return true
+        // 3.0.1：**浮条与进度条的缓动必须逐帧推进**。
+        //
+        // 这两个量都不在 `uiSignature` 里，上传层于是只在「签名变了或 1s 兜底」时重画。
+        // 2.10.6 把浮条进出改成定长缓动，曲线是对的 —— 但实测退场那 200ms 里只被画到
+        // 两三帧（采样间隔 1050ms），屏幕上就是「透明度一帧跳一档」，正是用户反复说的
+        // 「像透明度在闪」。缓动没人推进，等于没缓动。
+        val peekNow = SystemClock.elapsedRealtime()
+        if (peekA != peekToA) return true
+        if (progressA != progressToA) return true
+        if (peekNow - peekMoveAt < PEEK_OUT_MS.toLong() + 24L) return true
+        if (progressMoveAt != 0L && peekNow - progressMoveAt < PROGRESS_IN_MS.toLong() + 24L) return true
         if (currentState?.feedback == null) return false
         val now = SystemClock.elapsedRealtime()
         return now - adjRevealAt < 220L || now - fillAnimAt < 260L
@@ -5210,7 +5298,20 @@ class VrUiLayer(
         // 用户定的规则比「收命中下沿」干净：两者本来就占同一片区域，靠几何让位只能把
         // 重叠压小，压不到零；从显示层直接分开，既不叠也不抢。`peekShown` 由
         // `updatePeekHover` 在画面板之前算好（含落值浮条那一段）。
-        if (!peekShown) {
+        //
+        // 3.0.1：**不再按 `peekShown` 硬切**，改按 [progressA] 的 alpha 交接。
+        // 整块（轨 + 滑块 + 定位线）包在限定矩形的 saveLayerAlpha 里，只淡这一条带子；
+        // 时间码与「缓冲中」不跟着淡 —— 它们是信息，不是进度条。
+        // `progressA == 1` 时不开图层，常态零开销。
+        val progressFading = progressA < 0.996f
+        if (progressFading) {
+            canvas.saveLayerAlpha(
+                RectF(progL - 24f, 488f, progR + 24f, 538f),
+                (progressA * 255f).toInt().coerceIn(0, 255),
+                Canvas.ALL_SAVE_FLAG
+            )
+        }
+        if (progressA > 0.004f) {
             fill.color = 0x3DFFFFFF
             canvas.drawRoundRect(RectF(progL, progT, progR, progT + progH), 8f, 8f, fill)
             if (buffered > 0f) {
@@ -5238,7 +5339,7 @@ class VrUiLayer(
         // 2.10.4：**滑块与定位线也跟着退场**。只把轨隐掉、留着滑块，等于屏幕正中
         // 悬着一颗白球压在新浮条下面 —— 那不叫「进度条不显示」。时间码留着：
         // 它不是进度条，浮条在场时「看到第几分」仍然是需要的信息。
-        if (!peekShown) {
+        if (progressA > 0.004f) {
         val knobCy = progT + progH / 2f
         val gazingSeek = activeGazeTargetId == "seekBar"
         val litSeek = gazeDoneId == "seekBar" && gazeFrameNow - gazeDoneAt < 420L
@@ -5291,6 +5392,9 @@ class VrUiLayer(
         }
 
         }
+
+        // 3.0.1：进度条这一带画完了，撤掉淡入淡出的离屏层（`progressFading` 时才开过）。
+        if (progressFading) canvas.restore()
 
         // 时间：`.postc` right 214 / top 462 / 15px / rgba(255,255,255,.80)。        // 15px 行高 1 → 基线落在 462 + 12 ≈ 474。稿把已播与总长合成一条
         // 「12:41 / 48:20」，不再是左右各一个时间码 —— 左边那个位置留给下面的「缓冲中」。

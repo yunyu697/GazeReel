@@ -156,10 +156,27 @@
 少一块浮层，也就不存在越界。判据：`check_format_and_view.py` 断言 `522f` 与
 `val drop = RectF(` 都不在 `drawConsole` 里，且时间码读 `seekTargetMs`。
 
-## 八、复现
+## 八、3.0.1 登记：浮条交接的「让位」不算缓动
+
+| 对象 | 口径 | 码（VrUiLayer.kt） | 值 | 判定 |
+|---|---|---|---|---|
+| 浮条在场时的进度条 | 显示层分开（2.10.4 定调） | `progressA` 由 `peekShown \|\| peekA > PEEK_PROGRESS_GATE` 硬置 0 | 门 0.15 / 让位 0ms | 偏离稿（稿只有两态，没有交接帧） |
+| 进度条接手 | 浮条淡到门以下才淡入 | `PROGRESS_IN_MS = 80f` 三段 ease-out | 80ms | 稿未定义，按「不硬切」自定 |
+| 缓动推进 | 按时间推进的量必须挂进 `animating()` | `peekA != peekToA` 等四条 | — | 本批真根因 |
+
+这一格没有「稿值」可对：稿里的浮条与进度条是两张静止画面，交接过程本身不在稿的表达范围。
+所以这里登记的不是偏离，是**自定口径**，并给出可复核的判据（逐帧 `max(a×p) ≤ 0.10`、
+浮条在场帧 `p` 恒 0、接手采到中间值）。
+
+让位为什么不做缓动：侧键驻留是瞬间满值的，给 60ms 收的实测第一帧就 `a=1.000 p=1.000`
+同时成立，双实影峰值 1.0 —— 缓动在这里只会把「两条轨同时半透」摊到几帧，比硬切更难看。
+
+## 九、复现
 
 ```
 python tools/check_format_and_view.py     # 322 项
 python tools/check_peek_parity.py         # 浮条几何 + 命中
 python tools/check_ui_edges.py            # 13 项（S9/S10 已换靶到活路径）
+python tools/check_peek_timing.py         # 30 项（静态）+ --selftest（反证）
+python tools/check_peek_timing.py --log <run_log.txt>   # 8 项逐帧，需 peektrace:1 采过
 ```
