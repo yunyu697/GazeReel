@@ -1,0 +1,53 @@
+# 逐帧判据入库样本（check_peek_timing.py --fixtures 默认读这里）
+# 来源：模拟器 emulator-5554 · v3.0.2 debug · -gpu host
+# 命令：am start -n com.gazereel.vr/.ui.VrActivity -a VIEW
+#       -d content://media/external/video/media/1000000045
+#       -e gazereel.debug.overlay 'peektrace:1|hold:vol;2500'
+# 内容：搬入 files/run_log.txt 里的 [peekframe n=..] 段，未改一个数字。
+
+15:35:00.822 [debug] [peekframe n=35]
+t=5295165 a=0.000 p=1.000 shown=0 key=volume screen=LIBRARY
+t=5295703 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5295772 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5295855 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5295911 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5296032 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5296184 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5296240 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5296314 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5296370 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5296425 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5296484 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5296554 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5296603 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5296696 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5296740 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5296795 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5296845 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5296903 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5296950 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5297014 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5297107 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5297163 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5297204 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5297248 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5297280 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5297313 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5297346 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5297381 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5298245 a=1.000 p=0.000 shown=1 key=volume screen=PLAYER
+t=5298276 a=0.603 p=0.000 shown=1 key=volume screen=PLAYER
+t=5298314 a=0.281 p=0.000 shown=0 key=volume screen=PLAYER
+t=5298346 a=0.121 p=0.000 shown=0 key=volume screen=PLAYER
+t=5298386 a=0.026 p=0.875 shown=0 key=volume screen=PLAYER
+t=5298428 a=0.000 p=1.000 shown=0 key=volume screen=PLAYER
+15:35:08.375 [debug] [peekframe n=9]
+t=5298460 a=0.000 p=1.000 shown=0 key=volume screen=PLAYER
+t=5299255 a=0.000 p=1.000 shown=0 key=volume screen=PLAYER
+t=5300258 a=0.000 p=1.000 shown=0 key=volume screen=PLAYER
+t=5301255 a=0.000 p=1.000 shown=0 key=volume screen=PLAYER
+t=5302271 a=0.000 p=1.000 shown=0 key=volume screen=PLAYER
+t=5303062 a=0.000 p=1.000 shown=0 key=volume screen=PLAYER
+t=5304082 a=0.000 p=1.000 shown=0 key=volume screen=PLAYER
+t=5305095 a=0.000 p=1.000 shown=0 key=volume screen=PLAYER
+t=5305979 a=0.000 p=1.000 shown=0 key=volume screen=PLAYER

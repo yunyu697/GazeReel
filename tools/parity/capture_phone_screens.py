@@ -20,6 +20,12 @@ import time
 ADB = r"C:\Users\Tyler Zhang\AppData\Local\Android\Sdk\platform-tools\adb.exe"
 RUN = ["-s", "emulator-5554"]
 
+# 3.0.2 批四：同一套九屏点击流要出两套颜色。
+# 浅色走**真实路径**——把系统夜模式关掉，app 默认的 `phone_look=system` 自己就变浅，
+# 不去 run-as 改 prefs（那等于绕过判据，而且改完还得靠重启才生效，取证变味）。
+LIGHT = "--light" in sys.argv
+PREFIX = "s_light_" if LIGHT else "s_"
+
 
 def sh(*a):
     return subprocess.run([ADB, *RUN, *a], capture_output=True, text=True,
@@ -100,9 +106,9 @@ def cap(tag):
         time.sleep(0.5)
     time.sleep(0.8)
     xml = dump()
-    path = os.path.join("output", "shots", "s_%s.xml" % tag)
+    path = os.path.join("output", "shots", PREFIX + "%s.xml" % tag)
     io.open(path, "w", encoding="utf-8").write(xml)
-    png = os.path.join("output", "shots", "s_%s.png" % tag)
+    png = os.path.join("output", "shots", PREFIX + "%s.png" % tag)
     with open(png, "wb") as f:
         f.write(subprocess.run([ADB, *RUN, "exec-out", "screencap", "-p"],
                                capture_output=True).stdout)
@@ -137,6 +143,15 @@ if not apks:
     sys.exit(1)
 apk = max(apks, key=os.path.getmtime)
 print(sh("install", "-r", "-d", apk)[-30:])
+
+# 采完必须还原，否则下一轮深色采集会在浅色系统上跑，图上就成了浅色。
+night_saved = ""
+if LIGHT:
+    night_saved = sh("shell", "cmd", "uimode", "night").strip()      # 形如 "Night mode:auto"
+    sh("shell", "cmd", "uimode", "night", "no")
+    print("夜模式 → no（原值 %s）" % night_saved)
+    time.sleep(1.5)
+
 sh("shell", "am", "force-stop", "com.gazereel.vr")
 sh("shell", "am", "start", "-n", "com.gazereel.vr/com.gazereel.vr.ui.SetupActivity")
 
@@ -172,6 +187,12 @@ for title, tag in PAGES:
         miss.append(tag)
 
 log_restore()
+
+if LIGHT and night_saved:
+    keep = night_saved.split(":")[-1].strip() or "auto"
+    sh("shell", "cmd", "uimode", "night", keep)
+    print("夜模式已还原 → %s" % keep)
+
 if miss:
     print("红：这些页没采到 → %s" % ", ".join(miss))
     sys.exit(1)

@@ -95,6 +95,29 @@ def sha(path):
     return h.hexdigest()
 
 
+# ── 明暗两档必须有判据，否则「文件名叫深色、内容其实是浅色」也能全绿 ──────
+# 2026-12-26 现场：模拟器 `cmd uimode night` 一直是 no，app 默认档跟随系统，
+# 于是连着几轮采到的 `s_*.png`（号称深色）实际全是白底浅色（平均亮度 241–246），
+# 而门禁只比哈希、不比明暗，25 屏「深色成对证据」一路绿灯。哈希只能证明
+# 「图和清单是同一张」，证明不了「这张是深色」。
+#
+# 读数用「亮像素占比」而不是整图平均亮度：稿侧出图 1948×4800，`scr` 只占左上
+# 824×1830（其余是渲染画布底色），平均亮度会被那块暗底拉平（实测浅色稿整图
+# 57 / 深色稿 20，几乎分不开；换成亮像素占比是 0.167 / 0.002，二十倍差距）。
+DARK_DEVICE_BRIGHT_MAX = 0.05     # 机侧深色：全屏截图，几乎无 >200 的像素
+DARK_DRAFT_BRIGHT_MAX = 0.02
+LIGHT_DEVICE_BRIGHT_MIN = 0.80    # 机侧浅色：全屏白底
+LIGHT_DRAFT_BRIGHT_MIN = 0.10
+
+
+def bright_ratio(path):
+    """亮度 >200 的像素占比（0–1）。深浅两档的判据读数。"""
+    from PIL import Image
+    im = Image.open(path).convert("L")
+    px = list(im.getdata())
+    return sum(1 for v in px if v > 200) / float(len(px))
+
+
 def code_fp():
     h = hashlib.sha256()
     for p in CODE:
@@ -203,10 +226,39 @@ def cmd_check():
         if sha(d) != rec.get("draft_sha256") or sha(m) != rec.get("device_sha256"):
             print("红：%s 的图与清单里的哈希不一致（换过图但没 refresh）" % t)
             red += 1
+            continue
+        bd, bm = bright_ratio(d), bright_ratio(m)
+        if bd > DARK_DRAFT_BRIGHT_MAX or bm > DARK_DEVICE_BRIGHT_MAX:
+            print("红：%s 应是深色证据（稿亮像素 %.3f / 机 %.3f）——先把系统夜模式切 yes 再 refresh"
+                  % (t, bd, bm))
+            red += 1
     if red == 0:
         print("OK  成对证据 %d 屏" % len(TAGS))
     print("\n结果：%s" % ("全绿" if red == 0 else "%d 红" % red))
     return 1 if red else 0
+
+
+def cmd_refresh_light(no_device=False):
+    """重出浅色九屏：机侧走真实路径（系统夜模式关掉 → app 默认档自己变浅），稿侧出 light 渲染。
+
+    以前这里是「由人工按同一组 tag 采」——人手一停，浅色就永远缺图，check-light
+    空转不报错。3.0.2 把它接成与深色同一套采集器，只换前缀与系统夜模式。
+    """
+    if not no_device:
+        cp = subprocess.run([sys.executable, os.path.join(REPO, "tools", "parity",
+                                                       "capture_phone_screens.py"), "--light"],
+                            cwd=REPO)
+        if cp.returncode != 0:
+            print("红：浅色九屏没采满，pairs 不更新。")
+            return 1
+        anchor_of = {t: (a, b) for t, a, b in ANCHORS}
+        for t in TAGS_LIGHT:
+            a, b = anchor_of[t]
+            subprocess.run([sys.executable, os.path.join(REPO, "tools", "parity",
+                                                        "render_phone_cell.py"),
+                            a, b, "draft_light_%s.png" % t, "974", "2400", "light"], cwd=REPO,
+                           stdout=subprocess.DEVNULL)
+    return cmd_write_light_pairs()
 
 
 def cmd_write_light_pairs():
@@ -259,6 +311,12 @@ def cmd_check_light():
         if sha(d) != rec.get("draft_sha256") or sha(m) != rec.get("device_sha256"):
             print("红：%s 的浅色图与清单里的哈希不一致（换过图但没 refresh-light）" % t)
             red += 1
+            continue
+        bd, bm = bright_ratio(d), bright_ratio(m)
+        if bd < LIGHT_DRAFT_BRIGHT_MIN or bm < LIGHT_DEVICE_BRIGHT_MIN:
+            print("红：%s 应是浅色证据（稿亮像素 %.3f / 机 %.3f）——夜模式没关就采了"
+                  % (t, bd, bm))
+            red += 1
     if red == 0:
         print("OK  浅色成对证据 %d 屏" % len(TAGS_LIGHT))
     print("\n结果：%s" % ("全绿" if red == 0 else "%d 红" % red))
@@ -270,7 +328,7 @@ if __name__ == "__main__":
     if mode == "refresh":
         sys.exit(cmd_refresh("--no-device" in sys.argv))
     if mode == "refresh-light":
-        sys.exit(cmd_write_light_pairs())
+        sys.exit(cmd_refresh_light("--no-device" in sys.argv))
     if mode == "check-light":
         sys.exit(cmd_check_light())
     sys.exit(cmd_check())

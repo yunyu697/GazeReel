@@ -10,7 +10,7 @@
 
 ## 状态行
 
-待办 15 · 进行中 3 · 待验收 1 · 已完成 11 · 挂账 0
+待办 16 · 进行中 0 · 待验收 1 · 已完成 15 · 挂账 0
 
 ---
 
@@ -32,12 +32,13 @@
 | TODO-08 | 对账缺口 A 段（本批 3.0.0）：把有验收通道的八屏（A 首屏主态 / E 添加片库 / F 局域网设备 / G 手动输入地址 / H 选择文件夹 / I 片库详情 / J 删除确认 / U 局域网未发现）纳进 `gate_phone` 成对证据；修 `render_phone_cell.py` 锚点重名（稿里「T2 横屏设置」用了 `<!-- X -->`，与「X 更新·镜像展开」撞名，按首现定位会渲染错屏）；产出 31 个 cap 的逐屏归属表 | `SetupActivity.debugOpenPage`（`picker`/`lan:mock:scan`/`lan:empty`/`manual`/`dialog:folder`/`edit`/`dialog:delete`）；`phone-ui.html` 锚点序列实测 31 个、`X` 出现两次 | 成对证据 9 → 17 屏全绿；每个 cap 在 `docs/design/parity-phone-27.md` 有一行归属（assert / stage / gap） | 已完成 · 3.0.0（成对证据 9 → 17 屏全绿；新增 `capture_phone_direct.py` 八屏直链采集与 `dialog:delete` 通道；`render_phone_cell` 支持 `X#2` 修掉稿里锚点重名；新增 `check_phone_cover.py` 10 项，反证改标签 → 3 红、复原即绿；逐屏结论 assert 17 / stage 2 / gap 12 落在 `docs/design/parity-phone-27.md`；`gate_phone` / `structure` / `controls` 三支同时列进 release 门禁链，此前它们只在人记得时手工跑） |
 | TODO-09 | 首页四态缺形态：B「还没有片库」空态卡、C 52dp 重扫状态条（含「停止」与卡片同步变色）、D「连接失败 / 无响应 / 重试」错误条、Y 空片库卡的动作位——稿里有、代码里没有对应文案与渲染 | 稿 A/B/C/D/Y 区块；`strings.xml` 无「还没有片库 / 连接失败 / 无响应 / 重试」，`renderSources()` 2.7.3 明确「空库不再往列表里塞一行」与稿 B 现在的空态卡相反 | 四屏机侧图与稿一致，或按 `[稿→码]` 先改稿再改码，差异条数归零 || 已完成 · 3.0.2（`b_home_empty`/`c_home_scan`/`d_home_fail`/`y_home_emptylib` 四屏成对入库，gate_phone 25 屏绿） |
 | TODO-10 | 更新页四屏：V 有新版 / W 下载中 / X 镜像展开 / AA 自定义地址——`-e page update` 只走真实检查，四态需补验收通道后再对稿 | `SetupActivity.setUpdate()` 状态机（AVAILABLE/DOWNLOADING + `offeredUpdate`/`updatePercent`）；`debugOpenPage` 目前只有 `update` 一个值 | 四屏可一条命令直达并成对入库 || 已完成 · 3.0.2（`v_upd_avail`/`w_upd_dl`/`x_upd_mirror`/`aa_upd_mirror_open` 四屏成对入库；下载中改可暂停） |
-| TODO-11 | 横屏四屏：T 横屏首屏 / T2 横屏·状态在顶栏 / T3 横屏空库 / T2 横屏设置——现在只有结构判据（`capture_landscape.py` + `check_landscape_fit.py`），没有像素对稿 | `capture_landscape.py` 头注「横屏没有稿」；稿里 4 个 `scr.land` 区块 | 四屏成对证据入库，横屏判据从结构升级为对稿 || 进行中 · 3.0.2（已做：`capture_landscape` 补 home/home_scan/home_empty/settings 四页、8 页横屏料 0 红；未做：稿侧横屏渲染与像素差判据） |
-| TODO-12 | 浅色九屏从来没采过：`gate_phone.py check-light` 要求 `s_light_*.png` / `draft_light_*.png`，但 `output/shots` 里一张都没有、也没入过库，这条锁从建立起就永远红、没人跑 | `gate_phone.py cmd_check_light`；`git ls-files output/shots` 无任何 `*light*` 文件 | 采齐浅色九屏（设置切浅色 + 逐屏采集 + 稿侧 light 渲染）后 `check-light` 真绿，并把它加进 release 门禁链 || 进行中 · 3.0.2 |
+| TODO-11 | 横屏四屏：T 横屏首屏 / T2 横屏·状态在顶栏 / T3 横屏空库 / T2 横屏设置——现在只有结构判据（`capture_landscape.py` + `check_landscape_fit.py`），没有像素对稿 | `capture_landscape.py` 头注「横屏没有稿」；稿里 4 个 `scr.land` 区块 | 四屏成对证据入库，横屏判据从结构升级为对稿 || 已完成 · 3.0.2（8 页横屏料 0 红 + 稿侧四块渲染 1800×824 + `check_landscape_parity.py` 4 块 0 红、稿机比例差 1.7%） |
+| TODO-12 | 浅色九屏从来没采过：`gate_phone.py check-light` 要求 `s_light_*.png` / `draft_light_*.png`，但 `output/shots` 里一张都没有、也没入过库，这条锁从建立起就永远红、没人跑 | `gate_phone.py cmd_check_light`；`git ls-files output/shots` 无任何 `*light*` 文件 | 采齐浅色九屏（设置切浅色 + 逐屏采集 + 稿侧 light 渲染）后 `check-light` 真绿，并把它加进 release 门禁链 || 已完成 · 3.0.2（`capture_phone_screens.py --light` 走系统夜模式真路径采齐九屏；`refresh-light` 一条命令出机侧 9 张 + 稿侧 9 张；`check-light` 全绿；新增亮像素占比判据） |
 | TODO-13 | 四份 VR 稿仍标「未核对」（`lib-photo` / `lib-placeholder` / `library-views` / `posture`）：代码里找不到按名引用，要么补引用与对账，要么按 `[稿→码]` 改稿 | `DRAFT-STATUS.md:50/51/55/57`；`check_draft_direction.py` 只校验每份稿有一行，不校验那一行写的是「已核对」 | 四行不再出现「未核对」，每份有逐项读数（对稿文档 §一/§二 那样的形态） || 已完成 · 3.0.2（四行改「已核对」并给逐项读数与代码坐标；顺带订正缩略图裁剪 12→9） |
 | TODO-14 | 真机观感确认（2.10.10 / 3.0.1 的证据链缺口）：退出 VR 不白闪、浮条进出不再一帧跳一档、浮条在场时进度条不出现又回来——这三条都只在模拟器用**时序与逐帧采样**证明过。模拟器没有真实背光、没有真实凝视命中，观感本身证明不了 | 2.10.10 的 `screen_brightness_mode` 回读 3/3、3.0.1 的 30ms 一格逐帧样本，都是间接证据；`probe_perf.py` 的真机性能基线也还缺 | 用户在真机上跑一遍这四条（退出不掉亮/跟随环境光、浮条进出不闪、浮条不被进度条干扰、真机 fps 基线一条）并给「可以 / 还有 X」；有一条不过就转成具体条目 | 待验收 |
-| TODO-15 | 逐帧判据只有手工通道：`check_peek_timing.py` 的 8 项运行时判据要 `--log` 传入样本，而 `release.sh` 用通配跑 `tools/check_*.py`、不带参数 → 发版链只守得住静态那 30 项，逐帧那 8 项还是「人记得才跑」 | `tools/release.sh:113` 的 `for f in tools/check_*.py`；本批采的样本在 `%TEMP%` 里随手删了，没有入库 | 采一段合规样本存进仓库（如 `tools/fixtures/peek-timing.txt`）并在无参数时默认读它、缺文件才跳过，同时反证「把样本改坏必须变红」 || 进行中 · 3.0.2 |
+| TODO-15 | 逐帧判据只有手工通道：`check_peek_timing.py` 的 8 项运行时判据要 `--log` 传入样本，而 `release.sh` 用通配跑 `tools/check_*.py`、不带参数 → 发版链只守得住静态那 30 项，逐帧那 8 项还是「人记得才跑」 | `tools/release.sh:113` 的 `for f in tools/check_*.py`；本批采的样本在 `%TEMP%` 里随手删了，没有入库 | 采一段合规样本存进仓库（如 `tools/fixtures/peek-timing.txt`）并在无参数时默认读它、缺文件才跳过，同时反证「把样本改坏必须变红」 || 已完成 · 3.0.2（`tools/fixtures/peek-timing.txt` 入库 2 段 44 帧；无参数默认读它；反证改坏一帧 → FAIL） |
 
+| TODO-16 | 手机端明暗两档只有哈希判据，没有明暗判据：`cmd uimode night` 一直是 no，连续几轮采到的 `s_*.png`（号称深色）实际全是白底浅色（整图平均亮度 241–246），25 屏「深色成对证据」照样全绿 | `gate_phone.py check` 只比 sha256；`adb shell cmd uimode night` = no | 明暗读数进判据：深色稿亮像素 ≤0.02 / 深色机 ≤0.05，浅色稿 ≥0.10 / 浅色机 ≥0.80，并把深色 25 屏在夜模式 yes 下重采 | 已完成 · 3.0.2（重采后 `s_dir` 亮像素 0.013、`s_light_dir` 0.982；把浅色稿冒充深色 → check 1 红） |
 ## 三、记账（已知、有价值，但优先级低于上面）
 
 | ID | 内容 | 依据（可复核） | 出口判据 | 状态 |

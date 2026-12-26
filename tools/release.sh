@@ -130,7 +130,7 @@ done
 # 发版一路绿灯。现在显式列进来，红就 FAIL。
 # 3.0.0 起把 gate_phone（成对证据 17 屏 + 文案锁 + 界面码指纹）和 structure/controls
 # 两支也列进来 —— 它们之前同样只在人记得的时候手工跑。
-for f in tools/parity/gate_phone.py tools/parity/check_phone_spec.py tools/parity/check_phone_parity.py tools/parity/check_phone_structure.py tools/parity/check_phone_controls.py; do
+for f in tools/parity/gate_phone.py tools/parity/check_phone_spec.py tools/parity/check_phone_parity.py tools/parity/check_phone_structure.py tools/parity/check_phone_controls.py tools/parity/check_landscape_parity.py; do
     name=$(basename "$f")
     printf '  %-34s ' "$name"
     if python "$f" > /tmp/release-check.log 2>&1; then
@@ -145,6 +145,16 @@ for f in tools/parity/gate_phone.py tools/parity/check_phone_spec.py tools/parit
         FAILED=1
     fi
 done
+# 浅色九屏是 gate_phone 的第二个子命令（不是另一个文件），列表循环带不了参数，单独起一段。
+# 3.0.2 之前这条锁从建立起就永远红、没人跑：图一张没有，空转也看不出。
+printf '  %-34s ' "gate_phone.py check-light"
+if python tools/parity/gate_phone.py check-light > /tmp/release-check.log 2>&1; then
+    echo "PASS"
+else
+    echo "FAIL"
+    tail -20 /tmp/release-check.log
+    FAILED=1
+fi
 for f in tools/run-format-check.sh tools/run-pose-check.sh; do
     printf '  %-34s ' "$(basename "$f")"
     if bash "$f" > /tmp/release-check.log 2>&1; then

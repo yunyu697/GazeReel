@@ -42,7 +42,10 @@ page = """<!doctype html><html><head><meta charset="utf-8"><style>__S__</style>
 <style>html,body{margin:0;background:#0B1420}#w{padding:24px;display:inline-block}</style></head>
 <body><div id="w">__C__</div></body></html>"""
 page = page.replace('__S__', style).replace('__C__', scr)
-p = os.path.join(OUT, '_cell.html')
+# 临时页按出图名分开：`_cell.html` 共用一个文件时，两条渲染并行（比如 refresh 正在
+# 出 25 张、另一边手动核一张）会互相覆盖，Chrome 截到别人的页面——图上文件名是 A、
+# 内容是 B，而门禁只比哈希，串了照样绿。2026-12-26 就这么串过一张更新页。
+p = os.path.join(OUT, '_cell_%s.html' % os.path.splitext(name)[0])
 io.open(p, 'w', encoding='utf-8').write(page)
 png = os.path.abspath(os.path.join(OUT, name))
 subprocess.run([r'C:\Program Files\Google\Chrome\Application\chrome.exe',
@@ -51,3 +54,5 @@ subprocess.run([r'C:\Program Files\Google\Chrome\Application\chrome.exe',
                 '--screenshot=' + png,
                 'file:///' + os.path.abspath(p).replace('\\', '/')], capture_output=True)
 print(png, os.path.getsize(png) if os.path.exists(png) else 'MISSING')
+if os.path.exists(p):                 # 临时页不留在 output/（每张一份，不删会攒成垃圾）
+    os.remove(p)
