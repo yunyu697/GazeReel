@@ -159,7 +159,7 @@
 ## 八、复现
 
 ```
-python tools/check_format_and_view.py     # 319 项
+python tools/check_format_and_view.py     # 322 项
 python tools/check_peek_parity.py         # 浮条几何 + 命中
 python tools/check_ui_edges.py            # 13 项（S9/S10 已换靶到活路径）
 ```

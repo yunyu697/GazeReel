@@ -218,7 +218,17 @@ class VrUiLayer(
     // 而且**没有任何一处坐标需要重排**（这层是纯舞台缩放）。
     // 上限卡在 0.85 而不是 1.0：画布本身正好是面板的物理平面，1.0 时面板四边压在
     // 视口外（2.5.2-alpha24 踩过：sheet 从 (0,0) 起、右侧整列落在画布外）。
-    private val STAGE_K = 0.85f
+    // 2.10.8：0.85 → 0.96。字号四轮没被认可的真根因不是令牌数值，是**这一个系数**：
+    // 舞台族（设置页 / 控制台 / 各浮层 / 片库）实际落在画布上的是 `DS × STAGE_K`，
+    // 而就绪页、瞳距、朝向、复位卡这些「画布直绘」层直接按画布 px 画，系数是 1.00。
+    // 于是同一个 `VrType.BODY` 在设置页是 0.68×28 = 19.0 画布 px（1.67°），
+    // 在就绪页是 28 画布 px（2.46°）—— 差 47%，用户看到的就是「设置页字小、引导页字大」。
+    // 抬到 0.96 后舞台族 0.768 → 21.5 画布 px（1.89°），与直绘族差 23%（原来 47%）；
+    // 与片库完全同系数（片库也走 stageApply）。上限卡在 0.96 而不是 1.0：
+    // 面板就是 1280×720 整张舞台（`SET_W/SET_H`），1.0 时 1280×0.8 = 1024 = 画布宽、
+    // 四边正好贴死（2.5.2-alpha24 踩过：sheet 从 (0,0) 起、右侧整列落在画布外），
+    // 0.96 留 20×12 的边距，纯舞台缩放、零坐标改动。
+    private val STAGE_K = 0.96f
     private val STAGE_X = (W - 1280f * UiGrid.DS * STAGE_K) / 2f
     private val STAGE_Y = (H - 720f * UiGrid.DS * STAGE_K) / 2f
     private val LIB_OY = 0f
@@ -274,11 +284,15 @@ class VrUiLayer(
     // 空态标题、翻页仍是稿面 25/20/16 —— 同一屏里两套尺子，于是「设置字太大、片库字太小」。
     // 卡片、海报、列表**内部**（[LIB_FS_ROW] 及以下）仍按稿面 px，用户明确说那几处没问题，
     // 且它们是固定尺寸卡里的排版，不与本组混用。
-    private val LIB_FS_NAV = VrType.BODY
-    private val LIB_FS_CHROME = VrType.SMALL
-    private val LIB_FS_HEADLINE = VrType.HEAD
-    private val LIB_FS_SECTION = VrType.TITLE
-    private val LIB_FS_HINT = VrType.SMALL
+    // 2.10.8：这五个名字原来是 `val`，类初始化时把当时的 `VrType.BODY` 等**快照**走一次；
+    // 而 VrType 从 2.9.6 起是每帧 `applyScale` 重算的 var —— 于是拨字号档时片库的导航、
+    // 分区标题、页标题、空态、翻页全都不动（用户「字号档像没用」的一半原因在这里，
+    // 另一半是舞台系数，见 [STAGE_K]）。改成 getter 后每次读都是当前令牌。
+    private val LIB_FS_NAV get() = VrType.BODY
+    private val LIB_FS_CHROME get() = VrType.SMALL
+    private val LIB_FS_HEADLINE get() = VrType.HEAD
+    private val LIB_FS_SECTION get() = VrType.TITLE
+    private val LIB_FS_HINT get() = VrType.SMALL
 
     /** 设计坐标 → 画布坐标；只用于命中区注册，不动任何一个像素。 */
     private fun libHit(l: Float, t: Float, r: Float, b: Float): RectF =
