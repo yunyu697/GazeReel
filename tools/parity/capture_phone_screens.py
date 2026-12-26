@@ -111,6 +111,26 @@ def cap(tag):
     return texts
 
 
+def log_trim():
+    """采「运行日志」前把 run_log.txt 截到尾部 3 KB（原文备份，采完还原）。
+
+    为什么：日志页整页是一个 TextView，`uiautomator dump` 要遍历它。3.0.2 现场
+    实测 110 KB 的日志 → dump 三次重试全返回 **0 字节**（`dump()` 拿不到树，
+    上层判 MISS，但页其实是好的）；截到尾部 3 KB → 树 14 KB 立刻出来，
+    页标题「运行日志」在树上。这是「拿不出图就红」的假红，不是页面缺陷。
+    """
+    sh("shell", "run-as", "com.gazereel.vr", "sh", "-c",
+       "'cp files/run_log.txt files/run_log.cap'")
+    sh("shell", "run-as", "com.gazereel.vr", "sh", "-c",
+       "'tail -c 3000 files/run_log.cap > files/run_log.txt'")
+
+
+def log_restore():
+    """还原采前的日志原文（采这几秒内新写的行会随之丢掉，取证场景可接受）。"""
+    sh("shell", "run-as", "com.gazereel.vr", "sh", "-c",
+       "'mv files/run_log.cap files/run_log.txt'")
+
+
 apks = glob.glob(os.path.join("app", "build", "outputs", "apk", "debug", "*.apk"))
 if not apks:
     print("红：没有 debug apk，先构建")
@@ -133,6 +153,7 @@ miss = []
 if not any(t == "设置" for t in cap("dir")):
     miss.append("dir")
 
+log_trim()                      # 见 log_trim()：只影响这几屏的 dump 可行性与还原
 for title, tag in PAGES:
     if not to_dir():
         print("MISS(目录)", title)
@@ -150,6 +171,7 @@ for title, tag in PAGES:
         print("MISS(页标题不是 %s，实到 %s)" % (title, texts[:3]))
         miss.append(tag)
 
+log_restore()
 if miss:
     print("红：这些页没采到 → %s" % ", ".join(miss))
     sys.exit(1)

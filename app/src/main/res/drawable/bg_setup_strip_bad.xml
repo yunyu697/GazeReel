@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  3.0.2：稿 D「连接失败」的错误条底 —— 与 bg_setup_strip 同形状，
+  只把描边换成错误色。稿里是 rgba(240,162,155,.28)，这里用主题的 gr_err 原色：
+  深色档两者几乎同值，浅色档全色的对比更强，而错误条本来就该比常态条更醒目。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="?attr/gr_card" />
+    <stroke android:width="1dp" android:color="?attr/gr_err" />
+    <corners android:radius="12dp" />
+    <padding android:left="14dp" android:top="8dp" android:right="14dp" android:bottom="8dp" />
+</shape>

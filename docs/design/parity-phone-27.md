@@ -19,9 +19,9 @@
 | # | 锚点 | 稿内说明 | 归属 | 依据 / 卡点 |
 |---|---|---|---|---|
 | 1 | `A` | 首屏 · 有片库（主态） | assert | `a_home`：直接起首页（模拟器自带 31 个视频的「手机里的视频」片库） |
-| 2 | `B` | 首屏 · 空库 | gap | TODO-09：稿里是「还没有片库 / 点＋添加片库…」的空态卡，代码 2.7.3 明确把空库做成「空就空着」，`strings.xml` 无此文案 |
-| 3 | `C` | 首屏 · 重新扫描 | gap | TODO-09：稿里是 52dp 状态条（「正在重新扫描 VR 18/25 + 停止」）与卡片同步变色，代码无此形态 |
-| 4 | `D` | 首屏 · 连不上 | gap | TODO-09：稿里是「VR 连接失败 / 192.168.1.10 无响应 / 重试」错误条，代码无对应文案与渲染 |
+| 2 | `B` | 首屏 · 空库 | assert | `b_home_empty` ← `-e page home:empty`（3.0.2：空库卡 + 「＋ 添加片库」说明已按稿落地） |
+| 3 | `C` | 首屏 · 重新扫描 | assert | `c_home_scan` ← `-e page home:scanning`（3.0.2：52dp 状态条 + 卡片同步变色） |
+| 4 | `D` | 首屏 · 连不上 | assert | `d_home_fail` ← `-e page home:failed`（3.0.2：错误条 + 重试动作） |
 | 5 | `E` | 添加片库（选择方式） | assert | `e_add` ← `-e page picker` |
 | 6 | `F` | 局域网设备 | assert | `f_lan` ← `-e page lan:mock:scan`（真机中间态只有几十毫秒，抓不到） |
 | 7 | `G` | 手动输入地址 | assert | `g_manual` ← `-e page manual` |
@@ -43,11 +43,11 @@
 | 23 | `T` | 横屏首屏 | gap | TODO-11：同上 |
 | 24 | `X` | T2 横屏设置（**锚点与第 27 行重名**） | gap | TODO-11：稿里这一屏错用了 `<!-- X -->`，与「更新 · 镜像展开」撞名；`render_phone_cell.py` 3.0.0 起支持 `X#2` 取第二次出现，但该屏本身仍未拍 |
 | 25 | `U` | 局域网 · 未发现设备 | assert | `u_lan_empty` ← `-e page lan:empty` |
-| 26 | `V` | 更新 · 有新版 | gap | TODO-10：`-e page update` 只走真实检查，四态需另开通道 |
-| 27 | `W` | 更新 · 下载中 | gap | TODO-10 |
-| 28 | `X#2` | 更新 · 镜像展开（稿里与第 24 行共用 `<!-- X -->`，这是第二次出现） | gap | TODO-10 |
-| 29 | `AA` | 更新 · 自定义地址 | gap | TODO-10 |
-| 30 | `Y` | 首屏 · 片库为空 | gap | TODO-09：稿里片库卡的动作是「扫描」、副行写「0 个视频 · /VR/Movies」；代码里 0 视频走「重新扫描」与 `source_no_video_hint`，两者不是同一个写法 |
+| 26 | `V` | 更新 · 有新版 | assert | `v_upd_avail` ← `-e page update:available`（3.0.2：假清单，不联网） |
+| 27 | `W` | 更新 · 下载中 | assert | `w_upd_dl` ← `-e page update:downloading`（3.0.2：进度行 + 暂停） |
+| 28 | `X#2` | 更新 · 镜像展开（稿里与第 24 行共用 `<!-- X -->`，这是第二次出现） | assert | `x_upd_mirror` ← `-e page update:mirror` |
+| 29 | `AA` | 更新 · 自定义地址 | assert | `aa_upd_mirror_open` ← `-e page update:mirror:open` |
+| 30 | `Y` | 首屏 · 片库为空 | assert | `y_home_emptylib` ← `-e page home:empty-lib`（3.0.2：0 个视频时 chip 与副行按稿走） |
 | 31 | `Z` | 画面与环境 · 鱼眼档 | stage | 卡在切档：`env` 屏默认是「2D 银幕」，鱼眼档要进页后点「鱼眼」tab，没有直达参数 |
 
 统计：**assert 17 · stage 2 · gap 12**。

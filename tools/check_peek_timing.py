@@ -61,6 +61,10 @@ class Report:
             self.ok = False
         return cond
 
+    def fail(self, name, detail=""):
+        """3.0.2：样本本身不可解析时必须见红 —— 「没采到帧」不等于「帧合规」。"""
+        return self.ck(name, False, detail)
+
 
 def read(p):
     return p.read_text(encoding="utf-8")
@@ -301,6 +305,12 @@ def selftest():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--log", help="run_log.txt（含 [peekframe] 段）")
+    ap.add_argument(
+        "--fixtures",
+        default=str(Path(__file__).resolve().parent / "fixtures" / "peek-timing.txt"),
+        help="入库的逐帧样本（默认 tools/fixtures/peek-timing.txt）",
+    )
+    ap.add_argument("--no-fixtures", action="store_true", help="只跑静态，不读入库样本")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args()
 
@@ -313,11 +323,28 @@ def main():
         return 1
     gate, in_ms = got
 
+    # 3.0.2 / TODO-15：机侧逐帧判据不能只在「有人手动带 --log」时才跑。
+    # 之前 release 链调它不带参数，于是帧判据常年在门外——样本入库后默认就读这一份，
+    # 判据才开始每一版都真的执行一次；文件缺失只跳过并明说，不假装通过。
+    runtime_text = None
     if args.log:
-        text = Path(args.log).read_text(encoding="utf-8", errors="replace")
-        frame_checks(r, parse_frames(text))
-    else:
-        print("\n（没给 --log：跳过机侧逐帧判据）")
+        runtime_text = Path(args.log).read_text(encoding="utf-8", errors="replace")
+        print(f"\n机侧逐帧判据：读 {args.log}")
+    elif not args.no_fixtures:
+        fixture = Path(args.fixtures)
+        if fixture.is_file():
+            runtime_text = fixture.read_text(encoding="utf-8", errors="replace")
+            print(f"\n机侧逐帧判据：读入库样本 {fixture}")
+        else:
+            print(f"\n（入库样本缺失：{fixture}；跳过机侧逐帧判据）")
+
+    if runtime_text is not None:
+        frames = parse_frames(runtime_text)
+        if not frames:
+            print("入库样本里没有可解析的 [peekframe] 段 —— 判据等于没跑，见红")
+            r.fail("样本可解析", "0 帧")
+        else:
+            frame_checks(r, frames)
 
     print()
     if r.ok:

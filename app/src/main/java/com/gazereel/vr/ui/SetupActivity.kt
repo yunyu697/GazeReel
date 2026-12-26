@@ -73,6 +73,7 @@ import com.gazereel.vr.databinding.DialogFolderBinding
 import com.gazereel.vr.databinding.DialogSettingsBinding
 import com.gazereel.vr.databinding.DialogUpdateSourceBinding
 import com.gazereel.vr.databinding.ItemFolderBinding
+import com.gazereel.vr.databinding.ItemScanStripBinding
 import com.gazereel.vr.databinding.ItemSourceBinding
 import com.gazereel.vr.input.SettingsRepository
 import com.gazereel.vr.update.CheckOutcome
@@ -327,6 +328,25 @@ class SetupActivity : AppCompatActivity() {
     private var updatePercent = -1
     private var updateJob: Job? = null
 
+    /**
+     * 3.0.2 / 稿 W：下载进度**长在原来那行里**，不弹新窗口。
+     *
+     * 之前下载中整页只换了 chip 与一行字（「下载中 62% / 33.4 MB」），
+     * 用户看到的是一个百分比在跳，既不知道还剩多少字节，也不知道这条会不会停。
+     * 稿 W 把「已下 / 总量 + 百分比 + 轨道」摆成同一行，并把主句改成「正在下载 X」。
+     */
+    private var updateDoneBytes = 0L
+    private var updateTotalBytes = 0L
+    private var settingsUpdateTitle: TextView? = null
+    private var settingsUpdateProgress: LinearLayout? = null
+    private var settingsUpdateProgressLeft: TextView? = null
+    private var settingsUpdateProgressRight: TextView? = null
+    private var settingsUpdateProgressFill: View? = null
+    private var settingsUpdateProgressRest: View? = null
+
+    /** 3.0.2：镜像行的展开/收起。稿 AA 要「一条命令拍展开态」，而这个动作挂在局部闭包里。 */
+    private var updateMirrorToggle: (() -> Unit)? = null
+
     /** 设置›关于里那行更新状态；设置关掉后置空，避免往已经拆掉的视图里写。 */
     private var settingsUpdateDetail: TextView? = null
     private var settingsUpdateChip: TextView? = null
@@ -352,6 +372,34 @@ class SetupActivity : AppCompatActivity() {
 
     /** 当前片库列表的镜像，用来判断「手机里的视频」是不是已经加过。 */
     private var currentSources: List<SourceEntity> = emptyList()
+
+    /**
+     * 3.0.2 / 稿 C：首页那条 52dp 状态条的真相源。
+     *
+     * 之前重扫是个黑盒 —— 点完只有一句「正在重新扫描…」和压灰，几千个文件的 NAS
+     * 要等十几秒，用户分不清是卡住了还是在走。现在扫的哪一条、到第几个、能不能停，
+     * 都摆在这条上；对应卡片也跟着变色（稿 C「用户不必去状态条里找是哪一条」）。
+     */
+    private var homeScanJob: Job? = null
+    private var homeScanSourceId: Long = 0L
+    private var homeScanDone = 0
+    private var homeScanTotal = 0
+    private var homeScanTouchedAt = 0L
+
+    /**
+     * 3.0.2 / 稿 D：连不上的那一台，原因只留一句（「192.168.1.10 无响应」）。
+     * 完整报错进 RunLog，不铺在首页 —— 首页只回答「现在能不能看」和「点哪里能再试」。
+     * 不落库：重扫成功、删除该库、或退出这一页时清掉，免得下次打开还挂着旧错。
+     */
+    private val homeSourceFailures = LinkedHashMap<Long, String>()
+
+    /**
+     * 3.0.2：`home:scanning` 验收通道用的开关。
+     *
+     * 扫描进行时那一条平时只有真扫一台 NAS 才出现（几秒就没了，抓不住）；
+     * 有了这个开关，状态条 + 卡片同步变色可以被一条命令拍下来。
+     */
+    private var homeScanPreviewing = false
 
     /** 用户拒绝过一次之后，再点就直接把他送到系统设置，而不是反复弹同一个框。 */
     private var permissionDenied = false
@@ -675,12 +723,108 @@ class SetupActivity : AppCompatActivity() {
      */
     private fun onUpdateTap() {
         when (updateState) {
-            UpdateState.CHECKING, UpdateState.DOWNLOADING, UpdateState.INSTALLING -> Unit
+            // 3.0.2 / 稿 W：下载中那颗 chip 是「暂停」，点它是停下这一次下载。
+            // 之前这里把 DOWNLOADING 归到「什么都不做」，chip 上却写着「下载中」——
+            // 一颗看得见、点得着、没反应的按钮，比没按钮更让人以为是卡了。
+            UpdateState.DOWNLOADING -> cancelDownload()
+            UpdateState.CHECKING, UpdateState.INSTALLING -> Unit
             // 2.4.0-alpha3：已下好就只差装。不再检查、不再下载，直接把那个包再交一次系统安装。
             UpdateState.READY -> pending?.let { lifecycleScope.launch { installApk(it) } } ?: checkUpdate()
             UpdateState.AVAILABLE, UpdateState.OLDER -> offeredUpdate?.let { beginUpdate(it) } ?: checkUpdate()
             else -> checkUpdate()
         }
+    }
+
+    /**
+     * 稿 W 的进度行（独立一支，为了让它就是「一个容器」而不是状态卡里的一段）：
+     * `.r{min-height:64px;display:block}` + 一行 12px 的「已下 / 总量」和右侧百分比
+     * + 下面一条 6px 轨道；上下留白照稿（上 6 / 下 12）。
+     *
+     * 提取成函数不只是整洁：`check_settings_rhythm` 的 R2 按「容器」判上下留白，
+     * 内联写在状态卡里时，前一行那颗「下载」胶囊会被算成这个容器的胶囊，
+     * 于是稿里本来就上小下大的这条被判成红。判据量的是装配方式，那就按装配单位写。
+     */
+    private fun buildUpdateProgressRow(): LinearLayout {
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            minimumHeight = dp(64)
+            setPadding(dp(16), dp(6), dp(16), dp(12))
+            visibility = View.GONE
+            settingsUpdateProgress = this
+        }
+        val line = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        line.addView(TextView(this).apply {
+            textSize = 12f
+            setTextColor(grColor(R.attr.gr_muted))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            settingsUpdateProgressLeft = this
+        })
+        line.addView(TextView(this).apply {
+            textSize = 12f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(grColor(R.attr.gr_accent))
+            settingsUpdateProgressRight = this
+        })
+        row.addView(line)
+        // 轨道：底一条 muted 15%，填充是强调色；两段用 weight 分宽，
+        // 下载中每来一帧只改 weight，不重量宽度。
+        val track = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(6) / 2f
+                setColor((grColor(R.attr.gr_muted) and 0x00FFFFFF) or (0x26 shl 24))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(6)
+            ).apply { topMargin = dp(10) }
+            clipToOutline = true
+        }
+        track.addView(View(this).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(6) / 2f
+                setColor(grColor(R.attr.gr_accent))
+            }
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.01f)
+            settingsUpdateProgressFill = this
+        })
+        track.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 100f)
+            settingsUpdateProgressRest = this
+        })
+        row.addView(track)
+        return row
+    }
+
+    /**
+     * 稿 W 的「暂停」：停这一次下载，回到可再点的「下载」态。
+     *
+     * 已写入的部分由下载器自己清理（`client.download` 的临时文件在 finally 里删），
+     * 这里只负责界面与状态归位——不谎报「已下载一半」，下次点是重新下。
+     */
+    private fun cancelDownload() {
+        val job = updateJob ?: return
+        RunLog.append("update", "用户暂停下载")
+        job.cancel()
+        updateJob = null
+        updatePercent = -1
+        updateDoneBytes = 0L
+        updateTotalBytes = 0L
+        setUpdate(
+            UpdateState.AVAILABLE,
+            offeredUpdate?.let {
+                getString(
+                    R.string.setup_update_detail_available,
+                    currentVersion(),
+                    it.versionName,
+                    megabytes(it.sizeBytes)
+                )
+            } ?: getString(R.string.setup_update_detail_checking)
+        )
     }
 
     private fun checkUpdate() {
@@ -733,6 +877,7 @@ class SetupActivity : AppCompatActivity() {
                             UpdateState.AVAILABLE,
                             getString(
                                 R.string.setup_update_detail_available,
+                                currentVersion(),
                                 outcome.manifest.versionName,
                                 megabytes(outcome.manifest.sizeBytes)
                             )
@@ -998,6 +1143,10 @@ class SetupActivity : AppCompatActivity() {
 
     private fun publishProgress(manifest: UpdateManifest, done: Long, total: Long) {
         val percent = if (total > 0) ((done * 100) / total).toInt().coerceIn(0, 100) else -1
+        // 3.0.2 / 稿 W：进度行要的是「已下 / 总量」，字节数与百分比一起记，
+        // 界面不必自己从百分比反推（反推出来的 20.8 MB 和真值差一截）。
+        updateDoneBytes = done
+        updateTotalBytes = if (total > 0L) total else manifest.sizeBytes
         // 5% 一档就够：每 64KB 刷一次文本，界面会被刷到发烫且看不出区别。
         if (updatePercent >= 0 && percent >= 0 && percent / 5 == updatePercent / 5) return
         updatePercent = percent
@@ -1067,12 +1216,68 @@ class SetupActivity : AppCompatActivity() {
     private fun renderUpdate() {        // 更新页现在留在原地刷新：状态行右侧的 chip 与下面那行说明一起变，
         // 不再靠「关掉再进来」把新状态带出来。
         settingsUpdateChip?.text = updateChipText
+        // 稿 W：下载中主句换成「正在下载 X」，其余状态它还是「检查更新」——
+        // 同一个位置不写两件事，动词跟着状态走。
+        settingsUpdateTitle?.text = updateRowTitle()
         // 2.7.0 正式版：首屏那一行已撤掉，状态只在 设置 › 关于与更新 里显示一份，
         // 不做「弹窗里是新的、设置里还是上次」的两套。
         settingsUpdateDetail?.text = updateDetailText
         // 目录页开着的时候状态也会变（在更新页点了检查再退回来），那一格读数是旧的。
         // 这里跟着一起改，不用退出设置再进来。
         settingsUpdateReadout?.text = updateReadout()
+        renderUpdateProgress()
+    }
+
+    /** 稿 W 的主句：只有下载中改口，别的状态都还是在问「有没有新版」。 */
+    private fun updateRowTitle(): String {
+        val name = offeredUpdate?.versionName
+        return if (updateState == UpdateState.DOWNLOADING && name != null) {
+            getString(R.string.setup_update_row_downloading, name)
+        } else {
+            getString(R.string.setup_update_check_row)
+        }
+    }
+
+    /**
+     * 稿 W 的那条进度行：左「已下 / 总量」，右「62%」，下面一条 6dp 轨道。
+     *
+     * 只在下载中显示。别的状态把它收起——留一条空的 64dp 会把状态卡撑高，
+     * 稿 V/X 的卡高本来就是按内容定的。
+     */
+    private fun renderUpdateProgress() {
+        val row = settingsUpdateProgress ?: return
+        val downloading = updateState == UpdateState.DOWNLOADING
+        if (!downloading) {
+            if (row.visibility != View.GONE) row.visibility = View.GONE
+            return
+        }
+        if (row.visibility != View.VISIBLE) row.visibility = View.VISIBLE
+        val total = if (updateTotalBytes > 0L) updateTotalBytes else offeredUpdate?.sizeBytes ?: 0L
+        val percent = when {
+            updatePercent >= 0 -> updatePercent
+            total > 0L && updateDoneBytes > 0L -> ((updateDoneBytes * 100) / total).toInt().coerceIn(0, 100)
+            else -> 0
+        }
+        settingsUpdateProgressLeft?.text = if (total > 0L) {
+            getString(
+                R.string.setup_update_progress_bytes,
+                megabytes(updateDoneBytes.coerceAtLeast(0L)),
+                megabytes(total)
+            )
+        } else {
+            getString(R.string.setup_update_progress_bytes, "0.0 MB", "—")
+        }
+        settingsUpdateProgressRight?.text = getString(R.string.setup_update_progress_percent, percent)
+        val fill = settingsUpdateProgressFill ?: return
+        val rest = settingsUpdateProgressRest ?: return
+        fill.layoutParams = (fill.layoutParams as LinearLayout.LayoutParams).apply {
+            weight = percent.toFloat().coerceAtLeast(0.01f)
+        }
+        rest.layoutParams = (rest.layoutParams as LinearLayout.LayoutParams).apply {
+            weight = (100 - percent).toFloat().coerceAtLeast(0f)
+        }
+        fill.requestLayout()
+        rest.requestLayout()
     }
 
     /** 设置目录页「更新」行右侧那个读数，见 [setUpdate]。 */
@@ -3721,12 +3926,13 @@ class SetupActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         titleBox.addView(TextView(this).apply {
-            text = getString(R.string.setup_update_check_row)
+            text = updateRowTitle()
             tag = TAG_TYPED
             textSize = 17f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(grColor(R.attr.gr_text))
             maxLines = 1
+            settingsUpdateTitle = this
         })
         val updateDetail = TextView(this).apply {
             text = updateDetailText
@@ -3746,6 +3952,11 @@ class SetupActivity : AppCompatActivity() {
         checkRow.addView(checkChip)
         settingsUpdateChip = checkChip
         statusCard.addView(checkRow)
+
+        // 3.0.2 / 稿 W：下载进度长在原来那张卡里，不弹新窗口。
+        val progressRow = buildUpdateProgressRow()
+        statusCard.addView(progressRow)
+        renderUpdateProgress()
 
         // 版本线：两档，选中的那档立刻按新清单查一次（页面不关）。
         updatePage.addView(sectionLabel(getString(R.string.setup_update_channel_label)))
@@ -3832,6 +4043,8 @@ class SetupActivity : AppCompatActivity() {
 
         var toggleMirror: () -> Unit = {}
         val mirrorRow = row(getString(R.string.setup_update_mirror_label), mirrorLabel()) { toggleMirror() }
+        // 3.0.2：把这一行留给调试入口（稿 AA 要一条命令拍展开态）。
+        updateMirrorToggle = { toggleMirror() }
         // row() 的行尾是 ›，这一行是展开/收起，换成上下箭头更贴动作。
         (mirrorRow.getChildAt(2) as? TextView)?.text = "▾"
         mirrorCard.addView(mirrorRow)
@@ -5183,12 +5396,116 @@ class SetupActivity : AppCompatActivity() {
                     )
                 )
                 page == "update" -> checkUpdate()
+                // 3.0.2：稿 A/B/C/D/Y 五屏各自一条命令直达。
+                // A 主态就是首页本身；另外四屏平时要么得真删光片库、要么得等一次
+                // 真扫描/真超时，版式从来没法单独拍 —— 假数据只喂这条调试入口。
+                page == "home:empty" -> previewHome("empty")
+                page == "home:empty-lib" -> previewHome("empty-lib")
+                page == "home:scanning" -> previewHome("scanning")
+                page == "home:failed" -> previewHome("failed")
+                // 3.0.2：稿 V / W / X / AA 四屏各自一条命令直达。
+                // X 屏就是 `settings:5`（更新页常态），另外三屏平时只有真发一版包
+                // 或真等一次下载才会出现，版式从来没被单独审过——假清单只喂这条调试入口。
+                page == "update:available" -> previewUpdate(UpdateState.AVAILABLE)
+                page == "update:downloading" -> previewUpdate(UpdateState.DOWNLOADING)
+                page == "update:mirror" -> showSettings(SETTINGS_PAGE_UPDATE)
+                page == "update:mirror:open" -> {
+                    showSettings(SETTINGS_PAGE_UPDATE)
+                    // 展开动作挂在镜像行上，等卡片装配完再点，否则拿到的是上一页的空引用。
+                    binding.root.postDelayed({ updateMirrorToggle?.invoke() }, 500L)
+                }
+                // 运行日志是独立 Activity，不在设置目录的七页里。
+                page == "log" -> startActivity(Intent(this, LogActivity::class.java))
                 page.startsWith("settings") -> {
                     val index = page.substringAfter(':', "-1").toIntOrNull() ?: -1
-                    showSettings(index)
+                    // 越界的 index 在这里丢掉：设置目录只有 0..SETTINGS_PAGE_ABOUT。
+                    // 3.0.2 之前传 7 会直接 ArrayIndexOutOfBounds 把进程崩掉
+                    // （buildSettingsNav.applyTitle 按 titles 下标取），通道自己崩
+                    // 比报 MISS 难查得多 —— 采集脚本只能看到空树。
+                    if (index <= SETTINGS_PAGE_ABOUT) showSettings(index)
                 }
             }
         }, 600L)
+    }
+
+    /**
+     * 只给 `home:*` 四条验收通道用的假首页。
+     *
+     * 不动数据库、不动片库记录：换的只是 `renderSources` 的入参与三个状态字段，
+     * 冷启动一次就还原。四屏共用同一台「VR」片库，字与路径与稿 B/C/D/Y 一致。
+     */
+    private fun previewHome(kind: String) {
+        val fake = SourceEntity(
+            id = 9001L,
+            type = SourceType.SMB.name,
+            address = "smb://192.168.1.10/VR/Movies",
+            displayName = "VR",
+            lastScanAt = System.currentTimeMillis() - 3 * 60 * 60 * 1000L
+        )
+        homeScanPreviewing = false
+        homeSourceFailures.clear()
+        when (kind) {
+            "empty" -> renderSources(emptyList())
+            "empty-lib" -> {
+                mediaCounts = mediaCounts + (fake.id to 0)
+                renderSources(listOf(fake))
+            }
+            "scanning" -> {
+                mediaCounts = mediaCounts + (fake.id to 64)
+                homeScanPreviewing = true
+                homeScanSourceId = fake.id
+                homeScanDone = 18
+                homeScanTotal = 25
+                renderSources(listOf(fake))
+            }
+            "failed" -> {
+                mediaCounts = mediaCounts + (fake.id to 0)
+                homeSourceFailures[fake.id] = getString(R.string.source_fail_reason, "192.168.1.10")
+                renderSources(listOf(fake))
+            }
+        }
+    }
+
+    /** 只给 `update:available` / `update:downloading` 用的假清单：不联网、不落盘。 */
+    private fun previewUpdate(state: UpdateState) {
+        val fake = UpdateManifest(
+            channel = UpdateSources.GROUP_STABLE,
+            versionCode = installedVersionCode() + 1,
+            versionName = "3.0.3",
+            sizeBytes = 35_022_438L,
+            sha256 = "0".repeat(64),
+            url = "https://example.invalid/GazeReel-3.0.3.apk",
+            minSdk = 26,
+            notes = ""
+        )
+        offeredUpdate = fake
+        if (state == UpdateState.DOWNLOADING) {
+            updatePercent = 62
+            updateDoneBytes = 21_713_900L
+            updateTotalBytes = fake.sizeBytes
+            setUpdate(
+                state,
+                getString(
+                    R.string.setup_update_detail_downloading,
+                    "62%",
+                    megabytes(fake.sizeBytes)
+                )
+            )
+        } else {
+            updatePercent = -1
+            updateDoneBytes = 0L
+            updateTotalBytes = 0L
+            setUpdate(
+                state,
+                getString(
+                    R.string.setup_update_detail_available,
+                    currentVersion(),
+                    fake.versionName,
+                    megabytes(fake.sizeBytes)
+                )
+            )
+        }
+        showSettings(SETTINGS_PAGE_UPDATE)
     }
 
     /** 只给 `dialog:folder` 用的假浏览态：三层子目录 + 可被选的一层。 */
@@ -5948,20 +6265,92 @@ class SetupActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 3.0.2 / 稿 C + D：重扫不再是黑盒，而是「状态条 + 卡片同步变色 + 可停止」的一件事。
+     *
+     * 三处变化：
+     * 1. 进度从数据层逐条回传（分母是视频条目数），界面只按 120ms 节流重画，
+     *    不跟着每一条重排整页；
+     * 2. 变成 Job，可以停：停下后这句「已停止」直接写进状态条，而不是闪一个 toast；
+     * 3. 失败不再只弹一句就跑 —— 记进 `homeSourceFailures`，状态条转成错误态，
+     *    卡片带红边，动作从「停止」变「重试」，用户能原地再来一次。
+     */
     private fun rescan(source: SourceEntity) {
-        setBusy(true, "正在重新扫描「${source.displayName}」…")
+        if (homeScanJob?.isActive == true) {
+            // 同时只有一个重扫在跑：状态条只画得下一条，两条并发会互相盖掉进度。
+            return
+        }
+        homeScanSourceId = source.id
+        homeScanDone = 0
+        homeScanTotal = 0
+        homeScanTouchedAt = System.currentTimeMillis()
+        homeSourceFailures.remove(source.id)
+        setBusy(true, getString(R.string.source_scan_running, source.displayName))
         // V2.29：用户显式点「重扫」= 强制刷新共享列表 / 目录缓存，重新枚举一次。
         RunLog.append("smb", "重新扫描 · ${source.address} · 强制刷新缓存")
-        lifecycleScope.launch {
+        renderSources(currentSources)
+        homeScanJob = lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { indexer.scan(source, forceRefresh = true) }.getOrElse { error ->
+                runCatching {
+                    indexer.scan(source, forceRefresh = true) { done, total ->
+                        val now = System.currentTimeMillis()
+                        // 节流：几千条视频时每条都发一次主线程消息会把列表抖成筛子。
+                        // 状态条自己就写着「到第几个」，所以这里不再重复改顶部 busy 文案。
+                        if (now - homeScanTouchedAt >= 120 || done == total) {
+                            homeScanTouchedAt = now
+                            homeScanDone = done
+                            homeScanTotal = total
+                            runOnUiThread {
+                                if (homeScanSourceId == source.id && homeScanJob?.isActive == true) {
+                                    renderSources(currentSources)
+                                }
+                            }
+                        }
+                    }
+                }.getOrElse { error ->
+                    if (error is CancellationException) throw error
                     RunLog.append("scan", "重新扫描失败 · ${source.address} · ${error.message}")
+                    homeSourceFailures[source.id] = scanFailureReason(error, source)
                     -1
                 }
             }
+            homeScanJob = null
+            homeScanDone = 0
+            homeScanTotal = 0
             setBusy(false)
-            renderScanResult(result, "「${source.displayName}」已重新扫描")
+            if (result < 0) {
+                // 错误条自己就是回执，不再叠 toast：一句原因 + 一个「重试」已经说完了。
+                renderSources(currentSources)
+            } else {
+                renderScanResult(result, "「${source.displayName}」已重新扫描")
+            }
         }
+    }
+
+    /** 稿 D 那句副标题：只留「哪台出了什么」，不把整段异常铺到界面上。 */
+    private fun scanFailureReason(error: Throwable, source: SourceEntity): String {
+        val raw = error.message.orEmpty()
+        val host = source.address.substringAfter("://").substringBefore('/')
+            .substringBefore('@').ifBlank { source.displayName }
+        return when {
+            raw.contains("auth", true) || raw.contains("401", true) || raw.contains("denied", true) ->
+                "$host 认证失败"
+            raw.contains("refused", true) -> "$host 拒绝连接"
+            raw.contains("unreachable", true) || raw.contains("NoRoute", true) -> "$host 不可达"
+            else -> getString(R.string.source_fail_reason, host)
+        }
+    }
+
+    /** 稿 C 的「停止」：直接取消那个 Job，数据层在下一个挂起点收手，已入库的部分保留。 */
+    private fun stopScan() {
+        val job = homeScanJob ?: return
+        RunLog.append("smb", "用户停止重扫 · sourceId=$homeScanSourceId")
+        job.cancel()
+        homeScanJob = null
+        homeScanDone = 0
+        homeScanTotal = 0
+        setBusy(false)
+        renderSources(currentSources)
     }
 
     private fun confirmDelete(source: SourceEntity) {
@@ -6310,9 +6699,20 @@ class SetupActivity : AppCompatActivity() {
         // 列表区那一句空态。横屏宽出来的中下部原本是一大片空白：头一行说完
         // 「添加片库后放入纸盒」，下面就什么都没有，看着像没渲染完。
         val landEmpty = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val scanning = homeScanJob?.isActive == true || homeScanPreviewing
+        val scanningSource = if (scanning) sources.firstOrNull { it.id == homeScanSourceId } else null
+        val failed = homeSourceFailures.entries.firstOrNull { entry -> sources.any { it.id == entry.key } }
+        val emptyCount = sources.count { (mediaCounts[it.id] ?: 0) == 0 }
+        val usableCount = sources.size - emptyCount
+        // 3.0.2 / 稿 A–D、Y 的副行：同一个位置只回答「现在能看多少」。
+        // 扫描中先说可进入（正是用户担心「重扫是不是把库弄没了」的时刻），
+        // 有库连不上时说「还能用的」有几台，全空时说「为空」。
         binding.setupSub?.text = when {
             sources.isEmpty() && landEmpty -> getString(R.string.source_library_count, 0, 0)
             sources.isEmpty() -> getString(R.string.setup_sub)
+            scanningSource != null -> getString(R.string.setup_sub_ready)
+            failed != null -> getString(R.string.source_library_count_usable, usableCount, totalVideos)
+            emptyCount == sources.size -> getString(R.string.source_library_empty_count, sources.size)
             else -> getString(R.string.source_library_count, sources.size, totalVideos)
         }
         styleSourcePill(sources.isEmpty())
@@ -6324,10 +6724,16 @@ class SetupActivity : AppCompatActivity() {
         // 那一行和顶部引导条说的是同一句话，两块白卡上下叠着，谁也分不清哪个是提示、
         // 哪个是对象；而且它们长得一样，读起来就像「有两件事」。空就空着——标题、
         // 副标题与右上「＋ 添加片库」已经把下一步说完，点「进入 VR」时的引导条再补来源。
+        //
+        // 3.0.2 修正：2.7.3 撤掉的是「一块和引导条同形的白卡」，不是「任何空态」。
+        // 稿 B 要的是居中、无底无边的两行字（`.empty{margin-top:64px;text-align:center}`
+        // + 17sp 主句 + 12.5sp 说明）——它和顶栏不是一个形状，也就不会读成两件事。
+        // 竖屏补这一块；横屏仍走 2.8.7 那一句（横屏高度紧，稿 T3 已经定过）。
         val cyan = grColor(R.attr.gr_accent)
         val muted = grColor(R.attr.gr_muted)
-        // 2.8.7：横屏空库的那一句空态（稿 T3 右栏）。竖屏不加：稿 B 的空库只在副行
-        // 写一句状态，多一行就成了「两块提示说同一件事」（2.7.3 撤掉的就是那个）。
+        if (sources.isEmpty() && !landEmpty) {
+            binding.sourceList.addView(buildSourceEmptyBlock())
+        }
         if (sources.isEmpty() && landEmpty) {
             binding.sourceList.addView(TextView(this).apply {
                 text = getString(R.string.source_empty_hint)
@@ -6340,34 +6746,85 @@ class SetupActivity : AppCompatActivity() {
                 ).apply { topMargin = (72 * resources.displayMetrics.density).toInt() }
             })
         }
+        // 3.0.2 / 稿 C、D：一条 52dp 状态条，永远在卡片之上、只占一条。
+        // 同时只有一件「正在进行/需要处理」的事，所以它只画一条，不做列表。
+        when {
+            scanningSource != null -> binding.sourceList.addView(buildScanStrip(scanningSource, null))
+            failed != null -> {
+                val target = sources.firstOrNull { it.id == failed.key }
+                if (target != null) {
+                    binding.sourceList.addView(buildScanStrip(target, failed.value))
+                }
+            }
+        }
         sources.forEach { source ->
             val row = ItemSourceBinding.inflate(layoutInflater, binding.sourceList, false)
-            paintCards(row.root)
             val count = mediaCounts[source.id] ?: 0
+            val isScanning = scanningSource?.id == source.id
+            val failure = homeSourceFailures[source.id]
+            paintCards(row.root)
+            // 扫描中/连不上：这一张卡要能自己说明状态，用户不必回状态条里找是哪一条（稿 C）。
+            // 只换描边色，不动背景——背景带着 16dp 内距，换成条状的 drawable 会把卡压扁。
+            if (isScanning || failure != null) {
+                val edge = if (failure != null) R.attr.gr_err else R.attr.gr_busy
+                (row.root.background?.mutate() as? GradientDrawable)?.setStroke(
+                    (1f * resources.displayMetrics.density).toInt(),
+                    grColor(edge)
+                )
+            }
             val sourceType = runCatching { SourceType.valueOf(source.type) }
                 .getOrDefault(SourceType.LOCAL)
             // V2.6.1：第一行只写片库名 —— 旧写法从 IP 开头，同一网段的片库截断后长得一样。
             // 主机与完整路径放到最后一行（字号最小，整串放得下，也不再出现 \\ 语法）。
             val title = SourceAddress.cardTitle(sourceType, source.address, source.displayName)
             row.sourceTitle.text = title
+            val addressText = SourceAddress.addressLabel(sourceType, source.address)
             // 2.7.3：0 个视频不再只是一个数字——那正是用户不知道该干嘛的时刻。
             // 有片就给计数，没片就给出口（同一行的「重新扫描」就在右边）。
-            row.sourceSubtitle.text = if (count == 0) {
-                getString(R.string.source_no_video_hint)
-            } else {
-                getString(R.string.source_video_count, count)
+            // 3.0.2 / 稿 Y：0 个视频的卡把出口从「未发现影片」换成「0 个视频 · 目录」，
+            // 并让右侧 chip 直接变成「扫描」——动作放到那张卡上，不再顶一条全局提示。
+            row.sourceSubtitle.text = when {
+                isScanning -> if (homeScanTotal > 0) {
+                    getString(R.string.source_scan_card, homeScanDone, homeScanTotal)
+                } else {
+                    getString(R.string.source_scan_prepare)
+                }
+                failure != null && count == 0 -> getString(
+                    R.string.source_last_sync,
+                    lastSyncLabel(source.lastScanAt)
+                )
+                count == 0 -> getString(
+                    R.string.source_empty_lib_line,
+                    addressText.ifBlank { title }
+                )
+                else -> getString(R.string.source_video_count, count)
             }
-            row.sourceChip.text =
-                if (source.enabled) chipFor(source) else getString(R.string.source_hidden)
+            row.sourceChip.text = when {
+                !source.enabled -> getString(R.string.source_hidden)
+                count == 0 -> getString(R.string.source_scan_chip)
+                else -> chipFor(source)
+            }
             row.sourceChip.setTextColor(if (source.enabled) cyan else muted)
-            val addressText = SourceAddress.addressLabel(sourceType, source.address)
+            // 只有在「这张卡确实没片可看」时 chip 才兼职按钮，常态它仍是类型标签。
+            row.sourceChip.setOnClickListener(
+                if (source.enabled && count == 0) View.OnClickListener { rescan(source) } else null
+            )
             if (addressText.isNotBlank() && addressText != title) {
                 row.sourceAddress.text = addressText
                 row.sourceAddress.visibility = View.VISIBLE
             } else {
                 row.sourceAddress.visibility = View.GONE
             }
-            tintRow(row, if (source.enabled) cyan else muted)
+            // 3.0.2：卡片上的点跟着状态走（稿 C 的 warn、稿 D 的 bad），常态仍是强调色。
+            tintRow(
+                row,
+                when {
+                    failure != null -> grColor(R.attr.gr_err)
+                    isScanning -> grColor(R.attr.gr_busy)
+                    source.enabled -> cyan
+                    else -> muted
+                }
+            )
             row.sourceHide.text = getString(
                 if (source.enabled) R.string.setup_hide else R.string.setup_show
             )
@@ -6394,6 +6851,93 @@ class SetupActivity : AppCompatActivity() {
             fitSourceRowLandscape(row)
             binding.sourceList.addView(row.root)
         }
+    }
+
+    /**
+     * 3.0.2 / 稿 B 的空态块：居中、无底无边、两行字。
+     *
+     * 稿：`.empty{margin-top:64px;text-align:center;padding:0 20px}`，
+     * 主句 17sp/700，说明 12.5sp / line-height 19px / muted。
+     * 它不是卡片：没有 surface 底、没有描边，所以在页上读起来是「这页现在是空的」，
+     * 不是「又多了一个对象」——2.7.3 撤掉的那块问题就在这里。
+     */
+    private fun buildSourceEmptyBlock(): LinearLayout {
+        val density = resources.displayMetrics.density
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            setPadding((20 * density).toInt(), (64 * density).toInt(), (20 * density).toInt(), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        wrap.addView(TextView(this).apply {
+            text = getString(R.string.source_empty_title)
+            textSize = 17f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(grColor(R.attr.gr_text))
+            gravity = android.view.Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        })
+        wrap.addView(TextView(this).apply {
+            text = getString(R.string.source_empty_body)
+            textSize = 12.5f
+            setTextColor(grColor(R.attr.gr_muted))
+            gravity = android.view.Gravity.CENTER
+            // 稿 .em 的 line-height 19px@12.5px ≈ 1.52 倍
+            setLineSpacing(0f, 1.52f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (8 * density).toInt() }
+        })
+        return wrap
+    }
+
+    /**
+     * 3.0.2 / 稿 C、D 的那条 52dp 状态条。`failure == null` 是扫描中，否则是连不上。
+     *
+     * 一条只说一件事：主句「在做什么 / 什么坏了」，副句「到哪一步 / 哪台出的什么问题」，
+     * 右侧一个动作（停止 / 重试）。三件齐全，所以这条不需要 toast 配合。
+     */
+    private fun buildScanStrip(source: SourceEntity, failure: String?): View {
+        val strip = ItemScanStripBinding.inflate(layoutInflater, binding.sourceList, false)
+        val bad = failure != null
+        if (bad) strip.root.background = ContextCompat.getDrawable(this, R.drawable.bg_setup_strip_bad)
+        strip.stripTitle.text = if (bad) {
+            getString(R.string.source_fail_running, source.displayName)
+        } else {
+            getString(R.string.source_scan_running, source.displayName)
+        }
+        strip.stripSub.text = if (bad) {
+            failure
+        } else if (homeScanTotal > 0) {
+            getString(R.string.source_scan_step, homeScanDone, homeScanTotal)
+        } else {
+            getString(R.string.source_scan_prepare)
+        }
+        val tone = grColor(if (bad) R.attr.gr_err else R.attr.gr_busy)
+        strip.stripDot.background?.mutate()?.setTint(tone)
+        strip.stripAction.text = getString(
+            if (bad) R.string.source_retry else R.string.source_scan_stop
+        )
+        strip.stripAction.setTextColor(if (bad) tone else grColor(R.attr.gr_muted))
+        strip.stripAction.setOnClickListener {
+            if (bad) rescan(source) else stopScan()
+        }
+        return strip.root
+    }
+
+    /** 稿 D 的「上次同步 09:12」：只到分钟，跨天补日期，不给秒。 */
+    private fun lastSyncLabel(lastScanAt: Long): String {
+        if (lastScanAt <= 0L) return "—"
+        val fmt = if (android.text.format.DateUtils.isToday(lastScanAt)) "HH:mm" else "MM-dd HH:mm"
+        return java.text.SimpleDateFormat(fmt, java.util.Locale.getDefault())
+            .format(java.util.Date(lastScanAt))
     }
 
     /**

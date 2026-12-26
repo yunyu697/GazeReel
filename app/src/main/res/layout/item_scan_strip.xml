@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  3.0.2 按稿 C / D 的「一条 52dp 状态条」。
+
+  稿：`.strip{margin-top:14px;border-radius:14px;padding:11px 12px;
+  min-height:52px;display:flex;align-items:center;gap:10px}`。
+  两态共用这一份布局：C 是「正在重新扫描 X / 18 / 25 + 停止」，
+  D 是「X 连接失败 / 地址 无响应 + 重试」，差别只在底（.strip 的 border-color）、
+  点色、chip 色与动作文本，全部由代码设，不复制第二份 XML。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="14dp"
+    android:layout_marginBottom="4dp"
+    android:background="@drawable/bg_setup_strip"
+    android:minHeight="52dp"
+    android:paddingStart="12dp"
+    android:paddingTop="11dp"
+    android:paddingEnd="12dp"
+    android:paddingBottom="11dp"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:tag="c14">
+
+    <View
+        android:id="@+id/stripDot"
+        android:layout_width="9dp"
+        android:layout_height="9dp"
+        android:layout_marginEnd="10dp"
+        android:background="@drawable/bg_setup_dot" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/stripTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:textColor="?attr/gr_text" />
+
+        <TextView
+            android:id="@+id/stripSub"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textSize="12sp"
+            android:textColor="?attr/gr_muted" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/stripAction"
+        android:layout_width="wrap_content"
+        android:layout_height="40dp"
+        android:layout_marginStart="10dp"
+        android:gravity="center"
+        android:minWidth="56dp"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:background="@drawable/bg_setup_chip"
+        android:foreground="?attr/selectableItemBackground"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:textColor="?attr/gr_accent" />
+
+</LinearLayout>

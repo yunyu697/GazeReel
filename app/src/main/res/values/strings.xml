@@ -177,7 +177,7 @@
       原来那些两段式说明不是信息，是阅读负担；要解释的收进对话框、按需才出现。
     -->
     <string name="setup_sub">添加片库后放入纸盒</string>
-    <string name="setup_sub_ready">片库已就绪，放进纸盒就能看</string>
+    <string name="setup_sub_ready">片库已就绪，可进入 VR</string>
     <string name="setup_sub_empty_lib">片库为空，使用「重新扫描」或更换文件夹</string>
     <string name="setup_local_short">读取系统媒体库</string>
     <string name="setup_lan_short">自动找 NAS 和电脑上的共享</string>
@@ -192,8 +192,31 @@
     <string name="setup_add_cancel">取消</string>
     <string name="setup_manual_section">手动输入地址</string>
     <string name="source_library_count">%1$d 个片库 · %2$d 个视频</string>
+    <!-- 3.0.2 稿 D / Y 的副行：一台连不上时数「还能用的」，一台为空时说「为空」。
+         三种副行都在回答同一件事——现在这个库能看多少东西。 -->
+    <string name="source_library_count_usable">%1$d 个片库可用 · %2$d 个视频</string>
+    <string name="source_library_empty_count">%1$d 个片库为空</string>
+    <string name="source_scan_prepare">正在准备</string>
     <!-- 2.8.7：横屏空库的列表区空态（稿 T3 右栏那一句）。竖屏不用，见 renderSources。 -->
     <string name="source_empty_hint">尚未添加片库。添加后按库列出视频。</string>
+    <!-- 3.0.2 按稿 B 的空态卡：主句用唯一说法表的「尚未添加片库」，说明句只陈述
+         「这个入口能接什么」，不用祈使句劝人（copy-rules.md 第 1 节第 1 条）。
+         2.7.3 撤掉的是「一行列表项」，与这块两行空态不是同一个东西：
+         那一行和顶部引导条说的是同一句话，这一块只在列表区出现一次。 -->
+    <string name="source_empty_title">尚未添加片库</string>
+    <string name="source_empty_body">「＋ 添加片库」可接入 NAS、电脑共享或本机视频</string>
+    <!-- 3.0.2 按稿 C 的 52dp 状态条：标签写「在做什么 + 到哪一步」，不写解释。 -->
+    <string name="source_scan_running">正在重新扫描 %1$s</string>
+    <string name="source_scan_step">%1$d / %2$d</string>
+    <string name="source_scan_stop">停止</string>
+    <string name="source_scan_chip">扫描</string>
+    <string name="source_scan_card">扫描中 %1$d / %2$d</string>
+    <!-- 3.0.2 按稿 D 的错误条：一句原因 + 一个动作，完整报错留给运行日志。 -->
+    <string name="source_fail_running">%1$s 连接失败</string>
+    <string name="source_fail_reason">%1$s 无响应</string>
+    <string name="source_retry">重试</string>
+    <string name="source_last_sync">上次同步 %1$s</string>
+    <string name="source_empty_lib_line">0 个视频 · %1$s</string>
     <!-- 2.7.3：0 个视频时这一行报状态（数字 0 不构成信息），出口由紧邻的「重新扫描」承担。 -->
     <string name="source_no_video_hint">未发现影片</string>
     <string name="source_video_count">%1$d 个视频</string>
@@ -223,7 +246,7 @@
     <string name="setup_update_chip_idle">检查</string>
     <string name="setup_update_chip_checking">检查中</string>
     <string name="setup_update_chip_available">下载</string>
-    <string name="setup_update_chip_downloading">下载中</string>
+    <string name="setup_update_chip_downloading">暂停</string>
     <string name="setup_update_chip_installing">安装</string>
     <string name="setup_update_chip_latest">最新</string>
     <string name="setup_update_chip_error">失败</string>
@@ -242,7 +265,7 @@
     <string name="setup_update_detail_custom_source">%1$s · 自定义源</string>
     <string name="setup_update_detail_no_source">未设置更新源</string>
     <string name="setup_update_detail_checking">正在读更新源…</string>
-    <string name="setup_update_detail_available">%1$s（%2$s）· 可更新</string>
+    <string name="setup_update_detail_available">%1$s → %2$s · %3$s</string>
     <!-- 2.7.1 正式版：这条线的最新版比本机旧。检查照样做、结果照样报。
          Android 公开 API 没有降级安装能力（实测 INSTALL_FAILED_VERSION_DOWNGRADE），
          所以这一态给的出口是「下载」：把包取到「下载/GazeReel」，再卸载本应用手动装上。 -->
@@ -253,6 +276,11 @@
          所以只报目录，动作用最短的写法。 -->
     <string name="setup_update_detail_older_saved">%1$s 已存到 下载/GazeReel · 卸载后再装</string>
     <string name="setup_update_detail_downloading">下载中 %1$s / %2$s</string>
+    <!-- 3.0.2 / 稿 W：下载中把「正在下载几」写进主句，进度行给字节与百分比。
+         主句是动作，副句是这包属于哪条线，进度行是走到哪 —— 三样各说一件事。 -->
+    <string name="setup_update_row_downloading">正在下载 %1$s</string>
+    <string name="setup_update_progress_bytes">%1$s / %2$s</string>
+    <string name="setup_update_progress_percent">%1$d%%</string>
     <string name="setup_update_detail_installing">校验通过，正在交给系统安装</string>
     <string name="setup_update_detail_installing_saved">正在交给系统安装 · 安装包已存到 %1$s，可随时手动装</string>
     <string name="setup_update_detail_ready">%1$s（%2$s）· 已下载</string>

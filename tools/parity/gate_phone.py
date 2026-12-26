@@ -51,10 +51,13 @@ CODE = [
     STRINGS,
 ]
 SHOTS = os.path.join(REPO, "output", "shots")
-# 深色成对证据：九屏设置页 + 七屏弹层/流程屏（3.0.0 起）。
+# 深色成对证据：九屏设置页 + 七屏弹层/流程屏（3.0.0 起）+ 八屏状态屏（3.0.2 起）。
 # 七屏的顺序就是稿里 A…U 的顺序，便于对着 `parity-phone-27.md` 一行行核。
 TAGS = ["dir", "ap", "env", "head", "show", "uiop", "upd", "about", "log",
-        "a_home", "e_add", "f_lan", "g_manual", "h_folder", "i_detail", "j_delete", "u_lan_empty"]
+        "a_home", "e_add", "f_lan", "g_manual", "h_folder", "i_detail", "j_delete", "u_lan_empty",
+        # 3.0.2：首页四态与更新页四屏，都是「平时抓不到」的状态，靠 `-e page` 直达。
+        "b_home_empty", "c_home_scan", "d_home_fail", "y_home_emptylib",
+        "v_upd_avail", "w_upd_dl", "x_upd_mirror", "aa_upd_mirror_open"]
 # 浅色只守设置九屏：七屏弹层的浅色档还没逐张审过，先别把没证据的屏塞进判据
 # （塞进去只会变成「缺图就红」的常态噪声）。这一条登记在 parity-phone-27.md。
 TAGS_LIGHT = ["dir", "ap", "env", "head", "show", "uiop", "upd", "about", "log"]
@@ -70,6 +73,17 @@ ANCHORS = [
     ("g_manual", "<!-- G -->", "<!-- H -->"), ("h_folder", "<!-- H -->", "<!-- I -->"),
     ("i_detail", "<!-- I -->", "<!-- J -->"), ("j_delete", "<!-- J -->", "<!-- K -->"),
     ("u_lan_empty", "<!-- U -->", "<!-- V -->"),
+    # 3.0.2：首页四态（稿 B/C/D/Y）与更新页四屏（稿 V/W/X/AA）。
+    ("b_home_empty", "<!-- B -->", "<!-- C -->"),
+    ("c_home_scan", "<!-- C -->", "<!-- D -->"),
+    ("d_home_fail", "<!-- D -->", "<!-- E -->"),
+    ("y_home_emptylib", "<!-- Y -->", "<!-- Z -->"),
+    ("v_upd_avail", "<!-- V -->", "<!-- W -->"),
+    # `w_upd_dl` 的止锚点写首现：`find()` 是从 W 之后再找首个 `<!-- X -->`，
+    # 那已经是第二处（1256）了；只有 `x_upd_mirror` 的起锚点需要 `#2` 跳过头一处。
+    ("w_upd_dl", "<!-- W -->", "<!-- X -->"),
+    ("x_upd_mirror", "<!-- X -->#2", "<!-- AA -->"),
+    ("aa_upd_mirror_open", "<!-- AA -->", "<!-- Y -->"),
 ]
 
 

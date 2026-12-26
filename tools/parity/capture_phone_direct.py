@@ -39,6 +39,19 @@ SCREENS = [
     ("i_detail", "edit", "客厅 NAS"),
     ("j_delete", "dialog:delete", "删除「VR」？"),
     ("u_lan_empty", "lan:empty", "局域网设备"),
+    # 3.0.2：稿 B/C/D/Y 首页四态 + V/W/X/AA 更新页四屏。
+    # 这八屏以前没有通道：空仓要真删库、扫描中只存在几秒、失败要真断网、
+    # 下载中要真下 35 MB —— 版式一屏也没法单独拍。走 `-e page` 假数据直达。
+    ("b_home_empty", "home:empty", "尚未添加片库"),
+    ("c_home_scan", "home:scanning", "正在重新扫描"),
+    ("d_home_fail", "home:failed", "重试"),
+    ("y_home_emptylib", "home:empty-lib", "0 个视频"),
+    # `update:available` 的判据串用假清单里的版本号：这一屏的字面全是变量
+    # （`3.0.1 → 3.0.3 · 33.4 MB`），拿「可更新」这种词判会永远 MISS。
+    ("v_upd_avail", "update:available", "3.0.3"),
+    ("w_upd_dl", "update:downloading", "正在下载"),
+    ("x_upd_mirror", "update:mirror", "镜像"),
+    ("aa_upd_mirror_open", "update:mirror:open", "镜像"),
 ]
 
 

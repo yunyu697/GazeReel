@@ -47,14 +47,14 @@ guardSince: 7c9b168
 | `visionos-format-sample.html` | 定稿·已实现 | VrUiLayer.kt:98、VrUiLayer.kt:5384… |
 | `visionos-gesture-sample.html` | 参考·已取代（同上，2.9.3 合并；骨架与 binding 同稿，控件对账见 `parity-D2.md` §三） | — |
 | `visionos-ipd-sample.html` | 已对账（2.10.1，`parity-D1.md` §三：胶囊/轨道/四键/完成键/滑块/充能/范围逐项同值；差异 D1-b 舞台倍率、D1-d 圆角、D1-e 四个号偏小 25–45%） | VrUiLayer.kt:1929–2576 |
-| `visionos-lib-photo.html` | 未核对 | — |
-| `visionos-lib-placeholder.html` | 未核对 | — |
+| `visionos-lib-photo.html` | 已核对（3.0.2，逐项同值见 `VrUiLayer.kt` 内注释：缩略图裁圆角 9、`.rth` 100×56、行 466×82 r12、`.rtt` 20/26、`.rts`/`.rtd` 15/21；与 placeholder 稿几何完全一致，差别只在缩略图画封面还是占位图） | VrUiLayer.kt:8529（`drawPosterInto` 半径 9）、VrUiLayer.kt:4334（`stackRow`） |
+| `visionos-lib-placeholder.html` | 已核对（3.0.2，同 lib-photo 七项逐项同值；稿不分明暗，落地按 `VrTheme.onLight` 两档） | VrUiLayer.kt:8529（`drawPosterInto` 占位分支）、VrUiLayer.kt:8464（`cellRow`） |
 | `visionos-libmenu-sample.html` | 定稿·已实现 | VrUiLayer.kt:2909 |
 | `visionos-library-empty-sample.html` | 定稿·已实现 | VrUiLayer.kt:2712 |
 | `visionos-library-sample.html` | 定稿·已实现 | VrUiLayer.kt:3033、VrUiLayer.kt:3045 |
-| `visionos-library-views-sample.html` | 未核对 | — |
+| `visionos-library-views-sample.html` | 已核对（3.0.2，同上七项；本轮订正注释里的「圆角 14」→12，并把缩略图裁剪 12→9 与 `drawPosterInto` 对齐，贴角不再露底色） | VrUiLayer.kt:8464（`cellRow`）、VrUiLayer.kt:4334（`stackRow`） |
 | `visionos-playstate-sample.html` | 定稿·已实现 | VrUiLayer.kt:4580、VrUiLayer.kt:7464 |
-| `visionos-posture-sample.html` | 未核对 | — |
+| `visionos-posture-sample.html` | 已核对（3.0.2，稿 610×280 r40 顶 180 / 标题 30@28 / 说明 20@94 / 两键 250×70 gap30@152 / 轨道 200×2@258 填62%；落地 488×224 = ×0.8、顶 144、两键 200×56 gap24、轨道贴卡底 350，三处有意不同已写进注释；字号走 `VrType.canvas()` 的 STAGE 0.768，几何按 0.8，族内一致） | VrUiLayer.kt:4627（`drawPosturePrompt`） |
 | `visionos-screen-fisheye-sample.html` | 定稿·已实现 | VrUiLayer.kt:6694（码内以 `-fisheye-` 简写引用，全名未出现） |
 | `visionos-screen-sample.html` | 定稿·已实现 | VrUiLayer.kt:6694 |
 | `visionos-settings-sample.html` | 参考·已取代（行 72 / 三页 / 20 号字，2.9.3 起由 293 稿取代） | VrUiLayer.kt 旧骨架，仅历史对照 |

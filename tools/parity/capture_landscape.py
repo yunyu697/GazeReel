@@ -32,11 +32,18 @@ ADB = os.path.join(
 PKG = "com.gazereel.vr"
 LAND_SIZE = "2400x1080"
 # (文件名, `-e page` 的取值)
+# 3.0.2 / TODO-11：稿里其实有横屏四块（`<!-- T -->` 主态、`<!-- T2 -->` 扫描中、
+# `<!-- T3 -->` 空库、第二处 `<!-- T2 -->` 横屏设置），头注那句「横屏没有稿」已经过期。
+# 四块各自配一条通道，横屏才有可对的原图；空串 = 不传 `-e page`，直接起首页。
 PAGES = [
     ("picker", "picker"),
     ("lan", "lan:mock"),
     ("manual", "manual"),
     ("edit", "edit"),
+    ("home", ""),
+    ("home_scan", "home:scanning"),
+    ("home_empty", "home:empty-lib"),
+    ("settings", "settings:0"),
 ]
 
 
@@ -59,8 +66,13 @@ def main():
     time.sleep(2)
     for name, page in PAGES:
         shell("am", "force-stop", PKG)
-        shell("am", "start", "-n", "%s/.ui.SetupActivity" % PKG, "-e", "page", page)
-        time.sleep(4)
+        if page:
+            shell("am", "start", "-n", "%s/.ui.SetupActivity" % PKG, "-e", "page", page)
+        else:
+            # 空 page 不能传 `-e page ""`：am 会把空串当「没这回事」，
+            # 通道反而落到首页默认分支之外的分支上，所以整条参数都不给。
+            shell("am", "start", "-n", "%s/.ui.SetupActivity" % PKG)
+        time.sleep(5)
         png = os.path.join(OUT, "%s.png" % name)
         xml = os.path.join(OUT, "%s.xml" % name)
         shell("screencap", "-p", "/sdcard/land_%s.png" % name)

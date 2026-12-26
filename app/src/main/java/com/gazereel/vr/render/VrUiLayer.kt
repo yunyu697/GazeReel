@@ -97,6 +97,13 @@ class VrUiLayer(
      * 图本身是近黑的深灰蓝 + 斜向柔光 + 暗角，**刻意压得比内容暗**：占位卡是「这里还
      * 没有封面」，不该比有封面的卡更抢眼（上一版光柱雾那张就被否了：「整屏最抢眼，
      * 占位比内容还亮」）。留 null 时退回旧的文字/三角兜底。
+     *
+     * 3.0.2 核对稿 `visionos-lib-photo.html`（有海报的那一版）与
+     * `visionos-lib-placeholder.html`（无海报、整排都是占位）：两份的行/格几何逐项同值
+     * （`.row` 466×82 r12、`.rth` 100×56 r9、`.rtt` 20sp/26、`.rts`/`.rtd` 15sp/21、
+     * `.cell` 225×168 r18、`.cov` 225×112），差别只在缩略图里画什么：
+     * 前者 `drawPosterInto` 贴封面，后者落到这张占位图。两份稿本身不区分明暗，
+     * 落地按 `VrTheme.onLight` 走两档。
      */
     private val placeholderPoster: Bitmap? = null,
 
@@ -4315,9 +4322,14 @@ class VrUiLayer(
      *
      * 之前列表视图只换了片子的画法，集合那一路还是 `stackCard`，于是切到列表
      * 满屏仍是四列卡面 —— 同一个视图里出现两套密度，看着像没切换。
-     * 行几何完全照 [cellRow]：466×82、圆角 14、`.th` 100×56 圆角 9，
+     * 行几何完全照 [cellRow]：466×82、圆角 12、`.th` 100×56 圆角 9，
      * 只是缩略图换成 2×2 的封面拼块（一眼看出「里面有好几部」），
      * 第二行沿用集合卡里的 detail（部数 · 时间）。
+     *
+     * 3.0.2 核对稿 `visionos-library-views-sample.html`（上板列表 6×2 / 下板海报墙 5×2）：
+     * `.row{466×82;radius 12}`、`.rth{left16 top13 100×56;radius 9}`、
+     * `.rtt{left132 top17 20sp/26}`、`.rts`/`.rtd{15sp/21}`、`.cell{225×168;radius 18}`、
+     * `.cov{225×112}` —— 这七项与 [cellRow] / [stackCard] / `wallCard` 逐项同值。
      */
     private fun stackRow(stack: MediaStack, rect: RectF, hover: Boolean = false) {
         addHit(
@@ -4330,7 +4342,7 @@ class VrUiLayer(
         val th = RectF(rect.left + 16f, rect.top + 13f, rect.left + 116f, rect.top + 69f)
         canvas.save()
         val clip = Path()
-        clip.addRoundRect(th, 12f, 12f, Path.Direction.CW)
+        clip.addRoundRect(th, 9f, 9f, Path.Direction.CW)
         canvas.clipPath(clip)
         fill.color = 0xFF12141A.toInt()
         canvas.drawRect(th, fill)
@@ -4616,6 +4628,15 @@ class VrUiLayer(
         // 2026-12-19：卡 784×328 → 488×224。
         // 784 是按栅格取 4 栏来的，但这一层最宽的内容行只有按钮组 424（2×200 + 24），
         // 两侧白白各空 180 —— 它是一层打断，不该占掉近一半视野。
+        //
+        // 3.0.2 核对稿 `visionos-posture-sample.html`（610×280 / r40 / 顶 180 / 标题 30sp@28 /
+        // 说明 20sp@94 / 两键 250×70 gap 30 @152 / 轨道 200×2 @258 填 62%）。
+        // 落地读数：卡 488×224 = 稿 ×0.8，顶 144 = 180×0.8，两键 200×56 gap 24、
+        // 轨道 200×2 贴卡底 350 —— 全部同一系数，**直绘族几何按 0.8 整体落地**，
+        // 字号另走 `VrType.canvas()` 的 `UiGrid.STAGE`（0.768）。两套系数并存是族内一致的，
+        // 拿单个数字去比「稿 px vs 画布 px」会算出 4% 假差异。
+        // 与稿的三处有意不同（都在本函数注释里写明了理由）：键高 70→56 回到全局动作体系、
+        // 键宽 250→200 让整组居中、标题 30→TITLE 档。
         val pCx = UiGrid.CANVAS_W / 2f
         val card = RectF(pCx - 244f, 144f, pCx + 244f, 368f)
         VisionShape.drawGlass(
@@ -8461,7 +8482,11 @@ class VrUiLayer(
         val th = RectF(rect.left + 16f, rect.top + 13f, rect.left + 116f, rect.top + 69f)
         canvas.save()
         val clipRow = Path()
-        clipRow.addRoundRect(th, 12f, 12f, Path.Direction.CW)
+        // 3.0.2 按稿 `visionos-lib-photo.html` / `visionos-lib-placeholder.html` 的 `.rth`：
+        // 缩略图圆角 9（行本身 12）。这里原来是 12 —— 和 `drawPosterInto(…, 9f)` 的 9
+        // 差 3，于是有海报时外圈裁 12、海报自己收 9，贴角处露出一小片底色，
+        // 看着像缩略图没对齐行。裁切路径与画进图里的圆角必须是同一个数。
+        clipRow.addRoundRect(th, 9f, 9f, Path.Direction.CW)
         canvas.clipPath(clipRow)
         fill.color = 0xFF12141A.toInt()
         canvas.drawRect(th, fill)

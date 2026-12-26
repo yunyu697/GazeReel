@@ -168,19 +168,23 @@ class MediaIndexer(
      * 让共享列表 / 已枚举目录的缓存一次性失效，真正做到重新枚举；
      * 普通扫描仍吃缓存，重复重扫不再重复枚举。
      */
-    suspend fun scan(source: SourceEntity, forceRefresh: Boolean = false): Int = withContext(Dispatchers.IO) {
+    suspend fun scan(
+        source: SourceEntity,
+        forceRefresh: Boolean = false,
+        onProgress: ((Int, Int) -> Unit)? = null
+    ): Int = withContext(Dispatchers.IO) {
         val started = System.currentTimeMillis()
         if (forceRefresh) {
             SmbScanCache.bump()
             RunLog.append("smb", "重扫 · ${source.address} · 强制刷新共享/目录缓存")
         }
         val result = try {
-            scanOnce(source)
+            scanOnce(source, onProgress)
         } catch (first: Exception) {
             RunLog.append("scan", "扫描失败，重建连接后重试：${first.message}")
             runCatching { pool.invalidate() }
             delay(500)
-            scanOnce(source)
+            scanOnce(source, onProgress)
         }
         RunLog.append(
             "smb",
@@ -236,7 +240,18 @@ class MediaIndexer(
         return byHost
     }
 
-    private suspend fun scanOnce(source: SourceEntity): Int {
+    /**
+     * 3.0.2：把「扫到哪一步」暴露给界面（稿 C 的「正在重新扫描 X · 18 / 25」）。
+     *
+     * 之前这里是一个黑盒：`setBusy(true, "正在重新扫描…")` 之后什么都没有，
+     * 一部 NAS 上几千个文件要等十几秒，界面只有一句「正在…」和一枚压灰的按钮，
+     * 用户分不清是卡住了还是在走。分母取**目录里真实识别出的视频条目数**，
+     * 不是 `entries.size`——后者含文件夹，会把进度做得比实际慢一半。
+     */
+    private suspend fun scanOnce(
+        source: SourceEntity,
+        onProgress: ((Int, Int) -> Unit)? = null
+    ): Int {
         val credentials = decodeCredentials(credentialStore.get(source.credentialRef))
         val entries = list(source, credentials, source.recursive)
         val existing = db.mediaDao().all()
@@ -246,11 +261,18 @@ class MediaIndexer(
         val changed = mutableListOf<MediaItemEntity>()
         // alpha35 / 数据层：本次真正看到的视频路径，用来和库里做差集。
         val seen = HashSet<String>(entries.size)
+        // 3.0.2：进度分母 = 视频条目数（文件夹不算一步），分子 = 已处理的视频条目数。
+        val videoTotal = entries.count {
+            !it.isDirectory && (it.path.startsWith("content://") || hasVideoExtension(it.path))
+        }
+        var videoDone = 0
         for (entry in entries) {
             if (entry.isDirectory) continue
             // V2.7：手机视频的 path 是 content:// URI，不以扩展名结尾，不能按扩展名过滤。
             if (!entry.path.startsWith("content://") && !hasVideoExtension(entry.path)) continue
             seen += entry.path
+            videoDone++
+            onProgress?.invoke(videoDone, videoTotal)
             val old = existing[entry.path]
             // 增量判据：路径 + 大小 + 时长 + 修改时间；DLNA 等不提供大小的源每次都刷新标题。
             // 2.5.1-alpha18：时长与 mtime 也进判据 —— 老库里这两列是 0（这一版才开始收），
