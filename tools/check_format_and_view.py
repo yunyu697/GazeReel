@@ -840,8 +840,12 @@ ck("两段式预览（停 1.2s 落值）的死代码不许回来",
 # 规则①「浮条显示时进度条不显示」：显示层分开，既解决重叠也解决干扰。
 #   判据要同时看住**画**与**命中**两件事 —— 只让画退场、命中还留着，
 #   就是「看不见的东西仍然抢落点」，用户报的「被进度条干扰」会原样复现。
-ck("浮条在场 → 进度轨/滑块/定位线整条不画",
-   txt["layer"].count("if (!peekShown) {") >= 2)
+# 3.0.1 起「画」这一半改由 progressA 承担（让位同帧 + 接手 80ms 淡入），
+# 不再直接用 !peekShown 判断 —— 断言跟着改成「绘制条件挂在 progressA」，
+# 并且 progressA 的驱动条件必须含 peekShown 或浮条 alpha 门（否则浮条在场还会画）。
+ck("浮条在场 → 进度轨/滑块/定位线整条不画（由 progressA 承担）",
+   txt["layer"].count("if (progressA > 0.004f) {") >= 2 and
+   re.search(r"peekShown \|\| peekA > PEEK_PROGRESS_GATE", txt["layer"]) is not None)
 ck("浮条在场 → seekBar 连命中也不注册（看不见的东西不许抢落点）",
    re.search(r'if \(!peekShown\) \{\s*addHit\("seekBar"', txt["layer"]) is not None)
 ck("seekBar 的注册不许退回无条件",
