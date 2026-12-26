@@ -10,7 +10,7 @@
 
 ## 状态行
 
-待办 7 · 进行中 0 · 待验收 1 · 已完成 3 · 挂账 0
+待办 7 · 进行中 0 · 待验收 0 · 已完成 4 · 挂账 0
 
 ---
 
@@ -25,7 +25,7 @@
 
 | ID | 内容 | 依据（可复核） | 出口判据 | 状态 |
 |---|---|---|---|---|
-| TODO-03 | VR 字号倍率链统一：现在同一类文字在不同页面落在不同倍率（`stageApply ×0.68` / 复位卡 `×0.8` / 片库 `×1.0`），按「落屏角」（字高 ÷ 距眼距离）反解，让同类文字跨页同角 | `VrType.applyScale`（50–200 区间）+ 各处手写倍率；用户已就字号提过四轮、至今无版本被认可 | 正文 / 标题 / 说明三类文字在四个页面的落屏角差 ≤ 10%，判据进 `check_format_and_view.py` | 待验收 · 2.10.8（实测只有两族：舞台族 0.68 / 画布直绘 1.00，差 47%。`STAGE_K` 0.85→0.96 后舞台族 0.768、BODY 1.89°，族间差 30%；出口判据的 10% 只有把直绘族也乘 0.768（那几页当场小 23%）才能达到，本版登记偏离、待用户裁决；判据 36 项进 `tools/check_type_angle.py`，口径页 `docs/design/type-angle.md`） |
+| TODO-03 | VR 字号倍率链统一：现在同一类文字在不同页面落在不同倍率（`stageApply ×0.68` / 复位卡 `×0.8` / 片库 `×1.0`），按「落屏角」（字高 ÷ 距眼距离）反解，让同类文字跨页同角 | `VrType.applyScale`（50–200 区间）+ 各处手写倍率；用户已就字号提过四轮、至今无版本被认可 | 正文 / 标题 / 说明三类文字在四个页面的落屏角差 ≤ 10%，判据进 `check_format_and_view.py` | 已完成 · 2.10.9（两族统一到 `UiGrid.STAGE = DS × 0.96 = 0.768`：舞台族走 `stageApply`，六个画布直绘层 30 处字号改走新增的 `VrType.canvas()`；族间差 47% → 30% → **0%**，BODY 28 两族都是 1.89°。判据 54 项在 `tools/check_type_angle.py`，口径页 `docs/design/type-angle.md`；直绘六层比 2.10.8 小 23%，按用户 2026-12-26 的「我需要统一」执行） |
 | TODO-07 | 片库令牌类的字号档不生效：`LIB_FS_NAV/CHROME/HEADLINE/SECTION/HINT` 是 `val`，类初始化时把 `VrType.BODY` 等快照走一次，之后 `applyScale` 改令牌它们不变 —— 用户拨字号档时片库导航/分区标题/空态不动 | `VrUiLayer.kt:281-285`（原 `private val LIB_FS_NAV = VrType.BODY`）；`VrType` 从 2.9.6 起是每帧 `var` | 五个名字改成 `get()`（每帧读当前令牌）；判据断言源码里不再有 `= VrType.` 的取值形态 | 已完成 · 2.10.8（五个全改 `get()`；判据 10 条双向断言） |
 | TODO-04 | 对账缺口收口：4 份稿仍标「未核对」（`lib-photo` / `lib-placeholder` / `library-views` / `posture`），`phone-ui.html` 27 屏只守了 9 屏 | `docs/design/DRAFT-STATUS.md:50/51/55/57`、`:38`；`tools/parity/gate_phone.py` 采集 9 屏 | `DRAFT-STATUS` 里「未核对」计数 = 0；`gate_phone.py` 采集屏数 9 → 27 且全绿 | 待开工 |
 

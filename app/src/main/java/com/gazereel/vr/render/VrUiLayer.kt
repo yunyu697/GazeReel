@@ -228,7 +228,7 @@ class VrUiLayer(
     // 面板就是 1280×720 整张舞台（`SET_W/SET_H`），1.0 时 1280×0.8 = 1024 = 画布宽、
     // 四边正好贴死（2.5.2-alpha24 踩过：sheet 从 (0,0) 起、右侧整列落在画布外），
     // 0.96 留 20×12 的边距，纯舞台缩放、零坐标改动。
-    private val STAGE_K = 0.96f
+    private val STAGE_K = UiGrid.STAGE_K
     private val STAGE_X = (W - 1280f * UiGrid.DS * STAGE_K) / 2f
     private val STAGE_Y = (H - 720f * UiGrid.DS * STAGE_K) / 2f
     private val LIB_OY = 0f
@@ -1728,12 +1728,12 @@ class VrUiLayer(
             // 2.8.9：两条基线原来是写死的 324 / 360 —— 字阶一抬（HEAD 52 / TITLE 40）
             // 上下两行只差 36 的行盒当场叠在一起。改成按 [VrType.lineH] 递推：
             // 第一行基线 = 圆环底 + 半个行高，第二行 = 第一行 + 行高，字再抬也不会撞。
-            val h1 = VrType.lineH(VrType.HEAD)
+            val h1 = VrType.lineH(VrType.canvas(VrType.HEAD))
             val base1 = cy + 37f + h1 * 0.62f
-            label("按触发键开始", cx, base1, VrType.HEAD, C_TEXT, Paint.Align.CENTER)
+            label("按触发键开始", cx, base1, VrType.canvas(VrType.HEAD), C_TEXT, Paint.Align.CENTER)
             label(
-                "之后用视线选择 · 停留确认", cx, base1 + VrType.lineH(VrType.TITLE),
-                VrType.TITLE, C_MUTED, Paint.Align.CENTER
+                "之后用视线选择 · 停留确认", cx, base1 + VrType.lineH(VrType.canvas(VrType.TITLE)),
+                VrType.canvas(VrType.TITLE), C_MUTED, Paint.Align.CENTER
             )
         }
     }
@@ -1773,7 +1773,7 @@ class VrUiLayer(
             val maxW = 576f           // 稿 720
             val lineH = 26f           // 1.3 × 字号；稿面按 1.3 倍行距给的 26，字号不乘 DS 时行距也不乘
             val maxTextW = maxW - padH * 2f
-            medium.textSize = VrType.BODY
+            medium.textSize = VrType.canvas(VrType.BODY)
             val lines = wrapText(msg, medium, maxTextW, 2)
             val textW = lines.maxOf { medium.measureText(it) }
             val width = (textW + padH * 2f).coerceIn(minW, maxW)
@@ -1798,7 +1798,7 @@ class VrUiLayer(
             val base = pill.centerY() + if (lines.size <= 1) 7f else -lineH / 2f + 2f
             lines.forEachIndexed { i, line ->
                 label(
-                    line, pill.left + padH, base + lineH * i, VrType.BODY, C_TEXT,
+                    line, pill.left + padH, base + lineH * i, VrType.canvas(VrType.BODY), C_TEXT,
                     Paint.Align.LEFT, weight = 500
                 )
             }
@@ -1808,7 +1808,7 @@ class VrUiLayer(
         // 19:3x：按稿 `visionos-fatal-sample.html` 重做。旧版是 584 的栅格卡 +
         // 暖色警告描边 + 30px 大字标题（和拒绝卡各写一套纵向算式）；现在两块
         // 共用 [drawFatalCard]，层级也换回稿的顺序：小字眉标在上、24px 标题在下。
-        small.textSize = VrType.SMALL
+        small.textSize = VrType.canvas(VrType.SMALL)
         drawFatalCard(
             eyebrow = "播放失败",
             title = ellipsize(msg, FATAL_W - FATAL_H_PAD * 2f, small),
@@ -1914,9 +1914,9 @@ class VrUiLayer(
         proofMap.clear()
         proofCanvasMap.clear()
         val limit = FATAL_W - FATAL_H_PAD * 2f
-        small.textSize = VrType.BODY
+        small.textSize = VrType.canvas(VrType.BODY)
         val bodyLines = body?.let { wrapText(it, small, limit, 2) }.orEmpty()
-        small.textSize = VrType.SMALL
+        small.textSize = VrType.canvas(VrType.SMALL)
         val hintLines = wrapText(hint, small, limit, 3)
 
         val eyeTop = FATAL_EYE_TOP
@@ -1937,18 +1937,18 @@ class VrUiLayer(
         surface(card, FATAL_R, FATAL_FACE, rim = FATAL_RIM, rimWidth = 1f,
             topHi = FATAL_TOP_HI, topHiH = 1f)
 
-        label(eyebrow, cx, top + fatalBase(eyeTop, VrType.SMALL, FATAL_EYE_LH),
-            VrType.SMALL, FATAL_MUTED, Paint.Align.CENTER)
-        label(title, cx, top + fatalBase(titleTop, VrType.TITLE, FATAL_T_LH),
-            VrType.TITLE, C_TEXT, Paint.Align.CENTER)
-        small.textSize = VrType.BODY
+        label(eyebrow, cx, top + fatalBase(eyeTop, VrType.canvas(VrType.SMALL), FATAL_EYE_LH),
+            VrType.canvas(VrType.SMALL), FATAL_MUTED, Paint.Align.CENTER)
+        label(title, cx, top + fatalBase(titleTop, VrType.canvas(VrType.TITLE), FATAL_T_LH),
+            VrType.canvas(VrType.TITLE), C_TEXT, Paint.Align.CENTER)
+        small.textSize = VrType.canvas(VrType.BODY)
         bodyLines.forEachIndexed { i, line ->
-            label(line, cx, top + bodyTop + i * FATAL_B_LH + fatalBase(0f, VrType.BODY, FATAL_B_LH),
-                VrType.BODY, FATAL_BODY_INK, Paint.Align.CENTER)
+            label(line, cx, top + bodyTop + i * FATAL_B_LH + fatalBase(0f, VrType.canvas(VrType.BODY), FATAL_B_LH),
+                VrType.canvas(VrType.BODY), FATAL_BODY_INK, Paint.Align.CENTER)
         }
         hintLines.forEachIndexed { i, line ->
-            label(line, cx, top + hintTop + i * FATAL_H_LH + fatalBase(0f, VrType.SMALL, FATAL_H_LH),
-                VrType.SMALL, FATAL_HINT_INK, Paint.Align.CENTER)
+            label(line, cx, top + hintTop + i * FATAL_H_LH + fatalBase(0f, VrType.canvas(VrType.SMALL), FATAL_H_LH),
+                VrType.canvas(VrType.SMALL), FATAL_HINT_INK, Paint.Align.CENTER)
         }
 
         val rowW = FATAL_BTN_W * 2f + FATAL_BTN_GAP
@@ -1958,8 +1958,8 @@ class VrUiLayer(
         val back = RectF(bx + FATAL_BTN_W + FATAL_BTN_GAP, by,
             bx + rowW, by + FATAL_BTN_H)
         button(primaryId, primaryLabel, primary, primaryAction, highlighted = true,
-            ink = VrType.BODY, glow = false)
-        button(backId, "返回片库", back, VrAction.Back, ink = VrType.BODY)
+            ink = VrType.canvas(VrType.BODY), glow = false)
+        button(backId, "返回片库", back, VrAction.Back, ink = VrType.canvas(VrType.BODY))
     }
 
     /**
@@ -4483,16 +4483,16 @@ class VrUiLayer(
 
         // 向上取整：还剩 0.2 秒时显示 1，不会出现「0」卡在那里让人以为死机。
         val seconds = (cd.remainingMs + 999L) / 1000L
-        text.textSize = VrType.NUM
+        text.textSize = VrType.canvas(VrType.NUM)
         text.color = C_TEXT
         canvas.drawText(seconds.toString(), cx, cy + 20f, text)
-        centerText("秒", cy + 48f,VrType.SMALL, C_MUTED)
+        centerText("秒", cy + 48f,VrType.canvas(VrType.SMALL), C_MUTED)
 
         // 2026-12-19：两句状态合成一行。原来 404 一行（还没动 / 已调整 N°）、
         // 434 一行（在动 / 已稳定 / 在限定的时间里摆好），三行里两行在说「你该干什么」。
         // 现在固定一句指令 + 一行实时状态；状态也是删掉世界参照之后，唯一能证明
         // 「系统在看着你」的东西，所以它必须留。
-        centerText("转头到想要的朝向，保持静止", 405f,VrType.BODY, C_TEXT)
+        centerText("转头到想要的朝向，保持静止", 405f,VrType.canvas(VrType.BODY), C_TEXT)
         val stateLine = when {
             warn -> "转动中"
             cd.steady -> "方向已稳定"
@@ -4500,14 +4500,14 @@ class VrUiLayer(
             else -> "未转动"
         }
         centerText(
-            stateLine, 439f,VrType.SMALL,
+            stateLine, 439f,VrType.canvas(VrType.SMALL),
             when {
                 warn -> C_WARN
                 cd.steady -> C_ACCENT
                 else -> C_MUTED
             }
         )
-        centerText("单击定为前方 · 长按取消", 475f,VrType.SMALL, C_MUTED)
+        centerText("单击定为前方 · 长按取消", 475f,VrType.canvas(VrType.SMALL), C_MUTED)
     }
 
     /**
@@ -4539,7 +4539,7 @@ class VrUiLayer(
             backdrop = backdrop
         )
 
-        label("将当前方向设为正前方？", pCx, 188f,VrType.TITLE, C_TEXT, Paint.Align.CENTER)
+        label("将当前方向设为正前方？", pCx, 188f,VrType.canvas(VrType.TITLE), C_TEXT, Paint.Align.CENTER)
 
         // 说出「我看到了什么」，用户才知道这次打断不是误判。
         // 这句话对「自动检测」和「自己点正前方」都成立，所以不带「检测到」。
@@ -4552,7 +4552,7 @@ class VrUiLayer(
             if (yaw > 8) add("偏右 $yaw°") else if (yaw < -8) add("偏左 ${-yaw}°")
         }
         val where = if (parts.isEmpty()) "当前未正对画面" else parts.joinToString(" · ")
-        label(where, pCx, 231f,VrType.SMALL, C_MUTED, Paint.Align.CENTER)
+        label(where, pCx, 231f,VrType.canvas(VrType.SMALL), C_MUTED, Paint.Align.CENTER)
 
         // 12-10：两个按钮不铺满，按动作尺寸 200 宽、整组居中（读起来是「两个并列动作」，
         // 不是「一行分栏」）。
@@ -5064,7 +5064,7 @@ class VrUiLayer(
         val pillH = 51f
         val pillTop = 470f
 
-        text.textSize = VrType.SMALL
+        text.textSize = VrType.canvas(VrType.SMALL)
         text.textAlign = Paint.Align.LEFT
         val titleW = text.measureText("播放结束")
         text.typeface = typeMedium
@@ -5089,7 +5089,7 @@ class VrUiLayer(
         )
 
         text.color = C_TEXT
-        text.textSize = VrType.SMALL
+        text.textSize = VrType.canvas(VrType.SMALL)
         canvas.drawText("播放结束", l + padL, pillTop + pillH / 2f + 5.6f, text)
 
         val btnX = l + padL + titleW + gap
@@ -5097,7 +5097,7 @@ class VrUiLayer(
         button(
             "tailReplay", "重播",
             RectF(btnX, btnY, btnX + btnW, btnY + btnH),
-            VrAction.Replay, highlighted = true, ink = VrType.SMALL, glow = false
+            VrAction.Replay, highlighted = true, ink = VrType.canvas(VrType.SMALL), glow = false
         )
         // 复位：后面的绘制都按左对齐算坐标，不能把这个状态漏出去。
         text.textAlign = Paint.Align.LEFT

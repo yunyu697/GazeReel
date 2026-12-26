@@ -132,6 +132,20 @@ object VrType {
     fun lineH(size: Float): Float = kotlin.math.ceil(size * 1.4f / U) * U
 
     /**
+     * 2.10.9：画布直绘层的字号 —— 令牌按 `UiGrid.STAGE`（0.768）缩一次，与舞台族同角。
+     *
+     * 令牌值是**稿面设计 px**，舞台族由 `stageApply` 统一乘 `DS × STAGE_K`，
+     * 而就绪页、提示胶囊、致命错误卡、朝向倒计时、复位卡、片尾提示这几层没有舞台，
+     * 直接按画布坐标画 —— 同一个 `HEAD` 在设置页是 3.24°、在就绪页是 4.22°。
+     * 那几层要同角就得自己乘上这同一个倍率，所以给了这个入口：
+     * 直绘层写 `VrType.canvas(VrType.HEAD)`，行高写 `VrType.lineH(VrType.canvas(...))`。
+     *
+     * 不新增六个 `*_C` 字段：那是又一套要跟 [applyScale] 同步的状态，
+     * 而这里只是「读当前令牌再乘一个常量」，纯函数更不容易脱链。
+     */
+    fun canvas(size: Float): Float = Math.round(size * UiGrid.STAGE).toFloat()
+
+    /**
      * 图标相对字号的放大系数（2.8.9 起）。
      *
      * 图标与文字是同一个视觉层级：字抬了一格、图标不抬，行里就会变成「大字配小图标」。

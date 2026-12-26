@@ -1688,9 +1688,10 @@ ck("佩戴确认屏两句文案逐字（动作在前、预告在后）",
    '"按触发键开始"' in _arm and '"之后用视线选择 · 停留确认"' in _arm)
 
 ck("佩戴确认屏两行基线按 lineH 递推（抬字阶不会叠行）",
-   "val h1 = VrType.lineH(VrType.HEAD)" in _arm and
+   "val h1 = VrType.lineH(VrType.canvas(VrType.HEAD))" in _arm and
    "val base1 = cy + 37f + h1 * 0.62f" in _arm and
-   "base1 + VrType.lineH(VrType.TITLE)" in _arm)
+   "base1 + VrType.lineH(VrType.canvas(VrType.TITLE))" in _arm,
+   "2.10.9 起本层是画布直绘，字号经 canvas() 与舞台族同角")
 
 # 2.10.2：binding / gesture 两份稿描述的页面已由「外观 + 手势」两页取代，
 # 旧的两个页函数（settingsGesturePage / settingsBindingPage）不可达，本轮删掉 98 行。
