@@ -1687,6 +1687,57 @@ ck("三条轨道的刻痕长度 = 钮半径 10（刻痕不许被钮吞掉）",
    _lay18.count("tickX?.let { gazeTick(it, cy, 10f) }") == 3 and
    "tickX?.let { gazeTick(it, cy, 8f) }" not in _lay18)
 
+# ── 2.10.6：浮条不再闪 / 两个键不再充能 / 时间预览不越界 / 亮度授权出口 ──────
+# 这四条都来自同一轮真机反馈，判据按「原来的写法不许回来」钉，不钉新数值 ——
+# 90/200ms 与 ease-out 形状是可以调的，钉死等于把体感写死；能钉的是**机制**。
+ck("浮条进出是定长缓动，指数逼近那条曲线不许回来",
+   "private val PEEK_IN_MS = 90f" in _lay18 and
+   "private val PEEK_OUT_MS = 200f" in _lay18 and
+   "peekFromA + (peekToA - peekFromA) * k" in _lay18 and
+   "Math.exp((-dt / 90f)" not in _lay18 and
+   "peekA += (target - peekA)" not in _lay18)
+
+# 换条（音量↔亮度）时位置上本来就该有一条浮条，从 0 淡到 1 会看成「同一条皮先消失
+# 再出现」——这正是用户说的「像透明度在闪」。只有原来一条都没有时才走 90ms 进场。
+ck("换条不淡入：从另一条接管时直接满值",
+   "if (peekA > 0.02f) peekTakeOver = true" in _lay18 and
+   "peekTakeOver && visible" in _lay18)
+
+# 落值浮条接的是「刚刚还画着的那块位置、同一条浮条」，再从 alpha 0 淡入就是 160ms 空档。
+ck("落值浮条同键接管时不重放进场（不再有 160ms 空档）",
+   "(keyChanged && peekDrawKey != feedback.key) || wasGone" in _lay18 and
+   "if (keyChanged || wasGone) adjRevealAt = now" not in _lay18)
+
+# 2.10.4 只在 posButton 里掐了蓄力弧，漏了绘制管线末尾统一的那层 .gz 渐亮。
+ck("音量/亮度键退出统一渐亮：pVol/pLum 不在 gazeLift 覆盖内",
+   'private val PEEK_ONLY_IDS = setOf("pVol", "pLum")' in _lay18 and
+   "liftHit.id !in PEEK_ONLY_IDS" in _lay18 and
+   '"pVol", "音量"' in _lay18 and "peekOnly = true" in _lay18)
+
+# 时间预览原来挂在定位线下那朵白底气泡里：18 高的胶囊装不下 CAP 字号的字，
+# 水平也没夹在轨道内，拖到两端就探出去。现在改成右下时间码就地换值。
+_dc = _fn(_lay18, "drawConsole")
+ck("进度条时间预览就地换值：白底气泡删掉、时间码读目标时间",
+   "seekTargetMs" in _dc and
+   'formatTime(seekTargetMs!!)' in _dc and
+   "522f" not in _dc and
+   "val drop = RectF(" not in _dc)
+
+# 退出 VR 后跟随环境光的真机根因：canWrite() 没有权限就直接 return，只留一条日志，
+# 而这个特殊权限从没被引导过。出口只能放手机页（VR 内不许跳系统设置）。
+_dlg6, _setup6, _str6 = txt["dlgsettings"], txt["setup"], txt["strings"]
+ck("手机页有「亮度跟随环境光」授权出口（行 + 值 + 跳系统页）",
+   'android:id="@+id/lumAutoRow"' in _dlg6 and
+   'android:id="@+id/lumAutoValue"' in _dlg6 and
+   'android:text="@string/settings_lum_auto"' in _dlg6 and
+   "Settings.ACTION_MANAGE_WRITE_SETTINGS" in _setup6 and
+   "view.lumAutoRow.setOnClickListener" in _setup6 and
+   "settingsRenderLumAuto?.invoke()" in _setup6 and
+   "settingsRenderLumAuto = null" in _setup6 and
+   '<string name="settings_lum_auto">亮度跟随环境光</string>' in _str6 and
+   '<string name="settings_lum_auto_go">去允许</string>' in _str6 and
+   '<string name="settings_lum_auto_ok">已允许</string>' in _str6)
+
 # ── 汇总 ────────────────────────────────────────────────────────────────
 print("\n── 判定 ──")
 bad = 0

@@ -771,7 +771,25 @@ class VrUiLayer(
      * 无论状态怎么跳，画面都不会跳。
      */
     private var peekA = 0f
-    /** 上一次算 alpha 的时刻，用来取 dt。 */
+    /**
+     * 2.10.6：浮条的进出改成**定长缓动**，不再用指数逼近。
+     *
+     * 用户的原话是「亮度和音量浮条不要做成渐隐，或者要做就做好一点，现在看起来就像
+     * 是透明度在闪」。闪不是渐隐本身的问题，是**三条尾巴叠在一起**：
+     *   ① 指数逼近的收尾没有终点 —— 收起后 `peekA` 还要在 0 以上拖 400ms，
+     *      这段时间浮条已经淡到看不清，屏幕上是「一会儿有一会儿没有」的浅影；
+     *   ② `visible` 在「指到键 / 滑到轨道 / 飘到空白」之间抖动时，每帧都重新给一个
+     *      中间值，指数曲线于是来回抖；
+     *   ③ 侧键驻留那条路直接把 `peekA` 灌成 1，松手又掉回指数曲线，一硬一软。
+     *
+     * 现在只有三个量：起点 [peekFromA]、目标 [peekToA]、起点时刻 [peekMoveAt]。
+     * 目标一变就以**当前值**为新起点跑一段固定时长（进场 90ms、退场 200ms），
+     * 曲线是三段 ease-out —— 中途不跳、收尾有终点、快慢可预期。
+     */
+    private var peekFromA = 0f
+    private var peekToA = 0f
+    private var peekMoveAt = 0L
+    /** 上一次算 alpha 的时刻（只剩探针日志用，动画不再依赖 dt）。 */
     private var peekAtPrev = 0L
     /** 退场动画期间还要照最后那个键画，所以单独留一份「要画哪条」。 */
     private var peekDrawKey: String? = null
@@ -783,6 +801,15 @@ class VrUiLayer(
      * 两者本来就会重叠，靠收命中下沿只是绕，直接从显示层分开既不叠也不抢。
      */
     private var peekShown = false
+
+    /**
+     * 2.10.6：**只负责把浮条带出来的键**（音量 / 亮度）。
+     *
+     * 这两个键不画蓄力弧（[posButton] 的 `peekOnly`），也不参加统一的 `.gz` 渐亮
+     * （[draw] 里的 `gazeLift` 用这张表排除）。给它们充能是纯多余：浮条在准星压上去
+     * 的那一帧就出来了，键上再转 900ms 的圈、再满格停一下，用户只会读成「卡住」。
+     */
+    private val PEEK_ONLY_IDS = setOf("pVol", "pLum")
 
     /**
      * 2026-12-09：凝视 = **目标自己被照亮**，不再是围绕准星的进度环。
@@ -848,6 +875,15 @@ class VrUiLayer(
 
     /** 稿 1288：浮条「离开 600ms 才收起」。 */
     private val PEEK_LEAVE_MS = 600L
+
+    /**
+     * 2.10.6：浮条淡入 / 淡出的固定时长。
+     *
+     * 进场 90ms：压住「准星一压上去就有反馈」的即时感，又不至于硬切；
+     * 退场 200ms：够看清它退、也不拖尾巴（旧指数曲线的尾巴是 400ms 以上）。
+     */
+    private val PEEK_IN_MS = 90f
+    private val PEEK_OUT_MS = 200f
 
     /** 蓄力光层专用笔：不复用 fill/stroke，免得污染后续绘制。 */
     private val liftFill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -1331,12 +1367,19 @@ class VrUiLayer(
         // 照亮这一带等于在进度条上方糊一块白光（「空白处显示动效」）。进度条自己
         // 的反馈是 `.posknob` 的缩放 + 光晕 + 定位短线，见 drawConsole。
         if (liftHit != null && !liftHit.id.startsWith("wakeConsole") &&
-            liftHit.id != "seekBar" && liftHit.id != "adjTrack"
+            liftHit.id != "seekBar" && liftHit.id != "adjTrack" &&
+            liftHit.id !in PEEK_ONLY_IDS
         ) {
             // `adjTrack` 与 `seekBar` 同一口径：它的可视元素是「8 高的轨 + 18 的滑块」，
             // 命中带却是上下各外扩的整条（268×48）。照亮这条带等于在轨道上糊一片白光，
             // 而进度条的做法一直是「轨道不亮、滑块自己放大 + 光晕」。
             // 12-11：用户一句「一样是滑块，你对比一下进度条」把这处不一致点出来，改齐。
+            //
+            // 2.10.6：`pVol` / `pLum` 也退出去（[PEEK_ONLY_IDS]）。2.10.4 只在
+            // [posButton] 里掐了蓄力弧，**漏了这一层统一的 `.gz` 渐亮** —— 准星压在
+            // 音量/亮度键上时，那颗键仍然会从暗渐到亮、满格停一下再淡掉，用户看到的
+            // 就是「怎么还有充能动画」。这两个键的职责只是「把浮条带出来」，
+            // 该给的反馈是蓝轮廓，不是充能。
             gazeLift(liftHit)
         }
 
@@ -1998,7 +2041,14 @@ class VrUiLayer(
             val keyChanged = adjKeyLast != feedback.key
             val wasGone = now - adjSeenAt > 400L
             adjFeedbackRef = feedback
-            if (keyChanged || wasGone) adjRevealAt = now
+            // 2.10.6：**同一条皮接管时不重放进场**。
+            //
+            // `peekDrawKey` 是悬停浮条上一帧画的那条。它等于本条的 key，说明落值浮条
+            // 要接的是「刚刚还画着的那块位置、同一条浮条」—— 这一帧悬停条被让位硬收，
+            // 落值条若再从 alpha 0 淡入，屏幕上就是同一条皮先消失再出现，用户说的
+            // 「像透明度在闪」正是这个 160ms 的空档。这里直接沿用上一次的 `adjRevealAt`，
+            // 让它一上来就是满值。
+            if ((keyChanged && peekDrawKey != feedback.key) || wasGone) adjRevealAt = now
             fillAnimFrom = fillAnimCurrent
             fillAnimAt = now
             fillAnimTo = feedback.fraction
@@ -2079,9 +2129,10 @@ class VrUiLayer(
      */
     private fun updatePeekHover(state: VrUiState, feedbackKey: String?) {
         val now = gazeFrameNow
-        val dt = if (peekAtPrev == 0L) 16f else (now - peekAtPrev).coerceIn(1L, 120L).toFloat()
         peekAtPrev = now
         var visible = false
+        /** 2.10.6：本帧是不是「换了一条浮条」—— 换条直接满值，不走进场淡入。 */
+        var peekTakeOver = false
         // 2.5.3-alpha2：硬件侧键的驻留（见 `VrUiState.peekHoldKey`）。侧键不经过准星，
         // 没有「悬停」这回事；但它要显示的就是**同一条浮条**，不另做一套顶部横条 ——
         // 两套画法各淡入淡出，凑在一起就是用户看到的「闪」。
@@ -2134,6 +2185,11 @@ class VrUiLayer(
                 if (peekKey != hoverKey) {
                     peekKey = hoverKey
                     peekSinceAt = now
+                    // 2.10.6：**换条不淡入**。
+                    // 从音量键移到亮度键时，位置上本来就应该有一条浮条停在那儿；
+                    // 让它从 0 淡到 1，看到的是「同一条皮先消失再出现」，正是用户说的「闪」。
+                    // 只有「原来一条都没有」时才走 90ms 进场。
+                    if (peekA > 0.02f) peekTakeOver = true
                 }
                 peekHideAt = 0L
                 // 2.10.4：**压在键上就开**，不再等 150ms。等一等的结果是「准星明明停在
@@ -2191,35 +2247,57 @@ class VrUiLayer(
             peekKey = null
             peekHideAt = 0L
         }
-        // —— 单一连续量：向目标逼近，绝不因为状态跳变而在中途跳到满值 ——
+        // —— 2.10.6：定长缓动，不再指数逼近（原写法见 [peekFromA] 的注释）——
         val target = if (visible) 1f else 0f
-        // 2.5.3-alpha1：探针路径（UiProbe.forceKey）**跳过进场动画**，直接给满值。
+        // 2.5.3-alpha1：探针路径（UiProbe.forceKey）与侧键驻留**跳过进场动画**，直接给满值。
         //
-        // 进场是 90ms 指数收敛，正常帧率下看不出来，但这条路径被用来抓单帧证据时，
+        // 进场是定长收敛，正常帧率下看不出来，但这条路径被用来抓单帧证据时，
         // 转储恰好落在收敛途中就会拍成「浮条不存在」，让人误判成没画。
         // 强制探针本来就是取证用的，不该受动画时序影响。
-        if ((UiProbe.forceKey != null || holdKey != null) && visible) {
+        // 2.10.6：换条接管（`peekTakeOver`）也走这条路 —— 位置上本来就该有一条，
+        // 从 0 淡到 1 只会看成「同一条皮先消失再出现」。
+        if (((UiProbe.forceKey != null || holdKey != null) && visible) ||
+            (peekTakeOver && visible)
+        ) {
             peekA = 1f
+            peekFromA = 1f
+            peekToA = 1f
+            peekMoveAt = now
         } else {
-            peekA += (target - peekA) * (1f - Math.exp((-dt / 90f).toDouble())).toFloat()
+            if (target != peekToA) {
+                // 目标变了：以**当前值**为新起点，跑一段固定时长的三段 ease-out。
+                // 这样「准星在按钮与轨道之间来回」时，alpha 只在两个当前值之间平滑走，
+                // 不会像指数曲线那样每帧重算一个中间值、看着一闪一闪。
+                peekFromA = peekA
+                peekToA = target
+                peekMoveAt = now
+            }
+            val dur = if (peekToA > peekFromA) PEEK_IN_MS else PEEK_OUT_MS
+            val t = if (peekMoveAt == 0L) 1f else ((now - peekMoveAt) / dur).coerceIn(0f, 1f)
+            val k = 1f - (1f - t) * (1f - t) * (1f - t)
+            peekA = peekFromA + (peekToA - peekFromA) * k
         }
         if (peekA < 0.004f) peekA = 0f
         if (peekA > 0.996f) peekA = 1f
         // 让位时**硬收**：落值浮条已经在同一个锚点、同一块皮上接住了，再让它慢慢衰减
-        // 就是两条叠着画的 90ms 重影。这里归零不影响 `peekShown`（它另算 suppress）。
-        if (suppress) peekA = 0f
+        // 就是两条叠着画的重影。这里归零不影响 `peekShown`（它另算 suppress）。
+        if (suppress) {
+            peekA = 0f
+            peekFromA = 0f
+            peekToA = 0f
+        }
         val key = UiProbe.forceKey ?: holdKey ?: peekKey
         if (key != null) peekDrawKey = key
         // 本帧结论：控制台那条进度条要不要让位（不画、也不收命中）。
         //
         // 2.10.5：判据从「`peekA > 0`」改成「浮条**该在**」。
-        // `peekA` 是 90ms 指数衰减量，收起之后它还要在 0 以上拖 400ms 左右 ——
-        // 这段时间浮条已经淡到看不见，进度条却一直不回来。用户的描述就是
-        // 「音量/亮度浮条隐藏后进度条没有立刻出现」，他猜得对：跟浮条隐藏的动画有关。
-        // 现在按意图判：`visible` 一落 false 就开始让位结束，`peekA` 只剩 200ms 的残影，
-        // 那时进度条已经在下面接上了。留 0.30 的门限是给这一段叠合留余量 ——
-        // 浮条底沿 510 与进度条带 496..552 有 14px 竖直交叠，浮条还很实的时候
-        // 就让进度条跳出来，会看到两条轨道叠着。
+        // `peekA` 是衰减量，收起之后它还要在 0 以上拖一段 —— 这段时间浮条已经淡到
+        // 看不见，进度条却一直不回来。用户的描述就是「音量/亮度浮条隐藏后进度条没有
+        // 立刻出现」，他猜得对：跟浮条隐藏的动画有关。
+        // 现在按意图判：`visible` 一落 false 就开始让位结束，`peekA` 只剩 200ms 的残影
+        // （2.10.6 起退场固定 200ms，不再是 400ms 的指数尾巴）。
+        // 留 0.30 的门限是给这一段叠合留余量 —— 浮条底沿 510 与进度条带 496..552 有
+        // 14px 竖直交叠，浮条还很实的时候就让进度条跳出来，会看到两条轨道叠着。
         peekShown = suppress || visible || peekA > 0.30f
     }
 
@@ -5103,6 +5181,16 @@ class VrUiLayer(
         val progR = 1066f
         val progT = 504f
         val progH = 16f
+        // 2.10.6：拖动时「目标时间」不再挂在定位线下面那朵白底气泡里（原 `.posdrop`）。
+        //
+        // 用户报「进度条调节时的时间预览超出胶囊容器了」。根因不是偏移没调好，是那块
+        // 几何在这个字号下不成立：稿 `.posdrop` 是 1280 稿空间的 11.5px 字 / 18 高，
+        // 而实现里时间是 `VrType.CAP`（基准 20，字号档还要再乘倍率），字比胶囊高；
+        // 水平方向也没夹在 `progL..progR` 里，拖到两端就整个探出轨道。
+        // 现在改成**就地换值**：拖动期间右下角那串时间码直接显示目标时间、换成强调色，
+        // 松手回落成「已播 / 总长」。少一块浮层，也就没有越界这回事。
+        // 偏离登记见 docs/design/parity-D2.md「八、2.10.6 登记偏离：拖动时间预览」。
+        var seekTargetMs: Long? = null
         // 2.10.4：**浮条在场 → 进度条整条退场**（不画、也不收命中）。
         //
         // 用户定的规则比「收命中下沿」干净：两者本来就占同一片区域，靠几何让位只能把
@@ -5170,40 +5258,40 @@ class VrUiLayer(
         canvas.drawCircle(knobX, knobCy, knobR, fill)
 
         // `.posmark`：视线压住轨时出现；短线 2×24 `rgba(255,255,255,.62)`，
-        // 落值后 `.done` → 16 高、28% 白、top 8。线下挂目标时间（`.posdrop`）。
+        // 落值后 `.done` → 16 高、28% 白、top 8。
+        // 2.10.6：原来线下还挂一朵白底 `.posdrop` 报目标时间，已删（越界，见上）。
         val mkX = markSeekX
         if (mkX != null) {
             val done = !gazingSeek
-                // 2.5.5-alpha6：白芯改成两段画 —— 先 4px 深色描边、再 2px 白芯。
-                // 稿只给了白线（rgba(255,255,255,.62)），压在亮画面上零对比；
-                // 描边让它在任何画面上都有边界，白芯保留稿的观感。
-                val mkTop = if (done) 504f else 500f
-                val mkH = if (done) 16f else 24f
-                fill.color = 0x59000000
-                canvas.drawRoundRect(RectF(mkX - 2f, mkTop, mkX + 2f, mkTop + mkH), 1f, 1f, fill)
-                fill.color = if (done) 0x47FFFFFF else 0x9EFFFFFF.toInt()
-                canvas.drawRoundRect(RectF(mkX - 1f, mkTop, mkX + 1f, mkTop + mkH), 1f, 1f, fill)
-                val targetMs =
-                    (state.durationMs * ((mkX - progL) / (progR - progL)).coerceIn(0f, 1f)).toLong()
-                val text = formatTime(targetMs)
-                small.textSize = VrType.CAP
-                val tw = small.measureText(text) + 12f
-                val drop = RectF(mkX - tw / 2f, 522f, mkX + tw / 2f, 540f)
-                fill.color = 0xF0FFFFFF.toInt()
-                canvas.drawRoundRect(drop, 5f, 5f, fill)
-                small.color = 0xFF0C0D10.toInt()
-                small.textAlign = Paint.Align.CENTER
-                canvas.drawText(text, drop.centerX(), drop.centerY() + 4f, small)
-                small.textAlign = Paint.Align.LEFT
+            // 2.5.5-alpha6：白芯改成两段画 —— 先 4px 深色描边、再 2px 白芯。
+            // 稿只给了白线（rgba(255,255,255,.62)），压在亮画面上零对比；
+            // 描边让它在任何画面上都有边界，白芯保留稿的观感。
+            val mkTop = if (done) 504f else 500f
+            val mkH = if (done) 16f else 24f
+            fill.color = 0x59000000
+            canvas.drawRoundRect(RectF(mkX - 2f, mkTop, mkX + 2f, mkTop + mkH), 1f, 1f, fill)
+            fill.color = if (done) 0x47FFFFFF else 0x9EFFFFFF.toInt()
+            canvas.drawRoundRect(RectF(mkX - 1f, mkTop, mkX + 1f, mkTop + mkH), 1f, 1f, fill)
+            seekTargetMs =
+                (state.durationMs * ((mkX - progL) / (progR - progL)).coerceIn(0f, 1f)).toLong()
         }
 
         }
 
         // 时间：`.postc` right 214 / top 462 / 15px / rgba(255,255,255,.80)。        // 15px 行高 1 → 基线落在 462 + 12 ≈ 474。稿把已播与总长合成一条
         // 「12:41 / 48:20」，不再是左右各一个时间码 —— 左边那个位置留给下面的「缓冲中」。
+        //
+        // 2.10.6：拖动进度条期间这一格**就地换值** —— 显示目标时间、换强调色，
+        // 松手回落成「已播 / 总长」。这就是用户要的「时间预览」，不再另开浮层。
+        val seeking = seekTargetMs != null
         label(
-            "${formatTime(state.positionMs)} / ${formatTime(state.durationMs)}",
-            progR, 474f,VrType.SMALL, 0xCCFFFFFF.toInt(), Paint.Align.RIGHT
+            if (seeking) {
+                "${formatTime(seekTargetMs!!)} / ${formatTime(state.durationMs)}"
+            } else {
+                "${formatTime(state.positionMs)} / ${formatTime(state.durationMs)}"
+            },
+            progR, 474f, VrType.SMALL,
+            if (seeking) C_ACCENT else 0xCCFFFFFF.toInt(), Paint.Align.RIGHT
         )
         // 稿里没有「缓冲中」，但 VR 里缓冲和卡死在画面上一模一样，这条信息不能删：
         // 放在同一基线的左端（与进度轨起点对齐），强调色，不和时间串抢位置。

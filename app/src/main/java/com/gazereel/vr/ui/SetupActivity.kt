@@ -304,6 +304,14 @@ class SetupActivity : AppCompatActivity() {
      * 每个都留一个 ContentObserver 会越积越多，页面关了还在回调。
      */
     private var settingsVolumeWatch: com.gazereel.vr.player.SystemVolume? = null
+
+    /**
+     * 2.10.6：设置页「亮度跟随环境光」那行值文本的刷新器。
+     *
+     * 用户点了那行会离开 App 去系统页授权，回来必须由 `onResume` 立刻改写「已允许」，
+     * 否则他看到的还是「去允许」，会以为白点了一次。对话框关掉时置空。
+     */
+    private var settingsRenderLumAuto: (() -> Unit)? = null
     private val pool = SmbSessionPool()
     private lateinit var credentials: CredentialStore
     private lateinit var indexer: MediaIndexer
@@ -498,6 +506,8 @@ class SetupActivity : AppCompatActivity() {
             addLocalVideos()
         }
         if (::updateSource.isInitialized) restorePending()
+        // 2.10.6：从系统「修改系统设置」页授权回来，这行值要立刻变成「已允许」。
+        settingsRenderLumAuto?.invoke()
         renderSources(currentSources)
     }
 
@@ -4415,6 +4425,8 @@ class SetupActivity : AppCompatActivity() {
             // 2.9.11：页面收掉就不再听系统音量，别把监听留在一个已经看不见的页面上。
             settingsVolumeWatch?.stopObserving(this)
             settingsVolumeWatch = null
+            // 2.10.6：同理，授权入口那行的刷新器也别留着 —— 它闭包着已销毁的 dialog view。
+            settingsRenderLumAuto = null
         }
         dialog.setOnKeyListener { _, keyCode, event ->
             keyCode == android.view.KeyEvent.KEYCODE_BACK &&
@@ -4946,6 +4958,43 @@ class SetupActivity : AppCompatActivity() {
         padTouchHeight(view.volumeSlider)
         view.volumeSlider.addOnChangeListener { _, v, _ -> applyVolume(v.toInt()) }
         renderVolume()
+
+        // 2.10.6：**「亮度跟随环境光」的权限出口**（不是亮度设置，理由见 XML 注释）。
+        //
+        // 用户报「退出 VR 后亮度没有跟随环境光」。根因不在 VR 侧：退出时调的是
+        // `SystemBrightness.restoreAutoMode()`，它的第一道判断就是 `canWrite()` ——
+        // 没有 `WRITE_SETTINGS` 直接 return，只留一条日志。这个特殊权限从没被引导过，
+        // 所以真机走的一定是那条分支，2.10.5 的修复在真机上等于没做。
+        //
+        // 出口只能放这里：VR 内不许跳系统设置（Cardboard 里要先取出手机）。
+        // 文案说的是「跟随环境光」而不是「亮度」—— 它管的是退出之后那一下重新采样，
+        // 不是「把亮度调成多少」。
+        val lumAuto = com.gazereel.vr.player.SystemBrightness(this)
+        fun renderLumAuto() {
+            val ok = lumAuto.canWrite()
+            view.lumAutoValue.text = getString(
+                if (ok) R.string.settings_lum_auto_ok else R.string.settings_lum_auto_go
+            )
+            // 已允许读成「状态」，去允许读成「按钮」，用不透明度分开。
+            view.lumAutoValue.alpha = if (ok) 0.55f else 1f
+        }
+        view.lumAutoRow.setOnClickListener {
+            RunLog.append("ui", "亮度跟随环境光 → 跳系统「修改系统设置」授权")
+            runCatching {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                        Uri.fromParts("package", packageName, null)
+                    )
+                )
+            }.onFailure {
+                // 个别 ROM 没有这个页：退回到本 App 的详情页（权限入口在那一层）。
+                RunLog.append("ui", "亮度跟随环境光 → 跳转失败：${it.message}")
+                openAppSettings()
+            }
+        }
+        renderLumAuto()
+        settingsRenderLumAuto = { renderLumAuto() }
 
         // 2.9.11（P1）：这一页开着的时候，系统侧的音量变化（侧键 / 耳机线控 / 别的 App）
         // 也要推上来。原来只在打开时读一次 —— 页面留在屏上按侧键，读数不动，

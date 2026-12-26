@@ -1203,6 +1203,40 @@
                 app:trackHeight="4dp" />
         </LinearLayout>
 
+        <!-- 2.10.6：**这不是亮度设置，是权限出口**。
+             退出 VR 后要让屏幕跟着环境光回来，得把系统「自动调节亮度」重新触发一次，
+             而那需要 WRITE_SETTINGS（特殊权限，只能用户自己在系统页开）。VR 内不许跳
+             系统设置（Cardboard 里要取出手机），手机设置页是唯一能放这个出口的地方。 -->
+        <LinearLayout
+            android:id="@+id/lumAutoRow"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/settings_lum_auto"
+                android:textSize="16sp"
+                android:textColor="?attr/gr_text" />
+
+            <TextView
+                android:id="@+id/lumAutoValue"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:paddingEnd="3dp"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:textColor="?attr/gr_text"
+                tools:text="去允许" />
+        </LinearLayout>
+
         <View
             android:id="@+id/cardBreak"
             android:layout_width="0dp"

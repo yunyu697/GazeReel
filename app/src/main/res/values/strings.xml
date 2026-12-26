@@ -118,6 +118,11 @@
     <!-- 2.10.5：settings_brightness / _follow / _following 三条随手机页亮度控件一起删。
          手机界面亮度跟随系统，VR 内亮度在 VR 里调（那一档的浮条自有文案）。 -->
     <string name="settings_volume">音量</string>
+    <!-- 2.10.6：这一行不是亮度设置，是「改系统设置」这个特殊权限的出口。
+         退出 VR 后要把自动亮度重新触发一次，没有它就只能干等环境光跳变。 -->
+    <string name="settings_lum_auto">亮度跟随环境光</string>
+    <string name="settings_lum_auto_ok">已允许</string>
+    <string name="settings_lum_auto_go">去允许</string>
     <string name="settings_subtitles">字幕</string>
     <string name="settings_autonext">自动连播</string>
     <string name="settings_autofade">控制台自动淡出</string>
