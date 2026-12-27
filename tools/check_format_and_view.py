@@ -1570,15 +1570,18 @@ ck("VR 内亮度条真的落到窗口（不只写 prefs），且退出即交还"
 # ③：撤掉窗口覆盖不等于屏幕回到环境光 —— 自动亮度只在光感回调到来时重算，
 #    所以要写一次「手动 → 自动」强制它重跑一遍采样。钉四件事：权限在 manifest 里、
 #    只在自动模式下做（用户自己关掉的不代开）、中间隔一次（两次同值写入会被合并成空操作）。
-ck("退出 VR 后重新触发自动亮度（写「手动 → 自动」，只在自动模式下、且要权限）",
+ck("退出 VR 后重新触发自动亮度（写「手动 → 自动」并回读落位，只在自动模式下、且要权限）",
    "WRITE_SETTINGS" in txt["manifest"] and
-   "fun restoreAutoMode(): Boolean" in txt["system_brightness"] and
+   "fun handoffAutoMode(" in txt["system_brightness"] and
    "SCREEN_BRIGHTNESS_MODE_MANUAL" in txt["system_brightness"] and
    "SCREEN_BRIGHTNESS_MODE_AUTOMATIC" in txt["system_brightness"] and
-   "if (!isAutoMode()) return false" in txt["system_brightness"] and
+   re.search(r"if \(!isAutoMode\(\)\)\s*\{?\s*return Handoff\(false",
+             txt["system_brightness"]) is not None and
    "Settings.System.canWrite" in txt["system_brightness"] and
-   re.search(r"SCREEN_BRIGHTNESS_MODE_MANUAL\)[\s\S]{0,200}Thread\.sleep",
-             txt["system_brightness"]) is not None)
+   re.search(r"SCREEN_BRIGHTNESS_MODE_MANUAL\)[\s\S]{0,320}Thread\.sleep",
+             txt["system_brightness"]) is not None and
+   # 3.0.3：写完必须按 POLL_MS 轮询 SCREEN_BRIGHTNESS 读回，不能只看 putInt 的 true。
+   "Thread.sleep(POLL_MS)" in txt["system_brightness"])
 # 2.10.10：顺序反过来了。原来（2.10.5）是「onPause 先撤窗口覆盖 → onStop 再 toggle
 #   自动亮度」，三次面板跳变（退到种子值 / 手动 / 自动）全落在肉眼可见的几百毫秒里，
 #   用户只说得出「闪一下」。现在 onPause 先把 toggle 起起来、覆盖继续压着，等采样
@@ -1627,10 +1630,10 @@ ck("VR 亮度是独立一档：默认满档、进 VR 接管、离开即交还",
 # 环境光」—— 那正是他反复报的症状。所以判据钉两处「可见性」：
 #   ① 手机页未授权时是**强调色**（靠文字色区分，不靠 alpha 半透明糊过去）；
 #   ② VR 内**只提示、不跳系统设置**（Cardboard 一离开就退出 VR），且只提示一次。
-ck("手机页亮度授权未授予时用强调色（不靠 alpha 区分，已授予降 muted）",
-   re.search(r"fun renderLumAuto\(\) \{[\s\S]{0,1400}?grColor\(if \(ok\) R\.attr\.gr_muted else R\.attr\.gr_accent\)",
+ck("手机页亮度三态里「要用户动手」的两态用强调色（不靠 alpha 区分，已允许降 muted）",
+   re.search(r"fun renderLumAuto\(\) \{[\s\S]{0,1600}?grColor\(if \(autoOn\) R\.attr\.gr_muted else R\.attr\.gr_accent\)",
              setup) is not None and
-   re.search(r"fun renderLumAuto\(\) \{[\s\S]{0,1400}?lumAutoValue\.alpha = 1f", setup) is not None and
+   re.search(r"fun renderLumAuto\(\) \{[\s\S]{0,1600}?lumAutoValue\.alpha = 1f", setup) is not None and
    "lumAutoValue.alpha = 0." not in setup)
 _bright_hint = re.search(r"fun hintBrightnessNeedsPhoneOnce\(\) \{[\s\S]{0,900}?\n    \}", coord)
 ck("VR 内亮度未授权只提示、给的是手机侧路径，绝不跳系统设置",

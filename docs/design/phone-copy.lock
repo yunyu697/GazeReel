@@ -73,6 +73,7 @@ settings_look_note=跟随系统时随系统深浅色切换；选择浅色或深�
 settings_look_system=跟随系统
 settings_lum_auto=亮度跟随环境光
 settings_lum_auto_go=去允许
+settings_lum_auto_off=系统未开自动亮度
 settings_lum_auto_ok=已允许
 settings_page_about=关于
 settings_page_appearance=外观

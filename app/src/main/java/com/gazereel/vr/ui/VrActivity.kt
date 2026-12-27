@@ -227,11 +227,15 @@ class VrActivity : AppCompatActivity() {
         const val DEBUG_OVERLAY = "gazereel.debug.overlay"
 
         /**
-         * 2.10.10：遮住退出 VR 那次 toggle 的时长 —— 两次写之间的 90ms（见
-         * `SystemBrightness.restoreAutoMode`），外加自动采样落位的一道余量（约 4 帧）。
-         * 太短盖不住那两跳，太长屏幕迟迟不跟着环境光走。
+         * 3.0.3：遮住退出 VR 那次亮度交接的**最长**时长。
+         *
+         * 2.10.10 时这里写 260ms（90ms 两写 + 一道余量），前提是「两写之后系统马上换值」。
+         * 真机不是：0.3 秒的两写加上 OEM 的异步采样，260ms 遮挡结束时面板还是 VR 那一档，
+         * 用户于是看到「退出后亮度没跟环境光」。现在改成上限值 —— 由后台线程在读到
+         * `SCREEN_BRIGHTNESS` 真的变了时立刻放行（`releaseHeldNow`），
+         * 只有这台 ROM 一直不认账才走满这 1.6 秒。
          */
-        const val AUTO_BRIGHTNESS_HOLD_MS = 260
+        const val AUTO_BRIGHTNESS_HOLD_MS = 3000
     }
 
     /** 当前初始化阶段，崩溃时写进日志，用来定位是哪一步。 */
@@ -1636,18 +1640,42 @@ class VrActivity : AppCompatActivity() {
             return 0
         }
         if (!systemBrightness.isAutoMode()) {
-            RunLog.append(this, "ui", "自动亮度 → 当前是手动模式，不代改")
+            RunLog.append(this, "ui", "自动亮度 → 系统自动亮度未开，不代改（手机页「亮度跟随环境光」有读数）")
             return 0
         }
-        // 里面要睡 90ms（两次同值写入会被合并成一次空操作），不能在主线程做。
+        // 里面要睡 300ms 两写、再轮询到面板换值（最长 1200ms），不能在主线程做。
         Thread {
-            val ok = systemBrightness.restoreAutoMode()
-            RunLog.append(
-                this, "ui",
-                if (ok) "自动亮度 → 已重新触发（退出 VR 后跟随环境光）" else "自动亮度 → 触发失败（写入被拒）"
-            )
+            val h = systemBrightness.handoffAutoMode()
+            val verdict = when {
+                !h.wrote -> "未执行：${h.reason}"
+                h.landed -> "已交接：面板 ${h.beforeRaw}→${h.afterRaw}（${h.waitedMs}ms，模式回读自动）"
+                h.autoHeld ->
+                    "已切回自动（模式回读 OK），${h.waitedMs}ms 内亮度值未变 ${h.beforeRaw}→${h.afterRaw}" +
+                        "：环境光没变或 ROM 未回写，下次光感回调会跟随"
+                else ->
+                    "写入被 ROM 吞了：第二写后模式回读=${h.modeAfter}（非自动），亮度 ${h.beforeRaw}→${h.afterRaw}"
+            }
+            RunLog.append(this, "ui", "自动亮度 → $verdict")
+            // 面板已经换过去了：不用再压着覆盖，立刻交还，让屏幕马上呈现环境光那一档。
+            if (h.landed) releaseHeldNow()
         }.start()
         return AUTO_BRIGHTNESS_HOLD_MS
+    }
+
+    /**
+     * 3.0.3：后台线程读到面板换值后，把押后的「撤覆盖」提前放行。
+     *
+     * 押后本身是为了遮住两次 `SCREEN_BRIGHTNESS_MODE` 写造成的跳动；既然已经读到
+     * 面板换到环境光那一档，再压着覆盖就是白等 —— 那 1.6 秒上限只留给不认账的 ROM。
+     * 已经回到 VR（`onResume` → `cancelHeldRelease` 清掉标志）时不放行，否则会把
+     * 刚重新接管的窗口亮度又撤掉（2.10.10 那个「来电回来屏幕当场变暗」）。
+     */
+    private fun releaseHeldNow() {
+        handler.post {
+            if (!releaseHeld) return@post
+            handler.removeCallbacks(releaseHold)
+            releaseHold.run()
+        }
     }
 
     /**

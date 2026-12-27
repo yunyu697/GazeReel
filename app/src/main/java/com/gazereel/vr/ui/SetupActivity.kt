@@ -5184,22 +5184,38 @@ class SetupActivity : AppCompatActivity() {
         // 不是「把亮度调成多少」。
         val lumAuto = com.gazereel.vr.player.SystemBrightness(this)
         fun renderLumAuto() {
-            val ok = lumAuto.canWrite()
+            // 3.0.3：这一格是三态，不是两态。授权了 ≠ 退出后就会跟随环境光：
+            // 系统「自动调节亮度」若被用户关掉，退出 VR 后没有任何东西会重采样面板亮度，
+            // 用户看到的现象与「没授权」一模一样（都停在 VR 那档）。笼统写「已允许」
+            // 会把人引到错误的方向（他会以为授权白给了）。所以把系统那档也读出来。
+            val permitted = lumAuto.canWrite()
+            val autoOn = permitted && lumAuto.isAutoMode()
             view.lumAutoValue.text = getString(
-                if (ok) R.string.settings_lum_auto_ok else R.string.settings_lum_auto_go
+                when {
+                    !permitted -> R.string.settings_lum_auto_go
+                    autoOn -> R.string.settings_lum_auto_ok
+                    else -> R.string.settings_lum_auto_off
+                }
             )
-            // 2.10.7：**没授权时这一格必须是强调色**。
-            //
-            // 2.10.6 只写了「去允许 / 已允许」，两个词同色同重，用户扫一眼不会觉得
-            // 「这里有个待办」。而这一行没点，退出 VR 后的亮度就回到 2.10.5 的行为
-            // （只写日志、不跟随环境光）—— 这才是用户真正在意的那个症状。
-            // 已允许时降成 muted：它变成状态，不再是个要点的东西。
+            // 2.10.7：**需要用户动手的两态都必须用强调色**（没授权 / 系统没开自动亮度）。
+            // 只写了「去允许 / 已允许」时，两个词同色同重，用户扫一眼不会觉得「这里有个待办」。
+            // 两态都齐了（已允许）降成 muted：它变成状态，不再是个要点的东西。
             view.lumAutoValue.setTextColor(
-                grColor(if (ok) R.attr.gr_muted else R.attr.gr_accent)
+                grColor(if (autoOn) R.attr.gr_muted else R.attr.gr_accent)
             )
             view.lumAutoValue.alpha = 1f
         }
         view.lumAutoRow.setOnClickListener {
+            if (lumAuto.canWrite()) {
+                // 已授权、但系统自动亮度没开：出口在系统显示设置（本 App 改不了别人的选择）。
+                RunLog.append("ui", "亮度跟随环境光 → 系统未开自动亮度，跳系统显示设置")
+                runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
+                    .onFailure {
+                        RunLog.append("ui", "亮度跟随环境光 → 跳转失败：${it.message}")
+                        openAppSettings()
+                    }
+                return@setOnClickListener
+            }
             RunLog.append("ui", "亮度跟随环境光 → 跳系统「修改系统设置」授权")
             runCatching {
                 startActivity(
