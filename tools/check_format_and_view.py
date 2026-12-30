@@ -1076,12 +1076,15 @@ ck("封面按 Jellyfin 约定找：索引走 MediaStore（File 只是兜底）�
    '"$stem-poster", "$stem.poster", stem' in _pos18 and
    '"poster", "folder", "cover", "movie"' in _pos18 and
    'isMovieFolder(' in _pos18 and
-   'BAD_SIBLING' in _pos18 and 'BAD_COVER' in _pos18 and
-   # 老判据「同扩展名只有 1 条」已被取代：带 sample/trailer 的电影目录过不了它。
+   # 3.0.5（TODO-20）：正片排除与目录放行统一收敛到 PosterRules.allowFolderPoster（含中文伴生词与剪辑版归组）。
+   'PosterRules.allowFolderPoster(' in _pos18 and 'BAD_COVER' in _pos18 and
    'isOnlyVideoInFolder(' not in _pos18 and
    # 代际号会随缓存格式进位，钉死某个数字只会让下一次进位误红；这里只钉「有代际」。
    re.search(r'GENERATION = "g\d{1,2}"', _pos18) and
-   "networkDirLooksLikeMovie(" in _pos18 and "fetchNetworkPoster(" in _pos18)
+   # 3.0.5：网络改为按真实列表挑图 + 有界直探兜底，替代旧的 networkDirLooksLikeMovie 一刀切。
+   "networkDirLooksLikeMovie(" not in _pos18 and
+   "PosterRules.pickNetworkPosterFiles(" in _pos18 and
+   "PosterRules.networkFallbackCandidates(" in _pos18 and "fetchNetworkPoster(" in _pos18)
 # 2.5.5-alpha6：海报读不出的**根因是权限**——只申请视频权限时 MediaStore.Images 查不到
 # 同目录的 poster.jpg，File 在分区存储下也 stat 不到，永远只剩生成封面。
 ck("图片只读权限进了清单，也在运行期申请链路里（否则刮削封面永远读不到）",

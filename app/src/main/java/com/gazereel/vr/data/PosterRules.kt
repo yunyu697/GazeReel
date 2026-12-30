@@ -16,11 +16,23 @@ object PosterRules {
     )
 
     val BAD_SIBLING = listOf(
-        "sample", "trailer", "featurette", "extras", "behind", "interview", "teaser", "deleted"
+        "sample", "trailer", "featurette", "extras", "behind", "interview", "teaser", "deleted",
+        // 3.0.5（TODO-20）：中文刮削目录常见伴生视频。「预告片.mp4 / 花絮.mp4」以前被当成第二部正片，
+        // 把目录正片数顶到 2，`poster.jpg` 当场被拦掉。只收 ≥2 个汉字的完整词，不碰 sp/pv 短子串。
+        "预告", "片花", "花絮", "特典"
     )
+
+    /** 海报图片扩展名（含老 Kodi/XBMC 的 `.tbn`）；查找一律小写比对，命中后用列表里的原始大小写回读。 */
+    val POSTER_IMAGE_EXTS = listOf("jpg", "jpeg", "png", "webp", "tbn")
 
     val BAD_COVER = listOf(
         "fanart", "backdrop", "landscape", "logo", "clearart", "thumb", "banner", "disc"
+    )
+
+    /** 版本/剪辑标记后缀：用于把 `Film.Extended.mkv` 与 `Film.mkv` 归为同一部片，而不是第二部正片。 */
+    private val EDITION_TAIL = Regex(
+        """[.\s_-]+(extended(?:\.cut)?|extended cut|director'?s\.cut|director'?s cut|directors?\.cut|directors? cut|dc|unrated|theatrical|remastered|final\.cut|final cut|repack|proper)$""",
+        RegexOption.IGNORE_CASE
     )
 
     /** 这条格式记录能不能直接抽帧？平面 2D（`PLANE_2D` 或历史 `"2D/..."`）与空串才抽，球面/鱼眼跳过。 */
@@ -63,12 +75,182 @@ object PosterRules {
         return BAD_COVER.any { low.contains(it) }
     }
 
-    /**
-     * 网络目录级海报放行条件（在调用方已确认有 `<stem>.nfo` / `movie.nfo` 或同名 `<stem>` 图之后调用）：
-     * 目录里**正片**恰好 1 条（排除 sample/trailer、扩展名走宽表）。
-     */
+    /** 同一目录里目录级 `poster.jpg` / `poster.png` 能否共享给本条：判据本体见 [allowFolderPoster]。 */
     fun networkDirIsMovie(fileNames: List<String>): Boolean =
-        fileNames.count { isMainVideoFile(it) } == 1
+        allowFolderPoster(fileNames, nfoPresent = false)
+
+    /**
+     * 把文件名剥成「同一部电影」的归组键：去掉扩展名与结尾的版本/剪辑标记
+     * （`Extended` / `Director's Cut` / `Remastered` / `Unrated` 等）。
+     * 于是 `FilmC.mkv` 与 `FilmC.Extended.mkv` 同键（一部片两个版本，可共用该目录海报），
+     * 而 `MovieA.mkv` 与 `MovieB.mkv` 不同键（两部不同片，不把一张 `poster.jpg` 贴给两部片）。
+     */
+    fun editionGroupKey(fileName: String): String {
+        val clean = fileName.substringBefore('?').substringBefore('#')
+            .substringAfterLast('/').substringAfterLast('\\')
+        var s = (if (clean.contains('.')) clean.substringBeforeLast('.') else clean).lowercase().trim()
+        repeat(3) {
+            val next = EDITION_TAIL.replace(s, "").trim()
+            if (next == s) return s
+            s = next
+        }
+        return s
+    }
+
+    /**
+     * 3.0.5（TODO-20）：目录级海报放行判据（本地与网络同一套，入参是目录里的**文件名列表**）：
+     * - 有 `.nfo` 刮削文件 → 放行；
+     * - 正片（排 sample/trailer/中文预告花絮）只归成一个电影组 → 放行（含 1 部片 + 1 个中文预告、
+     *   以及同一片的正片 + Extended 剪辑版）；
+     * - 两个及以上不同电影组 → 拒绝（防平铺多片目录几十格共用一张 `poster.jpg`）；
+     * - 正片数 0（目录里全是预告片、或视频列表查询为空/扩展名未识别）→ 看目录规模兜底：
+     *   有 1..3 个视频且杂物外图片 ≤ 6 张放行；一个视频都没列出时，杂物外图片在 1..4 张之间才放行
+     *   （典型单片目录 1 张 `poster.jpg` 会放行，20 张照片的相册不会放行）。
+     */
+    fun allowFolderPoster(fileNames: List<String>, nfoPresent: Boolean = false): Boolean {
+        if (nfoPresent || fileNames.any { it.endsWith(".nfo", ignoreCase = true) }) return true
+        val mainVideos = fileNames.filter { isMainVideoFile(it) }
+        val groups = mainVideos.map { editionGroupKey(it) }.toSet()
+        if (groups.size == 1) return true
+        val nonJunkImages = fileNames.filter { isPosterImageFile(it) && !isBadCoverName(it) }
+        if (groups.size >= 2) return false
+        val allVideos = fileNames.count { hasMainVideoExt(it) }
+        if (allVideos in 1..3) return nonJunkImages.size <= 6
+        return nonJunkImages.size in 1..4
+    }
+
+    fun isPosterImageFile(name: String): Boolean {
+        val clean = name.substringBefore('?').substringBefore('#')
+        val ext = clean.substringAfterLast('.', "").lowercase()
+        return ext.isNotEmpty() && ext in POSTER_IMAGE_EXTS
+    }
+
+    /**
+     * 目录里该先读哪一个 `.nfo`（优先片名 `.nfo`，其次 `movie.nfo`，再其次 `<目录名>.nfo`）。
+     * 返回 `fileNames` 里的原始大小写文件名；没有则 null。
+     */
+    fun pickNfoFileName(fileNames: List<String>, stems: List<String>, folderName: String): String? {
+        val byLower = LinkedHashMap<String, String>()
+        for (f in fileNames) byLower.putIfAbsent(f.lowercase(), f)
+        for (s in stems) {
+            if (s.isBlank()) continue
+            byLower[("${s}.nfo").lowercase()]?.let { return it }
+        }
+        byLower["movie.nfo"]?.let { return it }
+        if (folderName.isNotBlank()) {
+            byLower[("${folderName}.nfo").lowercase()]?.let { return it }
+        }
+        return null
+    }
+
+    /** 从 `.nfo` 正文提取 `<poster>` 与 `<thumb ...>` 标签里的值（支持 tinyMediaManager 的 `aspect` 属性）。 */
+    fun parseNfoPosterRefs(nfoText: String): List<String> {
+        val out = LinkedHashSet<String>()
+        for (tag in listOf("poster", "thumb")) {
+            val re = Regex("<$tag(?:\\s[^>]*)?>\\s*([^<]+?)\\s*</$tag\\s*>", RegexOption.IGNORE_CASE)
+            for (m in re.findAll(nfoText)) {
+                val v = m.groupValues[1].trim()
+                if (v.isNotEmpty()) out.add(v)
+            }
+        }
+        return out.toList()
+    }
+
+    /**
+     * 在**已列出的真实文件名**里挑出要试的海报文件名（按优先级、去重、保留服务端原始大小写）。
+     * 因为返回的文件名都真实存在于目录列表里，命中的第一张几乎 1 次读取就拿到，不用逐扩展名盲猜 404。
+     *
+     * 顺序：① `<片名>-poster` / `<片名>`（不受目录门限制）→ ② `.nfo` 指向的本地图（不受目录门限制）
+     * → ③（仅当 [allowFolderPoster] 放行）`<目录名>-poster` / `<目录名>` / `poster` / `folder` / `cover` / `movie`
+     * 全扩展名与大小写变体 → ④ 目录里唯一一张非杂物图。
+     */
+    fun pickNetworkPosterFiles(
+        fileNames: List<String>,
+        stems: List<String>,
+        folderName: String,
+        nfoImageRefs: List<String> = emptyList(),
+        nfoPresent: Boolean = false
+    ): List<String> {
+        val byLower = LinkedHashMap<String, String>()
+        for (f in fileNames) byLower.putIfAbsent(f.lowercase(), f)
+        val out = LinkedHashSet<String>()
+        val usedBaseNames = mutableListOf<String>()
+
+        fun addExactByBase(base: String) {
+            if (base.isBlank()) return
+            for (ext in POSTER_IMAGE_EXTS) {
+                byLower[("$base.$ext").lowercase()]?.let { out.add(it) }
+            }
+        }
+
+        for (stem in stems) {
+            if (stem.isBlank()) continue
+            addExactByBase("$stem-poster")
+            addExactByBase("$stem.poster")
+            addExactByBase(stem)
+        }
+
+        for (ref in nfoImageRefs) {
+            if (ref.startsWith("http://", true) || ref.startsWith("https://", true)) continue
+            val fname = ref.trim().replace('\\', '/').substringAfterLast('/')
+            if (fname.isBlank()) continue
+            // 优先按完整文件名精确匹配（大小写无关），匹配不到再按基名扩展名补配
+            val exact = byLower[fname.lowercase()]
+            if (exact != null) out.add(exact)
+            else {
+                val base = if (fname.contains('.')) fname.substringBeforeLast('.') else fname
+                addExactByBase(base)
+            }
+            usedBaseNames.add(fname.lowercase())
+        }
+
+        if (allowFolderPoster(fileNames, nfoPresent)) {
+            if (folderName.isNotBlank()) {
+                addExactByBase("$folderName-poster")
+                addExactByBase("$folderName.poster")
+                addExactByBase(folderName)
+            }
+            for (b in listOf("poster", "folder", "cover", "movie")) addExactByBase(b)
+            val only = fileNames.filter { isPosterImageFile(it) && !isBadCoverName(it) }
+            if (only.size == 1) out.add(only[0])
+        }
+        return out.toList()
+    }
+
+    /**
+     * 列目录不可用（403/405、无 autoindex、WebDAV 不支持 PROPFIND）或列表不含图名时的有界直探候选。
+     * 片名候选在前；目录级 `poster/folder/cover` 只在 [allowFolderProbe]（地址本身是带扩展名的视频文件）时加，
+     * 避免 DLNA `.../stream` 无扩展名流去服务器根目录乱探 `poster.jpg`。
+     */
+    fun networkFallbackCandidates(
+        base: String,
+        dir: String,
+        allowFolderProbe: Boolean
+    ): List<String> {
+        val out = ArrayList<String>()
+        for (ext in listOf("jpg", "jpeg", "png", "webp")) {
+            out.add("$base-poster.$ext")
+            out.add("$base.$ext")
+        }
+        if (allowFolderProbe && dir.isNotEmpty()) {
+            for (name in listOf("poster", "folder", "cover")) {
+                for (ext in listOf("jpg", "png", "webp", "jpeg")) {
+                    out.add("$dir$name.$ext")
+                }
+            }
+        }
+        return out
+    }
+
+    /** 二次采样解码的 `inSampleSize`（2 的幂）：把超大海报长边先降到约 [targetLongEdge] 像素，避免整图解码撑爆内存。 */
+    fun inSampleSizeFor(width: Int, height: Int, targetLongEdge: Int): Int {
+        if (width <= 0 || height <= 0 || targetLongEdge <= 0) return 1
+        var sample = 1
+        while (maxOf(width, height) / (sample * 2) >= targetLongEdge && sample < 64) {
+            sample *= 2
+        }
+        return sample
+    }
 
     /**
      * 这一帧是不是「什么都看不出来的黑场/纯色板」。

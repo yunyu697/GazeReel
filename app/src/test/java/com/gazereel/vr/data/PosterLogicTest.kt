@@ -75,6 +75,89 @@ class PosterLogicTest {
     }
 
     @Test
+    fun chineseCompanionAndExtendedCutStillAllowFolderPoster() {
+        // L2：中文预告片以前不在 BAD_SIBLING，正片数被算成 2 → poster.jpg 被拦。
+        assertTrue(PosterRules.allowFolderPoster(listOf("FilmB.mkv", "预告片.mp4", "poster.jpg")))
+        assertTrue(PosterRules.allowFolderPoster(listOf("正片.1080p.mkv", "拍摄花絮.mp4", "片花.mkv", "poster.png")))
+        // L3：同一部片的 Extended 剪辑版不算第二部不同电影。
+        assertTrue(PosterRules.allowFolderPoster(listOf("FilmC.mkv", "FilmC.Extended.mkv", "poster.jpg")))
+        assertTrue(PosterRules.allowFolderPoster(listOf("Movie (2010).mp4", "Movie (2010) Director's Cut.mp4", "poster.jpg")))
+        assertEquals(PosterRules.editionGroupKey("FilmC.mkv"), PosterRules.editionGroupKey("FilmC.Extended.mkv"))
+        // 真正两部不同片平铺仍不放行，防止几十格贴同一张图。
+        assertFalse(PosterRules.allowFolderPoster(listOf("MovieA.mkv", "MovieB.mp4", "poster.jpg")))
+        // 有 .nfo 时直接放行。
+        assertTrue(PosterRules.allowFolderPoster(listOf("A.mkv", "B.mkv", "movie.nfo", "poster.jpg")))
+    }
+
+    @Test
+    fun folderPosterFallbackWorksWhenVideoListQueryEmpty() {
+        // 本地无所有文件权限且 MediaStore 视频查询没返回时，1 张海报图的小目录仍放行；相册多图不放行。
+        assertTrue(PosterRules.allowFolderPoster(listOf("poster.jpg", "fanart.jpg")))
+        assertFalse(PosterRules.allowFolderPoster(List(20) { "IMG_2026$it.jpg" }))
+        // 只有预告片 + poster（1..3 个视频）也放行。
+        assertTrue(PosterRules.allowFolderPoster(listOf("trailer1.mp4", "trailer2.mp4", "poster.jpg")))
+    }
+
+    @Test
+    fun networkPicksPosterPngFolderNameAndNfoThumbInPriorityOrder() {
+        // N1：poster.png（非 jpg）必须被挑中，且保留原始大小写。
+        val pngPick = PosterRules.pickNetworkPosterFiles(
+            listOf("FilmP.mkv", "poster.png"), listOf("FilmP"), "dav-png"
+        )
+        assertTrue(pngPick.contains("poster.png"))
+        assertEquals("poster.png", pngPick.firstOrNull())
+
+        // N3：目录名命名的 `Movie D (2024)-poster.jpg`（视频名完全不同）要被挑中。
+        val folderPick = PosterRules.pickNetworkPosterFiles(
+            listOf("Release.2024.2160p.mkv", "Movie D (2024)-poster.jpg", "Movie D (2024).nfo"),
+            listOf("Release.2024.2160p"), "Movie D (2024)",
+            nfoPresent = true
+        )
+        assertTrue(folderPick.contains("Movie D (2024)-poster.jpg"))
+
+        // N4：movie.nfo 里 <thumb aspect="poster"> 指定的自定义海报名优先于通用目录图。
+        val nfoPick = PosterRules.pickNetworkPosterFiles(
+            listOf("ReleaseX.2024.mkv", "custom-banner-art.jpg", "poster.jpg"),
+            listOf("ReleaseX.2024"), "dav-nfo",
+            nfoImageRefs = listOf("custom-banner-art.jpg"), nfoPresent = true
+        )
+        assertEquals("custom-banner-art.jpg", nfoPick.firstOrNull())
+
+        // 大写扩展名与大小写文件名原样返回。
+        val upperPick = PosterRules.pickNetworkPosterFiles(
+            listOf("FilmX.mkv", "Poster.JPG"), listOf("FilmX"), "FolderX"
+        )
+        assertEquals(listOf("Poster.JPG"), upperPick)
+    }
+
+    @Test
+    fun nfoPickingAndParsingHandleAttributesAndFolderNfo() {
+        val names = listOf("movie.nfo", "Movie D (2024).nfo", "poster.jpg")
+        assertEquals("Movie D (2024).nfo", PosterRules.pickNfoFileName(names, listOf("Movie D (2024)"), "Movie D (2024)"))
+        assertEquals("movie.nfo", PosterRules.pickNfoFileName(names, listOf("Release.2024"), "Movie D (2024)"))
+        val xml = """<movie><thumb aspect="poster"> art/p1.jpg </thumb><poster>p2.png</poster><thumb>https://example.com/p3.jpg</thumb></movie>"""
+        assertEquals(listOf("p2.png", "art/p1.jpg", "https://example.com/p3.jpg"), PosterRules.parseNfoPosterRefs(xml))
+    }
+
+    @Test
+    fun fallbackCandidatesAndSampleSizeAreBoundedAndSafe() {
+        val probes = PosterRules.networkFallbackCandidates(
+            "http://10.0.2.2:18766/a/b/Film", "http://10.0.2.2:18766/a/b/", allowFolderProbe = true
+        )
+        assertTrue(probes.first() == "http://10.0.2.2:18766/a/b/Film-poster.jpg")
+        assertTrue(probes.contains("http://10.0.2.2:18766/a/b/poster.png"))
+        // 无扩展名流不往服务器根目录探 poster.*。
+        val streamProbes = PosterRules.networkFallbackCandidates(
+            "http://192.168.1.5:8096/Videos/abc/stream", "http://192.168.1.5:8096/Videos/abc/", allowFolderProbe = false
+        )
+        assertFalse(streamProbes.any { it.endsWith("/poster.jpg") })
+
+        assertEquals(1, PosterRules.inSampleSizeFor(400, 600, 1200))
+        assertEquals(4, PosterRules.inSampleSizeFor(6000, 9000, 1200))
+        assertEquals(1, PosterRules.inSampleSizeFor(0, 0, 1200))
+    }
+
+    @Test
     fun darkFrameWithBrightDetailIsNotBlank() {
         // test-2d-grid 实测 avg≈24.4、min=11、max=230：黑底亮线不是黑场。
         assertFalse(PosterRules.isBlankFrame(23.9, 11, 230))

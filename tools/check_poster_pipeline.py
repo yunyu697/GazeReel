@@ -54,7 +54,8 @@ def run_checks(s: dict[str, str]) -> list[tuple[str, bool]]:
         "真图片海报走 fitPoster 保比例，不再 centerCrop 竖海报",
         'private fun fitPoster(' in s["repo"]
         and 'fromIndex(index, base)?.let { return fitPoster(it) }' in s["repo"]
-        and 'return fitPoster(bitmap)' in s["repo"],
+        and ('return fitPoster(bitmap)' in s["repo"] or
+             'decodeBytesSampled(remoteBytes(full, credentials))?.let { return fitPoster(it) }' in s["repo"]),
     )
     ck(
         "网络 base 只剥最后一段扩展名（baseWithoutExt），不再整条 substringBeforeLast",
@@ -62,10 +63,12 @@ def run_checks(s: dict[str, str]) -> list[tuple[str, bool]]:
         and "substringBeforeLast('.')" not in s["repo"].split("private fun fetchNetworkPoster(")[1].split("/** SMB 的目录")[0],
     )
     ck(
-        "网络目录 nfo 比对同时用解码后的 stemName，判定走宽表且排 sample/trailer",
-        'val stemName = fileNameOf(stem)' in s["repo"]
-        and 'it.equals("$stemName.nfo", true)' in s["repo"]
-        and 'PosterRules.networkDirIsMovie(files)' in s["repo"],
+        "网络按真实目录列表挑海报（多扩展名/目录名/nfo thumb），列表不可用走有界直探",
+        'PosterRules.pickNfoFileName(fileNames, stems, folderName)' in s["repo"]
+        and 'PosterRules.parseNfoPosterRefs(nfoText)' in s["repo"]
+        and 'PosterRules.pickNetworkPosterFiles(' in s["repo"]
+        and 'PosterRules.networkFallbackCandidates(base, dir, allowFolderProbe)' in s["repo"]
+        and "FOLDER_POSTERS" not in s["repo"],
     )
     ck(
         "DLNA 解析 upnp:albumArtURI，fetchNetworkPoster 优先取 artUrl",
@@ -101,8 +104,34 @@ def run_checks(s: dict[str, str]) -> list[tuple[str, bool]]:
         and "settingsRenderLumAuto?.invoke()\n        renderSources(currentSources)\n        // 3.0.4" in s["setup"],
     )
     ck(
-        "封面代号已进位到 g8（旧 g7 错封面与兜底图升级后自动重取）",
-        'private const val GENERATION = "g8"' in s["repo"],
+        "封面代号已进位到 g9（旧 g8 下被拦成兜底的刮削海报升级后自动重取）",
+        'private const val GENERATION = "g9"' in s["repo"],
+    )
+    ck(
+        "TODO-20 本地目录海报判据走统一 allowFolderPoster + 视频查询对应卷/VOLUME_ALL + NOCASE",
+        'PosterRules.allowFolderPoster(' in s["repo"]
+        and 'MediaStore.Video.Media.getContentUri(folder.volume)' in s["repo"]
+        and 'MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)' in s["repo"]
+        and 'MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)' in s["repo"]
+        and 'COLLATE NOCASE' in s["repo"],
+    )
+    ck(
+        "TODO-20 BAD_SIBLING 含中文预告/片花/花絮/特典，剪辑版按 editionGroupKey 归组",
+        '"预告"' in s["rules"] and '"花絮"' in s["rules"]
+        and 'fun editionGroupKey(' in s["rules"]
+        and 'fun allowFolderPoster(' in s["rules"],
+    )
+    ck(
+        "TODO-20 海报统一两遍采样解码且逐候选容错（inJustDecodeBounds + inSampleSize）",
+        'inJustDecodeBounds = true' in s["repo"]
+        and 'PosterRules.inSampleSizeFor(' in s["repo"]
+        and 'private fun decodeBytesSampled(' in s["repo"]
+        and 'BitmapFactory.decodeStream(it)' not in s["repo"],
+    )
+    ck(
+        "TODO-20 WebDAV 空列表不提前返回，继续尝试 HTML 列表；全拿不到才走 null 直探",
+        'if (dav.isNotEmpty()) return dav' in s["repo"]
+        and 'return if (!http.isNullOrEmpty()) http else null' in s["repo"],
     )
     ck(
         "黑场判定要求又无亮部（isBlankFrame：有亮部的暗帧不丢）",
@@ -140,11 +169,21 @@ MUTATIONS = [
     ("trimFiles 退回删被引用文件", "repo",
      'file.absolutePath !in protectedPaths', 'true', 9),
     ("黑场判定退回只看 avg", "repo",
-     'PosterRules.isBlankFrame(avg, minL, maxL)', 'avg < 24.0', 12),
+     'PosterRules.isBlankFrame(avg, minL, maxL)', 'avg < 24.0', 16),
     ("DLNA 退回按后缀过滤", "idx",
-     'source.type != SourceType.DLNA.name', 'false', 13),
+     'source.type != SourceType.DLNA.name', 'false', 17),
     ("换代不清旧退避账", "repo",
-     'retry.syncGeneration(GENERATION)', '// removed', 14),
+     'retry.syncGeneration(GENERATION)', '// removed', 18),
+    ("去掉按列表挑海报（片名/目录名/nfo）", "repo",
+     'PosterRules.pickNetworkPosterFiles(', 'pickNetworkPosterFilesDisabled(', 5),
+    ("本地退回只查主卷视频或不走 allowFolderPoster", "repo",
+     'MediaStore.Video.Media.getContentUri(folder.volume)', 'MediaStore.Video.Media.EXTERNAL_CONTENT_URI', 12),
+    ("去掉中文伴生词排除", "rules",
+     '"预告", "片花", "花絮", "特典"', '"预告x", "片花x", "花絮x", "特典x"', 13),
+    ("海报解码去掉 inSampleSize 采样", "repo",
+     'PosterRules.inSampleSizeFor(', 'inSampleSizeDisabled(', 14),
+    ("WebDAV 空列表退回直接提前返回", "repo",
+     'if (dav.isNotEmpty()) return dav', 'return dav', 15),
 ]
 
 
