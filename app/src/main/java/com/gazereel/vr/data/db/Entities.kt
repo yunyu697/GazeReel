@@ -37,7 +37,9 @@ data class MediaItemEntity(
     @ColumnInfo(name = "detected_format") val detectedFormat: String = "",
     @ColumnInfo(name = "poster_path") val posterPath: String = "",
     @ColumnInfo(name = "size_bytes") val sizeBytes: Long = 0L,
-    @ColumnInfo(name = "mtime") val mtime: Long = 0L
+    @ColumnInfo(name = "mtime") val mtime: Long = 0L,
+    /** 3.0.4：DLNA 等网络源服务端自带的封面 URL（MIGRATION_5_6 追加在表尾）。 */
+    @ColumnInfo(name = "art_url") val artUrl: String = ""
 )
 
 /** 数据源配置；密码只存 Keystore 引用，绝不入库（PRD 3.5 隐私）。 */

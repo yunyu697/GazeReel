@@ -1257,7 +1257,7 @@ ck("充能光晕按主题取色（亮档不能是白）",
 ck("SMB 封面先补 UNC 再取（库内是共享内相对路径，直接当 URL 必失败）",
    "private fun smbAbsolute(" in txt["poster"] and
    "// 现在 SMB 先补成 `\\\\host\\share\\…` 的完整 UNC 再进同一条候选链。" in txt["poster"] and
-   "fetchNetworkPoster(smbAbsolute(source.address, item.path), credentials)" in txt["poster"] and
+   re.search(r"fetchNetworkPoster\(\s*smbAbsolute\(source\.address,\s*item\.path\),\s*credentials", txt["poster"]) and
    'return "' + "\\" * 4 + "$host" + "\\" * 2 + "$share" + "\\" * 2 + '$rel"' in txt["poster"])
 ck("封面代际写在 MARK 里（老库的旧代兜底图必须判为非终态，否则永不再取）",
    re.search(r'GENERATION = "g\d{1,2}"', txt["poster"]) and

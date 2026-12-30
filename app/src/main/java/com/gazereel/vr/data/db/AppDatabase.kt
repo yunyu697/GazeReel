@@ -16,7 +16,7 @@ import com.gazereel.vr.data.RunLog
         FormatOverrideEntity::class,
         AppSettingEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -104,12 +104,21 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** 3.0.4：`media_item` 加 `art_url`（DLNA albumArtURI）。同样用 ALTER 保住断点与片库。 */
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE media_item ADD COLUMN art_url TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "cardboard_vr.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            ).addMigrations(
+                MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6
+            )
                 .fallbackToDestructiveMigration()
                 // V2.18：万一以后又出现迁移不匹配，至少要在日志里留下证据。
                 // 否则用户只会看到「断点没了」，而我这边什么都看不到。

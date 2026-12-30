@@ -21,6 +21,10 @@ class PosterRetryStore(context: Context) {
 
     private val prefs = context.getSharedPreferences("poster_retry", Context.MODE_PRIVATE)
 
+    companion object {
+        private const val KEY_GEN = "__gen__"
+    }
+
     private val backoffMs = longArrayOf(
         30_000L,     // 第 1 次失败后：30s
         120_000L,    // 2m
@@ -35,6 +39,15 @@ class PosterRetryStore(context: Context) {
     private val forgetAfterMs = 30L * 24 * 3600 * 1000
 
     fun keyOf(sourceId: Long, path: String): String = "$sourceId:${path.hashCode()}"
+
+    /**
+     * 封面代号换代时清空上一代留下的退避账：旧代误判（如把 PLANE_2D 拒抽帧记到第 7 次、
+     * 排 24h 后）不该带进新代——新找图规则上线第一次就该立刻给全部片子一次机会。
+     */
+    fun syncGeneration(generation: String) {
+        if (prefs.getString(KEY_GEN, null) == generation) return
+        prefs.edit().clear().putString(KEY_GEN, generation).apply()
+    }
 
     /** 这次扫描能不能对这条试一次？ */
     fun allow(key: String, mtime: Long, now: Long): Boolean {
@@ -71,6 +84,7 @@ class PosterRetryStore(context: Context) {
         val edit = prefs.edit()
         var dropped = 0
         for ((k, v) in all) {
+            if (k == KEY_GEN) continue
             val rec = parse(v as? String) ?: continue
             if (now - rec.nextAt > forgetAfterMs) {
                 edit.remove(k)

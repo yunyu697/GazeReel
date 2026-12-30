@@ -263,34 +263,44 @@ class MediaIndexer(
         val seen = HashSet<String>(entries.size)
         // 3.0.2：进度分母 = 视频条目数（文件夹不算一步），分子 = 已处理的视频条目数。
         val videoTotal = entries.count {
-            !it.isDirectory && (it.path.startsWith("content://") || hasVideoExtension(it.path))
+            !it.isDirectory && (it.path.startsWith("content://") ||
+                source.type == SourceType.DLNA.name || hasVideoExtension(it.path))
         }
         var videoDone = 0
         for (entry in entries) {
             if (entry.isDirectory) continue
             // V2.7：手机视频的 path 是 content:// URI，不以扩展名结尾，不能按扩展名过滤。
-            if (!entry.path.startsWith("content://") && !hasVideoExtension(entry.path)) continue
+            // 3.0.4：DLNA 条目已由 parseDidl 按 protocolInfo 判过是视频，而 DLNA 的 <res>
+            // 常是 `.../Videos/<guid>/stream` 这种无扩展名流地址，按后缀过滤会把它们整批丢掉。
+            if (!entry.path.startsWith("content://") &&
+                source.type != SourceType.DLNA.name &&
+                !hasVideoExtension(entry.path)
+            ) continue
             seen += entry.path
             videoDone++
             onProgress?.invoke(videoDone, videoTotal)
             val old = existing[entry.path]
-            // 增量判据：路径 + 大小 + 时长 + 修改时间；DLNA 等不提供大小的源每次都刷新标题。
-            // 2.5.1-alpha18：时长与 mtime 也进判据 —— 老库里这两列是 0（这一版才开始收），
-            // 只看 size 会让「大小没变」的旧条目永远停在 0，筛选与排序就永远对它们是假的。
-            if (old != null && entry.sizeBytes > 0L && old.sizeBytes == entry.sizeBytes &&
-                old.durationMs == entry.durationMs &&
-                (entry.mtimeMs <= 0L || old.mtime == entry.mtimeMs) &&
-                // 2.5.3-alpha2：真实路径也是判据。否则老库（local_path 还是空串）
-                // 重扫时会被「大小没变」整条跳过，封面找法与分叠永远拿不到路径，
-                // 用户装完新版重扫一遍，看到的还是老样子 —— 以为修复没生效。
-                old.localPath == entry.localPath
-            ) continue
             val detected = detector.detect(entry.title)
             // V2.5：扫描期拿不到真实宽高，低置信度的猜测不再固化进库，
             // 留给播放时按当前规则现场重判；只有高置信度的显式标记才写入。
             val remembered = if (!detected.needsConfirmation && detected.format.confidence >= 0.85f) {
                 serializeFormat(detected.format)
             } else ""
+            // 增量判据：路径 + 大小 + 时长 + 修改时间；DLNA 等不提供大小的源每次都刷新标题。
+            // 2.5.1-alpha18：时长与 mtime 也进判据 —— 老库里这两列是 0（这一版才开始收），
+            // 只看 size 会让「大小没变」的旧条目永远停在 0，筛选与排序就永远对它们是假的。
+            // 3.0.4：detectedFormat 与 artUrl 也算增量判据——旧库有这两项之一为空时，
+            // 重扫不能「大小没变」整条跳过，否则旧封面错误与缺失的 albumArtURI 永远不修。
+            if (old != null && entry.sizeBytes > 0L && old.sizeBytes == entry.sizeBytes &&
+                old.durationMs == entry.durationMs &&
+                (entry.mtimeMs <= 0L || old.mtime == entry.mtimeMs) &&
+                // 2.5.3-alpha2：真实路径也是判据。否则老库（local_path 还是空串）
+                // 重扫时会被「大小没变」整条跳过，封面找法与分叠永远拿不到路径，
+                // 用户装完新版重扫一遍，看到的还是老样子 —— 以为修复没生效。
+                old.localPath == entry.localPath &&
+                old.detectedFormat == remembered &&
+                old.artUrl == entry.artUrl
+            ) continue
             changed += MediaItemEntity(
                 id = old?.id ?: 0L,
                 sourceId = source.id,
@@ -305,7 +315,8 @@ class MediaIndexer(
                 // mtime 用文件自己的修改时间；拿不到才退回「现在」，否则「今天」会变成
                 // 「今天扫过的」——那和用户问的「今天拍的」是两件事。
                 durationMs = entry.durationMs,
-                mtime = if (entry.mtimeMs > 0L) entry.mtimeMs else System.currentTimeMillis()
+                mtime = if (entry.mtimeMs > 0L) entry.mtimeMs else System.currentTimeMillis(),
+                artUrl = entry.artUrl
             )
         }
 
@@ -374,6 +385,11 @@ class MediaIndexer(
             generated[item.id]?.takeIf { it != item.posterPath }?.let { item.copy(posterPath = it) }
         }
         updated.chunked(PAGE_SIZE).forEach { db.mediaDao().upsert(it) }
+        // 3.0.4：清理孤儿封面必须放在 DB 写完路径之后，且只删**库里没有任何行引用**的文件。
+        // 原来在 PosterRepository.refresh 末尾按 200 张一刀切，按最老 mtime 删——老封面从未重写过，
+        // mtime 最老，先被别的片源挤掉，而 DB 里 poster_path 字符串没变，VR 解码不到文件就掉回占位图。
+        val referenced = db.mediaDao().all().mapTo(HashSet()) { it.posterPath }
+        posters.trimFiles(referenced)
         if (updated.isNotEmpty()) {
             RunLog.append("poster", "${source.displayName} · 新封面 ${updated.size} 张（共 ${items.size} 部）")
         }

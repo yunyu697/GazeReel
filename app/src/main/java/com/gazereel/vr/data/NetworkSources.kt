@@ -43,7 +43,13 @@ data class IndexEntry(
      */
     val localPath: String = "",
     /** 2.5.1-alpha18：文件修改时间（毫秒）。0 = 未知，入库时退回「现在」。 */
-    val mtimeMs: Long = 0L
+    val mtimeMs: Long = 0L,
+    /**
+     * 3.0.4（TODO-19）：服务端自带的封面地址（DLNA `<upnp:albumArtURI>`）。
+     * 原来没读这一栏，DLNA 只能靠猜 `<res>` 同名 `.jpg`，而服务端真实封面常放在独立路径，
+     * 结果整台 DLNA 服务器全是兜底色块、只有个别恰好有同名图的能显示。
+     */
+    val artUrl: String = ""
 )
 
 internal val VIDEO_EXTENSIONS = setOf("mp4", "mkv", "mov", "webm", "m4v", "ts", "avi")
@@ -588,13 +594,14 @@ class DlnaScanner(private val context: Context) {
         var title = ""
         var res = ""
         var protocol = ""
+        var art = ""
         while (true) {
             val event = parser.next()
             if (event == XmlPullParser.END_DOCUMENT) break
             val name = parser.name?.substringAfterLast(':') ?: ""
             when {
                 event == XmlPullParser.START_TAG && name == "item" -> {
-                    inItem = true; title = ""; res = ""; protocol = ""
+                    inItem = true; title = ""; res = ""; protocol = ""; art = ""
                 }
                 event == XmlPullParser.START_TAG && name == "title" -> {
                     if (inItem) title = parser.nextText().trim()
@@ -605,16 +612,36 @@ class DlnaScanner(private val context: Context) {
                         res = parser.nextText().trim()
                     }
                 }
+                event == XmlPullParser.START_TAG && name == "albumArtURI" -> {
+                    if (inItem) art = parser.nextText().trim()
+                }
                 event == XmlPullParser.END_TAG && name == "item" -> {
                     if (res.isNotEmpty() &&
                         (protocol.contains("video", true) || hasVideoExtension(res))
                     ) {
-                        result += IndexEntry(res, title.ifBlank { titleOf(res) })
+                        result += IndexEntry(
+                            res, title.ifBlank { titleOf(res) }, artUrl = resolveArtUrl(res, art)
+                        )
                     }
                     inItem = false
                 }
             }
         }
         return result.distinctBy { it.path }
+    }
+
+    /** UPnP 标准给绝对 URL；个别服务端给 `/...` 或 `//host/...`，按 `res` 的源补齐。 */
+    private fun resolveArtUrl(res: String, art: String): String {
+        if (art.isBlank()) return ""
+        if (art.startsWith("http://", true) || art.startsWith("https://", true)) return art
+        return runCatching {
+            val base = java.net.URI(res)
+            val origin = "${base.scheme}://${base.authority}"
+            when {
+                art.startsWith("//") -> "${base.scheme}:$art"
+                art.startsWith('/') -> "$origin$art"
+                else -> base.resolve(art).toString()
+            }
+        }.getOrDefault(art)
     }
 }

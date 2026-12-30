@@ -439,6 +439,21 @@ class SetupActivity : AppCompatActivity() {
      */
     private val phoneTabWraps = arrayOfNulls<LinearLayout>(3)
 
+    /** 3.0.4（TODO-19）：补海报专用图片权限请求——拒绝只退回抽帧，不走「重新添加本地片源」那条路。 */
+    private var askedImageForPoster = false
+    private var posterRefreshRunning = false
+
+    private val posterImagePermission = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val ok = result.values.any { it }
+        RunLog.append(
+            "poster",
+            if (ok) "图片权限已授予，继续补封面" else "图片权限未授予：poster.jpg 读不到，本地 2D 片退回抽帧封面"
+        )
+        refreshStalePosters()
+    }
+
     private val mediaPermission = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
@@ -557,6 +572,8 @@ class SetupActivity : AppCompatActivity() {
         // 2.10.6：从系统「修改系统设置」页授权回来，这行值要立刻变成「已允许」。
         settingsRenderLumAuto?.invoke()
         renderSources(currentSources)
+        // 3.0.4：进 VR 会打断补封面；回到手机配置页（从 VR 回来）接着补剩余的，不等下一次冷启动。
+        refreshStalePosters()
     }
 
     /**
@@ -571,23 +588,47 @@ class SetupActivity : AppCompatActivity() {
      * 不会在戴镜后继续抽帧抢 CPU。
      */
     private fun refreshStalePosters() {
+        if (posterRefreshRunning) return
+        val imagePerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_IMAGES
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        val hasImagePerm = ContextCompat.checkSelfPermission(this, imagePerm) ==
+            PackageManager.PERMISSION_GRANTED
+        posterRefreshRunning = true
         lifecycleScope.launch {
-            val sources = withContext(Dispatchers.IO) { database.sourceDao().all() }
-            if (sources.isEmpty()) return@launch
-            RunLog.append("poster", "开始补封面 · ${sources.size} 个片源")
-            var total = 0
-            for (source in sources) {
-                // 点「进入 VR」之后立刻停手：抽帧是重活，不能和播放抢 CPU。
-                total += runCatching {
-                    withContext(Dispatchers.IO) {
-                        indexer.refreshPosters(source.id) {
-                            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-                        }
+            try {
+                val sources = withContext(Dispatchers.IO) { database.sourceDao().all() }
+                if (sources.isEmpty()) return@launch
+                val hasLocal = sources.any { it.type == SourceType.LOCAL.name }
+                if (hasLocal && !hasImagePerm) {
+                    RunLog.append("poster", "图片读取权限未授予：同目录 poster.jpg 读不到，本地片先走抽帧")
+                    if (!askedImageForPoster) {
+                        askedImageForPoster = true
+                        // 请求弹框期间可能触发 onResume；先放掉标志，结果回来或 onResume 都会再续跑。
+                        posterRefreshRunning = false
+                        posterImagePermission.launch(arrayOf(imagePerm))
+                        return@launch
                     }
-                }.getOrDefault(0)
-                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) break
+                }
+                RunLog.append("poster", "开始补封面 · ${sources.size} 个片源")
+                var total = 0
+                for (source in sources) {
+                    // 点「进入 VR」之后立刻停手：抽帧是重活，不能和播放抢 CPU。
+                    total += runCatching {
+                        withContext(Dispatchers.IO) {
+                            indexer.refreshPosters(source.id) {
+                                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                            }
+                        }
+                    }.getOrDefault(0)
+                    if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) break
+                }
+                RunLog.append("poster", "补封面完成 · 共 $total 张")
+            } finally {
+                posterRefreshRunning = false
             }
-            RunLog.append("poster", "补封面完成 · 共 $total 张")
         }
     }
 

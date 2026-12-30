@@ -13,6 +13,7 @@ import android.graphics.Path
 import android.graphics.Shader
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore
 import android.util.LruCache
 import com.gazereel.vr.core.MediaRef
@@ -52,7 +53,8 @@ class PosterRepository(private val appContext: Context) {
     companion object {
         private const val POSTER_W = 320
         private const val POSTER_H = 180
-        private const val MAX_FILES = 200
+        /** 真实图片海报最长边上限：保持原比例缩放，不再把 2:3 竖海报 centerCrop 成 16:9 一横条。 */
+        private const val POSTER_MAX_SIDE = 480
         private const val CACHE_KB = 6 * 1024
 
         /**
@@ -70,7 +72,7 @@ class PosterRepository(private val appContext: Context) {
  * **同图或抽帧兜底**的封面带的是 `_g3c_` / `_g3r_`，会被判成「已经是新封面」而跳过 ——
  * 用户装完新版，看到的还是同一批错图，以为白改了。换代就是让旧封面整体作废重取。
  */
-private const val GENERATION = "g7"
+private const val GENERATION = "g8"
         /**
          * 2.5.5-alpha7：`g5` → `g6`。
          *
@@ -95,20 +97,14 @@ private const val GENERATION = "g7"
         /** 单条目录里认这三个文件名当封面（Jellyfin / Kodi / Infuse 的共同约定）。 */
         private val FOLDER_POSTERS = arrayOf("poster.jpg", "folder.jpg", "cover.jpg")
 
-        /** 视频扩展名：判断「这个目录里还有几条别的片」用。 */
-        private val VIDEO_EXTS = arrayOf(
-            "mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "m4v", "ts", "m2ts", "mpg", "mpeg", "rmvb", "3gp"
-        )
+        /** 视频扩展名：判断「这个目录里还有几条别的片」用（本地与网络共用同一张宽表）。 */
+        private val VIDEO_EXTS = PosterRules.VIDEO_EXTS.toTypedArray()
 
         /** 同目录里这些名字不是「另一部片」：刮削器的样片/预告/花絮。 */
-        private val BAD_SIBLING = arrayOf(
-            "sample", "trailer", "featurette", "extras", "behind", "interview", "teaser", "deleted"
-        )
+        private val BAD_SIBLING = PosterRules.BAD_SIBLING.toTypedArray()
 
         /** 兜底取「目录里唯一一张图」时要跳过的杂物图（海报类名字不在此列）。 */
-        private val BAD_COVER = arrayOf(
-            "fanart", "backdrop", "landscape", "logo", "clearart", "thumb", "banner", "disc"
-        )
+        private val BAD_COVER = PosterRules.BAD_COVER.toTypedArray()
 
         /**
          * 文件名里的来源标记：`r` = 真画面（抽帧或同名图片），`c` = 生成的兜底封面。
@@ -150,6 +146,7 @@ private const val GENERATION = "g7"
         shouldContinue: () -> Boolean = { true }
     ): Map<Long, String> {
         val type = runCatching { SourceType.valueOf(source.type) }.getOrDefault(SourceType.LOCAL)
+        retry.syncGeneration(GENERATION)
         val out = HashMap<Long, String>()
         val now = System.currentTimeMillis()
         var retried = 0
@@ -179,10 +176,10 @@ private const val GENERATION = "g7"
                 // 现在 SMB 先补成 `\\host\share\…` 的完整 UNC 再进同一条候选链。
                 SourceType.SMB ->
                     runCatching {
-                        fetchNetworkPoster(smbAbsolute(source.address, item.path), credentials)
+                        fetchNetworkPoster(smbAbsolute(source.address, item.path), credentials, item.artUrl)
                     }.getOrNull()
                 SourceType.WEBDAV, SourceType.HTTP, SourceType.DLNA ->
-                    runCatching { fetchNetworkPoster(item.path, credentials) }.getOrNull()
+                    runCatching { fetchNetworkPoster(item.path, credentials, item.artUrl) }.getOrNull()
                 SourceType.LOCAL ->
                     runCatching { fetchLocalSiblingImage(item) }.getOrNull()
                         ?: runCatching { fetchLocalFrame(item) }.getOrNull()
@@ -212,13 +209,12 @@ private const val GENERATION = "g7"
             if (saved) out[item.id] = file.absolutePath
         }
         retry.prune(now)
-        if (retried > 0) {
-            RunLog.append(
+        if (retried > 0) {            RunLog.append(
                 "poster",
                 "封面重试窗口 · ${source.displayName} 兜底待重试 $retried 部、新画 $rebuilt 张、待排期 ${retry.pendingCount(now)} 部"
             )
         }
-        trimFiles()
+        // 孤儿清理移到 MediaIndexer.updatePosters 统一做（拿全库 DB 引用表），这里不删文件。
         return out
     }
 
@@ -241,7 +237,12 @@ private const val GENERATION = "g7"
 
     // ── 本地：目录索引（MediaStore 优先 / File 兜底）→ 逐条命名 → 目录级 → .nfo → 抽帧 ──
 
-    private class Folder(val abs: String, val rel: String, val stem: String)
+    private class Folder(
+        val abs: String,
+        val rel: String,
+        val stem: String,
+        val volume: String = ""
+    )
 
     /**
      * 2.5.5-alpha6：**「读不出海报」的根，在这段。**
@@ -266,26 +267,38 @@ private const val GENERATION = "g7"
     private fun decodeStream(open: () -> java.io.InputStream?): Bitmap? =
         runCatching { open()?.use { BitmapFactory.decodeStream(it) } }.getOrNull()
 
-    /** 小写文件名 → 打开方式。MediaStore 查不到（无图片权限 / 未入库）时退回目录列表。 */
-    private fun imageIndex(absDir: String, relDir: String): Map<String, () -> java.io.InputStream?> {
+    /**
+     * 小写文件名 → 打开方式。MediaStore 查不到（无图片权限 / 未入库）时退回目录列表。
+     * 3.0.4：查询与拼 URI 都走**对应卷**的 content URI——外置 SD 卡上图片的 `_id`
+     * 挂在 SD 卷下，拼到主卷 `EXTERNAL_CONTENT_URI` 上要么查不到、要么 open 报错。
+     */
+    private fun imageIndex(
+        absDir: String,
+        relDir: String,
+        volume: String = ""
+    ): Map<String, () -> java.io.InputStream?> {
         val out = HashMap<String, () -> java.io.InputStream?>()
-        if (relDir.isNotBlank()) {
+        val relKey = relDir.trimEnd('/')
+        if (relKey.isNotBlank()) {
+            val imagesBase = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && volume.isNotBlank()) {
+                MediaStore.Images.Media.getContentUri(volume)
+            } else {
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            }
             val proj = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME)
             runCatching {
                 appContext.contentResolver.query(
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    imagesBase,
                     proj,
-                    "${MediaStore.Images.Media.RELATIVE_PATH} = ?",
-                    arrayOf(relDir),
+                    "${MediaStore.Images.Media.RELATIVE_PATH} IN (?, ?)",
+                    arrayOf("$relKey/", relKey),
                     null
                 )?.use { c ->
                     val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
                     val nameCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
                     while (c.moveToNext()) {
                         val name = c.getString(nameCol) ?: continue
-                        val uri = ContentUris.withAppendedId(
-                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(idCol)
-                        )
+                        val uri = ContentUris.withAppendedId(imagesBase, c.getLong(idCol))
                         val key = name.lowercase()
                         if (!out.containsKey(key)) out[key] = { openStream(uri) }
                     }
@@ -314,12 +327,18 @@ private const val GENERATION = "g7"
         return null
     }
 
-    /** 绝对路径 → 外部存储相对路径（`Movies/Xxx/`）；不在主存储下就返回空串。 */
+    /** 绝对路径 → 外部存储相对路径（`Movies/Xxx/`）；不在外部存储根下才返回空串。 */
     private fun relDirOf(absDir: String): String {
         val root = android.os.Environment.getExternalStorageDirectory().absolutePath.trimEnd('/') + "/"
         return when {
             absDir.startsWith(root) -> absDir.substring(root.length)
             absDir.startsWith("/sdcard/") -> absDir.substring("/sdcard/".length)
+            // 外置 SD 卡 /storage/XXXX-XXXX/...：剥掉卷根，别返回空串逼它退到 File.listFiles()。
+            absDir.startsWith("/storage/") &&
+                !absDir.startsWith("/storage/emulated/0/") -> {
+                val afterStorage = absDir.removePrefix("/storage/")
+                afterStorage.substringAfter('/', "")
+            }
             else -> ""
         }
     }
@@ -327,32 +346,45 @@ private const val GENERATION = "g7"
     /**
      * 这条片子的目录：本地条目用 `localPath`；`localPath` 为空（老库 / 云端条目）
      * 就拿 `content://` 回 MediaStore 问它自己的 `RELATIVE_PATH` 与显示名。
+     * 3.0.4：优先读 MediaStore 的 `RELATIVE_PATH`（SD 卡上它是相对**本卷根**的路径，
+     * 与 MediaStore.Images 同一口径），同时带回 `VOLUME_NAME`；目录里带点（`Dr. Stone`）
+     * 也不会再被 `substringBeforeLast('.')` 截错目录名。
      */
     private fun locateFolder(item: MediaItemEntity): Folder? {
         val local = item.localPath
-        if (local.startsWith("/")) {
-            val base = local.substringBeforeLast('.')
-            val slash = base.lastIndexOf('/')
-            if (slash < 0) return null
-            val abs = base.substring(0, slash + 1)
-            return Folder(abs, relDirOf(abs), base.substring(slash + 1))
-        }
-        val uri = runCatching { Uri.parse(item.path) }.getOrNull() ?: return null
-        if (uri.scheme != "content") return null
-        val proj = arrayOf(MediaStore.Video.Media.RELATIVE_PATH, MediaStore.Video.Media.DISPLAY_NAME)
-        return runCatching {
-            appContext.contentResolver.query(uri, proj, null, null, null)?.use { c ->
-                if (!c.moveToFirst()) return@use null
-                val rel = c.getString(0).orEmpty()
-                val name = c.getString(1).orEmpty()
-                if (rel.isBlank() || name.isBlank()) {
-                    null
-                } else {
-                    val root = android.os.Environment.getExternalStorageDirectory().absolutePath.trimEnd('/') + "/"
-                    Folder(root + rel, rel, name.substringBeforeLast('.'))
+        var msRel = ""
+        var msName = ""
+        var volume = ""
+        val uri = runCatching { Uri.parse(item.path) }.getOrNull()
+        if (uri != null && uri.scheme == "content") {
+            val proj = ArrayList<String>().apply {
+                add(MediaStore.Video.Media.RELATIVE_PATH)
+                add(MediaStore.Video.Media.DISPLAY_NAME)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    add(MediaStore.Video.Media.VOLUME_NAME)
+                }
+            }.toTypedArray()
+            runCatching {
+                appContext.contentResolver.query(uri, proj, null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        msRel = c.getString(0).orEmpty()
+                        msName = c.getString(1).orEmpty()
+                        if (proj.size > 2) volume = c.getString(2).orEmpty()
+                    }
                 }
             }
-        }.getOrNull()
+        }
+        if (local.startsWith("/")) {
+            val slash = local.lastIndexOf('/')
+            if (slash < 0) return null
+            val abs = local.substring(0, slash + 1)
+            val stem = local.substring(slash + 1).substringBeforeLast('.')
+            val rel = (msRel.ifBlank { relDirOf(abs) }).trimEnd('/') + "/"
+            return Folder(abs, if (rel == "/") "" else rel, stem, volume)
+        }
+        if (msRel.isBlank() || msName.isBlank()) return null
+        val root = android.os.Environment.getExternalStorageDirectory().absolutePath.trimEnd('/') + "/"
+        return Folder(root + msRel, msRel, msName.substringBeforeLast('.'), volume)
     }
 
     /** 目录里有没有刮削器留下的 `<stem>.nfo`（或 `movie.nfo`）。无文件权限时会返回 false。 */
@@ -412,26 +444,32 @@ private const val GENERATION = "g7"
      */
     private fun fetchLocalSiblingImage(item: MediaItemEntity): Bitmap? {
         val folder = locateFolder(item) ?: return null
-        val index = imageIndex(folder.abs, folder.rel)
+        val index = imageIndex(folder.abs, folder.rel, folder.volume)
         if (index.isEmpty()) return null
         val stem = folder.stem
         val folderName = folder.abs.trimEnd('/').substringAfterLast('/')
         val movieFolder = isMovieFolder(folder)
 
+        // 真海报保留原比例（竖版 2:3 不再裁成 16:9 横条），抽帧才 centerCrop。
         for (base in arrayOf("$stem-poster", "$stem.poster", stem)) {
-            fromIndex(index, base)?.let { return centerCrop(it) }
+            fromIndex(index, base)?.let { return fitPoster(it) }
         }
         if (movieFolder) {
-            for (base in arrayOf("poster", "folder", "cover", "movie", "$folderName-poster", folderName)) {
-                fromIndex(index, base)?.let { return centerCrop(it) }
+            val folderBases = arrayOf(
+                "poster", "folder", "cover", "movie", "$folderName-poster", folderName
+            ).filter { it.isNotBlank() }
+            for (base in folderBases) {
+                fromIndex(index, base)?.let { return fitPoster(it) }
             }
         }
-        fetchNfoPoster(folder, index)?.let { return centerCrop(it) }
+        fetchNfoPoster(folder, index)?.let { return fitPoster(it) }
         if (movieFolder) {
             val only = index.keys.filter { name ->
                 IMAGE_EXTS.any { name.endsWith(".$it") } && BAD_COVER.none { name.contains(it) }
             }
-            if (only.size == 1) fromIndex(index, only[0].substringBeforeLast('.'))?.let { return centerCrop(it) }
+            if (only.size == 1) {
+                fromIndex(index, only[0].substringBeforeLast('.'))?.let { return fitPoster(it) }
+            }
         }
         return null
     }
@@ -478,7 +516,10 @@ private const val GENERATION = "g7"
      */
     private fun fetchLocalFrame(item: MediaItemEntity): Bitmap? {
         val fmt = item.detectedFormat.trim()
-        if (fmt.isNotEmpty() && !fmt.startsWith("2D", ignoreCase = true)) return null
+        // 3.0.4：原来写 `!fmt.startsWith("2D")`，而入库串是 `projection.name/...` =
+        // `PLANE_2D/MONO/FLAT`——所有高置信度识别为 2D 的普通电影全被误判成非 2D 拒抽帧，
+        // 只有 `detectedFormat == ""`（文件名没认出格式）的片子抽得出帧，所以同目录一半有一切二。
+        if (!PosterRules.isFrameExtractable(fmt)) return null
         val retriever = MediaMetadataRetriever()
         return try {
             val uri = Uri.parse(item.path)
@@ -490,8 +531,14 @@ private const val GENERATION = "g7"
             val frame = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 ?: return null
-            if (looksBlank(frame)) return null
-            centerCrop(frame)
+            // 平面 3D（SBS 左右 / TAB 上下）取单目再裁，避免双眼并排或上下拼压成一条。
+            val single = when (PosterRules.stereoLayoutOf(fmt)) {
+                "SBS" -> if (frame.width >= 2) Bitmap.createBitmap(frame, 0, 0, frame.width / 2, frame.height) else frame
+                "TAB" -> if (frame.height >= 2) Bitmap.createBitmap(frame, 0, 0, frame.width, frame.height / 2) else frame
+                else -> frame
+            }
+            if (looksBlank(single)) return null
+            centerCrop(single)
         } catch (t: Throwable) {
             null
         } finally {
@@ -524,9 +571,21 @@ private const val GENERATION = "g7"
             if (l > maxL) maxL = l
         }
         val avg = sum / px.size
-        if (avg < 24.0) return true
-        if (maxL - minL < 14 && avg < 40.0) return true
-        return false
+        return PosterRules.isBlankFrame(avg, minL, maxL)
+    }
+
+    /** 真实图片海报按原比例缩到长边 ≤ [POSTER_MAX_SIDE]，不放大也不改宽高比。 */
+    private fun fitPoster(src: Bitmap): Bitmap {
+        if (src.width <= 0 || src.height <= 0) return src
+        val longest = maxOf(src.width, src.height)
+        if (longest <= POSTER_MAX_SIDE) return src
+        val scale = POSTER_MAX_SIDE.toFloat() / longest
+        return Bitmap.createScaledBitmap(
+            src,
+            (src.width * scale).toInt().coerceAtLeast(1),
+            (src.height * scale).toInt().coerceAtLeast(1),
+            true
+        )
     }
 
     /** 等比铺满再居中裁切——直接拉伸会把 16:9 拉成 320×180 之外的比例，人脸会变形。 */
@@ -549,8 +608,21 @@ private const val GENERATION = "g7"
      */
     private val smbPool by lazy { SmbSessionPool() }
 
-    private fun fetchNetworkPoster(url: String, credentials: SmbCredentials): Bitmap? {
-        val base = url.substringBefore('?').substringBefore('#').substringBeforeLast('.')
+    private fun fetchNetworkPoster(
+        url: String,
+        credentials: SmbCredentials,
+        artUrl: String = ""
+    ): Bitmap? {
+        // 3.0.4：服务端自带封面（DLNA albumArtURI）优先——比文件名猜测准得多。
+        if (artUrl.isNotBlank()) {
+            val bytes = remoteBytes(artUrl, credentials)
+            if (bytes != null) {
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (bitmap != null) return fitPoster(bitmap)
+            }
+        }
+        // 3.0.4：只剥最后一个 `/` 或 `\` 之后的扩展名；无扩展名流地址不再把 base 截到 `http://192`。
+        val base = PosterRules.baseWithoutExt(url)
         // 2.5.5-alpha1：目录级 poster.jpg / folder.jpg / cover.jpg 现在也认。
         // 电影目录（一个文件夹一部片、刮削器放一张 poster.jpg）正是这套约定的主场，
         // 不认它等于「刮削了也读不到封面」。
@@ -559,19 +631,22 @@ private const val GENERATION = "g7"
         val slash = maxOf(base.lastIndexOf('/'), base.lastIndexOf('\\'))
         val dir = if (slash >= 0) base.substring(0, slash + 1) else ""
         val stem = base.substring(slash + 1)
+        // URL 里 stem 是百分号编码（%E7%94%B5…），而 remoteListing 返回的是解码后的文件名——
+        // 比 nfo / 目录判定前必须先解码，否则中文电影目录的 `<片名>.nfo` 永远配不上。
+        val stemName = fileNameOf(stem)
         // 2.5.1-alpha18：逐条命名的 `<名>-poster.jpg` 优先，其次同名图片。
         val candidates = ArrayList<String>(IMAGE_EXTS.size * 2 + FOLDER_POSTERS.size)
         for (ext in IMAGE_EXTS) {
             candidates += "$base-poster.$ext"
             candidates += "$base.$ext"
         }
-        if (dir.isNotEmpty() && networkDirLooksLikeMovie(dir, stem, credentials)) {
+        if (dir.isNotEmpty() && networkDirLooksLikeMovie(dir, stem, stemName, credentials)) {
             for (name in FOLDER_POSTERS) candidates += dir + name
         }
         for (candidate in candidates) {
             val bytes = remoteBytes(candidate, credentials) ?: continue
             val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: continue
-            return centerCrop(bitmap)
+            return fitPoster(bitmap)
         }
         // 一条都没读到：把「探测了哪条、按什么协议走」写进运行日志。上一版这里全静默，
         // 于是「SMB 的候选其实被当成 HTTP URL」这件事在日志里一个字都看不到。
@@ -643,13 +718,19 @@ private const val GENERATION = "g7"
     private fun networkDirLooksLikeMovie(
         dir: String,
         stem: String,
+        stemName: String,
         credentials: SmbCredentials
     ): Boolean {
         val entries = runCatching { remoteListing(dir, credentials) }.getOrNull() ?: return false
-        if (entries.any { !it.second && (it.first.equals("$stem.nfo", true) || it.first.equals("movie.nfo", true)) }) {
+        val files = entries.filter { !it.second }.map { it.first }
+        if (files.any {
+            it.equals("$stem.nfo", true) || it.equals("$stemName.nfo", true) || it.equals("movie.nfo", true)
+        }) {
             return true
         }
-        return entries.count { !it.second && hasVideoExtension(it.first) } == 1
+        // 3.0.4：原来用全局 hasVideoExtension（只有 7 种后缀）且不排 sample/trailer——
+        // 正片是 .mpg/.m2ts 或多一个 sample.mkv 都会让 `== 1` 不成立，旁边的 poster.jpg 被拦掉。
+        return PosterRules.networkDirIsMovie(files)
     }
 
     /** 目录里的条目（名字, 是否目录）。列不出来返回 null，调用方按「不放行」处理。 */
@@ -803,10 +884,20 @@ private const val GENERATION = "g7"
             }
     }
 
-    private fun trimFiles() {
-        val files = dir.listFiles { file -> file.isFile && file.name.endsWith(".png") }
-            ?.sortedBy { it.lastModified() } ?: return
-        if (files.size <= MAX_FILES) return
-        files.take(files.size - MAX_FILES).forEach { runCatching { it.delete() } }
+    /**
+     * 3.0.4：只删**数据库没有任何行引用**的孤儿 .png（给刚写出还没落库的文件留 60s 余量）。
+     * 绝不按 200 张一刀切删仍被引用的海报：DB 里 `poster_path` 字符串没变，Room 不会发新值，
+     * VR 侧 `posterLoader` 解码不到文件就直接掉回通用占位图——正是「有的显示、有的不显示」且时好时坏。
+     */
+    fun trimFiles(protectedPaths: Set<String>) {
+        val now = System.currentTimeMillis()
+        val orphans = dir.listFiles { file ->
+            file.isFile && file.name.endsWith(".png") &&
+                file.absolutePath !in protectedPaths && now - file.lastModified() > 60_000L
+        }?.sortedBy { it.lastModified() } ?: return
+        orphans.forEach { file ->
+            cache.remove(file.absolutePath)
+            runCatching { file.delete() }
+        }
     }
 }
