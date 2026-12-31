@@ -166,4 +166,21 @@ class PosterLogicTest {
         // 昏暗纯色板：跨度极小且偏暗。
         assertTrue(PosterRules.isBlankFrame(30.0, 24, 34))
     }
+
+    @Test
+    fun authoritativeListingSkipsBlindFallbackProbes() {
+        val base = "http://10.0.2.2:18770/dav/movies/Film01"
+        val dir = "http://10.0.2.2:18770/dav/movies/"
+        // 权威目录列表已给出：列表里没有的海报直探必 404，候选必须为空（不再每部 20 个盲探）。
+        assertTrue(
+            PosterRules.fallbackCandidatesOrSkip(base, dir, allowFolderProbe = true, authoritativeListing = true)
+                .isEmpty()
+        )
+        // 列目录拿不到（非权威）：仍走完整有界直探，保证不支持 PROPFIND 的目录仍能刮到 poster.jpg。
+        val nonAuth = PosterRules.fallbackCandidatesOrSkip(
+            base, dir, allowFolderProbe = true, authoritativeListing = false
+        )
+        assertEquals(PosterRules.networkFallbackCandidates(base, dir, true), nonAuth)
+        assertTrue(nonAuth.isNotEmpty())
+    }
 }

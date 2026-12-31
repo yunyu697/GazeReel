@@ -12,6 +12,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -42,6 +44,9 @@ class MediaIndexer(
 
     private val posters = PosterRepository(context.applicationContext)
     private val dlna = DlnaScanner(context.applicationContext)
+
+    /** 3.0.6（TODO-21）：海报补齐单飞锁——启动后台补图与手动重扫补图不再重叠拉同一批海报。 */
+    private val posterMutex = Mutex()
 
     /**
      * V2.29：已保存 SMB 凭据的 host → 账号快照（key 统一小写）。
@@ -171,6 +176,7 @@ class MediaIndexer(
     suspend fun scan(
         source: SourceEntity,
         forceRefresh: Boolean = false,
+        includePosters: Boolean = false,
         onProgress: ((Int, Int) -> Unit)? = null
     ): Int = withContext(Dispatchers.IO) {
         val started = System.currentTimeMillis()
@@ -179,12 +185,13 @@ class MediaIndexer(
             RunLog.append("smb", "重扫 · ${source.address} · 强制刷新共享/目录缓存")
         }
         val result = try {
-            scanOnce(source, onProgress)
+            scanOnce(source, includePosters, onProgress)
         } catch (first: Exception) {
+            if (first is kotlinx.coroutines.CancellationException) throw first
             RunLog.append("scan", "扫描失败，重建连接后重试：${first.message}")
             runCatching { pool.invalidate() }
             delay(500)
-            scanOnce(source, onProgress)
+            scanOnce(source, includePosters, onProgress)
         }
         RunLog.append(
             "smb",
@@ -250,10 +257,13 @@ class MediaIndexer(
      */
     private suspend fun scanOnce(
         source: SourceEntity,
+        includePosters: Boolean = false,
         onProgress: ((Int, Int) -> Unit)? = null
     ): Int {
         val credentials = decodeCredentials(credentialStore.get(source.credentialRef))
+        val listStarted = System.currentTimeMillis()
         val entries = list(source, credentials, source.recursive)
+        val listMs = System.currentTimeMillis() - listStarted
         val existing = db.mediaDao().all()
             .filter { it.sourceId == source.id }
             .associateBy { it.path }
@@ -351,11 +361,15 @@ class MediaIndexer(
         }
 
         db.sourceDao().touchScan(source.id, System.currentTimeMillis())
-        // 海报是低优先级增强：失败只记录在日志，绝不让扫描整体失败。
-        updatePosters(source, credentials)
+        // 3.0.6（TODO-21）：扫描默认只把目录入库就收工，不再把「等全部海报下载/抽帧跑完」算进扫描。
+        // 海报由首页在扫描完成后异步触发 refreshPosters（带 posterMutex 单飞）或 VR 内显式 includePosters。
+        if (includePosters) {
+            updatePosters(source, credentials)
+        } else {
+            RunLog.append("scan", "扫描入库完成 · ${source.displayName} · 列目录 ${listMs}ms · 已出结果")
+        }
         // V2.46 / P0：返回的是「库内总数」，不是 changed.size。
-        // 调用方 renderScanResult 用它写「共 N 个视频」/「还没有视频」，
-        // 拿变更数会在「库里 120 部、这次一部没变」时谎报没找到视频。
+        // 调用方用它显示片库计数，拿变更数会在「库里 120 部、这次一部没变」时谎报没找到视频。
         return db.mediaDao().countBySource(source.id)
     }
 
@@ -376,7 +390,8 @@ class MediaIndexer(
         source: SourceEntity,
         credentials: SmbCredentials,
         shouldContinue: () -> Boolean = { true }
-    ): Int {
+    ): Int = posterMutex.withLock {
+        if (!shouldContinue()) return@withLock 0
         val items = db.mediaDao().all().filter { it.sourceId == source.id }
         val generated = runCatching { posters.refresh(items, source, credentials, shouldContinue) }
             .onFailure { RunLog.append("poster", "封面生成失败 · ${source.displayName} · ${it.message}") }
@@ -393,7 +408,7 @@ class MediaIndexer(
         if (updated.isNotEmpty()) {
             RunLog.append("poster", "${source.displayName} · 新封面 ${updated.size} 张（共 ${items.size} 部）")
         }
-        return updated.size
+        updated.size
     }
 
     /**

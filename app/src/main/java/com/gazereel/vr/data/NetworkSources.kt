@@ -282,7 +282,7 @@ class WebDavScanner(private val credentials: SmbCredentials) {
 class HttpDirectoryScanner(private val credentials: SmbCredentials) {
     private val client = LanHttpClient(credentials)
 
-    fun list(baseUrl: String): List<IndexEntry> {
+    fun list(baseUrl: String, includeExtras: Boolean = false): List<IndexEntry> {
         val base = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
         val response = client.request("GET", base)
         if (response.code !in 200..299) {
@@ -336,9 +336,16 @@ class HttpDirectoryScanner(private val credentials: SmbCredentials) {
                     clean.trimEnd('/') + "/", titleOf(clean), 0L, true
                 )
                 hasVideoExtension(clean) -> IndexEntry(absolute, titleOf(absolute))
+                // 3.0.6（TODO-21）：海报候选专用列表连同海报图与 .nfo 一起返回，让调用方拿到完整目录清单。
+                includeExtras && isPosterExtraFile(clean) -> IndexEntry(absolute, titleOf(absolute))
                 else -> null
             }
         }.distinctBy { it.path }.toList()
+    }
+
+    private fun isPosterExtraFile(clean: String): Boolean {
+        val ext = clean.substringAfterLast('/', "").substringAfterLast('.', "").lowercase()
+        return ext in setOf("jpg", "jpeg", "png", "webp", "tbn", "nfo")
     }
 
     /** 从 `Content-Type: text/html; charset=GBK` 里取 charset；没有就交给 jsoup 自探。 */

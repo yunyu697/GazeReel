@@ -148,6 +148,7 @@ private const val GENERATION = "g9"
         val now = System.currentTimeMillis()
         var retried = 0
         var rebuilt = 0
+        val session = RefreshSession()
         for (item in items) {
             if (!shouldContinue()) break
             val current = isCurrent(item.posterPath)
@@ -173,12 +174,12 @@ private const val GENERATION = "g9"
                 // 现在 SMB 先补成 `\\host\share\…` 的完整 UNC 再进同一条候选链。
                 SourceType.SMB ->
                     runCatching {
-                        fetchNetworkPoster(smbAbsolute(source.address, item.path), credentials, item.artUrl)
+                        fetchNetworkPoster(smbAbsolute(source.address, item.path), credentials, item.artUrl, session)
                     }.getOrNull()
                 SourceType.WEBDAV, SourceType.HTTP, SourceType.DLNA ->
-                    runCatching { fetchNetworkPoster(item.path, credentials, item.artUrl) }.getOrNull()
+                    runCatching { fetchNetworkPoster(item.path, credentials, item.artUrl, session) }.getOrNull()
                 SourceType.LOCAL ->
-                    runCatching { fetchLocalSiblingImage(item) }.getOrNull()
+                    runCatching { fetchLocalSiblingImage(item, session) }.getOrNull()
                         ?: runCatching { fetchLocalFrame(item) }.getOrNull()
                 else -> null
             }
@@ -240,6 +241,29 @@ private const val GENERATION = "g9"
         val stem: String,
         val volume: String = ""
     )
+
+    private class RemoteListing(
+        val entries: List<Pair<String, Boolean>>,
+        val authoritative: Boolean
+    )
+
+    /**
+     * 3.0.6（TODO-21）：单轮 `refresh` 内的会话缓存——
+     * 同目录只列一次（PROPFIND / HTML 不重复打 N 次）、同一 nfo 与同一图片 URL 只下载一次（含 404 负缓存）、
+     * 本地同目录的图片索引与电影目录判定只查一次 MediaStore；HTTP 主机连续 2 次 TCP 传输异常即本轮熔断该主机。
+     */
+    private class RefreshSession {
+        val listings = HashMap<String, RemoteListing?>()
+        val nfoTexts = HashMap<String, String?>()
+        val bytes = object : LinkedHashMap<String, ByteArray?>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray?>?): Boolean =
+                size > 64
+        }
+        val localImageIndexes = HashMap<String, Map<String, () -> java.io.InputStream?>>()
+        val movieFolderFlags = HashMap<String, Boolean>()
+        val transportFailures = HashMap<String, Int>()
+        val deadHosts = HashSet<String>()
+    }
 
     /**
      * 2.5.5-alpha6：**「读不出海报」的根，在这段。**
@@ -381,7 +405,8 @@ private const val GENERATION = "g9"
         var msRel = ""
         var msName = ""
         var volume = ""
-        val uri = runCatching { Uri.parse(item.path) }.getOrNull()
+        // 3.0.6：本地条目已有绝对路径时直接由路径推目录，不再每条查一次 MediaStore（同目录图片索引另有缓存）。
+        val uri = if (local.startsWith("/")) null else runCatching { Uri.parse(item.path) }.getOrNull()
         if (uri != null && uri.scheme == "content") {
             val proj = ArrayList<String>().apply {
                 add(MediaStore.Video.Media.RELATIVE_PATH)
@@ -476,13 +501,20 @@ private const val GENERATION = "g9"
      * 4. 电影目录里只有一张「不像杂物」的图 → 就是它；
      * 5. 都不命中 → 调用方去抽帧。
      */
-    private fun fetchLocalSiblingImage(item: MediaItemEntity): Bitmap? {
+    private fun fetchLocalSiblingImage(
+        item: MediaItemEntity,
+        session: RefreshSession = RefreshSession()
+    ): Bitmap? {
         val folder = locateFolder(item) ?: return null
-        val index = imageIndex(folder.abs, folder.rel, folder.volume)
+        val index = session.localImageIndexes.getOrPut(folder.abs) {
+            imageIndex(folder.abs, folder.rel, folder.volume)
+        }
         if (index.isEmpty()) return null
         val stem = folder.stem
         val folderName = folder.abs.trimEnd('/').substringAfterLast('/')
-        val movieFolder = isMovieFolder(folder, index.keys.toList())
+        val movieFolder = session.movieFolderFlags.getOrPut(folder.abs) {
+            isMovieFolder(folder, index.keys.toList())
+        }
 
         // 真海报保留原比例（竖版 2:3 不再裁成 16:9 横条），抽帧才 centerCrop。
         for (base in arrayOf("$stem-poster", "$stem.poster", stem)) {
@@ -645,12 +677,13 @@ private const val GENERATION = "g9"
     private fun fetchNetworkPoster(
         url: String,
         credentials: SmbCredentials,
-        artUrl: String = ""
+        artUrl: String = "",
+        session: RefreshSession = RefreshSession()
     ): Bitmap? {
         // 3.0.4：服务端自带封面（DLNA albumArtURI）优先——比文件名猜测准得多。
         // 3.0.5：artUrl 解码失败不再中断后续候选；大图走采样解码。
         if (artUrl.isNotBlank()) {
-            decodeBytesSampled(remoteBytes(artUrl, credentials))?.let { return fitPoster(it) }
+            decodeBytesSampled(sessionRemoteBytes(artUrl, credentials, session))?.let { return fitPoster(it) }
         }
         val base = PosterRules.baseWithoutExt(url)
         val slash = maxOf(base.lastIndexOf('/'), base.lastIndexOf('\\'))
@@ -661,13 +694,15 @@ private const val GENERATION = "g9"
         val allowFolderProbe = dir.isNotEmpty() && PosterRules.hasMainVideoExt(url)
 
         // 3.0.5（TODO-20）：先列一次目录，在**真实存在的文件名**里按约定挑海报（扩展名、大小写全兼容，
-        // 一次读取就中；含目录名海报与 `.nfo` 里 `<thumb>` 指定的图名）。列表拿不到或没命中再走有界直探，
-        // 不再「列目录失败就干脆放弃 poster.jpg」。
-        val entries = if (dir.isNotEmpty()) {
-            runCatching { remoteListing(dir, credentials) }.getOrNull()
+        // 一次读取就中；含目录名海报与 `.nfo` 里 `<thumb>` 指定的图名）。
+        // 3.0.6（TODO-21）：同一目录列表在一轮内只请求一次（`session.listings` 含空列表缓存）。
+        val listing = if (dir.isNotEmpty()) {
+            if (session.listings.containsKey(dir)) session.listings[dir]
+            else runCatching { remoteListing(dir, credentials) }.getOrNull().also { session.listings[dir] = it }
         } else {
             null
         }
+        val entries = listing?.entries
         if (entries != null) {
             val fileNames = entries.filter { !it.second }.map { it.first }
             val stems = listOf(stemName, stem).distinct().filter { it.isNotBlank() }
@@ -676,9 +711,11 @@ private const val GENERATION = "g9"
             val remoteNfoRefs = ArrayList<String>()
             val nfoName = PosterRules.pickNfoFileName(fileNames, stems, folderName)
             if (nfoName != null) {
-                val nfoText = runCatching {
-                    remoteBytes(joinRemote(dir, nfoName), credentials)?.let { String(it, Charsets.UTF_8) }
-                }.getOrNull()
+                val nfoKey = joinRemote(dir, nfoName)
+                val nfoText = if (session.nfoTexts.containsKey(nfoKey)) session.nfoTexts[nfoKey]
+                else runCatching {
+                    sessionRemoteBytes(nfoKey, credentials, session)?.let { String(it, Charsets.UTF_8) }
+                }.getOrNull().also { session.nfoTexts[nfoKey] = it }
                 if (nfoText != null) {
                     nfoPresent = true
                     for (ref in PosterRules.parseNfoPosterRefs(nfoText)) {
@@ -697,7 +734,7 @@ private const val GENERATION = "g9"
             for (name in orderedNames) {
                 val full = joinRemote(dir, name)
                 if (!tried.add(full.lowercase())) continue
-                decodeBytesSampled(remoteBytes(full, credentials))?.let { return fitPoster(it) }
+                decodeBytesSampled(sessionRemoteBytes(full, credentials, session))?.let { return fitPoster(it) }
             }
             // `.nfo` 里写了带子目录的海报路径（如 `art/poster.jpg`），不在根层文件名列表里 → 按相对路径解析再读
             for (ref in localNfoRefs) {
@@ -705,21 +742,73 @@ private const val GENERATION = "g9"
                 if (!cleanRef.contains('/')) continue
                 val full = resolveRemotePath(dir, cleanRef)
                 if (!tried.add(full.lowercase())) continue
-                decodeBytesSampled(remoteBytes(full, credentials))?.let { return fitPoster(it) }
+                decodeBytesSampled(sessionRemoteBytes(full, credentials, session))?.let { return fitPoster(it) }
             }
             for (remote in remoteNfoRefs) {
                 if (!tried.add(remote.lowercase())) continue
-                decodeBytesSampled(remoteBytes(remote, credentials))?.let { return fitPoster(it) }
+                decodeBytesSampled(sessionRemoteBytes(remote, credentials, session))?.let { return fitPoster(it) }
             }
         }
-        // 列目录失败 / HTML 索引不含图名 / 列表候选都没中：有界直探兜底（片名在前，目录 poster/folder/cover 多后缀在后）
-        for (candidate in PosterRules.networkFallbackCandidates(base, dir, allowFolderProbe)) {
-            decodeBytesSampled(remoteBytes(candidate, credentials))?.let { return fitPoster(it) }
+        // 3.0.6（TODO-21）：权威列表（SMB/WebDAV 全量列表或含图与 nfo 的 HTML 列表）已确认没有海报时不再盲探；
+        // 列表拿不到才走有界直探（候选结果带负缓存与主机熔断，同目录共享 poster.jpg 只探一次）。
+        val fallback = PosterRules.fallbackCandidatesOrSkip(
+            base, dir, allowFolderProbe, listing?.authoritative == true
+        )
+        if (fallback.isNotEmpty()) {
+            for (candidate in PosterRules.networkFallbackCandidates(base, dir, allowFolderProbe)) {
+                decodeBytesSampled(sessionRemoteBytes(candidate, credentials, session))?.let { return fitPoster(it) }
+            }
         }
         if (dir.isNotEmpty()) {
             RunLog.append("poster", "网络封面未命中 ← ${joinRemote(dir, "poster.jpg")}（目录列表 + 有界直探均未命中）")
         }
         return null
+    }
+
+    private fun httpHostKey(path: String): String {
+        if (!path.startsWith("http://", true) && !path.startsWith("https://", true)) return ""
+        return runCatching {
+            val u = java.net.URL(path)
+            "${u.protocol.lowercase()}://${u.host.lowercase()}:${u.port}"
+        }.getOrDefault("")
+    }
+
+    /**
+     * 带会话缓存与死源熔断的远程字节读取：
+     * - 同一 URL 本轮只请求一次（含 404 负缓存，所以同目录 20 部共享目录级海报只下载一次）；
+     * - HTTP 返回了响应（含 404/403）证明主机活着，清零传输失败计数；只有 TCP 连接/读取异常才累计，
+     *   连续 2 次异常把该 host 标记为本轮不可达，后续候选直接跳过（不让无响应源按「每部×20 候选×8s」放大超时）。
+     */
+    private fun sessionRemoteBytes(
+        path: String,
+        credentials: SmbCredentials,
+        session: RefreshSession
+    ): ByteArray? {
+        val hostKey = httpHostKey(path)
+        if (hostKey.isNotEmpty() && hostKey in session.deadHosts) return null
+        if (session.bytes.containsKey(path)) return session.bytes[path]
+        val bytes: ByteArray? = if (isSmb(path)) {
+            smbBytes(path, credentials)
+        } else {
+            val resp = runCatching { LanHttpClient(credentials).request("GET", path) }.getOrNull()
+            if (resp == null) {
+                val n = (session.transportFailures[hostKey] ?: 0) + 1
+                session.transportFailures[hostKey] = n
+                if (n >= 2 && hostKey.isNotEmpty()) {
+                    session.deadHosts.add(hostKey)
+                    RunLog.append("poster", "封面拉取主机连续传输失败，本轮跳过该主机剩余候选：$hostKey")
+                }
+                null
+            } else {
+                if (hostKey.isNotEmpty()) session.transportFailures[hostKey] = 0
+                if (resp.code in 200..299 && resp.body.isNotEmpty()) resp.body else null
+            }
+        }
+        // 只缓存小图（<= 8MB），超大响应不留在内存缓存里
+        if (bytes == null || bytes.size <= 8 * 1024 * 1024) {
+            session.bytes[path] = bytes
+        }
+        return bytes
     }
 
     /** 拼远程子文件地址：SMB 用 UNC 反斜杠；HTTP(S)/WebDAV 按路径段 percent-encode，保留原始中文与空格。 */
@@ -785,26 +874,32 @@ private const val GENERATION = "g9"
     }
 
     /**
-     * 目录里的条目（名字, 是否目录）。列不出来返回 null，调用方走有界直探（不因此放弃目录海报）。
+     * 目录里的条目（名字, 是否目录）+ 列表是否权威。列不出来返回 null，调用方走有界直探。
      *
-     * 3.0.5（TODO-20）：WebDAV `listAll` 返回**空列表**（服务器回了 207 但只回 self、或反代吞掉子项）时
-     * 旧代码直接提前返回空列表，不再尝试 HTTP HTML 目录页——现在非空才采信 WebDAV 结果，空列表继续尝试
-     * HTML 兜底；两边都拿不到有效非空列表才返回 null。
+     * 3.0.5（TODO-20）：WebDAV `listAll` 返回**空列表**时继续尝试 HTTP HTML 目录页。
+     * 3.0.6（TODO-21）：
+     * - HTML 兜底改用 `includeExtras = true`（图片与 `.nfo` 链接也返回），拿到的非空列表就是完整文件清单；
+     * - SMB 全量 list 与 WebDAV PROPFIND 成功返回（含明确空目录）都是权威列表（authoritative = true），
+     *   列表里没有的海报直探必 404，调用方据此免掉盲探。
      */
-    private fun remoteListing(dir: String, credentials: SmbCredentials): List<Pair<String, Boolean>>? {
+    private fun remoteListing(dir: String, credentials: SmbCredentials): RemoteListing? {
         if (isSmb(dir)) {
             val (host, share, folder) = parseUncFull(dir)
             if (host.isBlank() || share.isBlank()) return null
             val ref = MediaRef(0L, SourceType.SMB, host, share, path = "")
-            return smbPool.list(ref, credentials, folder).map { it.name to it.isDirectory }
+            val smbFiles = smbPool.list(ref, credentials, folder).map { it.name to it.isDirectory }
+            return RemoteListing(smbFiles, true)
         }
         val base = dir.trimEnd('/') + "/"
-        val dav = runCatching { WebDavScanner(credentials).listAll(base) }.getOrNull()
+        val davResp = runCatching { WebDavScanner(credentials).listAll(base) }
+        val dav = davResp.getOrNull()
             ?.map { fileNameOf(it.path) to it.isDirectory }.orEmpty()
-        if (dav.isNotEmpty()) return dav
-        val http = runCatching { HttpDirectoryScanner(credentials).list(base) }.getOrNull()
+        if (dav.isNotEmpty()) return RemoteListing(dav, true)
+        val http = runCatching { HttpDirectoryScanner(credentials).list(base, includeExtras = true) }.getOrNull()
             ?.map { fileNameOf(it.path) to it.isDirectory }
-        return if (!http.isNullOrEmpty()) http else null
+        if (!http.isNullOrEmpty()) return RemoteListing(http, true)
+        // WebDAV 请求本身成功且只回空列表（目录确实空），HTML 也没列出东西 → 仍按权威空列表处理，不盲探
+        return if (davResp.isSuccess) RemoteListing(dav, true) else null
     }
 
     /**

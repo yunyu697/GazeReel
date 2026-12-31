@@ -55,7 +55,8 @@ def run_checks(s: dict[str, str]) -> list[tuple[str, bool]]:
         'private fun fitPoster(' in s["repo"]
         and 'fromIndex(index, base)?.let { return fitPoster(it) }' in s["repo"]
         and ('return fitPoster(bitmap)' in s["repo"] or
-             'decodeBytesSampled(remoteBytes(full, credentials))?.let { return fitPoster(it) }' in s["repo"]),
+             'decodeBytesSampled(remoteBytes(full, credentials))?.let { return fitPoster(it) }' in s["repo"] or
+             'decodeBytesSampled(sessionRemoteBytes(full, credentials, session))?.let { return fitPoster(it) }' in s["repo"]),
     )
     ck(
         "网络 base 只剥最后一段扩展名（baseWithoutExt），不再整条 substringBeforeLast",
@@ -129,9 +130,11 @@ def run_checks(s: dict[str, str]) -> list[tuple[str, bool]]:
         and 'BitmapFactory.decodeStream(it)' not in s["repo"],
     )
     ck(
-        "TODO-20 WebDAV 空列表不提前返回，继续尝试 HTML 列表；全拿不到才走 null 直探",
-        'if (dav.isNotEmpty()) return dav' in s["repo"]
-        and 'return if (!http.isNullOrEmpty()) http else null' in s["repo"],
+        "WebDAV 空列表不提前返回，继续尝试 HTML 列表（含图与 nfo）；全拿不到才返回 null 走盲探",
+        'if (dav.isNotEmpty()) return RemoteListing(dav, true)' in s["repo"]
+        and 'HttpDirectoryScanner(credentials).list(base, includeExtras = true)' in s["repo"]
+        and 'RemoteListing(http, true)' in s["repo"]
+        and 'if (davResp.isSuccess) RemoteListing(dav, true) else null' in s["repo"],
     )
     ck(
         "黑场判定要求又无亮部（isBlankFrame：有亮部的暗帧不丢）",
@@ -147,6 +150,41 @@ def run_checks(s: dict[str, str]) -> list[tuple[str, bool]]:
         "封面代号换代清空旧代退避账（syncGeneration 接进 refresh）",
         'retry.syncGeneration(GENERATION)' in s["repo"]
         and 'fun syncGeneration(generation: String)' in s["retry"],
+    )
+    ck(
+        "TODO-21 扫描默认不内嵌同步海报（includePosters 可控）+ 海报刷新 posterMutex 单飞",
+        'includePosters: Boolean = false' in s["idx"]
+        and 'if (includePosters) {' in s["idx"]
+        and 'posterMutex.withLock' in s["idx"]
+        and 'indexer.scan(source, forceRefresh = task.forceRefresh, includePosters = false)' in s["setup"],
+    )
+    ck(
+        "TODO-21 海报会话缓存（目录列表只列一次）+ 权威列表免盲探规则",
+        'private class RefreshSession' in s["repo"]
+        and 'session.listings.containsKey(dir)' in s["repo"]
+        and 'sessionRemoteBytes(candidate, credentials, session)' in s["repo"]
+        and 'fun fallbackCandidatesOrSkip(' in s["rules"]
+        and 'if (authoritativeListing) return emptyList()' in s["rules"],
+    )
+    ck(
+        "TODO-21 HTTP 死源连续传输失败熔断（非 404 响应才计数）",
+        'transportFailures[hostKey]' in s["repo"]
+        and 'session.deadHosts.add(hostKey)' in s["repo"]
+        and 'hostKey in session.deadHosts' in s["repo"],
+    )
+    ck(
+        "TODO-21 首页扫描只画一条 52dp 状态条：rescan 不调 setBusy 点亮 statusBar，有列表条时隐藏顶部条",
+        'setBusy(true, getString(R.string.source_scan_running' not in s["setup"]
+        and 'if (hasListStatusStrip()) binding.statusBar.visibility = View.GONE' in s["setup"]
+        and 'private fun hideTopStatusNow()' in s["setup"]
+        and 'enqueueHomeScan(source, forceRefresh = true)' in s["setup"],
+    )
+    ck(
+        "TODO-21 多片源重扫入队自动接续不静默丢弃，停止时清队列并递增代次防旧任务复活",
+        'homeScanQueue.addLast(HomeScanTask(source, forceRefresh))' in s["setup"]
+        and 'homeScanQueue.clear()' in s["setup"]
+        and 'homeScanGen++' in s["setup"]
+        and 'isQueued -> getString(R.string.source_scan_prepare)' in s["setup"],
     )
     return out
 
@@ -183,7 +221,18 @@ MUTATIONS = [
     ("海报解码去掉 inSampleSize 采样", "repo",
      'PosterRules.inSampleSizeFor(', 'inSampleSizeDisabled(', 14),
     ("WebDAV 空列表退回直接提前返回", "repo",
-     'if (dav.isNotEmpty()) return dav', 'return dav', 15),
+     'if (dav.isNotEmpty()) return RemoteListing(dav, true)',
+     'if (dav.isNotEmpty() || davResp.isSuccess) return RemoteListing(dav, true)', 15),
+    ("扫描退回内嵌同步海报阻塞", "idx",
+     'if (includePosters) {', 'if (true) {', 19),
+    ("海报目录列表退回每条重复列目录", "repo",
+     'session.listings.containsKey(dir)', 'false', 20),
+    ("去掉死源主机熔断判断", "repo",
+     'hostKey in session.deadHosts', 'false', 21),
+    ("首页退回双状态条不隐藏顶部", "setup",
+     'if (hasListStatusStrip()) binding.statusBar.visibility = View.GONE', '// removed strip guard', 22),
+    ("多片源重扫退回静默丢弃", "setup",
+     'homeScanQueue.addLast(HomeScanTask(source, forceRefresh))', '// dropped queue', 23),
 ]
 
 

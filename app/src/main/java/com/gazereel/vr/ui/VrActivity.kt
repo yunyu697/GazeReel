@@ -1219,7 +1219,7 @@ class VrActivity : AppCompatActivity() {
                 RunLog.append(this@VrActivity, "scan", "补建默认片源「手机里的视频」 id=$id")
                 created.copy(id = id)
             }
-            runCatching { indexer.scan(src) }.onFailure { error ->
+            runCatching { indexer.scan(src, includePosters = true) }.onFailure { error ->
                 RunLog.append(
                     this@VrActivity, "scan",
                     "本机片源扫描失败 · " + (error.message ?: error.javaClass.simpleName).take(120)

@@ -253,6 +253,20 @@ object PosterRules {
     }
 
     /**
+     * 3.0.6（TODO-21）：有权威目录列表时盲探返回空清单（列表里没有的海报直探必 404）；
+     * 列目录不可用或非权威时才给有界盲探清单。纯函数，供 JVM 单测直接验证「权威时不发盲探」。
+     */
+    fun fallbackCandidatesOrSkip(
+        base: String,
+        dir: String,
+        allowFolderProbe: Boolean,
+        authoritativeListing: Boolean
+    ): List<String> {
+        if (authoritativeListing) return emptyList()
+        return networkFallbackCandidates(base, dir, allowFolderProbe)
+    }
+
+    /**
      * 这一帧是不是「什么都看不出来的黑场/纯色板」。
      * 3.0.4 修正：原来只看 `avg < 24` 就判黑场——黑底亮网格或夜景灯光 `avg≈23.9`、但 `maxL=230`
      * 有鲜明亮部，照样被当黑场扔掉。黑场必须「又暗、又没有亮部」（avg<24 且 maxL<48）。

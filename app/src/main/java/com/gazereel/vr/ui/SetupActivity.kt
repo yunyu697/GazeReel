@@ -387,6 +387,16 @@ class SetupActivity : AppCompatActivity() {
     private var homeScanTouchedAt = 0L
 
     /**
+     * 3.0.6（TODO-21）：首页重扫串行队列——多片源点「重新扫描」不再静默吞掉（稿 C 仍只画一条状态条），
+     * 正在扫的走状态条、排队的卡片副行显示「正在准备」；停止时清空队列并复位顶部状态。
+     */
+    private class HomeScanTask(val source: SourceEntity, val forceRefresh: Boolean)
+    private val homeScanQueue = java.util.ArrayDeque<HomeScanTask>()
+    private val homeScanPendingIds = mutableSetOf<Long>()
+    private var homeScanGen = 0
+    private val homePosterRunningIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+
+    /**
      * 3.0.2 / 稿 D：连不上的那一台，原因只留一句（「192.168.1.10 无响应」）。
      * 完整报错进 RunLog，不铺在首页 —— 首页只回答「现在能不能看」和「点哪里能再试」。
      * 不落库：重扫成功、删除该库、或退出这一页时清掉，免得下次打开还挂着旧错。
@@ -1566,44 +1576,20 @@ class SetupActivity : AppCompatActivity() {
         }
         setBusy(true, "正在读取本机视频…")
         lifecycleScope.launch {
-            val count = withContext(Dispatchers.IO) {
-                val entity = SourceEntity(
+            val entity = withContext(Dispatchers.IO) {
+                val created = SourceEntity(
                     type = SourceType.LOCAL.name,
                     address = "",
                     displayName = getString(R.string.setup_local_title)
                 )
-                val id = database.sourceDao().upsert(entity)
+                val id = database.sourceDao().upsert(created)
                 markSourcesEmptied(false)
-                runCatching { indexer.scan(entity.copy(id = id)) }.getOrElse { error ->
-                    // V2.18：失败原因必须落到日志里，否则用户只能看到「扫描没成功」。
-                    RunLog.append("scan", "扫描失败 · ${entity.address} · ${error.message}")
-                    -1
-                }
+                created.copy(id = id)
             }
             setBusy(false)
-            // V2.46 / P0：不再硬写回「点一下加入」。片源 upsert 会触发
-            // observeAll() → renderSources()，chip 只有一个真相源；
-            // 原来这行会把它改回未添加，转一下横屏又变回「已加入」。
-            when {
-                count < 0 -> renderStatus(
-                    Status.ERR,
-                    "无法读取手机中的视频",
-                    "片库已保存。使用该行的「重新扫描」重试；运行日志包含具体原因。",
-                    "需重新扫描"
-                )
-                count == 0 -> renderStatus(
-                    Status.OK,
-                    "这台手机上未发现视频",
-                    getString(R.string.setup_local_empty),
-                    "0 个"
-                )
-                else -> renderStatus(
-                    Status.OK,
-                    "已加入手机里的视频 · $count 个",
-                    "进入 VR 即可查看；新增视频后使用该行的「重新扫描」。",
-                    "已就绪"
-                )
-            }
+            hideTopStatusNow()
+            // 3.0.6 / 稿 C：本机片源首次扫描也走同一条 52dp scanStrip，不再只画顶部 statusBar。
+            enqueueHomeScan(entity, forceRefresh = false)
         }
     }
 
@@ -1823,22 +1809,20 @@ class SetupActivity : AppCompatActivity() {
     private fun addDlnaServer(server: DlnaScanner.Server) {
         setBusy(true, "正在加入「${server.label}」…")
         lifecycleScope.launch {
-            val count = withContext(Dispatchers.IO) {
-                val entity = SourceEntity(
+            val entity = withContext(Dispatchers.IO) {
+                val created = SourceEntity(
                     type = SourceType.DLNA.name,
                     address = server.controlUrl,
                     displayName = server.label
                 )
-                val id = database.sourceDao().upsert(entity)
+                val id = database.sourceDao().upsert(created)
                 markSourcesEmptied(false)
-                runCatching { indexer.scan(entity.copy(id = id)) }.getOrElse { error ->
-                    // V2.18：失败原因必须落到日志里，否则用户只能看到「扫描没成功」。
-                    RunLog.append("scan", "扫描失败 · ${entity.address} · ${error.message}")
-                    -1
-                }
+                created.copy(id = id)
             }
             setBusy(false)
-            renderScanResult(count, "已加入「${server.label}」")
+            hideTopStatusNow()
+            // 3.0.6 / 稿 C：加入后的首次扫描统一走列表里的那一条 52dp 状态条。
+            enqueueHomeScan(entity, forceRefresh = false)
         }
     }
 
@@ -2419,6 +2403,10 @@ class SetupActivity : AppCompatActivity() {
         binding.statusChip.text = line.chip
         binding.statusBar.visibility =
             if (line.status == Status.IDLE) View.GONE else View.VISIBLE
+        // 3.0.6 / 稿 C、D：列表里已经画了扫描条或失败条时，顶部 statusBar 不重复亮第二条。
+        if (line.status != Status.IDLE && hasListStatusStrip()) {
+            binding.statusBar.visibility = View.GONE
+        }
         binding.statusBar.setOnClickListener(
             if (line.action != null) View.OnClickListener { line.action?.invoke() } else null
         )
@@ -2502,13 +2490,10 @@ class SetupActivity : AppCompatActivity() {
         pass: String,
         recursive: Boolean
     ) {
-        setBusy(true, "正在扫描「${state.displayName}」…")
+        setBusy(true, "正在保存「${state.displayName}」…")
         lifecycleScope.launch {
-            val outcome: Pair<Int, Boolean> = withContext(Dispatchers.IO) {
-                // alpha35 / 数据层：`source` 表没有唯一约束，原来同一个地址每点一次
-                // 「添加」就 INSERT 一行，还会顺手多造一份没人引用的凭证。
-                // 没有并发写、老库里可能已经有重复行，所以不用 Room 唯一索引 + 迁移，
-                // 直接在业务层按 type + address + recursive 判重，零迁移风险。
+            val entity = withContext(Dispatchers.IO) {
+                // alpha35 / 数据层：`source` 表没有唯一约束，按 type + address + recursive 判重，零迁移风险。
                 val duplicate = currentSources.firstOrNull {
                     it.type == type.name && it.address == state.address &&
                         it.recursive == recursive
@@ -2516,11 +2501,7 @@ class SetupActivity : AppCompatActivity() {
                 if (duplicate != null) {
                     val refreshed = duplicate.copy(displayName = state.displayName)
                     if (refreshed != duplicate) database.sourceDao().update(refreshed)
-                    val count = runCatching { indexer.scan(refreshed) }.getOrElse { error ->
-                        RunLog.append("scan", "重新扫描失败 · ${refreshed.address} · ${error.message}")
-                        -1
-                    }
-                    return@withContext count to false
+                    return@withContext refreshed
                 }
                 // V2.17：同一台设备上再开一个文件夹时，不必再造一份凭证。
                 val reusable = currentSources.firstOrNull {
@@ -2539,53 +2520,21 @@ class SetupActivity : AppCompatActivity() {
                     )
                     else -> ""
                 }
-                val entity = SourceEntity(
+                val created = SourceEntity(
                     type = type.name,
                     address = state.address,
                     displayName = state.displayName,
                     credentialRef = alias,
                     recursive = recursive
                 )
-                val id = database.sourceDao().upsert(entity)
+                val id = database.sourceDao().upsert(created)
                 markSourcesEmptied(false)
-                val count = runCatching { indexer.scan(entity.copy(id = id)) }.getOrElse { error ->
-                    // V2.18：失败原因必须落到日志里，否则用户只能看到「扫描没成功」。
-                    RunLog.append("scan", "扫描失败 · ${entity.address} · ${error.message}")
-                    -1
-                }
-                count to true
+                created.copy(id = id)
             }
             setBusy(false)
-            val (result, isNew) = outcome
-            val prefix = if (isNew) "已添加「${state.displayName}」"
-            else "「${state.displayName}」已在片库中，已执行重新扫描"
-            renderScanResult(result, prefix)
-        }
-    }
-
-    private fun renderScanResult(count: Int, prefix: String) {
-        when {
-            // V2.18：真机反馈「再取消勾选之后提示扫描不成功」——但当时那句话没给任何线索，
-            // 用户只能退出 App 重开。现在把原因写进运行日志，并在界面上指路。
-            count < 0 -> renderStatus(
-                Status.ERR,
-                "$prefix，但扫描没成功",
-                "片库已保存。点右上角「运行日志」能看到具体原因；" +
-                    "常见原因为设备刚断开，使用该行的「重新扫描」重试。",
-                "需重新扫描"
-            )
-            count == 0 -> renderStatus(
-                Status.OK,
-                "$prefix · 该片库未发现影片",
-                "确认设备在线且文件夹包含视频；也可使用该行的「重新扫描」重试。",
-                "0 个"
-            )
-            else -> renderStatus(
-                Status.OK,
-                "$prefix · 共 $count 个视频",
-                "子文件夹也一起扫了。想只收当前这一层，进「编辑」勾上「不扫描子文件夹」。",
-                "已就绪"
-            )
+            hideTopStatusNow()
+            // 3.0.6 / 稿 C：首次扫描交给首页统一队列，只画一条 52dp 状态条；进度与卡片变色同 rescan。
+            enqueueHomeScan(entity, forceRefresh = false)
         }
     }
 
@@ -6228,7 +6177,7 @@ class SetupActivity : AppCompatActivity() {
     ) {
         setBusy(true, "正在保存并重新扫描…")
         lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
+            val updated = withContext(Dispatchers.IO) {
                 val type = runCatching { SourceType.valueOf(source.type) }
                     .getOrDefault(SourceType.LOCAL)
                 val oldRef = source.credentialRef
@@ -6238,13 +6187,12 @@ class SetupActivity : AppCompatActivity() {
                     alias
                 } else oldRef
                 val label = name.ifBlank { SourceAddress.displayName(type, address) }
-                val updated = source.copy(
+                val next = source.copy(
                     address = address, displayName = label, credentialRef = newRef,
                     recursive = recursive
                 )
-                database.sourceDao().update(updated)
+                database.sourceDao().update(next)
                 // alpha35 / 数据层：旧凭证可能还被同一台设备的其它文件夹片库共用。
-                // update 之后再数引用，归零才删；原来无条件 remove，删一个其它全断。
                 if (oldRef.isNotBlank() && oldRef != newRef &&
                     database.sourceDao().countByCredentialRef(oldRef) == 0
                 ) credentials.remove(oldRef)
@@ -6252,13 +6200,12 @@ class SetupActivity : AppCompatActivity() {
                 if (address != source.address || recursive != source.recursive) {
                     purgeMedia(source.id)
                 }
-                runCatching { indexer.scan(updated) }.getOrElse { error ->
-                    RunLog.append("scan", "扫描失败 · ${updated.address} · ${error.message}")
-                    -1
-                }
+                next
             }
             setBusy(false)
-            renderScanResult(result, "「${name.ifBlank { source.displayName }}」已更新")
+            hideTopStatusNow()
+            // 3.0.6 / 稿 C：编辑后的重扫也走同一条列表 52dp 状态条，不再往顶部 statusBar 写常驻回执。
+            enqueueHomeScan(updated, forceRefresh = true)
         }
     }
 
@@ -6333,55 +6280,128 @@ class SetupActivity : AppCompatActivity() {
      *    卡片带红边，动作从「停止」变「重试」，用户能原地再来一次。
      */
     private fun rescan(source: SourceEntity) {
-        if (homeScanJob?.isActive == true) {
-            // 同时只有一个重扫在跑：状态条只画得下一条，两条并发会互相盖掉进度。
+        enqueueHomeScan(source, forceRefresh = true)
+    }
+
+    /** 把首页重扫请求排进单执行队列：正在跑的或已排队的同源不重复入队，其它源排入队列自动接续（不再静默丢弃）。 */
+    private fun enqueueHomeScan(source: SourceEntity, forceRefresh: Boolean) {
+        if (source.id in homeScanPendingIds) {
+            RunLog.append("scan", "重新扫描已在运行或队列中 · ${source.displayName}")
             return
         }
+        homeScanPendingIds.add(source.id)
+        homeScanQueue.addLast(HomeScanTask(source, forceRefresh))
+        homeSourceFailures.remove(source.id)
+        if (homeScanJob?.isActive != true) {
+            startNextHomeScan()
+        } else {
+            RunLog.append("scan", "重新扫描入队等待 · ${source.displayName}（前方队列 ${homeScanQueue.size - 1} 个）")
+            renderSources(currentSources)
+        }
+    }
+
+    private fun hasListStatusStrip(): Boolean =
+        homeScanPreviewing ||
+            (homeScanSourceId != 0L && homeScanJob?.isActive == true) ||
+            homeSourceFailures.keys.any { id -> currentSources.any { it.id == id } }
+
+    private fun hideTopStatusNow() {
+        lastStatus = StatusLine(Status.IDLE, "", "", "")
+        binding.statusBar.visibility = View.GONE
+        addBinding?.let { form ->
+            form.addSourceNote.visibility = View.GONE
+            form.addSourceNote.text = ""
+        }
+    }
+
+    /** 后台补该源海报（不占用扫描状态条；与启动补图经 `MediaIndexer.posterMutex` 串行，按源去重）。 */
+    private fun launchHomePosters(sourceId: Long) {
+        if (!homePosterRunningIds.add(sourceId)) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                indexer.refreshPosters(sourceId) {
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                }
+            } finally {
+                homePosterRunningIds.remove(sourceId)
+            }
+        }
+    }
+
+    private fun startNextHomeScan() {
+        if (homeScanJob?.isActive == true) return
+        if (homeScanQueue.isEmpty()) {
+            homeScanJob = null
+            homeScanSourceId = 0L
+            homeScanDone = 0
+            homeScanTotal = 0
+            if (!homeScanPreviewing) hideTopStatusNow()
+            renderSources(currentSources)
+            return
+        }
+        val task = homeScanQueue.removeFirst()
+        val source = task.source
+        val myGen = ++homeScanGen
         homeScanSourceId = source.id
         homeScanDone = 0
         homeScanTotal = 0
         homeScanTouchedAt = System.currentTimeMillis()
         homeSourceFailures.remove(source.id)
-        setBusy(true, getString(R.string.source_scan_running, source.displayName))
-        // V2.29：用户显式点「重扫」= 强制刷新共享列表 / 目录缓存，重新枚举一次。
-        RunLog.append("smb", "重新扫描 · ${source.address} · 强制刷新缓存")
-        renderSources(currentSources)
-        homeScanJob = lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    indexer.scan(source, forceRefresh = true) { done, total ->
-                        val now = System.currentTimeMillis()
-                        // 节流：几千条视频时每条都发一次主线程消息会把列表抖成筛子。
-                        // 状态条自己就写着「到第几个」，所以这里不再重复改顶部 busy 文案。
-                        if (now - homeScanTouchedAt >= 120 || done == total) {
-                            homeScanTouchedAt = now
-                            homeScanDone = done
-                            homeScanTotal = total
-                            runOnUiThread {
-                                if (homeScanSourceId == source.id && homeScanJob?.isActive == true) {
-                                    renderSources(currentSources)
+        // 3.0.6：不调用 setBusy(true) 点亮顶部 statusBar——首页扫描只有列表里那一条 52dp scanStrip（稿 C）。
+        hideTopStatusNow()
+        RunLog.append("smb", "重新扫描 · ${source.address} · forceRefresh=${task.forceRefresh}")
+        val job = lifecycleScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            var failureText: String? = null
+            val result: Int = try {
+                withContext(Dispatchers.IO) {
+                    if (database.sourceDao().byId(source.id) == null) {
+                        -2 // 排队期间被用户删除的片源：直接跳过，不报错误条
+                    } else {
+                        indexer.scan(source, forceRefresh = task.forceRefresh, includePosters = false) { done, total ->
+                            val now = System.currentTimeMillis()
+                            // 节流：几千条视频时每条都发一次主线程消息会把列表抖成筛子。
+                            if (now - homeScanTouchedAt >= 120 || done == total) {
+                                homeScanTouchedAt = now
+                                homeScanDone = done
+                                homeScanTotal = total
+                                runOnUiThread {
+                                    if (homeScanGen == myGen && homeScanJob?.isActive == true) {
+                                        renderSources(currentSources)
+                                    }
                                 }
                             }
                         }
                     }
-                }.getOrElse { error ->
-                    if (error is CancellationException) throw error
-                    RunLog.append("scan", "重新扫描失败 · ${source.address} · ${error.message}")
-                    homeSourceFailures[source.id] = scanFailureReason(error, source)
-                    -1
                 }
+            } catch (ce: CancellationException) {
+                -2
+            } catch (error: Throwable) {
+                RunLog.append("scan", "重新扫描失败 · ${source.address} · ${error.message}")
+                failureText = scanFailureReason(error, source)
+                -1
             }
-            homeScanJob = null
-            homeScanDone = 0
-            homeScanTotal = 0
-            setBusy(false)
-            if (result < 0) {
-                // 错误条自己就是回执，不再叠 toast：一句原因 + 一个「重试」已经说完了。
-                renderSources(currentSources)
-            } else {
-                renderScanResult(result, "「${source.displayName}」已重新扫描")
+            if (myGen == homeScanGen) {
+                homeScanPendingIds.remove(source.id)
+                homeScanJob = null
+                homeScanDone = 0
+                homeScanTotal = 0
+                if (result >= 0) {
+                    homeSourceFailures.remove(source.id)
+                    launchHomePosters(source.id)
+                } else if (result == -1) {
+                    // 稿 D：失败只画列表里那一条错误条（带「重试」），不再同时亮顶部 ERR 卡。
+                    homeSourceFailures[source.id] = failureText ?: getString(
+                        R.string.source_fail_reason, source.address.substringAfter("://").substringBefore('/')
+                    )
+                }
+                startNextHomeScan()
             }
         }
+        homeScanJob = job
+        // 先 start 让 Job 进入 active，再画列表：否则 LAZY Job 在 renderSources 瞬间还不 active，
+        // 3.0.6 的首帧会漏掉那条 52dp scanStrip（短扫描甚至整场都看不到进度条）。
+        job.start()
+        renderSources(currentSources)
     }
 
     /** 稿 D 那句副标题：只留「哪台出了什么」，不把整段异常铺到界面上。 */
@@ -6398,15 +6418,18 @@ class SetupActivity : AppCompatActivity() {
         }
     }
 
-    /** 稿 C 的「停止」：直接取消那个 Job，数据层在下一个挂起点收手，已入库的部分保留。 */
+    /** 稿 C 的「停止」：取消当前扫描并清空待扫队列，同时清掉顶部可能残留的 busy 条。 */
     private fun stopScan() {
-        val job = homeScanJob ?: return
-        RunLog.append("smb", "用户停止重扫 · sourceId=$homeScanSourceId")
-        job.cancel()
+        RunLog.append("smb", "用户停止重扫 · sourceId=$homeScanSourceId · 清空队列 ${homeScanQueue.size} 项")
+        homeScanGen++
+        homeScanQueue.clear()
+        homeScanPendingIds.clear()
+        homeScanJob?.cancel()
         homeScanJob = null
+        homeScanSourceId = 0L
         homeScanDone = 0
         homeScanTotal = 0
-        setBusy(false)
+        hideTopStatusNow()
         renderSources(currentSources)
     }
 
@@ -6818,6 +6841,7 @@ class SetupActivity : AppCompatActivity() {
             val row = ItemSourceBinding.inflate(layoutInflater, binding.sourceList, false)
             val count = mediaCounts[source.id] ?: 0
             val isScanning = scanningSource?.id == source.id
+            val isQueued = !isScanning && source.id in homeScanPendingIds
             val failure = homeSourceFailures[source.id]
             paintCards(row.root)
             // 扫描中/连不上：这一张卡要能自己说明状态，用户不必回状态条里找是哪一条（稿 C）。
@@ -6846,6 +6870,7 @@ class SetupActivity : AppCompatActivity() {
                 } else {
                     getString(R.string.source_scan_prepare)
                 }
+                isQueued -> getString(R.string.source_scan_prepare)
                 failure != null && count == 0 -> getString(
                     R.string.source_last_sync,
                     lastSyncLabel(source.lastScanAt)
@@ -6908,6 +6933,8 @@ class SetupActivity : AppCompatActivity() {
             fitSourceRowLandscape(row)
             binding.sourceList.addView(row.root)
         }
+        // 双保险：无论哪个入口最后写过 statusBar，列表里已有状态条时顶部 statusBar 一律不显示（最多一条）。
+        if (hasListStatusStrip()) binding.statusBar.visibility = View.GONE
     }
 
     /**
